@@ -18,12 +18,12 @@ from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.heartbeat import Heartbeat, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_DAYTIME_CONSOLIDATION
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.heartbeat.memory_consolidation import TASK
+from aureus.heartbeat.memory_consolidation import TASK, ConsolidationOutcome
 from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
 from aureus.heartbeat.perception import MessageRoute
-from aureus.memory import SummaryDelta, SummaryScope, SummaryWindow
+from aureus.memory import HistoricalMemory, MemorySource, SummaryDelta, SummaryScope, SummaryWindow
 from aureus.memory.summary_store import WindowCheck
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import Ledger
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_memory_summary import _EMPTY
@@ -310,6 +310,57 @@ async def test_marker_write_failure_rolls_back_the_whole_batch(day: DayRig) -> N
     await cycle(heart)
     assert day.cursor() == 0 and not day.records(EVENT_DAYTIME_CONSOLIDATION)
     assert "存储" in heart.describe_state()
+
+
+async def test_consolidation_rollback_keeps_cursor_and_audit_together(
+    day: DayRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    runner = day.wake()._memory_consolidator
+    assert runner is not None
+    # An undated source uses the commit clock, so replaying it could refresh last_seen.
+    item = HistoricalMemory(MemorySource("fixture", "memory", "paragraphs", (1,)), "A note")
+    day.index.publish([item])
+    batch = day.index.consolidation_batch(1)
+    assert batch is not None
+    prepared = (batch, None)
+
+    async def submit() -> ConsolidationOutcome:
+        return await runner.run(
+            day.organs.call, ModelPreference.CHEAPEST, prepared=prepared, daytime=True
+        )
+
+    def cursor() -> tuple[int, int]:
+        with closing(sqlite3.connect(day.database)) as conn:
+            return conn.execute(
+                "SELECT history_cursor, timeline_cursor FROM memory_consolidation_state"
+            ).fetchone()
+
+    with closing(sqlite3.connect(day.database)) as conn:
+        conn.execute("""CREATE TRIGGER fail_marker AFTER INSERT ON timeline
+                         WHEN NEW.event_type = 'daytime_consolidation'
+                         BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END""")
+        assert (await submit()).reason == "error"
+        assert "synthetic audit failure" in caplog.text
+        assert cursor() == batch.start
+        assert not day.index.consolidated_candidates(1)
+        assert not day.records(EVENT_DAYTIME_CONSOLIDATION)
+        conn.execute("DROP TRIGGER fail_marker")
+
+    day.clock.advance(timedelta(minutes=1))
+    assert (await submit()).completed
+    assert cursor() == batch.end
+    [candidate] = day.index.consolidated_candidates(10)
+    assert candidate.text == item.text and candidate.last_seen == day.clock.now().timestamp()
+    [marker] = day.records(EVENT_DAYTIME_CONSOLIDATION)
+    assert marker.metadata["committed_at"] == day.clock.now().isoformat()
+    day.clock.advance(timedelta(hours=1))
+    replay = await submit()
+    assert not replay.completed and not replay.reason
+    assert cursor() == batch.end
+    [replayed] = day.index.consolidated_candidates(10)
+    assert replayed.last_seen == candidate.last_seen
+    assert day.records(EVENT_DAYTIME_CONSOLIDATION) == [marker]
+    assert not day.organs.requests
 
 
 async def test_web_and_qq_share_elapsed_hour(day: DayRig) -> None:

@@ -33,14 +33,9 @@ from aureus.memory.bundle_sources import (
 )
 from aureus.memory.bundles import BundlePeople
 from aureus.memory.consolidation import (
-    CandidateKind,
-    ConsolidationBatch,
-    ConsolidationItem,
     DerivedCandidate,
     open_consolidation,
-    read_batch,
     read_candidates,
-    save_batch,
 )
 from aureus.memory.edits import (
     MemoryKind,
@@ -565,11 +560,6 @@ class MemoryIndexStore(SqliteStoreBase):
             raise RuntimeError("记忆索引还没有打开")
         return read_history(self._conn, source)
 
-    def consolidation_batch(self, size: int) -> ConsolidationBatch | None:
-        """在后台连接中查是否累积满一批待整理的原件。"""
-        with closing(open_connection(self._db_path)) as conn:
-            return read_batch(conn, size)
-
     def browse_history(
         self,
         query: str,
@@ -831,31 +821,3 @@ class MemoryIndexStore(SqliteStoreBase):
     ) -> bool:
         """修订召回正文或设置召回开关，保留关联原件。"""
         return write_edit(self._db_path, kind, entry_id, text, is_enabled, self._clock.now())
-
-    def save_consolidation(
-        self,
-        batch: ConsolidationBatch,
-        extracted: Iterable[tuple[CandidateKind, str, ConsolidationItem]],
-    ) -> bool:
-        """在后台连接中原子提交整理结果。"""
-        with write_transaction(self._db_path, operation="memory.save_consolidation") as conn:
-            return self.save_consolidation_in_transaction(conn, batch, extracted)
-
-    def save_consolidation_in_transaction(
-        self,
-        conn: sqlite3.Connection,
-        batch: ConsolidationBatch,
-        extracted: Iterable[tuple[CandidateKind, str, ConsolidationItem]],
-    ) -> bool:
-        """Advance a full non-conversation batch inside an audited write."""
-        return save_batch(conn, batch, extracted, self._clock.now().timestamp())
-
-    def consolidated_candidates(self, limit: int) -> list[DerivedCandidate]:
-        """读取带原件指针的派生候选及当前权重。"""
-        with closing(open_connection(self._db_path)) as conn:
-            return read_candidates(
-                conn,
-                self._clock.now().timestamp(),
-                self._config.consolidation_half_life_days,
-                limit,
-            )
