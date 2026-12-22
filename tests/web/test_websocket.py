@@ -14,7 +14,9 @@ from aureus.channels import WEB_CHANNEL_NAME, WEB_USER_ID, WebChannel
 from aureus.common import ManualClock, WebConfig
 from aureus.heartbeat import MessageKind, OutgoingMessage, Perception
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
+from tests.web.app_builder import build_web_app
 
 START = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 GOOD = "correct horse"
@@ -57,12 +59,14 @@ class Rig:
         self.channel = WebChannel(self.heartbeat)
         self.heartbeat.channel = self.channel
         auth = WebAuth(self.passwords, self.sessions, LoginLimiter(config, clock))
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=auth,
-            sessions=self.sessions,
             channel=self.channel,
-            timeline=self.timeline,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+            ),
         )
         self.client = TestClient(app, client=("127.0.0.1", 50000))
 

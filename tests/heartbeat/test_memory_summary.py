@@ -39,12 +39,13 @@ from aureus.memory.summary_store import WindowCheck
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.organs.llm_adapter import _import_litellm
 from aureus.timeline import TimelineDatabase, VisibilityScope
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.auth import LoginLimiter, PasswordStore, WebAuth
 from aureus.web.config_files import ConfigService
 from aureus.web.memory_lifecycle_api import register_memory_lifecycle_routes
 from aureus.web.resource_api import register_resource_routes
 from aureus.web.session import SessionStore
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, FakeHeartbeat
 
 _EMPTY = '{"summary":"","entities":[],"relations":[],"facts":[]}'
@@ -533,16 +534,22 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
     sessions.open()
     passwords = PasswordStore(tmp_path / "tuning-password", FAST_HASHER)
     passwords.set_password(GOOD)
-    app = create_app(
+    app = build_web_app(
         config=web,
         auth=WebAuth(passwords, sessions, LoginLimiter(web, rig.clock)),
-        sessions=sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=timeline,
-        inbox_store=rig.inbox,
-        allows_inbox_conversation=lambda candidate: candidate in allowed and candidate != denied,
-        resource_memory=rig.index,
-        config_files=service,
+        stores=WebStoreDeps(
+            session_store=sessions,
+            timeline_db=timeline,
+            inbox_store=rig.inbox,
+            resource_memory=rig.index,
+        ),
+        services=WebServiceDeps(
+            allows_inbox_conversation=lambda candidate: (
+                candidate in allowed and candidate != denied
+            ),
+            config_service=service,
+        ),
     )
     path = "/api/resources/memory/recall-tuning"
     origin = {"Origin": "http://testserver"}

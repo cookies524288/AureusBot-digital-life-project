@@ -1,15 +1,25 @@
 """验证网页依赖分组的装配、功能开关和旧入口兼容（D312）。"""
 
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
+from aureus.common import WebConfig
+from aureus.heartbeat.live import LiveEventHub
+from aureus.web import SameLoopBridge, server
 from aureus.web import create_app as public_create_app
 from aureus.web.app_compat import create_app as compat_create_app
-from aureus.web.app_context import WebAppContext
+from aureus.web.app_context import (
+    WebAppContext,
+    WebCoreDeps,
+    WebFeatureFlags,
+    WebServiceDeps,
+    WebStoreDeps,
+)
 from aureus.web.server import create_app, create_app_from_context
 from tests.web.test_timeline_api import GOOD, Rig
 
@@ -60,5 +70,105 @@ def test_legacy_create_app_keeps_omitted_clock_behavior(tmp_path: Path) -> None:
             assert legacy.post("/api/login", json={"password": GOOD}).is_success
             assert legacy.get("/api/status").is_success
             assert legacy.get("/api/timeline").status_code == 404
+    finally:
+        rig.close()
+
+
+_REQUIRED = ("config", "auth", "sessions", "channel", "timeline")
+
+
+def test_legacy_keywords_are_strict() -> None:
+    inputs: dict[str, Any] = dict.fromkeys(_REQUIRED)
+    for key in _REQUIRED:
+        missing = inputs.copy()
+        del missing[key]
+        with pytest.raises(TypeError, match=key):
+            create_app(**missing)
+    invalid = inputs.copy()
+    invalid["timline"] = None
+    with pytest.raises(TypeError, match="unexpected keyword argument 'timline'"):
+        create_app(**invalid)
+    inputs["clock"] = None
+    with pytest.raises(TypeError, match=r"multiple values.*clock"):
+        create_app(clock=None, **inputs)
+
+
+def test_legacy_fields_reach_their_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[WebAppContext] = []
+    monkeypatch.setattr(server, "create_app_from_context", captured.append)
+    names = {
+        "timeline_db": "timeline",
+        "session_store": "sessions",
+        "live_hub": "live_events",
+        "people_directory": "resource_people",
+        "settings_service": "settings",
+        "config_service": "config_files",
+    }
+    config = WebConfig(
+        qq_avatars_enabled=False,
+        incremental_updates_enabled=False,
+        overview_snapshot_cache_enabled=True,
+    )
+    inputs: dict[str, Any] = {
+        names.get(field.name, field.name): object()
+        for group in (WebCoreDeps, WebStoreDeps, WebServiceDeps)
+        for field in fields(group)
+    }
+    inputs.update(
+        config=config,
+        recall_feedback_enabled=True,
+        overview_snapshot_cache_enabled=False,
+        serve_static=False,
+    )
+    assert len(inputs) == 64
+    create_app(**inputs)
+    [context] = captured
+    for group in (context.core, context.stores, context.services):
+        for field in fields(group):
+            assert getattr(group, field.name) is inputs[names.get(field.name, field.name)]
+    assert context.flags == WebFeatureFlags(
+        recall_feedback_enabled=True,
+        overview_snapshot_cache_enabled=False,
+        serve_static=False,
+        qq_avatars_enabled=False,
+        incremental_updates_enabled=False,
+    )
+    required = {key: inputs[key] for key in _REQUIRED}
+    create_app(**required)
+    create_app(**required, bridge=None, live_events=None, overview_snapshot_cache_enabled=None)
+    _, omitted, explicit = captured
+    for app in (omitted, explicit):
+        assert app.core.clock is None
+        assert isinstance(app.core.live_hub, LiveEventHub)
+        assert isinstance(app.core.bridge, SameLoopBridge)
+        assert app.flags == WebFeatureFlags(
+            overview_snapshot_cache_enabled=True,
+            qq_avatars_enabled=False,
+            incremental_updates_enabled=False,
+        )
+    assert omitted.core.live_hub is not explicit.core.live_hub
+
+
+def test_legacy_route_and_schema_parity(tmp_path: Path) -> None:
+    rig = Rig(tmp_path)
+    try:
+        context = rig.context
+        grouped = create_app_from_context(context)
+        legacy = create_app(
+            config=context.core.config,
+            auth=context.core.auth,
+            sessions=context.stores.session_store,
+            channel=context.core.channel,
+            timeline=context.stores.timeline_db,
+            clock=context.core.clock,
+            heartbeat=context.core.heartbeat,
+            maintenance_paused=context.services.maintenance_paused,
+            set_maintenance_paused=context.services.set_maintenance_paused,
+            allows_inbox_conversation=context.services.allows_inbox_conversation,
+        )
+        assert [(r.path, r.methods, r.name) for r in iter_route_contexts(legacy.routes)] == [
+            (r.path, r.methods, r.name) for r in iter_route_contexts(grouped.routes)
+        ]
+        assert legacy.openapi() == grouped.openapi()
     finally:
         rig.close()

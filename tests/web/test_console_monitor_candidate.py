@@ -27,9 +27,10 @@ from aureus.common import BudgetCalendar
 from aureus.core import CognitiveState
 from aureus.safety import Ledger
 from aureus.timeline import ActorType
-from aureus.web import create_app
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
 from tests.safety.test_ledger import make_attempt
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -113,17 +114,19 @@ def _monitor_service(
         rig.timeline.append("judgment", "合成判断", ActorType.SYSTEM)
         rig.timeline.append("persona_changed", "合成人设变化", ActorType.SYSTEM)
         rig.timeline.append("reply_delivery_failed", "PRIVATE 原始正文", ActorType.SYSTEM)
-        rig.app = create_app(
+        rig.app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(heartbeat),
             heartbeat=heartbeat,
-            timeline=rig.timeline,
             clock=rig.clock,
-            ledger=ledger,
-            log_dir=tmp_path,
-            live_events=rig.live,
+            live_hub=rig.live,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                ledger=ledger,
+                log_dir=tmp_path,
+            ),
         )
 
         @rig.app.middleware("http")

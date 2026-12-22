@@ -35,7 +35,8 @@ from aureus.organs import (
 )
 from aureus.organs.model_config import VERIFIED_REASONING_OFF
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
+from tests.web.app_builder import build_web_app
 from tests.web.config_rig import ConfigRig
 from tests.web.test_timeline_api import GOOD
 
@@ -305,15 +306,19 @@ def test_model_probe_distinguishes_ledger_write_failure_from_rejection(
         raise OSError("disk write failed")
 
     monkeypatch.setattr(ledger, "record_with_retry", fail_write)
-    app = create_app(
+    app = build_web_app(
         config=WebConfig(),
         auth=rig.auth,
-        sessions=rig.sessions,
         channel=WebChannel(rig.heartbeat),
-        timeline=rig.timeline,
-        config_files=rig.service,
-        model_runtime=ModelRuntime(rig.models.bus, rig.models.key_resolver, fake_organs=False),
-        run_model_test=gateway.test_model,
+        stores=WebStoreDeps(
+            session_store=rig.sessions,
+            timeline_db=rig.timeline,
+        ),
+        services=WebServiceDeps(
+            config_service=rig.service,
+            model_runtime=ModelRuntime(rig.models.bus, rig.models.key_resolver, fake_organs=False),
+            run_model_test=gateway.test_model,
+        ),
     )
     try:
         with TestClient(app, client=("127.0.0.1", 50000)) as client:

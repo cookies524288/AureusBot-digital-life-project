@@ -197,15 +197,10 @@ class Rig:
                     (allows if allows is not None else lambda _key: True) if scope_checker else None
                 ),
             ),
-            flags=WebFeatureFlags(
-                incremental_updates_enabled=config.incremental_updates_enabled,
-                qq_avatars_enabled=config.qq_avatars_enabled,
+            flags=WebFeatureFlags.from_config(
+                config,
                 recall_feedback_enabled=recall_feedback_enabled,
-                overview_snapshot_cache_enabled=(
-                    config.overview_snapshot_cache_enabled
-                    if overview_snapshot_cache_enabled is None
-                    else overview_snapshot_cache_enabled
-                ),
+                overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
             ),
         )
         app = create_app_from_context(self.context)

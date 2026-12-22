@@ -26,12 +26,14 @@ from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganRespo
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import ActorType, VisibilityScope
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.people_api import register_people_routes
 from aureus.web.resource_api import register_resource_routes
 from tests.heartbeat.test_main_loop import ScriptedOrgans, make_identity
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD
 
 
@@ -782,17 +784,21 @@ async def test_heartbeat_resumes_persisted_profile_refresh_after_budget_recovers
         passwords = PasswordStore(rig.path.with_suffix(".password"), FAST_HASHER)
         passwords.set_password(GOOD)
         permit_details = True
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, rig.clock)),
-            sessions=sessions,
             channel=WebChannel(heart),
-            timeline=rig.timeline,
             clock=rig.clock,
-            inbox_store=rig.inbox,
-            allows_inbox_conversation=lambda key: permit_details and key == rig.key,
-            resource_memory=rig.index,
-            resource_people=people,
+            stores=WebStoreDeps(
+                session_store=sessions,
+                timeline_db=rig.timeline,
+                inbox_store=rig.inbox,
+                resource_memory=rig.index,
+                people_directory=people,
+            ),
+            services=WebServiceDeps(
+                allows_inbox_conversation=lambda key: permit_details and key == rig.key,
+            ),
         )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 50000)),

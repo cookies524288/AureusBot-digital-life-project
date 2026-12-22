@@ -18,8 +18,9 @@ from aureus.channels import WebChannel
 from aureus.heartbeat.live import LiveEventHub
 from aureus.memory import HistoricalMemory, MemoryGraphSource, MemoryIndex, MemorySource
 from aureus.timeline import ActorType
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -122,16 +123,20 @@ def _graph_service(
         )
         rig.timeline.append("woke_up", "图谱合成总览", ActorType.SYSTEM)
         heartbeat = FakeHeartbeat()
-        app = create_app(
+        app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(heartbeat),
-            timeline=rig.timeline,
             heartbeat=cast(Any, heartbeat),
-            resource_memory=memory,
-            memory_graph_display=memory.graph_display,
-            live_events=live,
+            live_hub=live,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                resource_memory=memory,
+            ),
+            services=WebServiceDeps(
+                memory_graph_display=memory.graph_display,
+            ),
         )
         if assets is not None:
             app.mount("/__graph", StaticFiles(directory=assets))

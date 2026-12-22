@@ -15,8 +15,9 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import LanguageContent, LanguageKind
 from aureus.memory.language_matching import JargonStatus
 from aureus.timeline import VisibilityScope
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_expression_vector_api import VectorRig
 from tests.web.test_expression_workbench_alias_api import _add_source
 from tests.web.test_learning_workbench_api import _client
@@ -199,17 +200,21 @@ def test_chat_targets_use_runtime_language_settings_and_current_scope(
         configuration = {"recall_enabled": recall_enabled}
         if legacy_learning_enabled is not None:
             configuration["learning_enabled"] = legacy_learning_enabled
-        app = create_app(
+        app = build_web_app(
             config=rig.web.config,
             auth=rig.web.auth,
-            sessions=rig.web.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.web.timeline,
-            resource_language=rig.language,
-            inbox_store=rig.inbox,
-            allows_inbox_conversation=rig.allowed.__contains__,
-            learning_language_config=LanguageConfig.model_validate(configuration),
             clock=rig.web.clock,
+            stores=WebStoreDeps(
+                session_store=rig.web.sessions,
+                timeline_db=rig.web.timeline,
+                resource_language=rig.language,
+                inbox_store=rig.inbox,
+            ),
+            services=WebServiceDeps(
+                allows_inbox_conversation=rig.allowed.__contains__,
+                learning_language_config=LanguageConfig.model_validate(configuration),
+            ),
         )
         with TestClient(app) as client:
             client.cookies.set(SESSION_COOKIE, rig.web.sessions.create())
@@ -280,16 +285,20 @@ def test_jargon_page_resolves_only_current_visible_source_names(tmp_path: Path) 
             checked.append(key)
             return key in rig.allowed
 
-        app = create_app(
+        app = build_web_app(
             config=rig.web.config,
             auth=rig.web.auth,
-            sessions=rig.web.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.web.timeline,
-            resource_language=rig.language,
-            inbox_store=rig.inbox,
-            allows_inbox_conversation=permits,
             clock=rig.web.clock,
+            stores=WebStoreDeps(
+                session_store=rig.web.sessions,
+                timeline_db=rig.web.timeline,
+                resource_language=rig.language,
+                inbox_store=rig.inbox,
+            ),
+            services=WebServiceDeps(
+                allows_inbox_conversation=permits,
+            ),
         )
         with TestClient(app) as client:
             client.cookies.set(SESSION_COOKIE, rig.web.sessions.create())

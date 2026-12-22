@@ -25,8 +25,10 @@ from aureus.heartbeat.live import LiveEventHub
 from aureus.memory import EmojiStore
 from aureus.memory.language import LanguageStore
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE, STATIC_ROOT
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import Browser, _chrome, _debug_socket, start_browser_server_thread
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
@@ -106,22 +108,26 @@ def _console_service(
         heartbeat = FakeHeartbeat()
         live = LiveEventHub()
         shutdown_requested = Event()
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-            sessions=sessions,
             channel=WebChannel(heartbeat),
-            timeline=timeline,
             heartbeat=heartbeat,
             clock=clock,
-            live_events=live,
-            request_shutdown=shutdown_requested.set if allow_shutdown else None,
-            crash_summary_path=crash_summary_path,
-            maintenance_paused=lambda: heartbeat.maintenance_paused,
-            set_maintenance_paused=heartbeat.set_maintenance_paused,
-            resource_language=resource_language,
-            resource_emojis=resource_emojis,
-            plugins_dir=plugins_dir,
+            live_hub=live,
+            stores=WebStoreDeps(
+                session_store=sessions,
+                timeline_db=timeline,
+                crash_summary_path=crash_summary_path,
+                resource_language=resource_language,
+                resource_emojis=resource_emojis,
+                plugins_dir=plugins_dir,
+            ),
+            services=WebServiceDeps(
+                request_shutdown=shutdown_requested.set if allow_shutdown else None,
+                maintenance_paused=lambda: heartbeat.maintenance_paused,
+                set_maintenance_paused=heartbeat.set_maintenance_paused,
+            ),
         )
 
         with socket.socket() as listener:

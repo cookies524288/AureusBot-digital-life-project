@@ -16,9 +16,10 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import LanguageContent, language_matching
 from aureus.memory.expression_ranking import rank_expressions, usage_groups, usage_labels
 from aureus.timeline import VisibilityScope
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.expression_cluster_grants import ExpressionClusterDisplay
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_expression_vector_api import (
     ACTIVE,
     EXPRESSION,
@@ -50,18 +51,22 @@ def workbench(tmp_path: Path):
             inbox=rig.inbox,
             allows_conversation=rig.allowed.__contains__,
         )
-        app = create_app(
+        app = build_web_app(
             config=rig.web.config,
             auth=rig.web.auth,
-            sessions=rig.web.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.web.timeline,
-            resource_language=rig.language,
-            expression_cluster_display=display,
-            inbox_store=rig.inbox,
-            allows_inbox_conversation=rig.allowed.__contains__,
-            embedding_progress=progress,
-            expression_recall=rig.recall,
+            stores=WebStoreDeps(
+                session_store=rig.web.sessions,
+                timeline_db=rig.web.timeline,
+                resource_language=rig.language,
+                inbox_store=rig.inbox,
+            ),
+            services=WebServiceDeps(
+                expression_cluster_display=display,
+                allows_inbox_conversation=rig.allowed.__contains__,
+                embedding_progress=progress,
+                expression_recall=rig.recall,
+            ),
         )
         with TestClient(app) as client:
             yield rig, display, client
@@ -227,13 +232,15 @@ def test_workbench_list_discards_changed_situation_before_return(
 def test_workbench_without_index_filters_before_paging_and_rechecks_members(tmp_path: Path) -> None:
     rig = VectorRig(tmp_path)
     try:
-        app = create_app(
+        app = build_web_app(
             config=rig.web.config,
             auth=rig.web.auth,
-            sessions=rig.web.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.web.timeline,
-            resource_language=rig.language,
+            stores=WebStoreDeps(
+                session_store=rig.web.sessions,
+                timeline_db=rig.web.timeline,
+                resource_language=rig.language,
+            ),
         )
         with TestClient(app) as client:
             client.cookies.set(SESSION_COOKIE, rig.web.sessions.create())

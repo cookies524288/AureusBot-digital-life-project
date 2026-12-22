@@ -29,8 +29,9 @@ from aureus.people import (
 )
 from aureus.people.history import latest_profile_summaries
 from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.people_api import register_people_routes
-from aureus.web.server import create_app
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -245,15 +246,19 @@ class OverviewEnv:
             residence_seconds=0,
             mention_pull_enabled=True,
         )
-        self.rig.app = create_app(
+        self.rig.app = build_web_app(
             config=self.rig.config,
             auth=self.rig.auth,
-            sessions=self.rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=self.rig.timeline,
-            resource_people=self.people,
-            people_affinity=self.book,
-            people_attention=self.attention,
+            stores=WebStoreDeps(
+                session_store=self.rig.sessions,
+                timeline_db=self.rig.timeline,
+                people_directory=self.people,
+                people_affinity=self.book,
+            ),
+            services=WebServiceDeps(
+                people_attention=self.attention,
+            ),
         )
         set_password(self.rig)
 

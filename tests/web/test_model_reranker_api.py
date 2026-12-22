@@ -14,7 +14,8 @@ from aureus.common import BudgetCalendar, SafetyConfig, WebConfig
 from aureus.core.model_runtime import ModelRuntime
 from aureus.organs.llm_adapter import probe_model
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
+from tests.web.app_builder import build_web_app
 from tests.web.config_rig import ConfigRig
 from tests.web.test_timeline_api import GOOD
 
@@ -52,15 +53,19 @@ def test_model_api_saves_lists_and_probes_reranker(
         "aureus.web.config_api.probe_model",
         partial(probe_model, transport=httpx.MockTransport(respond)),
     )
-    app = create_app(
+    app = build_web_app(
         config=WebConfig(),
         auth=rig.auth,
-        sessions=rig.sessions,
         channel=WebChannel(rig.heartbeat),
-        timeline=rig.timeline,
-        config_files=rig.service,
-        model_runtime=runtime,
-        run_model_test=gateway.test_model,
+        stores=WebStoreDeps(
+            session_store=rig.sessions,
+            timeline_db=rig.timeline,
+        ),
+        services=WebServiceDeps(
+            config_service=rig.service,
+            model_runtime=runtime,
+            run_model_test=gateway.test_model,
+        ),
     )
     try:
         with TestClient(app, client=("127.0.0.1", 50000)) as client:

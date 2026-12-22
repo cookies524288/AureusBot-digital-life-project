@@ -1,7 +1,8 @@
-"""兼容既有网页装配入口（D312）。"""
+"""Typed keyword compatibility for existing Web clients (D312)."""
 
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 from fastapi import FastAPI
 
@@ -59,6 +60,72 @@ from .settings import SettingsService
 from .timeline_api import HeartbeatView
 
 
+class _LegacyOptions(TypedDict, total=False):
+    """Optional keywords supported by the original public factory."""
+
+    settings: SettingsService | None
+    heartbeat: HeartbeatView | None
+    clock: Clock | None
+    config_files: ConfigService | None
+    model_runtime: ModelRuntime | None
+    prompt_identity: Callable[[], Identity] | None
+    planner_tool_definitions: Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None
+    open_terminal: Callable[[], Awaitable[None]] | None
+    request_shutdown: Callable[[], None] | None
+    request_restart: Callable[[], None] | None
+    maintenance_paused: Callable[[], bool] | None
+    set_maintenance_paused: Callable[[bool], None] | None
+    run_model_test: (
+        Callable[[Callable[[], Awaitable[OrganResponse]]], Awaitable[OrganResponse]] | None
+    )
+    qq_link: AccountLink | None
+    qq_status: Callable[[], dict[str, bool | str | None]] | None
+    inbox_store: InboxStore | None
+    inbox_retention: HistoryRetention | None
+    allows_inbox_conversation: Callable[[ConversationKey], bool] | None
+    inbox_archive_account_id: str | None
+    read_inbox_attachment: AttachmentReader | None
+    qq_desktop: QQDesktop | None
+    qq_avatars: QQAvatars | None
+    allows_qq_delivery: Callable[[], bool] | None
+    resource_language: LanguageStore | None
+    learning_language_config: LanguageConfig | None
+    resource_memory: MemoryIndex | None
+    resource_images: InboxImageIndex | None
+    resource_people: PeopleDirectory | None
+    resource_memory_dir: Path | None
+    resource_emojis: EmojiStore | None
+    suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None
+    resource_database: Path | None
+    recall_feedback_enabled: bool
+    memory_graph_grants: GraphGrants | None
+    memory_graph_display: MemoryGraphDisplay | None
+    expression_cluster_store: ExpressionClusterStore | None
+    expression_cluster_grants: ExpressionClusterGrants | None
+    expression_cluster_display: ExpressionClusterDisplay | None
+    embedding_progress: EmbeddingProgress | None
+    expression_recall: ExpressionRecall | None
+    learning_call: Callable[[OrganRequest], Awaitable[OrganResponse]] | None
+    live_events: LiveEventHub | None
+    ledger: Ledger | None
+    log_dir: Path | None
+    crash_summary_path: Path | None
+    people_affinity: AffinityBook | None
+    people_attention: InboxAttention | None
+    social_ledger: SocialLedger | None
+    session_settings: SessionSettingsStore | None
+    workbench_id_backfill: WorkbenchIdBackfill | None
+    background_jobs: JobQueue | None
+    read_models: ReadModelRegistry | None
+    bridge: Bridge | None
+    overview_snapshot_cache_enabled: bool | None
+    plugins_dir: Path | None
+    plugin_data_dir: Path | None
+    plugin_backends: PluginBackendHost | None
+    marketplace: PluginMarketplace | None
+    serve_static: bool
+
+
 def create_app(
     *,
     config: WebConfig,
@@ -66,149 +133,90 @@ def create_app(
     sessions: SessionStore,
     channel: WebChannel,
     timeline: TimelineDatabase,
-    settings: SettingsService | None = None,
-    heartbeat: HeartbeatView | None = None,
-    clock: Clock | None = None,
-    config_files: ConfigService | None = None,
-    model_runtime: ModelRuntime | None = None,
-    prompt_identity: Callable[[], Identity] | None = None,
-    planner_tool_definitions: Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None = None,
-    open_terminal: Callable[[], Awaitable[None]] | None = None,
-    request_shutdown: Callable[[], None] | None = None,
-    request_restart: Callable[[], None] | None = None,
-    maintenance_paused: Callable[[], bool] | None = None,
-    set_maintenance_paused: Callable[[bool], None] | None = None,
-    run_model_test: Callable[[Callable[[], Awaitable[OrganResponse]]], Awaitable[OrganResponse]]
-    | None = None,
-    qq_link: AccountLink | None = None,
-    qq_status: Callable[[], dict[str, bool | str | None]] | None = None,
-    inbox_store: InboxStore | None = None,
-    inbox_retention: HistoryRetention | None = None,
-    allows_inbox_conversation: Callable[[ConversationKey], bool] | None = None,
-    inbox_archive_account_id: str | None = None,
-    read_inbox_attachment: AttachmentReader | None = None,
-    qq_desktop: QQDesktop | None = None,
-    qq_avatars: QQAvatars | None = None,
-    allows_qq_delivery: Callable[[], bool] | None = None,
-    resource_language: LanguageStore | None = None,
-    learning_language_config: LanguageConfig | None = None,
-    resource_memory: MemoryIndex | None = None,
-    resource_images: InboxImageIndex | None = None,
-    resource_people: PeopleDirectory | None = None,
-    resource_memory_dir: Path | None = None,
-    resource_emojis: EmojiStore | None = None,
-    suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
-    resource_database: Path | None = None,
-    recall_feedback_enabled: bool = False,
-    memory_graph_grants: GraphGrants | None = None,
-    memory_graph_display: MemoryGraphDisplay | None = None,
-    expression_cluster_store: ExpressionClusterStore | None = None,
-    expression_cluster_grants: ExpressionClusterGrants | None = None,
-    expression_cluster_display: ExpressionClusterDisplay | None = None,
-    embedding_progress: EmbeddingProgress | None = None,
-    expression_recall: ExpressionRecall | None = None,
-    learning_call: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
-    live_events: LiveEventHub | None = None,
-    ledger: Ledger | None = None,
-    log_dir: Path | None = None,
-    crash_summary_path: Path | None = None,
-    people_affinity: AffinityBook | None = None,
-    people_attention: InboxAttention | None = None,
-    social_ledger: SocialLedger | None = None,
-    session_settings: SessionSettingsStore | None = None,
-    workbench_id_backfill: WorkbenchIdBackfill | None = None,
-    background_jobs: JobQueue | None = None,
-    read_models: ReadModelRegistry | None = None,
-    bridge: Bridge | None = None,
-    overview_snapshot_cache_enabled: bool | None = None,
-    plugins_dir: Path | None = None,
-    plugin_data_dir: Path | None = None,
-    plugin_backends: PluginBackendHost | None = None,
-    marketplace: PluginMarketplace | None = None,
-    serve_static: bool = True,
+    **options: Unpack[_LegacyOptions],
 ) -> FastAPI:
-    """兼容既有关键字调用，新装配使用 create_app_from_context（D312）。"""
+    """Keep the original keyword contract while routing through the grouped factory."""
     from .server import create_app_from_context
 
+    for name in options:
+        if name not in _LegacyOptions.__optional_keys__:
+            raise TypeError(f"create_app() got an unexpected keyword argument {name!r}")
+    bridge = options.get("bridge")
+    live_events = options.get("live_events")
     return create_app_from_context(
         WebAppContext(
             core=WebCoreDeps(
                 config=config,
                 auth=auth,
-                clock=clock,
+                clock=options.get("clock"),
                 bridge=bridge if bridge is not None else SameLoopBridge(),
                 live_hub=live_events if live_events is not None else LiveEventHub(),
                 channel=channel,
-                heartbeat=heartbeat,
+                heartbeat=options.get("heartbeat"),
             ),
             stores=WebStoreDeps(
                 timeline_db=timeline,
                 session_store=sessions,
-                inbox_store=inbox_store,
-                resource_language=resource_language,
-                resource_memory=resource_memory,
-                resource_images=resource_images,
-                people_directory=resource_people,
-                resource_emojis=resource_emojis,
-                resource_database=resource_database,
-                resource_memory_dir=resource_memory_dir,
-                expression_cluster_store=expression_cluster_store,
-                ledger=ledger,
-                log_dir=log_dir,
-                crash_summary_path=crash_summary_path,
-                people_affinity=people_affinity,
-                social_ledger=social_ledger,
-                session_settings=session_settings,
-                plugins_dir=plugins_dir,
-                plugin_data_dir=plugin_data_dir,
-                background_jobs=background_jobs,
-                read_models=read_models,
+                inbox_store=options.get("inbox_store"),
+                resource_language=options.get("resource_language"),
+                resource_memory=options.get("resource_memory"),
+                resource_images=options.get("resource_images"),
+                people_directory=options.get("resource_people"),
+                resource_emojis=options.get("resource_emojis"),
+                resource_database=options.get("resource_database"),
+                resource_memory_dir=options.get("resource_memory_dir"),
+                expression_cluster_store=options.get("expression_cluster_store"),
+                ledger=options.get("ledger"),
+                log_dir=options.get("log_dir"),
+                crash_summary_path=options.get("crash_summary_path"),
+                people_affinity=options.get("people_affinity"),
+                social_ledger=options.get("social_ledger"),
+                session_settings=options.get("session_settings"),
+                plugins_dir=options.get("plugins_dir"),
+                plugin_data_dir=options.get("plugin_data_dir"),
+                background_jobs=options.get("background_jobs"),
+                read_models=options.get("read_models"),
             ),
             services=WebServiceDeps(
-                settings_service=settings,
-                config_service=config_files,
-                model_runtime=model_runtime,
-                prompt_identity=prompt_identity,
-                planner_tool_definitions=planner_tool_definitions,
-                open_terminal=open_terminal,
-                request_shutdown=request_shutdown,
-                request_restart=request_restart,
-                maintenance_paused=maintenance_paused,
-                set_maintenance_paused=set_maintenance_paused,
-                run_model_test=run_model_test,
-                qq_link=qq_link,
-                qq_status=qq_status,
-                inbox_retention=inbox_retention,
-                allows_inbox_conversation=allows_inbox_conversation,
-                inbox_archive_account_id=inbox_archive_account_id,
-                read_inbox_attachment=read_inbox_attachment,
-                qq_desktop=qq_desktop,
-                qq_avatars=qq_avatars,
-                allows_qq_delivery=allows_qq_delivery,
-                learning_language_config=learning_language_config,
-                suggest_emoji_replacement=suggest_emoji_replacement,
-                memory_graph_grants=memory_graph_grants,
-                memory_graph_display=memory_graph_display,
-                expression_cluster_grants=expression_cluster_grants,
-                expression_cluster_display=expression_cluster_display,
-                embedding_progress=embedding_progress,
-                expression_recall=expression_recall,
-                learning_call=learning_call,
-                people_attention=people_attention,
-                workbench_id_backfill=workbench_id_backfill,
-                plugin_backends=plugin_backends,
-                marketplace=marketplace,
+                settings_service=options.get("settings"),
+                config_service=options.get("config_files"),
+                model_runtime=options.get("model_runtime"),
+                prompt_identity=options.get("prompt_identity"),
+                planner_tool_definitions=options.get("planner_tool_definitions"),
+                open_terminal=options.get("open_terminal"),
+                request_shutdown=options.get("request_shutdown"),
+                request_restart=options.get("request_restart"),
+                maintenance_paused=options.get("maintenance_paused"),
+                set_maintenance_paused=options.get("set_maintenance_paused"),
+                run_model_test=options.get("run_model_test"),
+                qq_link=options.get("qq_link"),
+                qq_status=options.get("qq_status"),
+                inbox_retention=options.get("inbox_retention"),
+                allows_inbox_conversation=options.get("allows_inbox_conversation"),
+                inbox_archive_account_id=options.get("inbox_archive_account_id"),
+                read_inbox_attachment=options.get("read_inbox_attachment"),
+                qq_desktop=options.get("qq_desktop"),
+                qq_avatars=options.get("qq_avatars"),
+                allows_qq_delivery=options.get("allows_qq_delivery"),
+                learning_language_config=options.get("learning_language_config"),
+                suggest_emoji_replacement=options.get("suggest_emoji_replacement"),
+                memory_graph_grants=options.get("memory_graph_grants"),
+                memory_graph_display=options.get("memory_graph_display"),
+                expression_cluster_grants=options.get("expression_cluster_grants"),
+                expression_cluster_display=options.get("expression_cluster_display"),
+                embedding_progress=options.get("embedding_progress"),
+                expression_recall=options.get("expression_recall"),
+                learning_call=options.get("learning_call"),
+                people_attention=options.get("people_attention"),
+                workbench_id_backfill=options.get("workbench_id_backfill"),
+                plugin_backends=options.get("plugin_backends"),
+                marketplace=options.get("marketplace"),
             ),
-            flags=WebFeatureFlags(
-                recall_feedback_enabled=recall_feedback_enabled,
-                overview_snapshot_cache_enabled=(
-                    config.overview_snapshot_cache_enabled
-                    if overview_snapshot_cache_enabled is None
-                    else overview_snapshot_cache_enabled
-                ),
-                serve_static=serve_static,
-                qq_avatars_enabled=config.qq_avatars_enabled,
-                incremental_updates_enabled=config.incremental_updates_enabled,
+            flags=WebFeatureFlags.from_config(
+                config,
+                recall_feedback_enabled=options.get("recall_feedback_enabled", False),
+                overview_snapshot_cache_enabled=options.get("overview_snapshot_cache_enabled"),
+                serve_static=options.get("serve_static", True),
             ),
         )
     )

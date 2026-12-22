@@ -12,9 +12,10 @@ from aureus.memory import ExpressionClusterStore, LanguageContent, LanguageKind,
 from aureus.memory.expression_clusters import build_expression_clusters
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_matching import ExpressionReviewStatus
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.expression_cluster_api import ExpressionClusterGrants
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
 
 CLUSTERS = "/api/resources/learning/clusters"
@@ -86,15 +87,19 @@ def _client(
     grants: ExpressionClusterGrants | None = None,
 ) -> TestClient:
     return TestClient(
-        create_app(
+        build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_language=language,
-            expression_cluster_store=store,
-            expression_cluster_grants=grants,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                resource_language=language,
+                expression_cluster_store=store,
+            ),
+            services=WebServiceDeps(
+                expression_cluster_grants=grants,
+            ),
         )
     )
 

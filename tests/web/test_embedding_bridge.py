@@ -14,7 +14,7 @@ from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import EmbeddingSpaces
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.memory import EmojiRecord, EmojiStore
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.core_bridge import CoreBridge
 from aureus.web.expression_cluster_grants import ExpressionClusterDisplay
 from aureus.web.server import (
@@ -23,6 +23,7 @@ from aureus.web.server import (
     CORE_TIMEOUT_DETAIL,
     SESSION_COOKIE,
 )
+from tests.web.app_builder import build_web_app
 from tests.web.test_core_bridge import CoreLoop
 from tests.web.test_expression_vector_api import (
     ACTIVE,
@@ -90,18 +91,22 @@ def web(
             inbox=rig.inbox,
             allows_conversation=rig.allowed.__contains__,
         )
-        app = create_app(
+        app = build_web_app(
             config=rig.web.config,
             auth=rig.web.auth,
-            sessions=rig.web.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.web.timeline,
-            resource_language=rig.language,
-            resource_emojis=emojis,
-            expression_cluster_display=ExpressionClusterDisplay(database, rig.language),
-            embedding_progress=progress,
-            expression_recall=rig.recall,
             bridge=CoreBridge(core.loop, default_timeout=0.5),
+            stores=WebStoreDeps(
+                session_store=rig.web.sessions,
+                timeline_db=rig.web.timeline,
+                resource_language=rig.language,
+                resource_emojis=emojis,
+            ),
+            services=WebServiceDeps(
+                expression_cluster_display=ExpressionClusterDisplay(database, rig.language),
+                embedding_progress=progress,
+                expression_recall=rig.recall,
+            ),
         )
         progress.core = core
         with TestClient(app) as client:

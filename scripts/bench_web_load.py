@@ -53,6 +53,7 @@ from aureus.heartbeat import (
     VisibilityScope,
 )
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.live import LiveEventHub
 from aureus.memory import (
     EmojiStore,
     ExpressionVectorIndex,
@@ -68,7 +69,15 @@ from aureus.memory.workbench_id_backfill import (
     WorkbenchIdBackfill,
 )
 from aureus.timeline import ActorType, TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SameLoopBridge, SessionStore, WebAuth
+from aureus.web.app_context import (
+    WebAppContext,
+    WebCoreDeps,
+    WebFeatureFlags,
+    WebServiceDeps,
+    WebStoreDeps,
+)
+from aureus.web.server import create_app_from_context
 
 # 默认规模按 D207 的证据挑：足够复现写门闩排队，又不至于生成一整天。
 DEFAULT_EXPRESSION_COUNT = 5000
@@ -588,18 +597,27 @@ def _build_app(
     passwords.set_password(BENCH_PASSWORD)
     auth = WebAuth(passwords, sessions, LoginLimiter(config, clock))
     channel = WebChannel(_BenchHeartbeat())
-    return create_app(
-        config=config,
-        auth=auth,
-        sessions=sessions,
-        channel=channel,
-        timeline=timeline,
-        clock=clock,
-        inbox_store=inbox,
-        allows_inbox_conversation=lambda _key: True,
-        resource_language=language,
-        resource_emojis=emojis,
-        resource_database=paths.database_file,
+    return create_app_from_context(
+        WebAppContext(
+            core=WebCoreDeps(
+                config=config,
+                auth=auth,
+                clock=clock,
+                bridge=SameLoopBridge(),
+                live_hub=LiveEventHub(),
+                channel=channel,
+            ),
+            stores=WebStoreDeps(
+                timeline_db=timeline,
+                session_store=sessions,
+                inbox_store=inbox,
+                resource_language=language,
+                resource_emojis=emojis,
+                resource_database=paths.database_file,
+            ),
+            services=WebServiceDeps(allows_inbox_conversation=lambda _key: True),
+            flags=WebFeatureFlags.from_config(config),
+        )
     )
 
 

@@ -16,8 +16,9 @@ from aureus.heartbeat.inbox_store import InboxStore
 from aureus.memory import HistoricalMemory, MemoryIndex, MemorySource
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PersonPlatformProfile
 from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
-from aureus.web.server import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from tests.people.test_social_ledger import ledger_rig as ledger_rig
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -29,15 +30,19 @@ def people_app(
     attention: InboxAttention | None,
     memory: MemoryIndex | None = None,
 ) -> None:
-    rig.app = create_app(
+    rig.app = build_web_app(
         config=rig.config,
         auth=rig.auth,
-        sessions=rig.sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=rig.timeline,
-        resource_people=people,
-        resource_memory=memory,
-        people_attention=attention,
+        stores=WebStoreDeps(
+            session_store=rig.sessions,
+            timeline_db=rig.timeline,
+            people_directory=people,
+            resource_memory=memory,
+        ),
+        services=WebServiceDeps(
+            people_attention=attention,
+        ),
     )
 
 
@@ -100,14 +105,18 @@ def test_people_routes_authentication_groups_and_special_updates(
             residence_seconds=0,
             mention_pull_enabled=True,
         )
-        rig.app = create_app(
+        rig.app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_people=people,
-            people_attention=attention,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                people_directory=people,
+            ),
+            services=WebServiceDeps(
+                people_attention=attention,
+            ),
         )
         url = f"/api/people/{contact.id}/special"
         with rig.client() as client:
@@ -612,14 +621,16 @@ def test_social_ledger_manual_thread_requires_same_origin_and_person_evidence(le
             "recipient_id": "alice",
         },
     )
-    rig.app = create_app(
+    rig.app = build_web_app(
         config=rig.config,
         auth=rig.auth,
-        sessions=rig.sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=rig.timeline,
-        resource_people=people,
-        social_ledger=ledger,
+        stores=WebStoreDeps(
+            session_store=rig.sessions,
+            timeline_db=rig.timeline,
+            people_directory=people,
+            social_ledger=ledger,
+        ),
     )
     detail = f"/api/people/{contact.id}"
     payload = {"topic": "下次确认", "record_id": record.id}

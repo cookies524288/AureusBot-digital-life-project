@@ -9,8 +9,9 @@ from aureus.channels import WebChannel
 from aureus.common import BudgetCalendar
 from aureus.safety import Ledger
 from aureus.timeline import ActorType
-from aureus.web import create_app
+from aureus.web.app_context import WebStoreDeps
 from tests.safety.test_ledger import make_attempt
+from tests.web.app_builder import build_web_app
 from tests.web.test_log_digest import line
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
@@ -36,15 +37,17 @@ def test_monitor_aggregates_only_safe_summaries(tmp_path: Path) -> None:
     ledger.open()
     try:
         set_password(rig)
-        app = create_app(
+        app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
             clock=rig.clock,
-            ledger=ledger,
-            log_dir=tmp_path,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                ledger=ledger,
+                log_dir=tmp_path,
+            ),
         )
         attempt = make_attempt(
             succeeded=False, failure_reason="timeout PRIVATE with key", model="PRIVATE model"

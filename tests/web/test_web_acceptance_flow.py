@@ -31,9 +31,11 @@ from aureus.heartbeat import (
 from aureus.identity import IdentityEditor
 from aureus.organs import CallAttempt, FakeReplyer, OrganRequest, OrganResponse
 from aureus.timeline import TimelineQuery, TimelineRecord
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.settings import SettingsService
 from tests.prompt_assertions import dialogue_text
+from tests.web.app_builder import build_web_app
 
 pytestmark = pytest.mark.asyncio
 
@@ -111,13 +113,17 @@ class Rig:
             heartbeat=heartbeat,
             auth=auth,
         )
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=auth,
-            sessions=self.sessions,
             channel=self.channel,
-            timeline=core.timeline,
-            settings=settings,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=core.timeline,
+            ),
+            services=WebServiceDeps(
+                settings_service=settings,
+            ),
         )
         self.client = TestClient(app, client=(LOCAL, 50000))
         heartbeat.wake_up()

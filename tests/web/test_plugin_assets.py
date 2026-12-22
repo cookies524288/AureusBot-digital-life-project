@@ -12,8 +12,10 @@ from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
 from aureus.common.plugin_manifest import BUILTIN_PLUGINS_DIR
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.plugin_state import PluginState, PluginStateFile, package_digest
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, START, FakeHeartbeat
 
 _ORIGIN = {"Origin": "http://testserver"}
@@ -44,14 +46,16 @@ def plugin_client(tmp_path: Path) -> Iterator[tuple[TestClient, Path]]:
         '"ui":{"entry":"entry.js","host":"react","permissions":["console.read"]}}',
         encoding="utf-8",
     )
-    app = create_app(
+    app = build_web_app(
         config=config,
         auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-        sessions=sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=timeline,
         clock=clock,
-        plugins_dir=plugins,
+        stores=WebStoreDeps(
+            session_store=sessions,
+            timeline_db=timeline,
+            plugins_dir=plugins,
+        ),
     )
     try:
         with TestClient(app) as client:

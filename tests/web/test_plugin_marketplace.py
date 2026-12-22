@@ -13,7 +13,9 @@ from aureus.common import ManualClock, WebConfig
 from aureus.common.plugin_state import package_digest
 from aureus.plugins.marketplace import PluginMarketplace
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, START, FakeHeartbeat
 
 _ORIGIN = {"Origin": "http://testserver"}
@@ -111,16 +113,20 @@ def marketplace_client(tmp_path: Path) -> Iterator[tuple[TestClient, Path, Path,
         clock=clock,
         allow_local_downloads=True,
     )
-    app = create_app(
+    app = build_web_app(
         config=config,
         auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-        sessions=sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=timeline,
         clock=clock,
-        plugins_dir=plugins,
-        plugin_data_dir=plugin_data,
-        marketplace=marketplace,
+        stores=WebStoreDeps(
+            session_store=sessions,
+            timeline_db=timeline,
+            plugins_dir=plugins,
+            plugin_data_dir=plugin_data,
+        ),
+        services=WebServiceDeps(
+            marketplace=marketplace,
+        ),
     )
     try:
         with TestClient(app) as client:
@@ -233,13 +239,15 @@ def test_marketplace_returns_unconfigured_state_when_plugins_dir_missing(tmp_pat
     passwords.set_password(GOOD)
     sessions.open()
     timeline.open()
-    app = create_app(
+    app = build_web_app(
         config=config,
         auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-        sessions=sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=timeline,
         clock=clock,
+        stores=WebStoreDeps(
+            session_store=sessions,
+            timeline_db=timeline,
+        ),
     )
     try:
         with TestClient(app) as client:
