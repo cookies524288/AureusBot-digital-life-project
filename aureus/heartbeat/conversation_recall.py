@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import tzinfo
 
 from aureus.common import Clock, LanguageConfig, MemoryConfig, PeopleConfig
-from aureus.heartbeat import speaker_recall
+from aureus.heartbeat import conversation_identity, speaker_recall
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
@@ -17,14 +17,8 @@ from aureus.heartbeat.conversation_round import (
     _PREFETCH_PROFILE_LIMIT,
     _DelegatedRecall,
     _Heard,
-    _is_proactive_entry,
-    _person_id_of,
-    _profile_account_of,
-    _profile_proactive_target,
-    _profile_speaker,
     _ReplyJob,
     _RoundRecall,
-    _self_recall,
     _SummaryRecallChangedError,
 )
 from aureus.heartbeat.heuristic_recall import (
@@ -312,9 +306,9 @@ class ConversationRecall:
                 records, key=lambda item: (route.platform, item.actor_id) not in accounts
             )
         for record in records:
-            person_id = _person_id_of(record)
-            proactive = _is_proactive_entry(record)
-            account_id = _profile_account_of(record)
+            person_id = conversation_identity._person_id_of(record)
+            proactive = conversation_identity._is_proactive_entry(record)
+            account_id = conversation_identity._profile_account_of(record)
             if (
                 (not proactive and record.actor_type not in (ActorType.PERSON, ActorType.USER))
                 or not account_id
@@ -332,9 +326,9 @@ class ConversationRecall:
             if result is None:
                 continue
             matches = (
-                _profile_proactive_target(record, route, result[0])
+                conversation_identity._profile_proactive_target(record, route, result[0])
                 if proactive
-                else _profile_speaker(record, route, result[0])
+                else conversation_identity._profile_speaker(record, route, result[0])
             )
             if not matches:
                 continue
@@ -427,14 +421,14 @@ class ConversationRecall:
                 or not (
                     self._memory_config.heuristic_recall_enabled
                     or questions
-                    or _self_recall(records[-1].content)
+                    or conversation_identity._self_recall(records[-1].content)
                 )
             ):
                 return HeuristicRecallPayload()
-            person_id = _person_id_of(records[-1])
+            person_id = conversation_identity._person_id_of(records[-1])
             if (
                 not questions
-                and _self_recall(records[-1].content)
+                and conversation_identity._self_recall(records[-1].content)
                 and any(record.actor_id != records[-1].actor_id for record in records)
             ):
                 return HeuristicRecallPayload()
@@ -579,7 +573,7 @@ class ConversationRecall:
                 or not self._can_recall()
                 or not (
                     self._memory_config.heuristic_recall_enabled
-                    or _self_recall(originals[-1].content)
+                    or conversation_identity._self_recall(originals[-1].content)
                 )
             ):
                 return None
@@ -675,7 +669,7 @@ class ConversationRecall:
                     [],
                     limit,
                 )
-            if _self_recall(newest):
+            if conversation_identity._self_recall(newest):
                 if person_id is None or self._people is None:
                     return []
                 person_keys = await asyncio.to_thread(self._people.memory_person_keys, person_id)

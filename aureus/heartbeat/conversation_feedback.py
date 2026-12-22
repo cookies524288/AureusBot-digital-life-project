@@ -12,10 +12,8 @@ from aureus.common import (
     HeartbeatConfig,
 )
 from aureus.heartbeat.conversation_deps import ConversationCapabilities
-from aureus.heartbeat.conversation_round import (
-    _person_id_of,
-    _ReplyJob,
-)
+from aureus.heartbeat.conversation_identity import _person_id_of
+from aureus.heartbeat.conversation_round import _ReplyJob
 from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.events import (
     EVENT_INNER_MONOLOGUE,

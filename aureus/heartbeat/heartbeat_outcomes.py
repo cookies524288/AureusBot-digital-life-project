@@ -21,12 +21,11 @@ from aureus.heartbeat import (
 from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
 from aureus.heartbeat.conversation import (
-    _person_id_of,
     _Thought,
     _ThoughtOutcome,
 )
+from aureus.heartbeat.conversation_identity import _is_proactive_entry, _person_id_of
 from aureus.heartbeat.conversation_round import (
-    _is_proactive_entry,
     _RoundTrace,
     _SummaryRecallChangedError,
 )

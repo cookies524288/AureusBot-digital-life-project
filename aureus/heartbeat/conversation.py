@@ -21,6 +21,7 @@ from aureus.heartbeat.conversation_deps import (
     ConversationDeps,
 )
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
+from aureus.heartbeat.conversation_identity import _person_id_of, _self_recall
 from aureus.heartbeat.conversation_planning import ConversationPlanning
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_round import (
@@ -28,14 +29,12 @@ from aureus.heartbeat.conversation_round import (
     _InitiativeJob,
     _organ_request,
     _PendingJudgment,
-    _person_id_of,
     _PlannerRun,
     _Recalled,
     _reply_job,
     _ReplyJob,
     _RoundRecall,
     _RoundTrace,
-    _self_recall,
     _SummaryRecallChangedError,
     _Thought,
     _ThoughtOutcome,

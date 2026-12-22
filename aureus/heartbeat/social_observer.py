@@ -10,7 +10,7 @@ from functools import partial
 from sqlite3 import Connection
 
 from aureus.common import Clock
-from aureus.heartbeat.conversation_round import _profile_speaker
+from aureus.heartbeat.conversation_identity import _profile_speaker
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, record_source_kind
 from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
