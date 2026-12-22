@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Check delegated lobby tasks | [Planner tools](behavior.md#planner-tools) · [Child runner](../../aureus/heartbeat/subagent.py) | `plan_lobby`, `no_memory`, `SubagentRunner.run`, `finish_subagent` |
 | Diagnose incomplete sticker fields | [Periodic recognition](behavior.md#incoming-messages-and-delivery) · [D492](../tasks/sticker-completion.md) | `EmojiMaintenance`, `iter_incomplete_recognition`, `complete_recognition`, `fill_missing_tags` |
 | Trace a sticker through Planner and Replyer | [Image inputs and text handoff](behavior.md#incoming-messages-and-delivery) · [D484](../tasks/qq-planner-stickers.md) · [D485–D486](../tasks/qq-replyer-and-image-threshold.md) | `StickerSelection`, `InboxMedia.unresolved_sticker`, `allows_sticker_vision`, `prepare_sticker_thumbnail`, `vision.max_images_per_request`, `monologue`, `reply_scene` |
 | Trace sticker scenes and publish a staged MaiBot catalog | [D483 behavior](behavior.md#incoming-messages-and-delivery) · [Migration](../13-references-and-migration.md#maibot-148-images-and-stickers) | `parse_emoji_recognition`, `EmojiRecognition`, `EmojiStore.needs_scene`, `fill_missing_scene`, `fill_imported_tags`, `restore_missing_media`, `migrate-maibot publish-emoji`, `--emoji-index`, `recall_exact_caption` |

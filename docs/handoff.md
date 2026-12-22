@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-- [Round 7 · D494](backend-structure-tracker.md) is planned against runtime `4d470597b`. The maintainer chose Option B. No Round 7 code, test changes, test runs or baseline edits. F01 is a static finding pending reproduction. Earlier acceptance below remains historical.
+- [Round 7 · D494](backend-structure-tracker.md) is in progress on the approved Option B. Baseline `3d61fdf69` retains runtime `4d470597b`. R80 reproduced missing `retrieve` on both lobby child completion modes. Track current integration in the [review record](backend-structure-tracker.md#final-review-record).
 - [D492](tasks/sticker-completion.md) and [D493](tasks/expression-cluster-console.md) passed D77 and targeted offline acceptance. Both maintenance paths preserve populated fields and recognize D483 placeholders. Keep D471 manual registration. The signed-in workbench shows all usable groups by default. Resource grants and source labels stay separate. Keep the D451 threshold at 0.92. Sticker runtime `d8d9b14ed`, cluster backend `851f47246`, UI `5d35660d5` and console package `2bfe60aef` passed review. The independent rebuild matched 154 files.
 
 - The maintainer accepted [D491](tasks/platform-settings-layout.md) after D77 with source `221bcdf40` and console `500a18c0b`. The [shared settings template](handbook/frontend.md#platform-settings-template) is required for every platform. Keep the common header, SettingsLayout, field controls and registered icons. QQ shows four populated sections. Account verification, reset permissions and drafts retain their scopes.
@@ -23,7 +23,7 @@
 
 ## Next steps
 
-- On an explicit implementation request, capture the unchanged parent and the two known restart cases. Start [R80](tasks/R80.md) with an actual lobby delegate using fake organs. Only after the isolated repair, follow the [six batches](backend-structure-tracker.md#integration-order), serial D77 reviews and [joint matrix](backend-structure-tracker.md#joint-acceptance). Keep unrelated live observation separate.
+- After the [isolated R80 repair](tasks/R80.md), follow the [six batches](backend-structure-tracker.md#integration-order), serial D77 reviews and [joint matrix](backend-structure-tracker.md#joint-acceptance). Keep unrelated live observation separate.
 - Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order. D492 uses the existing bounded maintenance schedule.
 
 - Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.

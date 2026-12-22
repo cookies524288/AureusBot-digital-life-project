@@ -1,8 +1,8 @@
 # Round 7 · Backend structure and lobby delegation
 
-**Plan only · D494 · Phase 3 · 2026-12-21**
+**Implementation in progress · D494 · Phase 3 · 2026-12-21**
 
-The maintainer selected Option B. Repair the missing lobby delegate binding first. Then remove all 23 violations of the existing backend gate in six batches, aiming for the default limits wherever the split naturally permits. Keep all other behavior intact. No implementation, runtime reproduction or test result is claimed here.
+The maintainer selected Option B. Repair the missing lobby delegate binding first. Then remove all 23 violations of the existing backend gate in six batches, aiming for the default limits wherever the split naturally permits. Keep all other behavior intact. The register defines scope. See the [review record](#final-review-record) and task evidence for measured outcomes.
 
 [Decision log](10-decisions.md) · [Roadmap](08-roadmap.md#L349) · [Handoff](handoff.md) · [Task format and D77](tasks/README.md) · [Round 6 evidence](cross-system-tracker.md#integrated-review) · [QQ counterexamples](tasks/qq-regression-audit.md)
 
@@ -17,7 +17,7 @@ The static comparison uses production Python under `aureus/` and the unchanged [
 
 All 20 prior keys remain. D479 and the QQ quote change brought delivery from 874 to 910 lines. Adaptive context wiring moved the main loop from 1050 to 1058 lines and the proactive constructor from 12 to 13 parameters. The 15 other above-default measurements still fit their historical caps. The limit for each unlisted key is 900 lines, 40 methods or 12 arguments. Preserve D312. No bulk baseline refresh.
 
-**F01 · P1 · static diagnosis.** [Lobby tool exposure](../aureus/heartbeat/conversation_planning.py#L240) depends on the existing delegation switch. The [lobby delegate](../aureus/heartbeat/conversation_planning.py#L329) passes a bare dispatcher. [SubagentRunner.run](../aureus/heartbeat/subagent.py#L261) supplies three positional inputs and omits the [required retrieval callback](../aureus/heartbeat/planner_tools.py#L283). Argument binding should fail before the child's first organ call. The parent lobby already supplies `no_memory`. The in-conversation delegates bind separate callbacks at lines 889 and 927. Reproduce with the real runner, explicitly bind the existing lobby no-op and establish a typed executor contract in [R80](tasks/R80.md). No change to D432 shared memory or the private disclosure rules. This concerns internal Planner delegation under D339, outside Phase 5 external delegation.
+**F01 · P1 · original failure.** [Lobby tool exposure](../aureus/heartbeat/conversation_planning.py#L240) depends on the existing delegation switch. The [lobby delegate](../aureus/heartbeat/conversation_planning.py#L329) passes a bare dispatcher. [SubagentRunner.run](../aureus/heartbeat/subagent.py#L261) supplies three positional inputs and omits the [required retrieval callback](../aureus/heartbeat/planner_tools.py#L283). The original call failed before the child's first organ call in both R80 reproduction cases. The parent lobby already supplies `no_memory`. The in-conversation delegates bind separate callbacks at lines 889 and 927. Reproduce with the real runner, explicitly bind the existing lobby no-op and establish a typed executor contract in [R80](tasks/R80.md). No change to D432 shared memory or the private disclosure rules. This concerns internal Planner delegation under D339, outside Phase 5 external delegation.
 
 ## Finding ledger
 
@@ -65,7 +65,7 @@ Leave unrelated exceptions for separate work. Watch receivers already close to 9
 
 ## Task register
 
-Status for every row is planned. The prerequisite is the preceding integrated batch unless a narrower serial dependency is shown. Numbers in the acceptance column refer to this round only.
+Each task records its current status and evidence. The prerequisite is the preceding integrated batch unless a narrower serial dependency is shown. Numbers in the acceptance column refer to this round only.
 
 | Batch | Task | Scope | Findings | Joint acceptance |
 |---|---|---|---|---|
@@ -179,4 +179,8 @@ Report SQL reads at plan, reply and end, page and mention reads, fake model and 
 
 ## Final review record
 
-Pending. Publish the baseline and final commits, each task's D77 verdict, residual keys and default exceptions, the F01 before/after trace, J01–J25 observations, Round 6 crosswalk, measured performance, exact commands, pass/fail/skip counts and unresolved risks. Count each case once across overlapping runs. Separate synthetic evidence from maintainer observation. Update the Phase 3 row and handoff only with verified outcomes. No push or service restart is part of this plan.
+Parent `3d61fdf69` produced the 23 keys above with the original guardrails. The two J13 failures already occurred on that parent at `tests/test_language_runtime.py:1334` with `True-True` and `False-True`. The recall-off control passed. Pyright was clean. The original formatter reported `heartbeat_delivery.py`, `web/people_api.py` and `tests/web/test_console_layout.py`. Ruff identified seven E501 lines in the layout and console model candidate tests. Keep these distinct from new regressions.
+
+| Batch | Reviewed scope | Remaining original blockers |
+|---|---|---:|
+| 0 | R80. The real lobby failed on missing `retrieve` before dispatch. Disabled delegation passed. With the explicit binding, a bounded summary returns to the same Planner and no conversation tool is granted. | 23 |
