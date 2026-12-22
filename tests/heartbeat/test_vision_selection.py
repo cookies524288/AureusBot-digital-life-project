@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from aureus.channels.qq import QQChannel
+from aureus.channels.qq_inbound import apply_forward_data
 from aureus.common import ManualClock, QQConfig, VisionConfig
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import InboxMedia, StickerReads
@@ -290,7 +291,7 @@ def _resolve(store: InboxStore, row: InboxMessage, case: str) -> None:
                 ],
             }
         ]
-        QQChannel._apply_forward_data(store, row, {"bundle": nodes}, lambda: True)
+        apply_forward_data(store, row, {"bundle": nodes}, lambda: True)
         return
     original = row.perception
     direct = original.attachments[0]
