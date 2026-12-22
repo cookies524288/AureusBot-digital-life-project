@@ -6,6 +6,8 @@ import pytest
 
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -61,10 +63,10 @@ async def test_dispatch_subagents_and_reply_wait_in_one_round(
         OrganRequest("planner", "测试消息"),
         planner_tools(PlannerToolOptions(subagent=True, subagent_async=True, chat_rechecks=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(stay_in_conversation=True)),
         actions=actions,
         tool_timing=timing,
-        loop_config=PlannerToolLoopConfig(stay_in_conversation=True),
         subagent_dispatch=SubagentDispatch(spawn=spawn),
     )
 

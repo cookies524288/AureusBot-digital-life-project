@@ -9,6 +9,8 @@ import pytest
 from aureus.heartbeat.context import build_plan_prompt
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, estimate_tokens
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     dispatch_planner_tools,
@@ -39,10 +41,11 @@ async def _dispatch(calls, *, options, settings=None, result="结果"):
         OrganRequest("planner", "输入"),
         planner_tools(options, slimming=True),
         planner,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(max_rounds=12),
-        read_history=read_history,
-        slimming=settings or PlannerSlimmingConfig(),
+        PlannerOperations(retrieve=retrieve, read_history=read_history),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(max_rounds=12),
+            slimming=settings or PlannerSlimmingConfig(),
+        ),
     )
     return requests
 

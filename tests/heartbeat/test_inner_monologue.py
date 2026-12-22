@@ -10,6 +10,8 @@ from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.language_runner import trimmed_learning_sample
 from aureus.heartbeat.monologue import GlobalMonologueBuffer, InnerMonologueEntry
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     dispatch_planner_tools,
@@ -141,8 +143,8 @@ async def test_query_and_wait_emit_only_explicit_valid_monologues():
         OrganRequest("planner", "输入"),
         planner_tools(PlannerToolOptions(recall=True, chat_rechecks=True)),
         planner,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         record_monologue=record,
     )
     assert plan is not None and plan.wait_seconds == 5
@@ -178,7 +180,7 @@ async def test_subjectless_long_and_missing_monologue_still_reply(fields):
         OrganRequest("planner", "输入"),
         planner_tools(),
         planner,
-        unexpected,
+        PlannerOperations(retrieve=unexpected),
         record_monologue=record,
     )
     text = fields.get("monologue")

@@ -12,6 +12,8 @@ from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -59,9 +61,10 @@ async def test_single_selection_survives_terminal_wait(selected: str | None, sli
         OrganRequest("planner", "private"),
         tools,
         call,
-        _retrieve,
-        loop_config=PlannerToolLoopConfig(),
-        slimming=PlannerSlimmingConfig() if slim else None,
+        PlannerOperations(retrieve=_retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(), slimming=PlannerSlimmingConfig() if slim else None
+        ),
         subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation()),
     )
     [request] = requests
@@ -107,7 +110,7 @@ async def test_refuse_unavailable_or_ambiguous_source(
         OrganRequest("planner", "private"),
         planner_tools(PlannerToolOptions(emoji=True), lobby_motives=offers),
         call,
-        _retrieve,
+        PlannerOperations(retrieve=_retrieve),
         actions=actions,
     )
     [request] = requests

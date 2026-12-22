@@ -23,7 +23,12 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.perception import MessageComponent
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
-from aureus.heartbeat.planner_tools import PlannerToolOptions, dispatch_planner_tools, planner_tools
+from aureus.heartbeat.planner_tools import (
+    PlannerOperations,
+    PlannerToolOptions,
+    dispatch_planner_tools,
+    planner_tools,
+)
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.platform_history import (
     ForwardRead,
@@ -496,8 +501,7 @@ async def test_planner_dispatch_reads_at_most_one_tool_and_does_not_fall_back(mo
         OrganRequest("planner", ""),
         tools,
         call,
-        recall,
-        read_history=history,
+        PlannerOperations(retrieve=recall, read_history=history),
         still_authorized=lambda: authorized,
     )
     if mode == "failure":

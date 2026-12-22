@@ -90,6 +90,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "PlannerAction",
+    "PlannerExecutionPolicy",
+    "PlannerOperations",
     "PlannerTool",
     "PlannerToolLoopConfig",
     "PlannerToolOptions",
@@ -124,30 +126,47 @@ class SubagentDispatch[Recall]:
     screen: str = ""
 
 
+@dataclass(frozen=True)
+class PlannerOperations[Recall]:
+    """Only the operations granted for this dispatcher. Retrieval must be bound explicitly."""
+
+    retrieve: Callable[[tuple[str, ...], int | None], Awaitable[tuple[str, Recall | None] | None]]
+    read_history: Callable[[HistoryQuery], Awaitable[str]] | None = None
+    chat_lookup: Callable[[ChatRequest], Awaitable[str]] | None = None
+    session_note: Callable[[NoteChange], Awaitable[str]] | None = None
+    preview_cleanup: Callable[[date], Awaitable[str]] | None = None
+    platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlannerExecutionPolicy:
+    """Loop limits, request fitting and narration rules for this invocation."""
+
+    loop_config: PlannerToolLoopConfig | None = None
+    slimming: PlannerSlimmingConfig | None = None
+    context_budget: PlannerBudget | None = None
+    with_monologue: bool = True
+    summarize_reply: bool = True
+
+
 async def dispatch_planner_tools[Recall](
     request: OrganRequest,
     tools: tuple[PlannerTool, ...],
     call_organ: Callable[[OrganRequest], Awaitable[OrganResponse]],
-    retrieve: Callable[[tuple[str, ...], int | None], Awaitable[tuple[str, Recall | None] | None]],
+    operations: PlannerOperations[Recall],
     *,
+    policy: PlannerExecutionPolicy = PlannerExecutionPolicy(),
     actions: list[PlannerAction] | None = None,
-    read_history: Callable[[HistoryQuery], Awaitable[str]] | None = None,
-    chat_lookup: Callable[[ChatRequest], Awaitable[str]] | None = None,
-    session_note: Callable[[NoteChange], Awaitable[str]] | None = None,
-    preview_cleanup: Callable[[date], Awaitable[str]] | None = None,
-    platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None,
     still_authorized: Callable[[], bool] | None = None,
     subagent_dispatch: SubagentDispatch[Recall] | None = None,
-    summarize_reply: bool = True,
-    loop_config: PlannerToolLoopConfig | None = None,
     tool_timing: RoundTiming | None = None,
-    slimming: PlannerSlimmingConfig | None = None,
-    context_budget: PlannerBudget | None = None,
     prepare_request: Callable[[OrganRequest], Awaitable[OrganRequest]] | None = None,
-    with_monologue: bool = True,
     record_monologue: Callable[[MonologueAction, str], Awaitable[int | None]] | None = None,
 ) -> tuple[Plan | None, tuple[Recall, ...] | None]:
     """按声明顺序执行有界工具调用，结果通过请求历史回填。"""
+    loop_config, slimming = policy.loop_config, policy.slimming
+    context_budget, with_monologue = policy.context_budget, policy.with_monologue
+    summarize_reply = policy.summarize_reply
     subagent_dispatch = subagent_dispatch or SubagentDispatch()
     continuation = subagent_dispatch.continuation
     if continuation and continuation.terminal_wait is not None:
@@ -772,24 +791,38 @@ async def dispatch_planner_tools[Recall](
                             operate = subagent_dispatch.manage_open_loops
                             fetched = (await operate(result), None) if operate is not None else None
                         elif isinstance(result, NoteChange):
-                            fetched = (await session_note(result), None) if session_note else None
+                            fetched = (
+                                (await operations.session_note(result), None)
+                                if operations.session_note
+                                else None
+                            )
                         elif isinstance(result, PlatformAction):
-                            fetched = (await platform_call(result), None) if platform_call else None
+                            fetched = (
+                                (await operations.platform_call(result), None)
+                                if operations.platform_call
+                                else None
+                            )
                         elif isinstance(result, ChatRequest):
-                            fetched = (await chat_lookup(result), None) if chat_lookup else None
+                            fetched = (
+                                (await operations.chat_lookup(result), None)
+                                if operations.chat_lookup
+                                else None
+                            )
                         elif isinstance(result, HistoryQuery):
                             fetched = (
-                                (HistoryToolText(await read_history(result)), None)
-                                if read_history
+                                (HistoryToolText(await operations.read_history(result)), None)
+                                if operations.read_history
                                 else None
                             )
                         elif isinstance(result, date):
                             fetched = (
-                                (await preview_cleanup(result), None) if preview_cleanup else None
+                                (await operations.preview_cleanup(result), None)
+                                if operations.preview_cleanup
+                                else None
                             )
                         else:
                             assert isinstance(result, _MemoryQuery)
-                            fetched = await retrieve(result.keywords, result.limit)
+                            fetched = await operations.retrieve(result.keywords, result.limit)
                     except SubagentRejectedError as error:
                         reason = str(error)
                         record_tool_status(name, finish_tool, "rejected", reason)

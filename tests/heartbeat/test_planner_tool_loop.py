@@ -13,6 +13,8 @@ from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -57,9 +59,9 @@ async def test_tool_budget_interrupts_single_slow_tool(monkeypatch) -> None:
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=0.01)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(budget_seconds=0.01),
         tool_timing=timing,
         subagent_dispatch=SubagentDispatch(record_activity=activity),
     )
@@ -137,9 +139,9 @@ async def test_tool_seconds_survive_window_transitions(monkeypatch, budget: floa
             planner_tools(PlannerToolOptions(recall=True))
             + navigation_tools(("web",), lobby=lobby),
             call,
-            retrieve,
+            PlannerOperations(retrieve=retrieve),
+            policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=budget)),
             subagent_dispatch=SubagentDispatch(continuation=carry, navigate=navigate),
-            loop_config=PlannerToolLoopConfig(budget_seconds=budget),
         )
 
     enter, _ = await run(True, PlannerContinuation())
@@ -177,10 +179,10 @@ async def test_settled_transition_timeout_does_not_replay_or_omit_siblings() -> 
         OrganRequest("planner", "测试"),
         planner_tools(PlannerToolOptions(recall=True)) + navigation_tools((), lobby=False),
         AsyncMock(return_value=OrganResponse("planner", "", tool_calls=calls)),
-        AsyncMock(),
+        PlannerOperations(retrieve=AsyncMock()),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=0.01)),
         actions=actions,
         subagent_dispatch=SubagentDispatch(navigate=navigate, record_activity=recorder),
-        loop_config=PlannerToolLoopConfig(budget_seconds=0.01),
     )
     assert result == (None, None)
     navigate.assert_awaited_once()
@@ -209,11 +211,11 @@ async def test_tool_own_timeout_is_not_budget_expiry() -> None:
             OrganRequest("planner", "合成来信"),
             planner_tools(PlannerToolOptions(recall=True)),
             call,
-            retrieve,
+            PlannerOperations(retrieve=retrieve),
+            policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=20)),
             actions=actions,
             subagent_dispatch=SubagentDispatch(record_activity=activity),
             tool_timing=timing,
-            loop_config=PlannerToolLoopConfig(budget_seconds=20),
         )
     assert actions[-1].reason == "查询失败"
     assert [action.status for action in actions] == ["requested", "failed"]
@@ -242,8 +244,8 @@ async def test_tool_budget_makes_one_final_terminal_call(monkeypatch) -> None:
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=1.0)),
     )
     assert plan is not None and plan.should_reply
     assert len(requests) == 2
@@ -274,8 +276,8 @@ async def test_tool_budget_ignores_planner_model_time(monkeypatch) -> None:
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=1.0)),
     )
     assert plan is not None and plan.should_reply
     assert len(requests) == 2
@@ -309,9 +311,11 @@ async def test_tool_budget_accumulates_only_tool_time(monkeypatch) -> None:
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(max_calls_per_round=2, budget_seconds=1.0)
+        ),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(max_calls_per_round=2, budget_seconds=1.0),
     )
     assert len(requests) == 2
     assert any(
@@ -355,9 +359,11 @@ async def test_final_call_accepts_reply_with_extra_tools(monkeypatch, extra, wai
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True, conversation_wait=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(budget_seconds=1.0, max_calls_per_round=4)
+        ),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(budget_seconds=1.0, max_calls_per_round=4),
     )
     assert plan is not None and plan.should_reply
     assert plan.wait_seconds == wait
@@ -389,9 +395,9 @@ async def test_final_call_without_reply_stays_none(monkeypatch, final_calls, cap
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=1.0)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
     )
     assert plan is None
     assert actions[-1].reason == "工具请求无效或不止一个，未执行"
@@ -425,8 +431,10 @@ async def test_tool_budget_expiry_stops_remaining_queries_in_same_response(monke
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(max_calls_per_round=2, budget_seconds=1.0),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(max_calls_per_round=2, budget_seconds=1.0)
+        ),
     )
     assert plan is not None and not plan.should_reply
     assert retrieved == ["first"]
@@ -454,8 +462,8 @@ async def test_tool_budget_without_terminal_decision_returns_none(monkeypatch) -
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(budget_seconds=1.0),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=1.0)),
     )
     assert plan is None
     assert len(requests) == 2
@@ -488,8 +496,8 @@ async def test_bounded_tool_measurements_keep_queries_before_terminal_tool(monke
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(2, 2, 4, 1),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(2, 2, 4, 1)),
         actions=actions,
         tool_timing=timing,
     )
@@ -539,13 +547,13 @@ async def test_cancelled_query_does_not_remain_requested(
             planner_tools(PlannerToolOptions(recall=True, qq_conversation="private"))
             + navigation_tools((), lobby=False),
             call,
-            interrupt,
+            PlannerOperations(retrieve=interrupt),
+            policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=20)),
             actions=actions,
             subagent_dispatch=SubagentDispatch(
                 navigate=interrupt, native=interrupt, record_activity=activity
             ),
             record_monologue=interrupt,
-            loop_config=PlannerToolLoopConfig(budget_seconds=20),
             tool_timing=timing,
         )
     [tool] = timing.tools_snapshot()
@@ -575,7 +583,7 @@ async def test_cancelled_activity_write_keeps_the_completed_tool() -> None:
             OrganRequest("planner", "合成来信"),
             planner_tools(PlannerToolOptions()),
             call,
-            AsyncMock(),
+            PlannerOperations(retrieve=AsyncMock()),
             actions=actions,
             subagent_dispatch=SubagentDispatch(record_activity=activity),
             tool_timing=timing,
@@ -624,10 +632,9 @@ async def test_revoked_during_first_query_discards_result_and_skips_write_and_re
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True, chat_operations=("create_reminder",))),
         call,
-        retrieve,
-        chat_lookup=write,
+        PlannerOperations(retrieve=retrieve, chat_lookup=write),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         still_authorized=lambda: authorized,
-        loop_config=PlannerToolLoopConfig(),
         actions=actions,
     )
     assert len(requests) == 1 and writes == []
@@ -670,8 +677,8 @@ async def test_multiple_query_tools_execute_in_order_and_share_one_exchange() ->
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(4, 2, 4, 2),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(4, 2, 4, 2)),
     )
 
     assert plan is not None and plan.should_reply
@@ -699,9 +706,9 @@ async def test_multiple_terminal_tools_only_first_terminal_wins() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(2, 4, 4, 2)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(2, 4, 4, 2),
     )
 
     assert calls == 1 and plan is not None and plan.should_reply
@@ -724,9 +731,9 @@ async def test_total_call_limit_stops_without_fabricating_reply() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(4, 1, 1, 2)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(4, 1, 1, 2),
     )
 
     assert plan is None
@@ -753,9 +760,9 @@ async def test_duplicate_call_limit_stops_repeated_query() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(4, 1, 4, 1)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(4, 1, 4, 1),
     )
 
     assert plan is None and calls == 2 and retrieved == 1
@@ -780,9 +787,11 @@ async def test_tool_budget_zero_keeps_existing_loop() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(2, 1, 8, 2, budget_seconds=0)
+        ),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(2, 1, 8, 2, budget_seconds=0),
     )
 
     assert plan is None and calls == 2
@@ -821,9 +830,9 @@ async def test_normalized_arguments_keep_order_and_termination() -> None:
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(2, 1, 2, 2)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(2, 1, 2, 2),
     )
     assert calls == [("木卫二",)]
     assert plan is not None and plan.length is not None and plan.length.value == "短"
@@ -858,9 +867,9 @@ async def test_duplicate_detection_uses_normalized_arguments() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(4, 1, 4, 1)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(4, 1, 4, 1),
     )
 
     assert plan is None and calls == 2 and retrieved == 1
@@ -892,10 +901,9 @@ async def test_reply_after_platform_history_keeps_monologue_in_plan() -> None:
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(platform_history=True)),
         call,
-        retrieve,
-        read_history=read_history,
+        PlannerOperations(retrieve=retrieve, read_history=read_history),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(2, 1, 2, 2)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(2, 1, 2, 2),
     )
 
     assert len(history_queries) == 1
@@ -933,8 +941,8 @@ async def test_validation_error_retries_without_leaking_input_and_succeeds() -> 
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
     )
     assert plan is not None and plan.should_reply
     assert len(requests) == 2
@@ -959,8 +967,8 @@ async def test_two_error_retries_succeed_on_third_attempt_and_three_fail() -> No
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call_ok,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
     )
     assert plan is not None and plan.should_reply
 
@@ -979,9 +987,9 @@ async def test_two_error_retries_succeed_on_third_attempt_and_three_fail() -> No
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call_fail,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(),
     )
     assert failed_plan is None and failed_recalled is None
     assert actions[-1].status == "rejected"
@@ -1005,9 +1013,9 @@ async def _check_duplicate_budget(invalid, corrected, rejection, success):
         OrganRequest("planner", "合成来信"),
         planner_tools(PlannerToolOptions(target_record_ids=(1,))),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(duplicate_call_limit=2)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(duplicate_call_limit=2),
     )
     assert calls == 3
     if success:
@@ -1067,8 +1075,8 @@ async def test_semantic_failure_retries_and_succeeds() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(target_record_ids=(1,))),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
     )
     assert plan is not None and plan.target_record_id == 1
     assert len(requests) == 2
@@ -1088,8 +1096,8 @@ async def test_planner_logs_invalid_context(caplog) -> None:
             OrganRequest("planner", "合成来信"),
             planner_tools(),
             invalid,
-            retrieve,
-            loop_config=PlannerToolLoopConfig(),
+            PlannerOperations(retrieve=retrieve),
+            policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         )
     assert plan is None
     assert "轮次=0 最终调用=False 已重试=0" in caplog.text
@@ -1116,8 +1124,8 @@ async def test_tool_calls_invalid_retries_within_budget_and_terminates_when_exha
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call_ok,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
     )
     assert plan is not None and plan.should_reply
     assert "工具调用格式无效" in requests[1].prompt
@@ -1131,9 +1139,9 @@ async def test_tool_calls_invalid_retries_within_budget_and_terminates_when_exha
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call_always_invalid,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(),
     )
     assert failed_plan is None
     assert actions[-1].reason == "工具请求无效或不止一个，未执行"
@@ -1160,8 +1168,8 @@ async def test_disabled_tool_with_valid_call_id_retries_then_succeeds() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=False)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
     )
     assert plan is not None and plan.should_reply
     assert "未启用" in requests[1].tool_history[0].results[0].content
@@ -1194,8 +1202,8 @@ async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange(
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation())
         if with_continuation
         else None,
@@ -1239,11 +1247,13 @@ async def test_dispatched_action_is_not_replayed_after_late_cancellation(timeout
             OrganRequest("planner", "新窗口"),
             planner_tools(PlannerToolOptions(qq_conversation="private")),
             call,
-            AsyncMock(),
+            PlannerOperations(retrieve=AsyncMock()),
+            policy=PlannerExecutionPolicy(
+                loop_config=PlannerToolLoopConfig(budget_seconds=0.05 if timeout else 10)
+            ),
             actions=actions,
             tool_timing=timing,
             subagent_dispatch=SubagentDispatch(native=native, record_activity=activity),
-            loop_config=PlannerToolLoopConfig(budget_seconds=0.05 if timeout else 10),
         )
     )
     await asyncio.wait_for(recording.wait(), timeout=2)
@@ -1293,7 +1303,8 @@ async def test_native_effect_and_cost_survive_screen_change(
             planner_tools(PlannerToolOptions(qq_conversation="private"))
             + navigation_tools((), lobby=False),
             call,
-            AsyncMock(),
+            PlannerOperations(retrieve=AsyncMock()),
+            policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(budget_seconds=20)),
             actions=actions,
             subagent_dispatch=SubagentDispatch(
                 native=native,
@@ -1301,7 +1312,6 @@ async def test_native_effect_and_cost_survive_screen_change(
                 continuation=carry,
                 screen="下一页",
             ),
-            loop_config=PlannerToolLoopConfig(budget_seconds=20),
         )
 
     plan, _ = await run(PlannerContinuation(rounds=1, calls=1, retries=1, tool_seconds=3))
