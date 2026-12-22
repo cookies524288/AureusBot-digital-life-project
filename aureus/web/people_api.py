@@ -192,9 +192,7 @@ def register_people_routes(
         if people is None:
             return {"enabled": False, **groups}
         attention_service = attention
-        special = (
-            attention_service.special_ids() if attention_service is not None else frozenset()
-        )
+        special = attention_service.special_ids() if attention_service is not None else frozenset()
         for item in people.overview(
             limit=None, extra_ids=special, affinity=affinity, refresh_visible=refresh_visible
         ):

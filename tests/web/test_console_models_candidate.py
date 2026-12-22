@@ -1168,9 +1168,11 @@ document.querySelector('a[href="/organs?organ=replyer"]').click();
             + """
 await wait(() => {
   const inputs = document.querySelectorAll('dialog.organ-dialog[open] input[type=number]');
-  return inputs.length === 2 && inputs[0].value === '' && inputs[1].value === '384' && text('模型不存在');
+  return inputs.length === 2 && inputs[0].value === ''\
+ && inputs[1].value === '384' && text('模型不存在');
 }, 'routes');
-check(!document.querySelector('section[aria-label="路线参数"]') && !text('路线参数') && !text('当前运行的器官'), 'redundant route params removed');
+check(!document.querySelector('section[aria-label="路线参数"]')\
+ && !text('路线参数') && !text('当前运行的器官'), 'redundant route params removed');
 const input = document.querySelectorAll('dialog input[type=number]')[0];
 for (const value of ['0.2', '0']) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -1178,12 +1180,14 @@ for (const value of ['0.2', '0']) {
 }
 await wait(() => {
   const undo = button('撤销上次器官修改');
-  return undo && !undo.disabled && document.querySelectorAll('dialog input[type=number]')[0].value === '0';
+  return undo && !undo.disabled\
+ && document.querySelectorAll('dialog input[type=number]')[0].value === '0';
 }, 'coalesced');
 button('撤销上次器官修改').click();
 await wait(() => {
   const undo = button('撤销上次器官修改');
-  return undo && !undo.disabled && document.querySelectorAll('dialog input[type=number]')[0].value === '';
+  return undo && !undo.disabled\
+ && document.querySelectorAll('dialog input[type=number]')[0].value === '';
 }, 'undo');
 """,
         )

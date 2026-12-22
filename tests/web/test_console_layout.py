@@ -238,7 +238,9 @@ def test_overview_unified_masonry_layout(
     ) -> tuple[list[dict[str, object]], LastImpulseSnapshot]:
         return loops, impulse
 
-    monkeypatch.setattr(FakeHeartbeat, "idle_choices_snapshot", idle_choices_snapshot, raising=False)
+    monkeypatch.setattr(
+        FakeHeartbeat, "idle_choices_snapshot", idle_choices_snapshot, raising=False
+    )
 
     with (
         app_fixture(tmp_path) as (origin, _fixture, sessions),
@@ -260,7 +262,8 @@ if (document.querySelector('.ov-cols')) throw Error('Legacy .ov-cols wrapper sho
 const impulse = board.querySelector(':scope > .impulse-panel');
 if (!impulse) throw Error('ImpulsePanel must be a direct child of .ov-board');
 
-const snapshotCards = () => [...board.children].filter(el => !el.hidden && getComputedStyle(el).display !== 'none')
+const snapshotCards = () => [...board.children].filter(el => !el.hidden\
+ && getComputedStyle(el).display !== 'none')
   .map(el => {{
     const rect = el.getBoundingClientRect();
     return {{
@@ -311,7 +314,8 @@ if ({width} > 640) {{
   // Dynamically append a new card to verify future cards auto-pack into the shorter column.
   const extra = document.createElement('article');
   extra.className = 'ov-slot ov-test-extra';
-  extra.innerHTML = '<div class="ov-face"><h2 class="ov-label">合成扩展卡片</h2><p>自动排版测试内容。</p></div>';
+  extra.innerHTML = '<div class="ov-face"><h2 class="ov-label">合成扩展卡片</h2>\
+<p>自动排版测试内容。</p></div>';
   board.appendChild(extra);
   await wait(() => extra.style.getPropertyValue('--ov-col') !== '', 'Appended card auto-packed');
   const afterAppend = checkMasonry(gap);
