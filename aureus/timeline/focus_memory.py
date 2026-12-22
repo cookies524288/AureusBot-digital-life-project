@@ -140,12 +140,15 @@ class FocusMemoryStore:
         now: datetime,
         seen_ids: Sequence[FocusItemKey | int] | None = None,
         generation: int | None = None,
+        current: Callable[[], bool] | None = None,
         eligible: Callable[[sqlite3.Connection, FocusItemKey], bool] | None = None,
     ) -> None:
         """按原始编号幂等写入精选消息与审阅状态。"""
         with write_transaction(self.database_path, operation="focus_memory.items") as connection:
             # A cancelled page review can still be waiting for the SQLite writer (D433).
             if generation is not None and generation != self.generation:
+                return
+            if current is not None and not current():
                 return
             timestamp = now.isoformat()
             connection.executemany(

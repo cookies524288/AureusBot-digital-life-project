@@ -393,15 +393,20 @@ class FocusMemory:
         preference: ModelPreference,
         now: datetime,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
+        current: Callable[[], bool] | None = None,
     ) -> None:
         """并行筛选当前页未审消息，只保存页内存在的编号。"""
         if self._selection_retry_at is not None and now < self._selection_retry_at:
             return
         generation = self.store.generation
+
+        def valid() -> bool:
+            return self.store.generation == generation and (current is None or current())
+
         keys = [focus_record_key(record) for record in records]
         unseen = set(await asyncio.to_thread(self.store.unseen, keys))
         pending = [record for record in records if focus_record_key(record) in unseen]
-        if not pending:
+        if not pending or not valid():
             return
         try:
             response = await call(
@@ -409,7 +414,10 @@ class FocusMemory:
             )
         except OrganCallError:
             logger.exception("focus 器官调用失败")
-            self._selection_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
+            if valid():
+                self._selection_retry_at = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
+            return
+        if not valid():
             return
         try:
             payload = _selection_payload(response.suggestion)
@@ -434,6 +442,7 @@ class FocusMemory:
             now=now,
             seen_ids=list(unseen),
             generation=generation,
+            current=current,
             eligible=self._admission(pending),
         )
 

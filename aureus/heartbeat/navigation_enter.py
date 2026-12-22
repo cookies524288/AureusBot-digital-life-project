@@ -78,16 +78,16 @@ async def enter(
                 navigation.rest()
                 return
             navigation.current = entry.entry
+            current = navigation.window_check()
             await host._maybe_start_thought(navigation_opened=True)
-            if host._thought is None:
+            if host._thought is None and current():
                 navigation.rest()
             return
     if not allowed():
         navigation.rest()
         return
     navigation.current = entry.entry
-    navigation.page_index = navigation.page_hops = navigation.pending_newer_count = 0
-    navigation.page_anchor = None
+    navigation.pages.reset()
     navigation.activity_at = host._clock.now()
     target = navigation._destination(key)
     person = _destination_person(navigation, key, target)
@@ -137,8 +137,21 @@ async def enter(
         if not allowed() or not trace.lobby_offer:
             navigation.rest()
             return
+    job = await host._reply_job((heard,), recheck=trace if timed else None, initiative_note=note)
+    if job.window_generation != navigation.window_generation or navigation.current != entry.entry:
+        return
+    if key != WEB_KEY:
+        current = navigation.window_check()
+        page = await navigation.pages.conversation_page(key)
+        if not current():
+            return
+        job = replace(
+            job,
+            history=page.messages,
+            image_history=job.image_history or page.messages,
+        )
     job = replace(
-        await host._reply_job((heard,), recheck=trace if timed else None, initiative_note=note),
+        job,
         lobby_motives=trace.lobby_offer.kinds if trace.lobby_offer else (),
         round_trace=trace,
         target_candidates=(),
@@ -147,19 +160,7 @@ async def enter(
         navigation_opened=True,
         planner_continuation=navigation.take_continuation(),
     )
-    if key != WEB_KEY:
-        page = await navigation.conversation_page(key)
-        job = replace(
-            job,
-            history=page.messages,
-            image_history=job.image_history or page.messages,
-        )
     if trace.lobby_offer:
-        if (
-            job.window_generation != navigation.window_generation
-            or navigation.current != entry.entry
-        ):
-            return
         trace.lobby_window = job.window_generation
     if not allowed() or not host._conversation.source_available(heard):
         navigation.current = None

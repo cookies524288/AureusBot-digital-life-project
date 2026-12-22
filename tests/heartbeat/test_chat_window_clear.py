@@ -151,7 +151,7 @@ async def test_local_clear_survives_restart_and_respects_channel_and_receipts(
             assert legacy.web_private_evidence(connection, delivered.id) == delivered
         listing = await heart._navigation._web_entry()
         assert listing and listing.last_message_preview is None
-        page = await heart._navigation.conversation_page(WEB_KEY)
+        page = await heart._navigation.pages.conversation_page(WEB_KEY)
         assert [row.content for row in page.messages] == ["old"]
         assert await _clear(timeline, source, 2) == {old.id}
         fresh = timeline.append(

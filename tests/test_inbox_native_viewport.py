@@ -1,8 +1,12 @@
 """验证心跳窗口的原件顺序、分页游标与普通回复历史。"""
 
+import asyncio
+import json
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import pytest_asyncio
@@ -15,9 +19,12 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.navigation_enter import enter
 from aureus.heartbeat.navigation_refresh import refresh_latest_page
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
+from aureus.heartbeat.pseudo_cli import ViewportPage
 from aureus.identity import Identity
+from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import TimelineDatabase, VisibilityScope
@@ -85,19 +92,244 @@ async def test_navigation_pages_and_refresh_follow_inbox_sequence(room) -> None:
     rows = [store.add(message(i)) for i in range(14)]
     outgoing = store.add_delivered(message(14), sender_name="助手")
     store.mark_recalled(entry.key, "id-12")
-    page = await navigation.conversation_page(entry.key)
+    page = await navigation.pages.conversation_page(entry.key)
     assert [r.id for r in page.messages] == [r.id for r in (*rows[4:12], rows[13], outgoing)]
     assert page.has_older and all(r.id > 0 for r in page.messages)
-    older, _ = await navigation.navigate_page("older")
+    older, _ = await navigation.pages.navigate_page("older")
     assert [r.id for r in older.messages] == [r.id for r in rows[:4]]
     delayed = store.add(message(15, int((clock.now() - timedelta(hours=2)).timestamp())))
-    latest, _ = await navigation.navigate_page("latest")
+    latest, _ = await navigation.pages.navigate_page("latest")
     await refresh_latest_page(navigation, entry.key)
     screen = heart.pseudo_cli_snapshot()
     assert screen is not None and screen.body_text.index("原件14") < screen.body_text.index(
         "原件15"
     )
     assert latest.messages[-1].id == delayed.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["reenter", "clear", "scroll"])
+async def test_late_page_review_cannot_replace_reentered_window(
+    room, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    heart, store, _, entry, organs = room
+    navigation = heart._navigation
+    navigation.current = entry
+    generation = navigation.window_generation
+    heart.update_available_organs(frozenset({"focus"}))
+    row = store.add(message(1))
+    assert row is not None
+    page = await navigation.pages.conversation_page(entry.key)
+    started, release = asyncio.Event(), asyncio.Event()
+    calls = 0
+
+    async def select(request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        started.set()
+        await release.wait()
+        item = {"source_kind": "inbox", "id": row.id, "why": "test"}
+        return OrganResponse(request.organ_id, json.dumps({"items": [item]}))
+
+    monkeypatch.setattr(organs, "call", select)
+    navigation.pages.review_page(page)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    navigation.pages.review_page(page)
+    if change == "reenter":
+        navigation.current = replace(entry, key=replace(entry.key, recipient_id="other"))
+        navigation.current = entry
+    elif change == "clear":
+        await navigation.refresh_after_clear(entry.key)
+    else:
+        result = await navigation.pages.navigate_page("latest")
+        assert not isinstance(result, str)
+    current = navigation.pages.render_page(page, "current", ())
+    assert navigation.wait_conversation(entry.key, 90)
+    waiting = navigation.conversation_wait
+    publish = Mock()
+    monkeypatch.setattr(heart, "_publish_pseudo_cli_change", publish)
+    release.set()
+    await asyncio.gather(*heart._focus_tasks)
+    assert calls == 1 and not heart._focus_tasks
+    assert navigation.conversation_wait == waiting and heart.pseudo_cli_snapshot() == current
+    assert (
+        navigation.window_generation == generation + {"reenter": 2, "clear": 1, "scroll": 0}[change]
+    )
+    if change == "scroll":
+        publish.assert_called_once_with()
+        assert [item["record_id"] for item in heart.focus_memory_store.items()] == [row.id]
+    else:
+        publish.assert_not_called()
+        assert not heart.focus_memory_store.items()
+        assert heart.focus_memory_store.unseen([("inbox", row.id)]) == [("inbox", row.id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["refresh", "older"])
+@pytest.mark.parametrize("change", ["reenter", "clear"])
+async def test_late_page_read_keeps_replacement_snapshot(
+    room, monkeypatch: pytest.MonkeyPatch, action: str, change: str
+) -> None:
+    heart, store, _, entry, _ = room
+    navigation = heart._navigation
+    navigation.current = entry
+    for i in range(12):
+        assert store.add(message(i))
+    read = navigation.pages.conversation_page
+    navigation.pages.render_page(await read(entry.key), "before", ())
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(key: ConversationKey) -> ViewportPage:
+        page = await read(key)
+        if not started.is_set():
+            started.set()
+            await release.wait()
+        return page
+
+    monkeypatch.setattr(navigation.pages, "conversation_page", delayed)
+    if action == "refresh":
+        pending = asyncio.create_task(refresh_latest_page(navigation, entry.key))
+    else:
+        pending = asyncio.create_task(navigation.pages.navigate_page("older"))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    if change == "clear":
+        await navigation.refresh_after_clear(entry.key)
+    else:
+        navigation.rest()
+        navigation.current = entry
+    assert store.add(message(12))
+    current = navigation.pages.render_page(await read(entry.key), "after", ())
+    release.set()
+    result = await pending
+    assert heart.pseudo_cli_snapshot() == current
+    assert navigation.pages.page_index == navigation.pages.page_hops == 0
+    assert navigation.pages.page_anchor is None
+    if action == "older":
+        assert isinstance(result, str)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["error", "malformed", "writer"])
+async def test_stale_focus_result_does_not_block_selection_in_new_window(
+    room, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    heart, store, _, entry, organs = room
+    navigation = heart._navigation
+    navigation.current = entry
+    heart.update_available_organs(frozenset({"focus"}))
+    row = store.add(message(1))
+    assert row is not None
+    page = await navigation.pages.conversation_page(entry.key)
+    started, release = asyncio.Event(), threading.Event()
+    calls = 0
+
+    async def select(request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        if calls == 1 and failure != "writer":
+            started.set()
+            assert await asyncio.to_thread(release.wait, 3)
+            if failure == "error":
+                raise OrganCallError(request.organ_id, ["test"])
+            return OrganResponse(request.organ_id, "{}")
+        item = {"source_kind": "inbox", "id": row.id, "why": "test"}
+        return OrganResponse(request.organ_id, json.dumps({"items": [item]}))
+
+    if failure == "writer":
+        loop = asyncio.get_running_loop()
+        add_items = heart.focus_memory_store.add_items
+
+        def blocked_write(*args, **kwargs) -> None:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(3)
+            add_items(*args, **kwargs)
+
+        monkeypatch.setattr(heart.focus_memory_store, "add_items", blocked_write)
+    monkeypatch.setattr(organs, "call", select)
+    navigation.pages.review_page(page)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    navigation.rest()
+    navigation.current = entry
+    publish = Mock()
+    monkeypatch.setattr(heart, "_publish_pseudo_cli_change", publish)
+    release.set()
+    await asyncio.gather(*heart._focus_tasks)
+    publish.assert_not_called()
+    assert heart.focus_memory_store.unseen([("inbox", row.id)]) == [("inbox", row.id)]
+    navigation.pages.review_page(page)
+    await asyncio.gather(*heart._focus_tasks)
+    assert calls == 2
+    publish.assert_called_once_with()
+    assert [item["record_id"] for item in heart.focus_memory_store.items()] == [row.id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["unread", "read", "history"])
+async def test_replaced_entry_keeps_new_continuation_and_wait(
+    room, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    heart, store, _, entry, organs = room
+    navigation = heart._navigation
+    row = store.add(message(1))
+    assert row is not None
+    if phase != "unread":
+        store.mark_read([row.id])
+    continuation = PlannerContinuation(rounds=2)
+    started, release = asyncio.Event(), asyncio.Event()
+    title = navigation.title
+    page = navigation.pages.conversation_page
+
+    async def delayed_title(target: Perception) -> str:
+        text = await title(target)
+        started.set()
+        await release.wait()
+        return text
+
+    async def delayed_history(key: ConversationKey) -> ViewportPage:
+        result = await page(key)
+        if heart.pseudo_cli_snapshot() is not None:
+            started.set()
+            await release.wait()
+        return result
+
+    if phase == "history":
+        monkeypatch.setattr(navigation.pages, "conversation_page", delayed_history)
+    else:
+        monkeypatch.setattr(navigation, "title", delayed_title)
+    pending = asyncio.create_task(enter(navigation, EnterPlatformConversation(entry, 10)))
+    await asyncio.wait_for(started.wait(), timeout=3)
+    navigation.rest()
+    navigation.current = entry
+    assert navigation.wait_conversation(entry.key, 90)
+    waiting = navigation.conversation_wait
+    navigation.continuation = continuation
+    snapshot = navigation.pages.render_page(await page(entry.key), "new", ())
+    release.set()
+    await pending
+    assert heart._thought is None and not organs.requests
+    assert heart.pseudo_cli_snapshot() == snapshot
+    assert navigation.continuation is continuation
+    assert navigation.conversation_wait == waiting
+    assert bool(heart._unanswered) is (phase == "unread")
+
+
+@pytest.mark.asyncio
+async def test_page_callbacks_survive_other_clear_only(room) -> None:
+    heart, store, _, entry, _ = room
+    row = store.add(message(1))
+    assert row is not None
+    navigation = heart._navigation
+    job = await heart._reply_job((_Heard(row.perception, inbox_message_to_record(row), False),))
+    assert job.viewport_navigate and job.viewport_render and job.viewport_page
+    await navigation.refresh_after_clear(replace(entry.key, recipient_id="other"))
+    assert navigation.window_generation == job.window_generation
+    assert not isinstance(await job.viewport_navigate("latest"), str)
+    await navigation.refresh_after_clear(entry.key)
+    snapshot = navigation.pages.render_page(job.viewport_page, "new", ())
+    job.viewport_render(job.viewport_page, "old", ())
+    assert isinstance(await job.viewport_navigate("older"), str)
+    assert heart.pseudo_cli_snapshot() == snapshot
+    assert navigation.pages.title == "new" and navigation.pages.page_hops == 0
 
 
 @pytest.mark.asyncio
@@ -135,7 +367,7 @@ async def test_group_window_resolves_only_visible_speakers(room) -> None:
         assert store.add(replace(message(number), sender_id=sender))
     navigation = heart._navigation
     navigation.current = entry
-    page = await navigation.conversation_page(entry.key)
+    page = await navigation.pages.conversation_page(entry.key)
     assert {row.metadata["person_name"] for row in page.messages} == {"小艾", "小博"}
     new = store.add(replace(message(21), sender_id="bob"))
     record = inbox_message_to_record(new, person=bob)

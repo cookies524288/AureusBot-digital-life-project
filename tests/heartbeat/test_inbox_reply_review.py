@@ -364,7 +364,7 @@ async def test_cl14_cl16_lifecycle(
         async def call(self, request: OrganRequest) -> OrganResponse:
             screen = heart.pseudo_cli_snapshot()
             assert screen is not None
-            pages.append((heart._navigation.page_index, screen.body_text))
+            pages.append((heart._navigation.pages.page_index, screen.body_text))
             if request.organ_id == "planner":
                 plans.append(request)
                 direction = {1: "older"}

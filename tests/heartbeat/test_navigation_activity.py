@@ -270,7 +270,7 @@ async def test_qq_navigation_preserves_live_results_and_withdrawal(
             result = await navigation.tool(ListPlatformConversations("qq", ListConversations()))
             assert isinstance(result, str) and "conversations" in json.loads(result)
         else:
-            result = await navigation.scroll("older")
+            result = await navigation.pages.scroll("older")
             assert "已到最早消息" in result
         assert isinstance(result, str) and _MARKER not in result
 
@@ -289,7 +289,7 @@ async def test_cl05_lifecycle(
         nav.register_qq("bot", _no_names, _no_names)
         old = save(store, "room", _MARKER)
         store.mark_read([old.id])
-        read = nav.conversation_page
+        read = nav.pages.conversation_page
         captured = False
 
         async def page(key: ConversationKey) -> ViewportPage:
@@ -301,7 +301,7 @@ async def test_cl05_lifecycle(
                     await asyncio.to_thread(store.mark_recalled, key, _MARKER)
             return result
 
-        monkeypatch.setattr(nav, "conversation_page", page)
+        monkeypatch.setattr(nav.pages, "conversation_page", page)
         if stage == "entered":
             await navigation_enter.enter(nav, _enter_entry(old.conversation))
         else:

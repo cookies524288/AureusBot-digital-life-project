@@ -365,23 +365,24 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         inbox_record_ids=tuple(sources.get("in_reply_to_inbox_ids", ())),
     )
     with timing.phase("context_ms"):
-        job = replace(
-            await self._reply_job(batch),
-            round_trace=trace,
-            navigation_opened=navigation_opened,
-            planner_continuation=(
-                self._navigation.take_continuation() if navigation_opened else None
-            ),
-        )
-    if self._stop_requested or self._maintenance_paused:
+        job = await self._reply_job(batch)
+    if job.window_generation is not None and (
+        job.window_generation != self._navigation.window_generation
+        or self._navigation.current is None
+    ):
         return
-    if not self._permissions.check(ACTION_CALL_ORGAN).allowed:
-        return
-    if inbox is not None and key is not None and not inbox.allows(key):
-        return
-    if residence is not None and (inbox is None or not inbox.permits(residence)):
+    if (
+        self._stop_requested
+        or self._maintenance_paused
+        or not self._permissions.check(ACTION_CALL_ORGAN).allowed
+        or (inbox is not None and key is not None and not inbox.allows(key))
+        or (residence is not None and (inbox is None or not inbox.permits(residence)))
+    ):
+        if navigation_opened and job.window_generation is not None:
+            self._navigation.rest()
         return
     if key is not None and trimmed:
+        current = self._navigation.window_check()
         await self._timeline.async_append(
             EVENT_CONTEXT_TRIMMED,
             "超出工作记忆容量，未进入本轮",
@@ -392,6 +393,14 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
                 "trimmed_record_ids": [heard.record.id for heard in trimmed],
             },
         )
+        if not current():
+            return
+    job = replace(
+        job,
+        round_trace=trace,
+        navigation_opened=navigation_opened,
+        planner_continuation=self._navigation.take_continuation() if navigation_opened else None,
+    )
     self._unanswered.remove(queued)
     if debouncer is not None:
         # 批次已经取走：清掉这一批的起点和截止时间，保留上一条供下一批判断（D142）。
@@ -536,6 +545,7 @@ async def _reply_job(
         self._cancel_background_images()
     callback = batch[-1].record.metadata.get("is_subagent_callback")
     generation = self._navigation.window_generation
+    admitted = self._navigation.window_check()
     changes = tuple(self._live_identity_changes)
     target = batch[-1].perception
     key = social_scope(target)
@@ -569,44 +579,50 @@ async def _reply_job(
     if callback and subagent_callbacks.foreground_busy(self, generation):
         return job
     if target.channel in self._navigation.platforms():
+        if not admitted():
+            return replace(job, window_generation=generation)
         self._navigation.observe(target, batch[-1].record)
-        self._navigation.begin_round()
+        pages = self._navigation.pages
+        current = self._navigation.window_check()
+        pages.begin_round()
+        job = replace(job, window_generation=self._navigation.window_generation)
+        title = await self._navigation.title(target)
+        viewport_key = social_scope(target)
+        if not current():
+            return job
+        page = (
+            await pages.conversation_page(viewport_key, through_id=batch[-1].record.id)
+            if viewport_key.kind == "local"
+            else await pages.conversation_page(viewport_key)
+        )
+        if not current():
+            return job
         job = replace(
             job,
-            # Capture the turn acquired by observe before yielding to another owner.
-            window_generation=self._navigation.window_generation,
-            navigation_title=await self._navigation.title(target),
+            navigation_title=title,
             navigation_call=self._navigation.tool,
             qq_native=self._navigation.qq_native,
             qq_sender_name=self._identity.facts.name,
             qq_native_allowed=lambda: key is not None and self._navigation.native_allowed(key),
         )
-        viewport_key = social_scope(target)
-        if self._navigation.current is None or self._navigation.current.key != viewport_key:
-            self._navigation.page_hops = 0
-        page = (
-            await self._navigation.conversation_page(viewport_key, through_id=batch[-1].record.id)
-            if viewport_key.kind == "local"
-            else await self._navigation.conversation_page(viewport_key)
-        )
         job = replace(
             job,
             viewport_page=page,
             viewport=RoundViewport(
-                self._navigation.render_page(
+                pages.render_page(
                     page,
                     job.navigation_title,
                     self._conversation.planning.current_tools(job, lobby=False),
                 )
             ),
-            viewport_render=self._navigation.render_page,
-            viewport_navigate=self._navigation.navigate_page,
+            viewport_render=partial(pages.render_page, current=current),
+            viewport_navigate=partial(pages.navigate_page, current=current),
             viewport_record_context=partial(self._navigation.dispatch.prepare, private_offer=True)
             if initiative_note
             else self._navigation.dispatch.prepare,
             focus_target_records=tuple(heard.record for heard in job.target_candidates),
         )
-        self._navigation.review_page(page)
+        pages.review_page(page)
     if not callback and changes == tuple(self._live_identity_changes):
         self._live_identity_changes.clear()
     inbox = self._platform_inbox
@@ -701,7 +717,10 @@ async def _conversation_job(
     viewport_page = None
     viewport_key = social_scope(target)
     if self._navigation.current is not None and self._navigation.current.key == viewport_key:
-        viewport_page = await self._navigation.conversation_page(viewport_key)
+        current = self._navigation.window_check()
+        viewport_page = await self._navigation.pages.conversation_page(viewport_key)
+        if not current():
+            viewport_page = None
     job = await self._conversation._conversation_job(
         target,
         messages,
