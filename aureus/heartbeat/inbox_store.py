@@ -332,7 +332,7 @@ class InboxStore(InboxQueries):
 
     def enrich_forwards(
         self, original: InboxMessage, updated: Perception, *, current: Callable[[], bool]
-    ) -> None:
+    ) -> bool:
         """Attach resolved data without changing arrival, read or exclusion state (D452)."""
         components = json.dumps(
             [
@@ -343,19 +343,16 @@ class InboxStore(InboxQueries):
         )
         attachments = json.dumps([_attachment_data(item) for item in updated.attachments])
         with write_transaction(self._path, operation="inbox.enrich_forwards") as database:
-            if not current():
-                return
+            # D496: different child resolutions can leave identical folded previews.
+            row = self.get_learning_original(original.conversation, original.id, database)
+            if row is None or row.perception != original.perception or not current():
+                return False
             database.execute(
                 """UPDATE inbox_messages SET content=?, components=?, attachments=?
-                   WHERE id=? AND direction='incoming' AND content=?""",
-                (
-                    updated.content,
-                    components,
-                    attachments,
-                    original.id,
-                    original.perception.content,
-                ),
+                   WHERE id=?""",
+                (updated.content, components, attachments, original.id),
             )
+            return True
 
     def rename(
         self, conversation: ConversationKey, name: str, *, current: Callable[[], bool] | None = None

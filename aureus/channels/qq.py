@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import logging
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from sqlite3 import Error as SQLiteError
@@ -140,7 +140,7 @@ class QQChannel:
         self._recent_actions: OrderedDict[_ActionKey, None] = OrderedDict()
         self._received_pokes: _PokeTimes = OrderedDict()
         self._sent_pokes: _PokeTimes = OrderedDict()
-        self._fetching: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
+        self._fetching: dict[int, asyncio.Task[qq_inbound.ForwardResults]] = {}
         self._sending: set[asyncio.Task[None]] = set()
         self._social_notifications: set[asyncio.Task[None]] = set()
         self._in_flight: set[asyncio.Task[None]] = set()
@@ -192,7 +192,7 @@ class QQChannel:
             await self._settle({connection})
 
     @staticmethod
-    async def _settle(tasks: set[asyncio.Task[None]]) -> None:
+    async def _settle(tasks: Collection[asyncio.Task[object]]) -> None:
         if not tasks:
             return
         await asyncio.wait(tasks)

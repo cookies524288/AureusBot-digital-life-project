@@ -392,7 +392,8 @@ async def test_cl02_history_gate_before_read_and_after_resolution(tmp_path: Path
         assert "无法读取" in await load(replace(KEY, recipient_id="elsewhere"))
         calls = []
 
-        async def revoke(row: Any, position: int) -> None:
+        async def revoke(row: Any, position: int, *path: tuple[int, ...]) -> None:
+            assert not path
             calls.append(position)
             store.mark_recalled(KEY, "9")
 

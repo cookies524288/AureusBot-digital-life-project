@@ -50,6 +50,7 @@ from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
+from aureus.heartbeat.platform_history import ForwardResolver
 from aureus.heartbeat.qq_native_tools import QQ_NATIVE_NAMES
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.reply_strategy import judge_allowed
@@ -317,7 +318,7 @@ def set_inbox_route_filter(
     self: Heartbeat,
     allows: Callable[[ConversationKey], bool],
     *,
-    resolve_forward: Callable[[InboxMessage, int], Awaitable[None]] | None = None,
+    resolve_forward: ForwardResolver | None = None,
 ) -> None:
     """让已保存的未读也继续遵守当前通道允许的会话范围。"""
     if self._background_image_scope and not allows(self._background_image_scope[0]):
