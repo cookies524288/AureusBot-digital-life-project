@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Annotated, Any, Literal
@@ -43,26 +43,55 @@ _MEDIA_UNAVAILABLE = {"Cache-Control": "no-store"}
 type RouteList = list[tuple[LegacyRoute, int, datetime]]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InboxHistorySources:
+    """Keep legacy history and the archive account separate from imported messages."""
+
+    timeline: LegacyPlatformHistory
+    imported: ImportedPlatformHistory | None = None
+    archive_account_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InboxLiveCallbacks:
+    """Read current reply and vision status on the core loop."""
+
+    is_replying: Callable[[ConversationKey], bool] | None = None
+    vlm_configured: Callable[[], bool] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InboxMediaServices:
+    """Provide optional attachment, emoji catalog and QQ avatar readers."""
+
+    read_attachment: AttachmentReader | None = None
+    emojis: EmojiStore | None = None
+    avatars: QQAvatars | None = None
+
+
 def register_inbox_routes(
     app: FastAPI,
     store: InboxStore | None,
     require_ready: Callable[..., Awaitable[str]],
     allows_conversation: Callable[[ConversationKey], bool] | None,
-    history: LegacyPlatformHistory,
-    imported: ImportedPlatformHistory | None,
-    archive_account_id: str | None,
-    read_attachment: AttachmentReader | None = None,
-    emojis: EmojiStore | None = None,
-    avatars: QQAvatars | None = None,
-    is_active: Callable[[str], bool] | None = None,
     *,
-    is_replying: Callable[[ConversationKey], bool] | None = None,
-    vlm_configured: Callable[[], bool] | None = None,
+    sources: InboxHistorySources,
+    live: InboxLiveCallbacks = InboxLiveCallbacks(),
+    media_services: InboxMediaServices = InboxMediaServices(),
+    is_active: Callable[[str], bool] | None = None,
     clock: Clock | None = None,
     bridge: Bridge | None = None,
 ) -> None:
     """注册只读查询；收件箱存储每次查询打开独立的数据库连接。"""
     bridge = bridge if bridge is not None else SameLoopBridge()
+    history = sources.timeline
+    imported = sources.imported
+    archive_account_id = sources.archive_account_id
+    is_replying = live.is_replying
+    vlm_configured = live.vlm_configured
+    read_attachment = media_services.read_attachment
+    emojis = media_services.emojis
+    avatars = media_services.avatars
     route_clock = clock or SystemClock()
     route_cache: tuple[datetime, RouteList] | None = None
 
