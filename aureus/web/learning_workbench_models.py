@@ -56,6 +56,34 @@ class JargonFields(BaseModel):
     is_enabled: bool | None = None
 
 
+class LanguageListQuery(BaseModel):
+    """Keep expression and jargon query fields in their original validation order."""
+
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+    search: str = Field(default="", max_length=200)
+    chat_id: str = ""
+    session_id: str = ""
+    chat_ids: list[str] | None = None
+    session_ids: list[str] | None = None
+    sort_by: Literal["time", "time_asc", "created", "created_asc"] = "time"
+    jargon_status: str | None = None
+    is_jargon: bool | None = None
+    is_global: bool | None = None
+    is_complete: bool | None = None
+    removed: bool = False
+
+    def targets(self) -> set[str]:
+        """Merge single and repeated aliases, discarding empty identifiers."""
+        identifiers = (
+            self.chat_id,
+            self.session_id,
+            *(self.chat_ids or []),
+            *(self.session_ids or []),
+        )
+        return set(filter(None, identifiers))
+
+
 class LanguageBatch(BaseModel):
     """整批目标编号。"""
 

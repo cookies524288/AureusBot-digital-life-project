@@ -77,6 +77,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Link an accepted commitment to its feedback | [Backend · State and Source Records](backend.md#state-and-source-records) | `AgendaStore.add`, `FeedbackStore.record_expectation`, `feedback_id` |
 | Check emoji matching order and legacy file compatibility | [Configuration · Heartbeat](config.md#heartbeat) | `qq_emoji_visual_enabled`, `qq_emoji_semantic_refresh_seconds` |
 | Renew an automatic profile after a withdrawal | [Backend · State and Source Records](backend.md#state-and-source-records) | `ProfileRefresh`, `profile_source_withdrawn`, `history_keys` |
+| Trace workbench lists, uploads and thumbnails | [Backend · State and Source Records](backend.md#state-and-source-records) | `register_learning_workbench_routes`, `LanguageListQuery`, `register_workbench_emoji_routes` |
 | Order expression and jargon pages by time | [Backend · State and Source Records](backend.md#state-and-source-records) · [Frontend · Requests and Caching](frontend.md#requests-and-caching) | `WorkbenchOrder`, `page_order`, `workbench_expression_page`, `workbench_jargon_page` |
 | Preserve verified QQ intake for nightly review | [Backend · State and Source Records](backend.md#state-and-source-records) | `inbox_heard`, `async_note_heard`, `heard_messages` |
 | Verify the private chat history and typing routes | [Backend · Web and Observability](backend.md#web-and-observability) | `register_chat_routes`, `history_message_key` |
