@@ -9,7 +9,6 @@ from datetime import date
 from functools import partial
 
 from aureus.common import MemoryConfig
-from aureus.heartbeat import context
 from aureus.heartbeat.chat_plugins import ChatPluginTools, ChatRequest
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import (
@@ -22,27 +21,22 @@ from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_round import (
     _carry_recall,
-    _mention_pull_prompt,
-    _organ_request,
     _Recall,
     _Recalled,
     _ReplyJob,
     _RoundRecall,
     _SummaryRecallChangedError,
 )
-from aureus.heartbeat.dialogue_format import _dialogue_line, planning_trigger, viewport_messages
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.history_retention import CleanupPreview
-from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
-from aureus.heartbeat.packed_recall import ExplicitQueries, PlannerMaterial
+from aureus.heartbeat.packed_recall import ExplicitQueries
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
 from aureus.heartbeat.planner_limits import planner_limits
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
-from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
-from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
+from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerExecutionPolicy,
@@ -58,13 +52,13 @@ from aureus.heartbeat.planner_tools import (
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.planning_permissions import resolve_planning_permissions
+from aureus.heartbeat.planning_request import build_planning_request
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.pseudo_cli_context import PrepareContext
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager, current_task_results
-from aureus.heartbeat.subagent_tools import subagent_guidance
 from aureus.heartbeat.tool_result_store import HistoryToolText
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
@@ -431,160 +425,19 @@ class ConversationPlanning:
         history, key = self.platform_history, job.history_route
         chat, trace = self.chat_plugins, job.round_trace
         timed = trace.timed_chat if trace else None
-        is_recheck = trace is not None and trace.is_timed_recheck
         destination = job.subagent_destination
         permissions = await resolve_planning_permissions(self, job, review_reason)
-        options, tools = permissions.options, permissions.tools
-        defer_tools = self._config.planner_deferred_tools_enabled
-        visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
-        with_monologue = self._config.inner_monologue_enabled and not job.subagent_callback_text
-        judgment = job.judgment_instruction if not review_reason or job.target_builder else ""
-        context_parts = [job.full_context]
-        if defer_tools and (directory := tool_directory(tools)):
-            context_parts.append(f"低频工具目录（通过 tool_search 查看参数）{directory}")
-        context_parts.append(
-            context.build_plan_static_instructions(
-                tools=visible_tools,
-                options=options,
-                with_monologue=with_monologue,
-                subagent_guidance_text=subagent_guidance({tool.name for tool in visible_tools}),
-                judgment_instruction=judgment,
-            )
-        )
-        planner_context = join_prompt(context_parts)
-        proposed = _RoundRecall(heuristic=recall.heuristic)
-        jargon = await self._recall._jargon_reference(job, proposed.jargon)
-        heuristic_recall, initial_hits = await self._recall.plan_material(
-            job, recall, self._timezone
-        )
-        social_context = await self._context.plan_social_context(job, proposed)
-        # A review must render the last page reached by this round's scrolls.
-        if review_reason and job.viewport is not None and job.viewport.page is not None:
-            job = replace(job, viewport_page=job.viewport.page)
-        page_text = ""
-        if job.viewport_page is not None and job.viewport_render is not None:
-            screen = job.viewport_render(job.viewport_page, job.navigation_title, visible_tools)
-            page_text = screen.full_screen_text
-            if job.viewport is not None:
-                job.viewport.snapshot = screen
-                job.viewport.page = job.viewport_page
-        viewport_mode = bool(page_text)
-        notes = None
-        if options.session_notes:
-            assert self._session_settings is not None
-            notes = PlannerSessionNotes(
-                self._session_settings, job.session_scope, job.messages, self._call
-            )
-        slow_sections = [
-            part
-            for part in (job.working_context, job.open_loops_prompt, job.session_context)
-            if part
-        ]
-        volatile_sections = [
-            part
-            for part in (
-                job.activity_context,
-                self._last_tool_summary,
-                social_context,
-                job.subagent_callback_text,
-                permissions.native.target_guide(plus_one=permissions.plus_one)
-                if permissions.native is not None
-                else "",
-            )
-            if part
-        ]
-        if viewport_mode and job.viewport_page is not None and job.reply_targets:
-            identifiers = "、".join(map(str, job.reply_targets))
-            volatile_sections.append(
-                f"本轮来信记录序号：{identifiers}。"
-                "本轮可回复的 target_record_id 限以上编号（按到达顺序），通知保留负号。"
-            )
-            displayed = {reply_handle(row) for row in job.viewport_page.messages}
-            for row in job.messages:
-                handle = reply_handle(row)
-                if handle > 0 and handle in job.reply_targets and handle not in displayed:
-                    volatile_sections.append(
-                        f"候选记录 {handle} {_dialogue_line(row, job.user_name, self._timezone)}"
-                    )
-        elif judgment and job.viewport_page is not None:
-            identifiers = "、".join(str(row.id) for row in job.messages)
-            volatile_sections.append(f"本轮来信记录序号：{identifiers}。")
-        if mention_prompt := _mention_pull_prompt(job):
-            volatile_sections.append(mention_prompt)
-            if trace is not None:
-                trace.mention_pull = job.mention_pull
-                trace.other_mention_count = job.other_mention_count
-        if is_recheck:
-            cause = {
-                "reminder": "定时提醒到期",
-                "wait": "之前决定等待，现在到点回看",
-                "followup": "上次回复已送达，现检查有无新内容",
-            }[timed.kind if timed is not None else "wait"]
-            volatile_sections.append(
-                f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
-                "不重复上次答复；可以沉默，不能自行再排回看。"
-            )
-            if timed and timed.kind == "reminder" and timed.note:
-                volatile_sections.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
-        if trace and trace.owner_nudge:
-            trace.used_platform_history = True
-            volatile_sections.append(
-                "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
-                + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
-            )
-        prompt = context.build_plan_prompt(
-            () if viewport_mode else job.history,
-            viewport_messages(
-                "当前页面消息见下方伪 CLI 窗口。",
-                job.messages,
-                job.user_name,
-                self._timezone,
-                displayed=job.viewport_page.messages if job.viewport_page else (),
-            )
-            if viewport_mode
-            else job.messages,
-            job.user_name,
-            self._timezone,
-            options=options,
-            material=context.PlanSections(
-                prefix_sections=tuple(slow_sections),
-                volatile_before_new=tuple(volatile_sections),
-                jargon=jargon,
-                heuristic_recall=heuristic_recall,
-            ),
-            review=context.PlanReview(
-                reason=review_reason, monologue=reviewed_monologue, judgment_instruction=judgment
-            ),
-            tools=visible_tools,
-            with_monologue=with_monologue,
-            include_instructions=False,
-            target_record_ids=tuple(job.reply_targets),
-        )
-        trigger = planning_trigger(
-            job.messages, self._clock.now(), job.navigation_opened, is_recheck
-        )
-        request = _organ_request(
+        assembled = await build_planning_request(
+            self,
             job,
+            recall,
+            permissions,
             organ_id=organ_id,
-            task="plan",
-            prompt=join_prompt(
-                [
-                    prompt,
-                    job.dynamic_context,
-                    job.planner_emotion_context,
-                    job.expression.interest_hint(),
-                    page_text,
-                    trigger,
-                ]
-            ),
-            system_context=planner_context,
-            system_suffix=job.contact_context,
+            review_reason=review_reason,
+            reviewed_monologue=reviewed_monologue,
         )
-        request = replace(request, stream=self._config.planner_message_steering)
-        run = job.planner_run if not review_reason else None
-        if run is not None:
-            run.is_planning = True
-
+        job, request, notes = assembled.job, assembled.request, assembled.notes
+        options = permissions.options
         status = self._recall.status
         queries = carry.queries if carry is not None else QueryBudget()
         explicit = ExplicitQueries(
@@ -596,58 +449,8 @@ class ConversationPlanning:
             queries,
         )
 
-        def compact_screen() -> str:
-            assert job.viewport_render and job.viewport_page
-            page = job.viewport_page
-            handles = (
-                job.reply_targets.keys()
-                if job.reply_targets
-                else {row.id for row in job.messages if row.metadata.get("channel") == "web"}
-            )
-            current = tuple(row for row in page.messages if reply_handle(row) in handles)
-            retained = current or page.messages[-2:]
-            reduced = job.viewport_render(
-                replace(page, messages=retained), job.navigation_title, ()
-            )
-            return "\n".join(
-                [
-                    reduced.title_bar,
-                    "【仅保留本轮或最近消息】",
-                    reduced.body_text,
-                    reduced.status_bar,
-                ],
-            )
-
-        budget = PlannerBudget(
-            resolve_limits=partial(
-                planner_limits, self._config, self._context_allowances, organ_id
-            ),
-            prompts=self._prompts,
-            screen=page_text,
-            compact_screen=compact_screen if page_text else None,
-            bodies=(
-                job.subagent_callback_text,
-                *(part for part in volatile_sections if part.startswith("候选记录 ")),
-            ),
-            targets=tuple(job.reply_targets),
-            background=(
-                job.working_context,
-                self._last_tool_summary,
-                job.activity_context,
-                social_context,
-                jargon,
-            ),
-        )
-        material = PlannerMaterial(proposed, heuristic_recall, initial_hits, jargon, social_context)
-
-        async def prepare_request(request: OrganRequest) -> OrganRequest:
-            request = await self._context._with_vision(job, request)
-            request = await material.append_brief(job, request, self._recall)
-            budget.brief = material.brief or ""
-            return request
-
         async def call_planner(request: OrganRequest) -> OrganResponse:
-            packed = material.select(request.prompt, recall)
+            packed = assembled.material.select(request.prompt, recall)
             packed.checked.retained = queries.visible(
                 request, packed.checked.retained, inherited=carry.recall if carry else ()
             )
@@ -697,7 +500,6 @@ class ConversationPlanning:
             return await chat.run(permissions.source, query, writable=permissions.writable)
 
         pending: CleanupPreview | None = None
-        trace = job.round_trace
 
         def mark_history_used() -> None:
             if trace is not None:
@@ -718,7 +520,9 @@ class ConversationPlanning:
 
         actions = trace.actions if trace is not None else []
         first_action = len(actions)
-
+        run = job.planner_run if not review_reason else None
+        if run is not None:
+            run.is_planning = True
         try:
             foreground = PlannerOperations(
                 retrieve=explicit.retrieve,
@@ -876,38 +680,17 @@ class ConversationPlanning:
 
             result = await dispatch_planner_tools(
                 request,
-                tools,
+                permissions.tools,
                 call_planner,
                 foreground,
-                policy=PlannerExecutionPolicy(
-                    loop_config=PlannerToolLoopConfig(
-                        budget_seconds=self._config.planner_tool_budget_seconds,
-                        max_rounds=self._config.planner_max_rounds,
-                        max_calls_per_round=self._config.planner_max_calls_per_round,
-                        max_total_calls=self._config.planner_max_total_calls,
-                        duplicate_call_limit=self._config.planner_duplicate_call_limit,
-                        stay_in_conversation=options.stay_in_conversation,
-                        with_judgment=bool(judgment),
-                    ),
-                    slimming=PlannerSlimmingConfig(
-                        deferred_tools=defer_tools,
-                        preview_chars=self._config.tool_result_preview_chars,
-                        compact=self._config.tool_micro_compact_enabled,
-                        compact_min_steps=self._config.tool_micro_compact_min_steps,
-                        compact_keep_recent=self._config.tool_micro_compact_keep_recent,
-                    ),
-                    context_budget=budget,
-                    with_monologue=with_monologue,
-                    summarize_reply=not job.subagent_callback_text
-                    and (trace is None or not trace.used_platform_history),
-                ),
-                prepare_request=prepare_request,
+                policy=assembled.policy,
+                prepare_request=assembled.prepare,
                 actions=actions,
                 still_authorized=permissions.foreground_authorized,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
                     continuation=carry if job.navigation_call is not None else None,
-                    screen=page_text,
+                    screen=assembled.screen,
                     native=permissions.native.run if permissions.native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,
@@ -916,7 +699,7 @@ class ConversationPlanning:
                     record_activity=partial(self._record_tool_activity, job.session_scope),
                 ),
                 record_monologue=partial(self._feedback._record_monologue, job)
-                if with_monologue
+                if assembled.policy.with_monologue
                 else None,
                 tool_timing=trace.timing if trace is not None else None,
             )

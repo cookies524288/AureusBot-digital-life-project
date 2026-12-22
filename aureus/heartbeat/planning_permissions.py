@@ -34,6 +34,7 @@ class PlanningPermissions:
     plus_one: PlusOneTarget | None
     source: Perception | None
     writable: bool
+    is_recheck: bool
     planning_current: Callable[[], bool]
     still_authorized: Callable[[], bool]
 
@@ -227,6 +228,7 @@ async def resolve_planning_permissions(
         plus_one=plus_one,
         source=source,
         writable=writable,
+        is_recheck=is_recheck,
         planning_current=planning_current,
         still_authorized=still_authorized,
     )

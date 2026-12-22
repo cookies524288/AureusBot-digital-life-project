@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from aureus.heartbeat.conversation_round import _ReplyJob, _RoundRecall
+from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.organs.context_window import ContextAllowance
 from tests.heartbeat.test_recall_dispatch import _BRIEF, _FACT, _group, _profile
@@ -90,8 +91,8 @@ async def test_lobby_authorization_after_continuation_check(
     allowed = True
     record = Mock()
 
-    async def delay(*args, **kwargs) -> None:
-        await check(*args, **kwargs)
+    async def delay(continuation: PlannerContinuation) -> None:
+        await check(continuation)
         entered.set()
         await resume.wait()
 
