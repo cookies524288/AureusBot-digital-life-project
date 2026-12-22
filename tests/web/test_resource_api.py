@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,134 @@ from aureus.memory.language import ExpressionReviewStatus, LanguageContent, Lang
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase, VisibilityScope
 from aureus.web.resource_api import register_resource_routes
-from tests.heartbeat.test_emoji_embeddings import synthetic_image
+from tests.heartbeat.test_emoji_embeddings import synthetic_gif, synthetic_image
+from tests.memory.test_bundle_interop import _make_bundle, _png
+from tests.web.test_picture_archive import _require_session
+
+MEDIA = "/api/resources/media"
+
+
+def test_media_routes_preserve_read_contract(tmp_path: Path) -> None:
+    path = tmp_path / "media.db"
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    timeline = TimelineDatabase(path, clock)
+    timeline.open()
+    memory = MemoryIndex(path, timeline, clock)
+    memory.open()
+    emojis = EmojiStore(path, tmp_path / "emoji", clock)
+    emojis.open()
+
+    async def coverage() -> dict[str, object]:
+        return {"indexed": 1}
+
+    try:
+        sticker = synthetic_gif()
+        emoji, _ = emojis.upload(sticker, registration_description="合成表情")
+        bundled, archived = _png(), synthetic_image()
+        bundle_key, archive_key = (sha256(image).hexdigest() for image in (bundled, archived))
+        memory.install_bundle(_make_bundle("fixture", bundled), "merge")
+        memory.publish(
+            [
+                HistoricalMemory(
+                    MemorySource("fixture", "memory", "image_assets", ("archived",)),
+                    "合成图片",
+                    evidence=(
+                        MemoryEvidence("attachment_archived", "attachments/invalid"),
+                        MemoryEvidence("attachment_archived", f"attachments/{archive_key}"),
+                        MemoryEvidence("media_type", "image/png"),
+                    ),
+                    recorded_at=clock.now(),
+                )
+            ]
+        )
+        attachments = tmp_path / "attachments"
+        attachments.mkdir()
+        (attachments / archive_key).write_bytes(archived)
+        # A bundle takes priority even when the archive has a conflicting copy.
+        (attachments / bundle_key).write_bytes(b"invalid")
+        (attachments / ("a" * 64)).write_bytes(b"not an image")
+        app = FastAPI()
+        register_resource_routes(
+            app,
+            _require_session,
+            None,
+            memory,
+            memory_dir=tmp_path,
+            emojis=emojis,
+            emoji_vector_coverage=coverage,
+        )
+        with TestClient(app) as client:
+            originals = [
+                (f"{MEDIA}/{emoji}?kind=emoji", sticker, "image/gif"),
+                (f"{MEDIA}/{bundle_key}", bundled, "image/png"),
+                (f"{MEDIA}/{archive_key}", archived, "image/png"),
+            ]
+            for url in [MEDIA, f"{MEDIA}?kind=image_assets", *(url for url, _, _ in originals)]:
+                assert client.get(url).status_code == 401
+            client.cookies.set("session", "fixture")
+            for url, data, mime in originals:
+                response = client.get(url)
+                assert response.status_code == 200 and response.content == data
+                assert response.headers["content-type"] == mime
+                assert response.headers["x-content-type-options"] == "nosniff"
+            catalog = client.get(MEDIA, params={"format": "gif"}).json()
+            assert catalog["items"][0]["digest"] == emoji
+            assert catalog["counts"]["total"] == 1
+            assert catalog["capacity"]["vector_coverage"] == {"indexed": 1}
+            pages = [
+                client.get(MEDIA, params={"kind": "image_assets", "limit": 1, "offset": n}).json()
+                for n in range(2)
+            ]
+            assert [(p["total"], p["next_offset"]) for p in pages] == [(2, 1), (2, None)]
+            assert {p["items"][0]["digest"] for p in pages} == {archive_key, bundle_key}
+            for query in ("limit=0", "limit=101", "offset=-1", "format=svg", "kind=unknown"):
+                assert client.get(f"{MEDIA}?{query}").status_code == 422
+            for digest in ("invalid", "A" * 64, "b" * 64):
+                assert client.get(f"{MEDIA}/{digest}").status_code == 404
+                assert client.get(f"{MEDIA}/{digest}?kind=emoji").status_code == 404
+            assert client.get(f"{MEDIA}/{'a' * 64}").status_code == 415
+    finally:
+        memory.close()
+        timeline.close()
+
+
+def test_media_without_stores() -> None:
+    app = FastAPI()
+    register_resource_routes(app, _require_session, None, None)
+    with TestClient(app) as client:
+        client.cookies.set("session", "fixture")
+        empty = {"enabled": False, "total": 0, "items": [], "next_offset": None}
+        assert client.get(MEDIA).json() == {**empty, "counts": None, "capacity": None}
+        assert client.get(MEDIA, params={"kind": "image_assets"}).json() == empty
+        for kind in ("emoji", "image_assets"):
+            assert client.get(f"{MEDIA}/{'a' * 64}?kind={kind}").status_code == 404
+
+
+@pytest.mark.parametrize("escape", ["directory", "file"])
+def test_media_rejects_resolved_paths_outside_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, escape: str
+) -> None:
+    root = tmp_path / "memory"
+    directory = root / "attachments"
+    directory.mkdir(parents=True)
+    digest = "e" * 64
+    (tmp_path / digest).write_bytes(synthetic_image())
+    resolve = Path.resolve
+
+    # Simulate both links without requiring symlink privileges on Windows.
+    def redirect(path: Path, strict: bool = False) -> Path:
+        if escape == "directory" and path == directory:
+            return tmp_path
+        if escape == "file" and path == directory / digest:
+            return tmp_path / digest
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", redirect)
+    app = FastAPI()
+    register_resource_routes(app, _require_session, None, None, memory_dir=root)
+    with TestClient(app) as client:
+        client.cookies.set("session", "fixture")
+        assert client.get(f"{MEDIA}/{digest}").status_code == 404
 
 
 @pytest.mark.asyncio
