@@ -21,8 +21,9 @@ from aureus.memory.language import LanguagePackageRow
 from aureus.organs import LOCAL_EXPRESSION_EMBEDDING, CallPurpose, KeyResolver, OrganBus
 from aureus.organs.interface import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
 
 SPACES = "/api/resources/learning/vector-spaces"
@@ -61,16 +62,20 @@ class VectorRig:
         )
         self.recall = ExpressionRecall(self.language, self.index, LanguageConfig(), self.embed)
         self.recall.space = ACTIVE
-        self.app = create_app(
+        self.app = build_web_app(
             config=self.web.config,
             auth=self.web.auth,
-            sessions=self.web.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=self.web.timeline,
-            resource_language=self.language,
-            expression_cluster_grants=lambda _token: self.grants,
-            embedding_progress=progress,
-            expression_recall=self.recall,
+            stores=WebStoreDeps(
+                session_store=self.web.sessions,
+                timeline_db=self.web.timeline,
+                resource_language=self.language,
+            ),
+            services=WebServiceDeps(
+                expression_cluster_grants=lambda _token: self.grants,
+                embedding_progress=progress,
+                expression_recall=self.recall,
+            ),
         )
 
     async def embed(self, request: OrganRequest) -> OrganResponse:

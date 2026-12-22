@@ -14,7 +14,9 @@ from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, WebConfig
 from aureus.core.migrations import prepare_database
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, FakeHeartbeat
 
 START = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -59,14 +61,16 @@ class Rig:
         self.read_models = ReadModelRegistry(self.paths.database_file, self.clock, self.jobs)
         self.model = FakeReadModel()
         self.read_models.register(self.model)
-        self.app = create_app(
+        self.app = build_web_app(
             config=config,
             auth=self.auth,
-            sessions=self.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=self.timeline,
-            background_jobs=self.jobs,
-            read_models=self.read_models,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+                background_jobs=self.jobs,
+                read_models=self.read_models,
+            ),
         )
 
     def client(self) -> TestClient:

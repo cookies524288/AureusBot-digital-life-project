@@ -14,10 +14,12 @@ from aureus.common import AureusPaths, MemoryConfig, RuntimeConfig, WebConfig
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import HistoricalMemory, MemorySource, parse_delta
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.config_files import ConfigService
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
+from tests.web.app_builder import build_web_app
 from tests.web.test_console_browser import built_console as built_console
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, FakeHeartbeat
 
@@ -81,16 +83,20 @@ def tuning(tmp_path: Path, rig: Rig) -> Iterator[TuningService]:
     passwords = PasswordStore(paths.web_password_file, FAST_HASHER)
     passwords.set_password(GOOD)
     try:
-        app = create_app(
+        app = build_web_app(
             config=web,
             auth=WebAuth(passwords, sessions, LoginLimiter(web, rig.clock)),
-            sessions=sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=timeline,
-            inbox_store=rig.inbox,
-            allows_inbox_conversation=allowed.__contains__,
-            resource_memory=rig.index,
-            config_files=config,
+            stores=WebStoreDeps(
+                session_store=sessions,
+                timeline_db=timeline,
+                inbox_store=rig.inbox,
+                resource_memory=rig.index,
+            ),
+            services=WebServiceDeps(
+                allows_inbox_conversation=allowed.__contains__,
+                config_service=config,
+            ),
         )
         yield TuningService(app, config, allowed, sources[0], sources[1])
     finally:

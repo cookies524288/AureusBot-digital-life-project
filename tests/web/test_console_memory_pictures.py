@@ -33,8 +33,10 @@ from aureus.memory import MemoryIndex
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -186,22 +188,26 @@ def _picture_service(
 
         heartbeat = FakeHeartbeat()
         live = LiveEventHub()
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-            sessions=sessions,
             channel=WebChannel(heartbeat),
-            timeline=timeline,
             heartbeat=heartbeat,
-            resource_memory=memory,
-            resource_images=images,
-            resource_memory_dir=archive,
-            resource_database=database,
-            inbox_store=inbox if saved_incoming else None,
-            allows_inbox_conversation=lambda key: key.recipient_id == "saved",
-            read_inbox_attachment=reader,
             clock=clock,
-            live_events=live,
+            live_hub=live,
+            stores=WebStoreDeps(
+                session_store=sessions,
+                timeline_db=timeline,
+                resource_memory=memory,
+                resource_images=images,
+                resource_memory_dir=archive,
+                resource_database=database,
+                inbox_store=inbox if saved_incoming else None,
+            ),
+            services=WebServiceDeps(
+                allows_inbox_conversation=lambda key: key.recipient_id == "saved",
+                read_inbox_attachment=reader,
+            ),
         )
         if assets is not None:
             app.mount("/__pictures", StaticFiles(directory=assets))

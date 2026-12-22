@@ -14,7 +14,9 @@ from starlette.websockets import WebSocketDisconnect
 from aureus.channels import WebChannel
 from aureus.common import ManualClock, WebConfig
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, START, FakeHeartbeat
 
 CONSOLE_HTML = b'<script type="module" src="/console/assets/index-Dj2S_c3-.js"></script>'
@@ -54,12 +56,14 @@ def client(tmp_path: Path, static_root: Path) -> Iterator[TestClient]:
     sessions.open()
     timeline.open()
     try:
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-            sessions=sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=timeline,
+            stores=WebStoreDeps(
+                session_store=sessions,
+                timeline_db=timeline,
+            ),
         )
         with TestClient(app) as test_client:
             yield test_client

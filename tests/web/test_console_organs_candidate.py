@@ -25,8 +25,9 @@ from aureus.channels import WebChannel
 from aureus.common import WebConfig
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.memory.emoji import EmojiStore
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import start_browser_server_thread
 from tests.web.config_rig import ConfigRig
 from tests.web.test_console_browser import (
@@ -125,19 +126,23 @@ def _service(tmp_path: Path, bundle: Path | None) -> Iterator[tuple[str, ConfigR
         rig.paths.models_config_file.write_text(MODELS, encoding="utf-8")
         emojis = EmojiStore(rig.paths.database_file, tmp_path / "media", rig.clock)
         emojis.open()
-        app = create_app(
+        app = build_web_app(
             config=WebConfig(),
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(rig.heartbeat),
-            timeline=rig.timeline,
             heartbeat=rig.heartbeat,
             clock=rig.clock,
-            config_files=rig.service,
-            model_runtime=rig.models,
-            prompt_identity=lambda: IDENTITY,
-            embedding_progress=EmbeddingProgress(rig.models, emoji_store=emojis),
-            planner_tool_definitions=lambda _mode: (),
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+            ),
+            services=WebServiceDeps(
+                config_service=rig.service,
+                model_runtime=rig.models,
+                prompt_identity=lambda: IDENTITY,
+                embedding_progress=EmbeddingProgress(rig.models, emoji_store=emojis),
+                planner_tool_definitions=lambda _mode: (),
+            ),
         )
 
         @app.middleware("http")

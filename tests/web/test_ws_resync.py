@@ -22,7 +22,9 @@ from aureus.heartbeat.live import (
     LiveEventHub,
 )
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, chat_socket, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, chat_socket
+from aureus.web.app_context import WebStoreDeps
+from tests.web.app_builder import build_web_app
 
 START = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 GOOD = "correct horse"
@@ -49,13 +51,15 @@ class Rig:
         self.timeline.open()
         self.live = LiveEventHub()
         auth = WebAuth(self.passwords, self.sessions, LoginLimiter(self.config, self.clock))
-        app = create_app(
+        app = build_web_app(
             config=self.config,
             auth=auth,
-            sessions=self.sessions,
             channel=WebChannel(QuietHeartbeat()),
-            timeline=self.timeline,
-            live_events=self.live,
+            live_hub=self.live,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+            ),
         )
         self.client = TestClient(app, client=("127.0.0.1", 50000))
 

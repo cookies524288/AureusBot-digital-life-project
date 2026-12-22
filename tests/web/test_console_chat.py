@@ -16,8 +16,10 @@ from aureus.common import ManualClock, WebConfig
 from aureus.heartbeat import MessageKind, OutgoingMessage, Perception
 from aureus.heartbeat.live import LiveEventHub
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import Browser, start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -84,15 +86,17 @@ def _chat_service(tmp_path: Path, *, incremental_updates: bool = False) -> Itera
                 visibility=VisibilityScope.USER_ONLY,
                 metadata={"channel": "web"},
             )
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-            sessions=sessions,
             channel=channel,
-            timeline=timeline,
             heartbeat=heartbeat,
             clock=clock,
-            live_events=LiveEventHub(),
+            live_hub=LiveEventHub(),
+            stores=WebStoreDeps(
+                session_store=sessions,
+                timeline_db=timeline,
+            ),
         )
         with socket.socket() as listener:
             _bind_browser_listener(listener)

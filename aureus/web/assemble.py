@@ -125,12 +125,10 @@ def open_web(
             auth=auth,
             bridge=bridge,
         )
-        flags = WebFeatureFlags(
+        flags = WebFeatureFlags.from_config(
+            config,
             recall_feedback_enabled=core.settings.runtime.memory.recall_feedback_enabled,
-            overview_snapshot_cache_enabled=config.overview_snapshot_cache_enabled,
             serve_static=serve_static,
-            qq_avatars_enabled=config.qq_avatars_enabled,
-            incremental_updates_enabled=config.incremental_updates_enabled,
         )
         app = create_app_from_context(
             WebAppContext(

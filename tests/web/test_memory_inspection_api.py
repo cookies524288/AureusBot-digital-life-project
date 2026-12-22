@@ -11,8 +11,9 @@ from aureus.channels import WebChannel
 from aureus.heartbeat.events import EVENT_DIARY_WRITTEN
 from aureus.memory import HistoricalMemory, MemoryEntry, MemoryIndex, MemorySource
 from aureus.timeline import ActorType, VisibilityScope
-from aureus.web import create_app
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
 
 INSPECTION = "/api/resources/memory/inspection"
@@ -56,13 +57,15 @@ def test_inspection_checks_only_authorized_originals_without_writing(tmp_path: P
                 [(1000, "合成原件不存在", 1000), (1001, "合成错误引用", enabled)],
             )
 
-        app = create_app(
+        app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_memory=memory,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                resource_memory=memory,
+            ),
         )
         with TestClient(app) as client:
             assert client.get(INSPECTION).status_code == 401
@@ -107,13 +110,15 @@ def test_inspection_distinguishes_no_coverage_from_read_failure(tmp_path: Path) 
         token = rig.sessions.create()
         unavailable = MemoryIndex(missing, rig.timeline, rig.clock)
         for index, expected in [(memory, 200), (None, 409), (unavailable, 503)]:
-            app = create_app(
+            app = build_web_app(
                 config=rig.config,
                 auth=rig.auth,
-                sessions=rig.sessions,
                 channel=WebChannel(FakeHeartbeat()),
-                timeline=rig.timeline,
-                resource_memory=index,
+                stores=WebStoreDeps(
+                    session_store=rig.sessions,
+                    timeline_db=rig.timeline,
+                    resource_memory=index,
+                ),
             )
             with TestClient(app) as client:
                 client.cookies.set(SESSION_COOKIE, token)

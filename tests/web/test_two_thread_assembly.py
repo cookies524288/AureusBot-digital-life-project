@@ -26,10 +26,12 @@ from aureus.common import ManualClock, WebConfig
 from aureus.heartbeat import MessageKind, OutgoingMessage, Perception
 from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.core_bridge import CoreBridge
 from aureus.web.runner import WebServer, _WebSocketProtocol
 from aureus.web.server import CORE_BUSY_DETAIL, CORE_NOT_RUNNING_DETAIL, CORE_TIMEOUT_DETAIL
+from tests.web.app_builder import build_web_app
 
 GOOD = "correct horse"
 START = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -124,16 +126,18 @@ class Assembly:
         self.channel = WebChannel(self.heartbeat)
         self.live = LiveEventHub()
         self.bridge = CoreBridge(core_loop.loop, default_timeout=timeout)
-        self.app = create_app(
+        self.app = build_web_app(
             config=config,
             auth=self.auth,
-            sessions=self.sessions,
             channel=self.channel,
-            timeline=self.timeline,
             heartbeat=self.heartbeat,  # type: ignore[arg-type]
             clock=self.clock,
-            live_events=self.live,
+            live_hub=self.live,
             bridge=self.bridge,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+            ),
         )
 
     def close(self) -> None:

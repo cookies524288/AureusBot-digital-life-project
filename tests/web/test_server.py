@@ -31,8 +31,10 @@ from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.memory.emoji import MAX_EMOJI_BYTES, EmojiStore, ImportedEmoji
 from aureus.memory.history import MemorySource
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 
 START = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 GOOD = "correct horse"
@@ -63,16 +65,20 @@ class Rig:
         self.timeline.open()
         self.auth = WebAuth(self.passwords, self.sessions, LoginLimiter(self.config, self.clock))
         self.live = LiveEventHub()
-        self.app = create_app(
+        self.app = build_web_app(
             config=self.config,
             auth=self.auth,
-            sessions=self.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=self.timeline,
-            open_terminal=open_terminal,
-            request_shutdown=request_shutdown,
-            resource_emojis=resource_emojis,
-            live_events=self.live,
+            live_hub=self.live,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+                resource_emojis=resource_emojis,
+            ),
+            services=WebServiceDeps(
+                open_terminal=open_terminal,
+                request_shutdown=request_shutdown,
+            ),
         )
 
     def client(self, host: str = "127.0.0.1") -> TestClient:

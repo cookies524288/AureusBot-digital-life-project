@@ -26,10 +26,11 @@ from aureus.memory import (
 from aureus.memory import index_store as memory_index
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase
-from aureus.web import create_app
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.memory_transfer_api import register_memory_transfer_routes
 from aureus.web.resource_api import register_resource_routes
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
 
 FLOW = "/api/resources/memory/flow"
@@ -599,13 +600,15 @@ def test_memory_package_preview_requires_ready_session_without_touching_it(
 
     memory.open()
     try:
-        app = create_app(
+        app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_memory=memory,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                resource_memory=memory,
+            ),
         )
         with TestClient(app) as client:
             assert client.post(PREVIEW, content=empty, headers=HEADERS).status_code == 401

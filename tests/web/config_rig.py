@@ -17,10 +17,12 @@ from aureus.identity import Identity
 from aureus.memory import EmojiStore
 from aureus.organs import KeyResolver, OrganBus, PromptStore, ToolDefinition
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
 from aureus.web.api_contracts import PlannerToolMode
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.config_files import ConfigService
 from tests.database_fixtures import prepare_test_database
+from tests.web.app_builder import build_web_app
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, NOW, FakeHeartbeat
 
 
@@ -76,29 +78,33 @@ class ConfigRig:
             assert prompt_identity is not None
             return prompt_identity
 
-        self.app = create_app(
+        self.app = build_web_app(
             config=config,
             auth=self.auth,
-            sessions=self.sessions,
             channel=WebChannel(self.heartbeat),
-            timeline=self.timeline,
             heartbeat=self.heartbeat,
             clock=self.clock,
-            config_files=self.service,
-            model_runtime=self.models,
-            prompt_identity=read_identity if prompt_identity is not None else None,
-            planner_tool_definitions=planner_tool_definitions,
-            inbox_store=inbox_store,
-            inbox_retention=inbox_retention,
-            allows_inbox_conversation=allows_inbox_conversation,
-            read_inbox_attachment=read_inbox_attachment,
-            qq_desktop=qq_desktop,
-            qq_avatars=qq_avatars,
-            allows_qq_delivery=allows_qq_delivery,
-            qq_status=qq_status,
-            resource_emojis=emoji_store,
-            resource_database=self.paths.database_file,
-            crash_summary_path=crash_summary_path,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+                inbox_store=inbox_store,
+                resource_emojis=emoji_store,
+                resource_database=self.paths.database_file,
+                crash_summary_path=crash_summary_path,
+            ),
+            services=WebServiceDeps(
+                config_service=self.service,
+                model_runtime=self.models,
+                prompt_identity=read_identity if prompt_identity is not None else None,
+                planner_tool_definitions=planner_tool_definitions,
+                inbox_retention=inbox_retention,
+                allows_inbox_conversation=allows_inbox_conversation,
+                read_inbox_attachment=read_inbox_attachment,
+                qq_desktop=qq_desktop,
+                qq_avatars=qq_avatars,
+                allows_qq_delivery=allows_qq_delivery,
+                qq_status=qq_status,
+            ),
         )
         self.client = TestClient(self.app, client=("127.0.0.1", 50000))
 

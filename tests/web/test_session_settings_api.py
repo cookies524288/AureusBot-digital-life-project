@@ -15,8 +15,9 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import TOPIC_INBOX, LiveEvent
 from aureus.heartbeat.session_notes import SessionSettings, SessionSettingsStore
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.core_bridge import CoreBridge
-from aureus.web.server import create_app
+from tests.web.app_builder import build_web_app
 from tests.web.test_core_bridge import CoreLoop
 from tests.web.test_expression_vector_api import VectorRig
 from tests.web.test_expression_workbench_alias_api import _add_source
@@ -35,15 +36,17 @@ def test_session_settings_crud_and_rollback(
     core = CoreLoop().start()
     callback_threads: list[int] = []
     store.on_change = lambda *_: callback_threads.append(threading.get_ident())
-    rig.app = create_app(
+    rig.app = build_web_app(
         bridge=CoreBridge(core.loop),
         config=rig.config,
         auth=rig.auth,
-        sessions=rig.sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=rig.timeline,
-        session_settings=store,
-        live_events=rig.live,
+        live_hub=rig.live,
+        stores=WebStoreDeps(
+            session_store=rig.sessions,
+            timeline_db=rig.timeline,
+            session_settings=store,
+        ),
     )
     scope = ConversationKey("qq", "bot", "group", "test").language_scope_key()
     endpoint = "/api/sessions/" + quote(scope, safe="")
@@ -137,19 +140,23 @@ def test_learning_patch_only_changes_selected_session(
     store.on_change = lambda key, settings: changes.append((key, settings, threading.get_ident()))
     events: list[LiveEvent] = []
     rig.web.live.subscribe(events.append)
-    rig.web.app = create_app(
+    rig.web.app = build_web_app(
         bridge=CoreBridge(core.loop),
         config=rig.web.config,
         auth=rig.web.auth,
-        sessions=rig.web.sessions,
         channel=WebChannel(FakeHeartbeat()),
-        timeline=rig.web.timeline,
-        session_settings=store,
-        resource_language=rig.language,
-        inbox_store=rig.inbox,
-        allows_inbox_conversation=rig.allowed.__contains__,
-        learning_language_config=LanguageConfig(recall_enabled=True),
-        live_events=rig.web.live,
+        live_hub=rig.web.live,
+        stores=WebStoreDeps(
+            session_store=rig.web.sessions,
+            timeline_db=rig.web.timeline,
+            session_settings=store,
+            resource_language=rig.language,
+            inbox_store=rig.inbox,
+        ),
+        services=WebServiceDeps(
+            allows_inbox_conversation=rig.allowed.__contains__,
+            learning_language_config=LanguageConfig(recall_enabled=True),
+        ),
     )
     endpoint = f"/api/sessions/{quote(scope, safe='')}/settings"
     origin = {"Origin": "http://testserver"}

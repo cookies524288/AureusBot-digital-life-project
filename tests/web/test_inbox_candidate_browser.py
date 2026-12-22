@@ -23,9 +23,11 @@ from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import LiveEvent, LiveEventHub
 from aureus.people import AccountLink, PeopleDirectory
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.config_files import ConfigService
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -264,18 +266,22 @@ def app_fixture(
     sessions.open()
     timeline.open()
     heartbeat = heartbeat if heartbeat is not None else FakeHeartbeat()
-    app = create_app(
+    app = build_web_app(
         config=config,
         auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
-        sessions=sessions,
         channel=WebChannel(heartbeat),
-        timeline=timeline,
         heartbeat=heartbeat,
         clock=clock,
-        live_events=fixture.live,
-        allows_inbox_conversation=lambda key: key.recipient_id == "p" or fixture.group_allowed,
-        config_files=fixture.service,
-        qq_link=fixture.links,
+        live_hub=fixture.live,
+        stores=WebStoreDeps(
+            session_store=sessions,
+            timeline_db=timeline,
+        ),
+        services=WebServiceDeps(
+            allows_inbox_conversation=lambda key: key.recipient_id == "p" or fixture.group_allowed,
+            config_service=fixture.service,
+            qq_link=fixture.links,
+        ),
     )
     fixture.attach(app)
 

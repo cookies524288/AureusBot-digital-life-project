@@ -12,8 +12,9 @@ from aureus.channels import WebChannel
 from aureus.common import MemoryConfig
 from aureus.memory import HistoricalMemory, MemoryEntry, MemoryEvidence, MemoryIndex, MemorySource
 from aureus.timeline import ActorType, VisibilityScope
-from aureus.web import create_app
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
 
 OPERATIONS = "/api/resources/memory/operations"
@@ -23,13 +24,15 @@ ORIGIN = {"origin": "http://testserver"}
 
 def _client(rig: Rig, memory: MemoryIndex) -> TestClient:
     return TestClient(
-        create_app(
+        build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_memory=memory,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                resource_memory=memory,
+            ),
         )
     )
 

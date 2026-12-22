@@ -17,8 +17,9 @@ from aureus.heartbeat.language_runner import (
 )
 from aureus.memory.language import LanguageStore
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.web.server import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from tests.people.test_social_ledger import ledger_rig as ledger_rig
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
 
@@ -87,16 +88,20 @@ def test_thread_reads_requested_inbox_source(ledger_rig) -> None:
             metadata={"person_id": bob.id, "channel": "web"},
         )
         assert wrong.id == message.id
-        rig.app = create_app(
+        rig.app = build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_people=people,
-            social_ledger=ledger,
-            inbox_store=inbox,
-            allows_inbox_conversation=lambda key: key == message.conversation,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                people_directory=people,
+                social_ledger=ledger,
+                inbox_store=inbox,
+            ),
+            services=WebServiceDeps(
+                allows_inbox_conversation=lambda key: key == message.conversation,
+            ),
         )
         set_password(rig)
         with rig.client() as client:

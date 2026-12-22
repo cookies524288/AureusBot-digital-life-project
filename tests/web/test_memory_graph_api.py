@@ -19,9 +19,10 @@ from aureus.memory import (
     MemoryIndex,
     MemorySource,
 )
-from aureus.web import create_app
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.memory_graph_api import GraphGrants
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, set_password
 
 GRAPH = "/api/resources/memory/graph"
@@ -74,15 +75,19 @@ def _client(
     rig: Rig, memory: MemoryIndex, grants: GraphGrants | None = None, *, formal: bool = False
 ) -> TestClient:
     return TestClient(
-        create_app(
+        build_web_app(
             config=rig.config,
             auth=rig.auth,
-            sessions=rig.sessions,
             channel=WebChannel(FakeHeartbeat()),
-            timeline=rig.timeline,
-            resource_memory=memory,
-            memory_graph_grants=grants,
-            memory_graph_display=memory.graph_display if formal else None,
+            stores=WebStoreDeps(
+                session_store=rig.sessions,
+                timeline_db=rig.timeline,
+                resource_memory=memory,
+            ),
+            services=WebServiceDeps(
+                memory_graph_grants=grants,
+                memory_graph_display=memory.graph_display if formal else None,
+            ),
         )
     )
 

@@ -33,13 +33,8 @@ from aureus.memory import MemoryIndex
 from aureus.organs import KeyResolver, OrganBus, PromptStore
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
-from aureus.web import (
-    LoginLimiter,
-    PasswordStore,
-    SessionStore,
-    WebAuth,
-    create_app,
-)
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.chat_api import MAX_CHAT_RECOVERY_LIMIT, MAX_HISTORY_LIMIT
 from aureus.web.config_files import ConfigService
 from aureus.web.inbox_retention_api import register_inbox_retention_routes
@@ -55,6 +50,7 @@ from aureus.web.recall_tuning_api import register_recall_tuning_routes
 from aureus.web.resource_api import register_resource_routes
 from aureus.web.settings import SettingsService
 from tests.database_fixtures import prepare_test_database
+from tests.web.app_builder import build_web_app
 from tests.web.test_settings_api import ORIGINAL as IDENTITY_TOML
 from tests.web.test_settings_api import FakeHeartbeat as SettingsHeartbeat
 
@@ -114,22 +110,26 @@ class _EventRig:
             auth=self.auth,
         )
 
-        self.app = create_app(
+        self.app = build_web_app(
             config=self.config,
             auth=self.auth,
-            sessions=self.sessions,
             channel=WebChannel(heartbeat),
-            timeline=self.timeline,
-            settings=self.settings,
             heartbeat=heartbeat,
             clock=self.clock,
-            config_files=self.service,
-            model_runtime=self.models,
-            prompt_identity=lambda: identity,
-            maintenance_paused=lambda: self.paused,
-            set_maintenance_paused=self._set_paused,
-            live_events=self.live,
+            live_hub=self.live,
             serve_static=False,
+            stores=WebStoreDeps(
+                session_store=self.sessions,
+                timeline_db=self.timeline,
+            ),
+            services=WebServiceDeps(
+                settings_service=self.settings,
+                config_service=self.service,
+                model_runtime=self.models,
+                prompt_identity=lambda: identity,
+                maintenance_paused=lambda: self.paused,
+                set_maintenance_paused=self._set_paused,
+            ),
         )
         self.client = TestClient(self.app, client=("127.0.0.1", 50000))
 

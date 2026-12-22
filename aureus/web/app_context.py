@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 from aureus.background import JobQueue, ReadModelRegistry
 from aureus.channels import QQAvatars, QQDesktop, WebChannel
@@ -136,6 +137,28 @@ class WebFeatureFlags:
     serve_static: bool = True
     qq_avatars_enabled: bool = True
     incremental_updates_enabled: bool = True
+
+    @classmethod
+    def from_config(
+        cls,
+        config: WebConfig,
+        *,
+        recall_feedback_enabled: bool = False,
+        overview_snapshot_cache_enabled: bool | None = None,
+        serve_static: bool = True,
+    ) -> Self:
+        """Apply per-app overrides while retaining configured feature switches."""
+        return cls(
+            recall_feedback_enabled=recall_feedback_enabled,
+            overview_snapshot_cache_enabled=(
+                config.overview_snapshot_cache_enabled
+                if overview_snapshot_cache_enabled is None
+                else overview_snapshot_cache_enabled
+            ),
+            serve_static=serve_static,
+            qq_avatars_enabled=config.qq_avatars_enabled,
+            incremental_updates_enabled=config.incremental_updates_enabled,
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

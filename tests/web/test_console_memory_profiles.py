@@ -24,8 +24,10 @@ from aureus.common import ManualClock, WebConfig
 from aureus.heartbeat.live import LiveEventHub
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import TimelineDatabase
-from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth, create_app
+from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
+from aureus.web.app_context import WebStoreDeps
 from aureus.web.server import SESSION_COOKIE
+from tests.web.app_builder import build_web_app
 from tests.web.browser_harness import Browser, start_browser_server_thread
 from tests.web.test_console_browser import (
     _bind_browser_listener,
@@ -153,16 +155,18 @@ def _profiles_service(
         _publish(people)
         heartbeat = FakeHeartbeat()
         live = LiveEventHub()
-        app = create_app(
+        app = build_web_app(
             config=config,
             auth=WebAuth(passwords, sessions, LoginLimiter(config, clock)),
             channel=WebChannel(heartbeat),
-            timeline=timeline,
-            sessions=sessions,
             heartbeat=heartbeat,
-            resource_people=people,
             clock=clock,
-            live_events=live,
+            live_hub=live,
+            stores=WebStoreDeps(
+                timeline_db=timeline,
+                session_store=sessions,
+                people_directory=people,
+            ),
         )
         if assets is not None:
             app.mount("/__profiles", StaticFiles(directory=assets))
