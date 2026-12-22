@@ -7,7 +7,7 @@ import pytest
 
 from aureus.common import InitiativeConfig
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.initiative import InitiativeState, decide
+from aureus.heartbeat.initiative import InitiativeConditions, InitiativeState, decide
 from aureus.heartbeat.people_context import format_social_context
 from aureus.heartbeat.social_observer import SocialMessage, SocialObserver
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
@@ -251,12 +251,14 @@ async def test_expiring_thread_as_only_initiative_reason_obeys_neglect_and_daily
             config=config,
             state=state,
             due_items=(),
-            effective_tier=None,
-            night=False,
-            halted=False,
-            busy=False,
-            cautious=False,
-            has_channel=True,
+            conditions=InitiativeConditions(
+                effective_tier=None,
+                night=False,
+                halted=False,
+                busy=False,
+                cautious=False,
+                has_channel=True,
+            ),
             thread_reasons=reasons,
             relationship_neglected=ledger.interaction(person).neglect
             >= ledger.config.neglect_initiative_block_at,

@@ -23,7 +23,12 @@ from aureus.heartbeat.conversation_round import (
     _ThoughtOutcome,
 )
 from aureus.heartbeat.cortisol import CortisolTiming
-from aureus.heartbeat.initiative import InitiativeDecision, decide, next_interval
+from aureus.heartbeat.initiative import (
+    InitiativeConditions,
+    InitiativeDecision,
+    decide,
+    next_interval,
+)
 from aureus.heartbeat.initiative_runner import InitiativeSend, InitiativeTracker
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -305,12 +310,14 @@ class ProactiveCoordinator:
                 pending_since=None if group else state.pending_since,
             ),
             due_items=due_items,
-            effective_tier=effective_tier,
-            night=reading.sleep.night if reading is not None else False,
-            halted=False,
-            busy=busy,
-            cautious=mood.cautious if mood is not None else False,
-            has_channel=True,
+            conditions=InitiativeConditions(
+                effective_tier=effective_tier,
+                night=reading.sleep.night if reading is not None else False,
+                halted=False,
+                busy=busy,
+                cautious=mood.cautious if mood is not None else False,
+                has_channel=True,
+            ),
             thread_reasons=reasons,
             relationship_neglected=neglected,
             require_reason=not planned,
