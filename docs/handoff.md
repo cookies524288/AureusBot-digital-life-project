@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-- [3.272](tasks/3.272.md) D497 is ready for implementation. Use the current screen and navigation tool descriptions to show the Planner its location and the way back to conversation selection. Keep the existing permissions, hop limits and continuation budget.
+- [3.272](tasks/3.272.md) D497 passed D77 at 4cbf5dc6c and all 333 synthetic QQ checks. Keep the current path in the late user screen or latest tool receipt. Default leave requests the lobby within the existing limits. The per-account suffix still varies. After the maintainer restarts the launcher, observe silent browsing, switching from one chat to another and cache usage on comparable routes.
 
 - [3.271](tasks/3.271.md) D496 passed D77 at 2837e0e06 and received maintainer acceptance. Focused checks passed 342 cases. All 333 synthetic QQ cases passed across the integration and final focused runs. Keep the default D452 preview. Explicit reads use one-based child paths up to five steps below the chosen outer card. Preserve the private child tree, current source checks, attributed media and failed tool reasons. The reported resource was requested at admission and twice afterwards. The historical response shape is unknown. Previously flattened child references cannot be inferred from text.
 
