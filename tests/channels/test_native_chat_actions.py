@@ -4,6 +4,7 @@ import asyncio
 import json
 from base64 import b64decode, b64encode
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -208,6 +209,15 @@ async def native_step(
                 "status": "not_run",
                 "reason": "撤回已确认，本轮上下文已失效",
             },
+        ]
+        return interruption.content
+    if status == "withdrawn":
+        [interruption] = interrupted
+        assert not references and not results and len(requests) == 1
+        assert interruption.metadata["actions"] == [
+            {"action": tool_name, "status": "requested"},
+            {"action": tool_name, "status": "failed", "reason": "目标原件已不可用"},
+            {"action": "planner", "status": "rejected", "reason": "会话记录或读取权限已变化"},
         ]
         return interruption.content
     assert not interrupted
@@ -744,7 +754,9 @@ def png(colour: str) -> bytes:
     return output.getvalue()
 
 
-@pytest.mark.parametrize("status", ["approved", "unregistered", "banned", "revoked_after_read"])
+@pytest.mark.parametrize(
+    "status", ["approved", "unregistered", "banned", "revoked_after_read", "withdrawn_after_read"]
+)
 async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_send(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, peer: ActionPeer, status: str
 ) -> None:
@@ -772,15 +784,18 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
         assert await qq.read_inbox_attachment(
             source.perception, source.perception.attachments[0]
         ) == (content, "image/png")
-        if status == "revoked_after_read":
+        if status in {"revoked_after_read", "withdrawn_after_read"}:
 
             def revoke_after_read(identifier: str) -> bytes | None:
                 approved = catalog.read_sendable(identifier)
                 assert identifier == digest and approved == content
-                catalog.set_status(identifier, is_registered=True, is_banned=True)
+                if status == "withdrawn_after_read":
+                    inbox.mark_recalled(KEY, "7420")
+                else:
+                    catalog.set_status(identifier, is_registered=True, is_banned=True)
                 return approved
 
-            monkeypatch.setattr(qq, "_read_emoji", revoke_after_read)
+            monkeypatch.setattr(qq, "_emoji", replace(qq._emoji, read=revoke_after_read))
         await replay.receive(
             event(
                 7421,
@@ -796,7 +811,7 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
         detail = await native_step(
             replay,
             "qq_resend_image",
-            "completed" if status == "approved" else "failed",
+            {"approved": "completed", "withdrawn_after_read": "withdrawn"}.get(status, "failed"),
             target_record_id=replay.incoming("7420").id,
         )
         if status == "approved":
@@ -813,6 +828,8 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
             assert not peer.writes and not replay.records("reply_delivered")
             assert detail
         assert catalog.browse("", 0, 10)[0].use_count == int(status == "approved")
+        if status == "withdrawn_after_read":
+            assert inbox.find_platform_message(KEY, "7420") is None
 
 
 @pytest.mark.parametrize("tool", ["qq_resend_image", "qq_send_asset"])

@@ -21,6 +21,7 @@ from aureus.channels.gif_normalize import (
     normalize_animated_for_qq,
 )
 from aureus.channels.qq import QQChannel
+from aureus.channels.qq_action_prepare import QQEmojiCallbacks
 from aureus.channels.web import HeartbeatHandle
 from aureus.common import QQConfig
 from aureus.heartbeat import MessageKind, MessageRoute, OutgoingMessage, VisibilityScope
@@ -208,8 +209,10 @@ async def test_qq_send_normalizes_animation_in_thread(
         None,
         cast(HeartbeatHandle, SimpleNamespace()),
         is_owner=lambda _: True,
-        read_emoji=lambda key: media if key == digest else None,
-        allows_emoji_asset=lambda key: key == digest,
+        emoji=QQEmojiCallbacks(
+            read=lambda key: media if key == digest else None,
+            allows_asset=lambda key: key == digest,
+        ),
     )
     original_prepare = channel._prepare_outbound_image
 
@@ -266,7 +269,9 @@ async def test_qq_send_normalizes_animation_in_thread(
 
     # The image was prepared, then banned while the last source check was pending.
     async def revoke_before_delivery() -> bool:
-        monkeypatch.setattr(channel, "_allows_emoji_asset", lambda _: False)
+        monkeypatch.setattr(
+            channel, "_emoji", replace(channel._emoji, allows_asset=lambda _: False)
+        )
         return True
 
     failures: list[str] = []

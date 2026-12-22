@@ -42,6 +42,7 @@ from aureus.channels import (
     QQChannel,
 )
 from aureus.channels.onebot_transport import OneBotError
+from aureus.channels.qq_action_prepare import QQEmojiCallbacks
 from aureus.channels.qq_desktop import DesktopError
 from aureus.common import (
     AureusPaths,
@@ -677,10 +678,12 @@ def open_core(
                 on_inbox_message=heartbeat.on_inbox_message,
                 on_social_notice=heartbeat.on_social_notice,
                 clock=the_clock,
-                read_emoji=emoji_store.read_sendable,
-                allows_emoji_asset=emoji_store.allows_send,
-                record_emoji_use=emoji_store.record_use,
-                allows_emoji_delivery=heartbeat.allows_emoji_delivery,
+                emoji=QQEmojiCallbacks(
+                    read=emoji_store.read_sendable,
+                    allows_asset=emoji_store.allows_send,
+                    record_use=emoji_store.record_use,
+                    allows_delivery=heartbeat.allows_emoji_delivery,
+                ),
                 bot_names=heartbeat.bot_names,
             )
             if heartbeat.session_settings is not None:
