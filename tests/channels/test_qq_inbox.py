@@ -108,6 +108,46 @@ async def test_cl02_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, c
 
 
 @pytest.mark.asyncio
+async def test_close_settles_forward_and_group_lookups_before_disconnect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
+    store = InboxStore(tmp_path / "pending.db", clock)
+    channel = QQChannel(
+        QQConfig(account_id=str(ACCOUNT)),
+        None,
+        Receiver(),
+        lambda _: False,
+        inbox_store=store,
+        clock=clock,
+    )
+    waiting = {"get_forward_msg": asyncio.Event(), "get_group_info": asyncio.Event()}
+    stopped: list[str] = []
+
+    async def hold(name: str) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.append(name)
+
+    async def lookup(socket: object, action: str, params: dict[str, str]) -> dict[str, object]:
+        waiting[action].set()
+        await hold(action)
+        pytest.fail("Expected cancellation")
+
+    monkeypatch.setattr(channel._transport, "run", lambda: hold("connection"))
+    monkeypatch.setattr(channel._transport, "socket", object())
+    monkeypatch.setattr(channel._transport, "call", lookup)
+    async with asyncio.timeout(3), channel:
+        card = {"type": "forward", "data": {"id": "pending"}}
+        await channel._receive(event(31, 2200, "", group=GROUP, message=[card]))
+        await asyncio.gather(*(started.wait() for started in waiting.values()))
+        assert len(channel._fetching) == len(channel._group_lookups) == 1
+    assert set(stopped[:-1]) == waiting.keys() and stopped[-1] == "connection"
+    assert not channel._fetching and not channel._group_lookups
+
+
+@pytest.mark.asyncio
 async def test_cl02_manual_fourth_card_does_not_reopen_the_other_cards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

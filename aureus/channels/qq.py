@@ -7,7 +7,6 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
-from hashlib import sha256
 from sqlite3 import Error as SQLiteError
 from types import TracebackType
 from typing import Any, Self
@@ -18,7 +17,6 @@ from websockets.exceptions import WebSocketException
 
 from aureus.common import Clock, QQConfig, SystemClock
 from aureus.common.async_cleanup import finish_after, wait_for_cleanup
-from aureus.common.image_signatures import image_mime as _image_mime
 from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.heartbeat import (
@@ -34,6 +32,7 @@ from aureus.heartbeat import (
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.maintainer_commands import match_command
 
+from . import qq_inbound
 from .gif_normalize import AnimatedMediaCache, normalize_animated_for_qq
 from .onebot import (
     QQ_CHANNEL_NAME,
@@ -44,21 +43,16 @@ from .onebot import (
     decode_recall_notice,
     encode_message,
     message_id,
-    message_text,
-    read_message_segments,
 )
 from .onebot_transport import OneBotError, OneBotTransport
+from .qq_action_prepare import PendingUpload, QQEmojiCallbacks, prepare_action
 from .qq_attachments import QQAttachments
 from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
-from .qq_inbox import archive_only, describe_poke, display_name, save_delivered, with_sender_names
+from .qq_inbox import archive_only, describe_poke, save_delivered, with_sender_names
 from .qq_native import allows_route, send_native_action
 from .qq_rich import (
-    FORWARD_UNAVAILABLE,
-    emoji_id,
     face_label,
-    forward_preview,
-    forward_summary,
     short_text,
 )
 from .qzone import QzoneChannel
@@ -67,8 +61,6 @@ from .web import HeartbeatHandle
 logger = logging.getLogger(__name__)
 # 跨连接保留最近收取的消息，限制进程长期运行的占用。
 _RECENT_MESSAGE_LIMIT = 16_384
-_OUTGOING_LIMIT = 64
-_FORWARD_LOOKUP_LIMIT = 3
 
 type _ActionKey = tuple[ConversationKey, str | int, QQChatAction]
 type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
@@ -76,6 +68,9 @@ type _PokeTimes = OrderedDict[tuple[ConversationKey, str], datetime]
 
 class QQChannel:
     """把 SnowLuma 事件翻译成感知，把心跳的回复送回原会话"""
+
+    _OUTGOING_LIMIT = 64
+    read_merged_forward = qq_inbound.read_merged_forward
 
     def __init__(
         self,
@@ -90,10 +85,7 @@ class QQChannel:
         on_inbox_message: Callable[[InboxMessage], Awaitable[None] | None] | None = None,
         on_social_notice: Callable[[Perception], Awaitable[None] | None] | None = None,
         clock: Clock | None = None,
-        read_emoji: Callable[[str], bytes | None] | None = None,
-        allows_emoji_asset: Callable[[str], bool] | None = None,
-        record_emoji_use: Callable[[str], None] | None = None,
-        allows_emoji_delivery: Callable[[], bool] | None = None,
+        emoji: QQEmojiCallbacks | None = None,
         bot_names: Callable[[], Sequence[str]] = lambda: (),
     ) -> None:
         self._test_group = test_group
@@ -108,10 +100,7 @@ class QQChannel:
         self._clock = clock or SystemClock()
         self._read_asset: Callable[[ConversationKey, str], tuple[str, bytes] | None] | None = None
         self._allows_asset: Callable[[ConversationKey, str], bool] | None = None
-        self._read_emoji = read_emoji
-        self._allows_emoji_asset = allows_emoji_asset
-        self._record_emoji_use = record_emoji_use
-        self._allows_emoji_delivery = allows_emoji_delivery
+        self._emoji = emoji or QQEmojiCallbacks()
         self.moderation: Callable[[str], Moderation] = lambda _: "off"
         self._bot_names = bot_names
 
@@ -280,7 +269,7 @@ class QQChannel:
             if self._inbox_store is not None:
                 if route.kind == "private" and self._is_owner(route.recipient_id):
                     perception = replace(perception, visibility=VisibilityScope.USER_ONLY)
-                await self._save_inbox(perception, route, payload, archive="message")
+                await qq_inbound.save_inbox(self, perception, route, payload, archive="message")
             return
         key = ConversationKey.from_perception(perception), route.message_id
         if key in self._seen:
@@ -303,7 +292,9 @@ class QQChannel:
                 archive = (
                     "message" if self.archive_command and self.archive_command(perception) else None
                 )
-                if not await self._save_inbox(perception, route, payload, archive=archive):
+                if not await qq_inbound.save_inbox(
+                    self, perception, route, payload, archive=archive
+                ):
                     return
             elif not self._heartbeat.submit(perception):
                 return
@@ -311,116 +302,6 @@ class QQChannel:
         self._seen[key] = None
         if len(self._seen) > _RECENT_MESSAGE_LIMIT:
             self._seen.popitem(last=False)
-
-    async def read_merged_forward(self, original: InboxMessage, position: int) -> None:
-        """Join pending admission work or resolve only the requested resource on demand."""
-        route = original.perception.route
-        store = self._inbox_store
-        if route is None or store is None or not self._allows_route(route):
-            return
-        key = original.conversation, route.message_id
-        if pending := self._fetching.get(key):
-            await asyncio.shield(pending)
-        message = await asyncio.to_thread(store.get_message_by_id, original.id)
-        if message is None or message.conversation != original.conversation:
-            return
-        task = self._resolve_forwards(message, route, position)
-        if task is not None:
-            await asyncio.shield(task)
-
-    def _resolve_forwards(
-        self, message: InboxMessage, route: MessageRoute, position: int | None = None
-    ) -> asyncio.Task[None] | None:
-        """Enrich only a committed envelope. Never wait for a resource on admission."""
-        socket = self._transport.socket
-        if self._closing or socket is None or len(self._fetching) >= _OUTGOING_LIMIT:
-            return
-        resources = dict.fromkeys(
-            item.forward_id
-            for item in message.perception.components
-            if item.kind == "forward"
-            and item.forward_id
-            and item.text == FORWARD_UNAVAILABLE
-            and (position is None or item.position == position)
-        )
-        if not resources:
-            return
-        key = message.conversation, route.message_id
-        if key in self._fetching:
-            return self._fetching[key]
-        task = asyncio.create_task(
-            self._fetch_forward(socket, message, route, list(resources)[:_FORWARD_LOOKUP_LIMIT])
-        )
-        self._fetching[key] = task
-        task.add_done_callback(lambda _: self._fetching.pop(key))
-        return task
-
-    async def _fetch_forward(
-        self,
-        socket: ClientConnection,
-        message: InboxMessage,
-        route: MessageRoute,
-        resources: list[str],
-    ) -> None:
-        store = self._inbox_store
-        assert store is not None
-
-        def current() -> bool:
-            return self._transport.socket is socket and self._allows_route(route)
-
-        resolved: dict[str, list[Any]] = {}
-        for identifier in resources:
-            if not current():
-                return
-            try:
-                data = await self._transport.call(socket, "get_forward_msg", {"id": identifier})
-            except (OneBotError, OSError, TimeoutError, WebSocketException) as error:
-                logger.warning("QQ 合并转发读取失败（%s）", type(error).__name__)
-                continue
-            nodes = data.get("messages", data.get("message"))
-            if isinstance(nodes, list) and nodes:
-                resolved[identifier] = nodes
-        if not resolved or not current():
-            return
-        try:
-            await asyncio.to_thread(self._apply_forward_data, store, message, resolved, current)
-        except (SQLiteError, WriteGateTimeoutError):
-            logger.exception("QQ 合并转发预览保存失败")
-
-    @staticmethod
-    def _apply_forward_data(
-        store: InboxStore,
-        message: InboxMessage,
-        resolved: dict[str, list[Any]],
-        current: Callable[[], bool],
-    ) -> None:
-        source = message.perception
-        components = list(source.components)
-        attachments = list(source.attachments)
-        for index, item in enumerate(components):
-            if (
-                item.kind != "forward"
-                or item.text != FORWARD_UNAVAILABLE
-                or not item.forward_id
-                or item.forward_id not in resolved
-            ):
-                continue
-            # Append media so late resolution never renumbers the sender's own attachments.
-            start = len(attachments)
-            nodes = resolved[item.forward_id]
-            components[index] = replace(
-                item,
-                text=forward_summary(nodes, attachments),
-                forward_preview=forward_preview(nodes),
-                attachment_indices=tuple(range(start, len(attachments))),
-            )
-        updated = replace(
-            source,
-            content=message_text(tuple(components)),
-            components=tuple(components),
-            attachments=tuple(attachments),
-        )
-        store.enrich_forwards(message, updated, current=current)
 
     def _poke_cooling_down(self, last: datetime | None) -> bool:
         return last is not None and self._clock.now() - last < timedelta(
@@ -463,8 +344,8 @@ class QQChannel:
                 component = replace(component, target_account_id=original.perception.sender_id)
                 perception = replace(perception, components=(component,))
             await asyncio.to_thread(store.mark_recalled, key, target)
-        if store is not None and not await self._save_inbox(
-            perception, route, payload, archive="notice"
+        if store is not None and not await qq_inbound.save_inbox(
+            self, perception, route, payload, archive="notice"
         ):
             return
         self._recent_notices[notice_key] = perception
@@ -577,90 +458,6 @@ class QQChannel:
             and self._allows_route(route)
         )
 
-    async def _save_inbox(
-        self,
-        perception: Perception,
-        route: MessageRoute,
-        payload: dict[str, Any],
-        *,
-        archive: str | None = None,
-    ) -> bool:
-        assert self._inbox_store is not None
-        nickname = perception.sender_nickname or ""
-        group = route.kind == "group"
-        group_id = route.recipient_id
-        name = display_name(payload.get("group_name")) if group else nickname
-        if group and name:
-            self._group_names[group_id] = name
-        sender_name = perception.sender_group_card or nickname
-        conversation_name = (name or self._group_names.get(group_id, "")) if group else name
-        try:
-            if archive is not None:
-                message = await asyncio.to_thread(
-                    self._inbox_store.archive,
-                    perception,
-                    sender_name=sender_name,
-                    conversation_name=conversation_name,
-                    notice=archive == "notice",
-                )
-            else:
-                message = await asyncio.to_thread(
-                    self._inbox_store.add,
-                    perception,
-                    sender_name=sender_name,
-                    conversation_name=conversation_name,
-                )
-        except (SQLiteError, WriteGateTimeoutError):
-            logger.exception("QQ 收件箱写入失败")
-            return False
-        if message is not None:
-            if message.direction == "incoming" and message.perception.has_shared_content:
-                self._resolve_forwards(message, route)
-            await self.attachments.enqueue(message)
-            if self._on_inbox_message is not None:
-                result = self._on_inbox_message(message)
-                if inspect.isawaitable(result):
-                    await result
-            socket = self._transport.socket
-            if (
-                group
-                and socket is not None
-                and group_id not in self._group_names
-                and (group_id not in self._group_lookups)
-            ):
-                self._group_lookups[group_id] = asyncio.create_task(
-                    self._lookup_group_name(socket, message.conversation),
-                    name="aureus-qq-group-name",
-                )
-        return True
-
-    async def _lookup_group_name(self, socket: ClientConnection, key: ConversationKey) -> None:
-        group_id = key.recipient_id
-        try:
-            data = await self._transport.call(socket, "get_group_info", {"group_id": group_id})
-            name = display_name(data.get("group_name"))
-            if name and group_id not in self._group_names:
-                assert self._inbox_store is not None
-                await asyncio.to_thread(
-                    self._inbox_store.rename,
-                    key,
-                    name,
-                    current=lambda: group_id not in self._group_names,
-                )
-                # A named message may have arrived after commit but before this task resumed.
-                self._group_names.setdefault(group_id, name)
-        except (
-            OSError,
-            TimeoutError,
-            WebSocketException,
-            OneBotError,
-            SQLiteError,
-            WriteGateTimeoutError,
-        ):
-            logger.debug("QQ 群名暂不可用")
-        finally:
-            self._group_lookups.pop(group_id, None)
-
     def show(self, message: OutgoingMessage) -> None:
         """把已通过心跳检查的回复交给后台发送，避免网络阻塞心跳"""
         if message.kind is MessageKind.REPLY:
@@ -697,7 +494,7 @@ class QQChannel:
         if message.emoji_digest is not None and not self._allows_emoji(message, route):
             raise OneBotError("QQ 表情目的地或当前权限不允许发送")
         socket = self._transport.socket
-        if socket is None or len(self._sending) >= _OUTGOING_LIMIT:
+        if socket is None or len(self._sending) >= self._OUTGOING_LIMIT:
             raise OneBotError("QQ 连接未就绪或发送队列已满")
         conversation = ConversationKey(
             message.channel,
@@ -757,8 +554,8 @@ class QQChannel:
             message.channel == QQ_CHANNEL_NAME
             and route.account_id == self._config.account_id
             and self._allows_route(route)
-            and self._allows_emoji_delivery is not None
-            and self._allows_emoji_delivery()
+            and self._emoji.allows_delivery is not None
+            and self._emoji.allows_delivery()
         )
 
     def set_asset_reader(
@@ -807,9 +604,9 @@ class QQChannel:
         return normalize_animated_for_qq(data)
 
     def _read_and_prepare_emoji(self, digest: str) -> bytes | None:
-        if self._read_emoji is None:
+        if self._emoji.read is None:
             return None
-        raw = self._read_emoji(digest)
+        raw = self._emoji.read(digest)
         if raw is None:
             return None
         return self._prepare_outbound_image(raw, cache_key=digest)
@@ -844,8 +641,8 @@ class QQChannel:
                 or (message.can_deliver is not None and not message.can_deliver())
                 or (
                     (action is not None or digest is not None)
-                    and self._allows_emoji_delivery is not None
-                    and not self._allows_emoji_delivery()
+                    and self._emoji.allows_delivery is not None
+                    and not self._emoji.allows_delivery()
                 )
                 or (action is not None and not self._config.chat_actions_enabled)
             ):
@@ -867,8 +664,8 @@ class QQChannel:
                     raise OneBotError("当前会话已无该素材授权")
             if (
                 digest is not None
-                and self._allows_emoji_asset is not None
-                and not self._allows_emoji_asset(digest)
+                and self._emoji.allows_asset is not None
+                and not self._emoji.allows_asset(digest)
             ):
                 raise OneBotError("此表情已失去登记或外发资格")
 
@@ -890,7 +687,7 @@ class QQChannel:
             authorize()
             image = None
             if digest is not None:
-                if self._read_emoji is None or not self._allows_emoji(message, route):
+                if self._emoji.read is None or not self._allows_emoji(message, route):
                     if message.report_delivery_failure is not None:
                         message.report_delivery_failure("表情不满足发送条件，未投递。")
                     return
@@ -906,156 +703,23 @@ class QQChannel:
             method = "send_msg"
             params: dict[str, Any] = {}
             if action is not None:
-                if action.kind == "react":
-                    reason = None
-                    if key.kind != "group":
-                        reason = "当前 QQ 连接不支持私聊贴表情，未投递。"
-                    elif emoji_id(action.emoji_id) in (None, "0"):
-                        reason = "贴表情编号必须是正整数，未投递。"
-                    if reason is not None:
-                        if message.report_delivery_failure is not None:
-                            message.report_delivery_failure(reason)
-                        return
-                if action.kind in {"at", "poke"}:
-                    notice = self._recent_notices.get((key, route.message_id))
-                    received_poke = bool(
-                        notice
-                        and notice.components[0].kind == "poke"
-                        and notice.components[0].target_account_id == key.account_id
-                        and notice.sender_id == action.target_id
+                prepared = await prepare_action(
+                    self, socket, key, route, message, action, original, native=native
+                )
+                if isinstance(prepared, str):
+                    if message.report_delivery_failure is not None:
+                        message.report_delivery_failure(prepared)
+                    return
+                if isinstance(prepared, PendingUpload):
+                    await self.desktop.upload_file(
+                        key, prepared.name, prepared.data, authorize_send
                     )
-                    if received_poke:
-                        if not self._config.poke_response_enabled:
-                            raise OneBotError("被戳回应已关闭")
-                    elif action.source_message_id and (
-                        original(action.source_message_id).perception.sender_id != action.target_id
-                    ):
-                        raise OneBotError("动作对象不是消息来源")
-                    if key.kind == "group":
-                        await self.desktop.verify_member(socket, key, action.target_id)
-                    elif (
-                        action.kind != "poke"
-                        or (not received_poke and not native)
-                        or action.target_id != key.recipient_id
-                    ):
-                        raise OneBotError("私聊只能回戳当前对方")
-                    if not received_poke and action.source_message_id:
-                        original(action.source_message_id)
-                    if action.kind == "poke":
-                        if self._poke_cooling_down(self._sent_pokes.get((key, action.target_id))):
-                            raise OneBotError("戳一戳仍在冷却")
-                        method = "send_poke"
-                        params = {"user_id": action.target_id}
-                        source_group = (
-                            key.recipient_id if key.kind == "group" else key.temporary_group_id
-                        )
-                        if source_group:
-                            params["group_id"] = source_group
-                elif action.kind in {"react", "recall", "resend_image"}:
-                    row = await asyncio.to_thread(original, action.target_id)
-                    if action.kind == "recall" and (
-                        row.direction != "outgoing" or row.perception.sender_id != key.account_id
-                    ):
-                        raise OneBotError("只能撤回自己的已送达消息")
-                    if action.kind == "react":
-                        if action.proactive and (
-                            action.target_id != route.message_id or row.direction != "incoming"
-                        ):
-                            raise OneBotError("随机贴表情只能针对触发它的原消息")
-                        if row.perception.sender_id != key.account_id:
-                            await self.desktop.verify_member(socket, key, row.perception.sender_id)
-                    verified = await self.desktop.verified_message_data(socket, key, row)
-                    if action.kind == "recall":
-                        method, params = "delete_msg", {"message_id": action.target_id}
-                    elif action.kind == "react":
-                        method, params = (
-                            "set_msg_emoji_like",
-                            {
-                                "message_id": action.target_id,
-                                "emoji_id": action.emoji_id,
-                                "set": True,
-                            },
-                        )
-                    else:
-                        attachments = row.perception.attachments
-                        index = action.attachment_index
-                        if (
-                            not (0 <= index < len(attachments))
-                            or attachments[index].kind != "image"
-                        ):
-                            raise OneBotError("指定位置没有原图")
-                        attachment = attachments[index]
-                        actual = read_message_segments(verified.get("message"), key.account_id)[3]
-                        if index >= len(actual) or actual[index] != attachment:
-                            raise OneBotError("QQ 未确认指定位置的原图")
-                        media = await self.read_inbox_attachment(row.perception, attachment)
-                        if media is None:
-                            raise OneBotError("指定原图已不可用")
-                        if attachment.is_emoji:
-                            digest = sha256(media[0]).hexdigest()
-                            if (
-                                self._read_emoji is None
-                                or self._allows_emoji_asset is None
-                                or not self._allows_emoji(message, route)
-                            ):
-                                raise OneBotError("表情原图未获准外发")
-                            image = await asyncio.to_thread(self._read_and_prepare_emoji, digest)
-                            if image is None:
-                                raise OneBotError("表情原图没有已获准的素材原件")
-                            message = replace(message, emoji_digest=digest)
-                        else:
-                            image = await asyncio.to_thread(self._prepare_outbound_image, media[0])
-                    await asyncio.to_thread(original, action.target_id)
-                elif action.kind == "send_asset":
-                    if self._read_asset is None:
-                        raise OneBotError("没有已授权素材库")
-                    asset = await asyncio.to_thread(self._read_asset, key, action.target_id)
-                    if asset is None or asset[0] != action.target_id:
-                        raise OneBotError("当前会话素材未获准")
-                    name, data = asset
-                    if _image_mime(data):
-                        image = await asyncio.to_thread(self._prepare_outbound_image, data)
-                    else:
-                        await self.desktop.upload_file(key, name, data, authorize_send)
-                        method = "uploaded"
-                elif action.kind == "plus_one":
-                    await asyncio.to_thread(original, action.target_id)
-                elif action.kind in {"group_ban", "group_kick"}:
-                    if key.kind != "group":
-                        raise OneBotError("群管理动作只能在群聊中执行。")
-                    target = account_id(action.target_id)
-                    if target is None or target == key.account_id:
-                        raise OneBotError("请选择当前群内的其他成员。")
-                    if action.source_message_id and (
-                        original(action.source_message_id).perception.sender_id != target
-                    ):
-                        raise OneBotError("动作对象不是消息来源")
-                    target_role = await self.desktop.member_role(
-                        socket, key, target, require_other=True
-                    )
-                    bot_role = await self.desktop.member_role(
-                        socket, key, key.account_id, require_other=False
-                    )
-                    if bot_role not in {"owner", "admin"}:
-                        raise OneBotError("当前账号不是本群管理员，没有权限执行此操作。")
-                    if target_role == "owner" or (target_role == "admin" and bot_role != "owner"):
-                        raise OneBotError("没有权限对群主或管理员执行此操作。")
-                    if action.kind == "group_ban":
-                        if not 0 <= action.duration_seconds <= 2_592_000:
-                            raise OneBotError("禁言时长必须在 0 到 2592000 秒之间。")
-                        method = "set_group_ban"
-                        params = {
-                            "group_id": int(key.recipient_id),
-                            "user_id": int(target),
-                            "duration": action.duration_seconds,
-                        }
-                    else:
-                        method = "set_group_kick"
-                        params = {
-                            "group_id": int(key.recipient_id),
-                            "user_id": int(target),
-                            "reject_add_request": bool(action.reject_add_request),
-                        }
+                    method = "uploaded"
+                else:
+                    method, params, image = prepared.method, prepared.params, prepared.image
+                    if prepared.emoji_digest is not None:
+                        digest = prepared.emoji_digest
+                        message = replace(message, emoji_digest=digest)
             if method == "send_msg":
                 params = encode_message(message, route, image=image)
             if method != "uploaded":
@@ -1119,8 +783,8 @@ class QQChannel:
         elif method == "delete_msg" and store is not None and action is not None:
             await asyncio.to_thread(store.mark_recalled, key, action.target_id)
         try:
-            if digest is not None and self._record_emoji_use is not None:
-                await asyncio.to_thread(self._record_emoji_use, digest)
+            if digest is not None and self._emoji.record_use is not None:
+                await asyncio.to_thread(self._emoji.record_use, digest)
         except SQLiteError:
             logger.exception("QQ 消息已发送，但外发附属记录写入失败")
 
