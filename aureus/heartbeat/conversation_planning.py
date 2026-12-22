@@ -37,12 +37,10 @@ from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.packed_recall import ExplicitQueries, PlannerMaterial
-from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
 from aureus.heartbeat.planner_limits import planner_limits
 from aureus.heartbeat.planner_navigation import NavigationRequest, ScrollPage
-from aureus.heartbeat.planner_reply import reply_motives
 from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
@@ -59,9 +57,9 @@ from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
 from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.planning_permissions import resolve_planning_permissions
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.pseudo_cli_context import PrepareContext
-from aureus.heartbeat.qq_native_actions import QQNativeConversation
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
@@ -434,159 +432,10 @@ class ConversationPlanning:
         chat, trace = self.chat_plugins, job.round_trace
         timed = trace.timed_chat if trace else None
         is_recheck = trace is not None and trace.is_timed_recheck
-        source = job.target_candidates[-1].perception if job.target_candidates else None
         destination = job.subagent_destination
-        writable = len(job.target_candidates) == 1 and not is_recheck and not review_reason
-
-        def planning_current() -> bool:
-            return session_current() and (
-                job.planner_run is None or not job.planner_run.restart_requested
-            )
-
-        def session_current() -> bool:
-            return self._session_settings is None or self._session_settings.enabled(
-                job.session_scope
-            )
-
-        def still_authorized() -> bool:
-            return (
-                history is not None
-                and key is not None
-                and history.permits(key)
-                and planning_current()
-            )
-
-        can_read_history = (
-            job.history_visibility
-            in (
-                VisibilityScope.USER_ONLY,
-                VisibilityScope.GROUP,
-                VisibilityScope.PUBLIC,
-            )
-            and still_authorized()
-        )
-        sender = (
-            self._people.find(source.channel, source.sender_id) if self._people and source else None
-        )
-        known_sender = bool(
-            writable
-            and source
-            and source.trust is TrustLevel.VERIFIED_CONTACT
-            and sender
-            and not sender.is_user
-            and sender.id == job.person_id
-            and not job.viewer_is_user
-            and job.history_route
-            and job.history_route.kind in ("private", "group")
-            and job.history_route.temporary_group_id is None
-        )
-        options = self.planner_tool_options(
-            interests=job.with_interests,
-            emoji=job.emoji_history is not None,
-            inbox=job.inbox_attention,
-            robot_marks=bool(
-                self._people
-                and job.has_inbound_source
-                and (not job.has_platform_source or self.inbox_store is not None)
-            ),
-            special_contact=bool(
-                known_sender and sender and self._people and not self._people.is_robot(sender.id)
-            ),
-            stay_in_conversation=job.navigation_opened
-            or any("inbox_message_id" in record.metadata for record in job.messages),
-            quote_source=job.can_quote,
-            platform_history=can_read_history,
-            platform_cleanup=job.round_trace is not None and not review_reason,
-            target_record_ids=tuple(job.reply_targets),
-            has_messages=bool(job.messages),
-        )
-        if job.target_builder is not None:
-            options = replace(
-                options, recall=False, agenda=False, interests=False, special_contact=False
-            )
-        elif job.target_candidates:
-            options = replace(options, default_reply_target=job.target_candidates[-1].handle)
-        if options.subagent_async and (destination is None or job.target_builder is not None):
-            options = replace(options, subagent=False, subagent_async=False)
-        if chat and source and trace and still_authorized():
-            if key is not None and not review_reason:
-                trace.owner_nudge = chat.nudge(key)
-            operations = chat.operations(source, writable=bool(writable))
-            if job.target_builder:
-                operations = tuple(name for name in operations if name in ("meme", "assets"))
-            options = replace(
-                options,
-                chat_operations=operations,
-                chat_rechecks=bool(
-                    writable and chat.config.chat_rechecks_enabled and chat.permitted(source)
-                ),
-            )
-        native = None
-        native_allowed = job.qq_native_allowed
-        source_for_native = source or destination
-        if (
-            self._capabilities.qq_actions_enabled
-            and job.qq_native is not None
-            and native_allowed is not None
-            and native_allowed()
-            and key is not None
-            and key.platform == "qq"
-            and key.kind in ("group", "private")
-            and source_for_native is not None
-            and source_for_native.route is not None
-            and self.inbox_store is not None
-            and not review_reason
-            and not job.subagent_callback_text
-        ):
-            native = QQNativeConversation(
-                job.qq_native,
-                self.inbox_store,
-                key,
-                job.history_visibility,
-                source_for_native.route,
-                job.window_records,
-                lambda: (
-                    planning_current()
-                    and self._capabilities.qq_actions_enabled
-                    and native_allowed()
-                ),
-                job.qq_sender_name,
-                repeat_images=self._config.qq_emoji_selection_enabled,
-            )
-        plus_one = await asyncio.to_thread(native.plus_one_target) if native is not None else None
-        group_admin = (
-            await native.is_group_admin()
-            if native is not None and native.moderation() != "off"
-            else False
-        )
-        platform = self._capabilities.qzone
-        options = replace(
-            options,
-            merged_forward=(
-                job.history_visibility == VisibilityScope.PRIVATE
-                and not self._config.roleplay_mode
-                and any(
-                    part.kind == "forward"
-                    for candidate in job.target_candidates
-                    for part in candidate.perception.components
-                )
-                and still_authorized()
-            ),
-            group_play=bool(key and key.kind == "group" and self._config.qq_emoji_play_enabled),
-            conversation_wait=job.navigation_call is not None and not is_recheck,
-            open_loop_ids=job.open_loop_ids,
-            qq_conversation=(
-                key.kind if native and key and key.kind in ("group", "private") else None
-            ),
-            qq_plus_one=plus_one is not None,
-            qq_group_admin=group_admin,
-            qq_moderation=native.moderation() if group_admin and native else "off",
-            qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
-        )
-        tools = planner_tools(options, slimming=True, lobby_motives=reply_motives(job))
+        permissions = await resolve_planning_permissions(self, job, review_reason)
+        options, tools = permissions.options, permissions.tools
         defer_tools = self._config.planner_deferred_tools_enabled
-        if options.viewport_enabled or job.navigation_call is not None:
-            tools += navigation_tools((), lobby=False)
         visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
         with_monologue = self._config.inner_monologue_enabled and not job.subagent_callback_text
         judgment = job.judgment_instruction if not review_reason or job.target_builder else ""
@@ -638,7 +487,9 @@ class ConversationPlanning:
                 self._last_tool_summary,
                 social_context,
                 job.subagent_callback_text,
-                native.target_guide(plus_one=plus_one) if native is not None else "",
+                permissions.native.target_guide(plus_one=permissions.plus_one)
+                if permissions.native is not None
+                else "",
             )
             if part
         ]
@@ -801,7 +652,7 @@ class ConversationPlanning:
                 request, packed.checked.retained, inherited=carry.recall if carry else ()
             )
             await self._recall._require_current_recall(job, packed.checked)
-            if not foreground_authorized():
+            if not permissions.foreground_authorized():
                 raise _SummaryRecallChangedError("会话已被抢占或失去读取权限")
             response = await self._recall.call_with_recall(
                 request,
@@ -842,8 +693,8 @@ class ConversationPlanning:
             return page
 
         async def chat_lookup(query: ChatRequest) -> str:
-            assert chat and source
-            return await chat.run(source, query, writable=bool(writable))
+            assert chat and permissions.source
+            return await chat.run(permissions.source, query, writable=permissions.writable)
 
         pending: CleanupPreview | None = None
         trace = job.round_trace
@@ -869,22 +720,20 @@ class ConversationPlanning:
         first_action = len(actions)
 
         try:
-            history_enabled = options.platform_history or options.merged_forward
-            foreground_authorized = (
-                still_authorized if history_enabled or options.chat_operations else planning_current
-            )
             foreground = PlannerOperations(
                 retrieve=explicit.retrieve,
-                read_history=read_scoped_history if history_enabled else None,
+                read_history=read_scoped_history if permissions.history_enabled else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
-                session_note=notes.bind(planning_current) if notes is not None else None,
+                session_note=notes.bind(permissions.planning_current)
+                if notes is not None
+                else None,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
             )
             loop_operation = job.open_loop_operation
 
             async def synchronous_loop(operation: OpenLoopOperation) -> str:
                 assert loop_operation is not None
-                return await loop_operation(operation, foreground_authorized)
+                return await loop_operation(operation, permissions.foreground_authorized)
 
             async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
                 child_queries = QueryBudget()
@@ -900,7 +749,7 @@ class ConversationPlanning:
                             foreground, retrieve=partial(explicit.retrieve, child=child_queries)
                         ),
                     ),
-                    foreground_authorized,
+                    permissions.foreground_authorized,
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
                     call_with_memory=partial(
@@ -1054,12 +903,12 @@ class ConversationPlanning:
                 ),
                 prepare_request=prepare_request,
                 actions=actions,
-                still_authorized=foreground_authorized,
+                still_authorized=permissions.foreground_authorized,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
                     continuation=carry if job.navigation_call is not None else None,
                     screen=page_text,
-                    native=native.run if native is not None else None,
+                    native=permissions.native.run if permissions.native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,
                     manage=manage if options.subagent_async else None,
@@ -1071,7 +920,7 @@ class ConversationPlanning:
                 else None,
                 tool_timing=trace.timing if trace is not None else None,
             )
-            if pending is not None and still_authorized() and trace is not None:
+            if pending is not None and permissions.still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
             plan, recalled = result
             return _carry_recall(plan, carry, job, recall=recall), recalled
