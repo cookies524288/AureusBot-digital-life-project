@@ -110,13 +110,14 @@ from .memory_lifecycle_api import (
 )
 from .memory_transfer_api import register_memory_transfer_routes
 from .monitor_api import register_monitor_routes
-from .people_api import ThreadSources, register_people_routes
+from .people_api import PeopleServices, ThreadSources, register_people_routes
 from .plugin_ui import register_plugin_manifest_routes
+from .profile_sources import ProfileSources
 from .prompt_api import register_prompt_routes
 from .recall_feedback_api import register_recall_feedback_routes
 from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
-from .resource_api import register_resource_routes
+from .resource_api import ResourceOperations, ResourceStores, register_resource_routes
 from .session_settings_api import register_session_settings_routes
 from .settings_api import register_settings_routes
 from .text_learning import register_text_learning_routes
@@ -845,32 +846,37 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         if resource_memory is not None and clock is not None
         else None
     )
+    profile_sources = ProfileSources(
+        people=resource_people, refresh=profile_refresh, can_show_summary=can_show_summary
+    )
     register_resource_routes(
         app,
         require_ready,
-        resource_language,
-        resource_memory,
-        resource_images,
-        resource_people,
-        resource_memory_dir,
-        resource_emojis,
-        same_origin=_same_http_origin,
-        database=resource_database,
-        clock=clock,
-        inbox=inbox_store,
-        can_show_summary=can_show_summary,
-        profile_refresh=profile_refresh,
-        suggest_emoji_replacement=(
-            (
-                lambda request: bridge.call(
-                    lambda: suggest_emoji_replacement(request), name="gateway.emoji_suggestion"
-                )
-            )
-            if suggest_emoji_replacement is not None
-            else None
+        ResourceStores(
+            language=resource_language,
+            memory=resource_memory,
+            images=resource_images,
+            memory_dir=resource_memory_dir,
+            emojis=resource_emojis,
+            database=resource_database,
+            inbox=inbox_store,
         ),
-        emoji_vector_coverage=emoji_coverage if embedding_progress is not None else None,
-        on_change=publish_resource,
+        same_origin=_same_http_origin,
+        clock=clock,
+        profiles=profile_sources,
+        operations=ResourceOperations(
+            suggest_emoji_replacement=(
+                (
+                    lambda request: bridge.call(
+                        lambda: suggest_emoji_replacement(request), name="gateway.emoji_suggestion"
+                    )
+                )
+                if suggest_emoji_replacement is not None
+                else None
+            ),
+            emoji_vector_coverage=emoji_coverage if embedding_progress is not None else None,
+            on_change=publish_resource,
+        ),
     )
 
     register_learning_workbench_routes(
@@ -1029,15 +1035,15 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         require_ready,
         _same_http_origin,
         sessions.is_active,
-        resource_people,
-        people_affinity,
-        people_attention,
+        profile_sources,
+        services=PeopleServices(
+            affinity=people_affinity,
+            attention=people_attention,
+            memory=resource_memory,
+            social_ledger=social_ledger,
+        ),
         bridge=bridge,
-        memory=resource_memory,
-        social_ledger=social_ledger,
         sources=ThreadSources(timeline, inbox_store, allows_inbox_conversation),
-        refresh=profile_refresh,
-        allows_profile_source=can_show_summary,
         on_change=publish_console,
     )
     register_plugin_manifest_routes(

@@ -43,7 +43,8 @@ from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.auth import LoginLimiter, PasswordStore, WebAuth
 from aureus.web.config_files import ConfigService
 from aureus.web.memory_lifecycle_api import register_memory_lifecycle_routes
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.profile_sources import ProfileSources
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 from aureus.web.session import SessionStore
 from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, FakeHeartbeat
@@ -423,7 +424,10 @@ def test_authorized_cross_scope_recall_keeps_platform_text_private(rig: Rig) -> 
     app = FastAPI()
     visible = True
     register_resource_routes(
-        app, require_ready, None, rig.index, can_show_summary=lambda scope: visible
+        app,
+        require_ready,
+        ResourceStores(memory=rig.index),
+        profiles=ProfileSources(can_show_summary=lambda scope: visible),
     )
     endpoint = "/api/resources/memory"
     detail = endpoint + "/facts/detail"
@@ -742,7 +746,12 @@ def test_fact_maintenance_rechecks_version_session_and_evidence(rig: Rig) -> Non
     def can_show(scope: SummaryScope) -> bool:
         return visible and scope == rig.scope
 
-    register_resource_routes(app, ready, None, rig.index, can_show_summary=can_show)
+    register_resource_routes(
+        app,
+        ready,
+        ResourceStores(memory=rig.index),
+        profiles=ProfileSources(can_show_summary=can_show),
+    )
     register_memory_lifecycle_routes(
         app, ready, rig.index, lambda _: True, lambda _: active, can_show
     )

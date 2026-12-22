@@ -29,7 +29,8 @@ from aureus.timeline import ActorType, VisibilityScope
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
 from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.people_api import register_people_routes
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.profile_sources import ProfileSources
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 from tests.heartbeat.test_main_loop import ScriptedOrgans, make_identity
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
@@ -576,25 +577,19 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             return "maintainer"
 
         app = FastAPI()
+        profile_sources = ProfileSources(people=people, refresh=refresh, can_show_summary=allowed)
         register_resource_routes(
             app,
             token,
-            None,
-            rig.index,
-            people=people,
-            can_show_summary=allowed,
-            profile_refresh=refresh,
+            ResourceStores(memory=rig.index),
+            profiles=profile_sources,
         )
         register_people_routes(
             app,
             token,
             lambda request: request.headers.get("origin") == "http://testserver",
             lambda _token: True,
-            people,
-            None,
-            None,
-            refresh=refresh,
-            allows_profile_source=allowed,
+            profile_sources,
         )
         with TestClient(app) as client:
             path = f"/api/people/{person.id}"

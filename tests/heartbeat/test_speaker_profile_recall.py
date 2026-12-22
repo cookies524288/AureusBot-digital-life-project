@@ -21,7 +21,8 @@ from aureus.memory import HistoricalMemory, MemorySource, parse_delta
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
-from aureus.web.people_api import register_people_routes
+from aureus.web.people_api import PeopleServices, register_people_routes
+from aureus.web.profile_sources import ProfileSources
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 from tests.planner_fixtures import plan_response
@@ -338,11 +339,11 @@ async def test_owner_profile_from_a_previous_conversation(
         authorized,
         lambda _: True,
         lambda _: True,
-        env.people,
-        None,
-        None,
-        memory=env.index,
-        allows_profile_source=lambda scope: permitted and source.allows_scope(scope),
+        ProfileSources(
+            people=env.people,
+            can_show_summary=lambda scope: permitted and source.allows_scope(scope),
+        ),
+        services=PeopleServices(memory=env.index),
     )
     with TestClient(app) as client:
         path = f"/api/people/{owner.id}"

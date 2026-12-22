@@ -30,7 +30,8 @@ from aureus.organs import OrganRequest, OrganResponse, assemble_messages
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.profile_sources import ProfileSources
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
@@ -216,9 +217,8 @@ async def test_local_profile_aliases_reach_only_the_exact_accounts_reply(
     register_resource_routes(
         app,
         require_session,
-        None,
-        None,
-        people=rig.people,
+        ResourceStores(),
+        profiles=ProfileSources(people=rig.people),
         same_origin=lambda request: request.headers.get("origin") == "http://testserver",
     )
     with TestClient(app) as web:

@@ -31,6 +31,7 @@ from aureus.people.history import latest_profile_summaries
 from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.people_api import register_people_routes
+from aureus.web.profile_sources import ProfileSources
 from tests.web.app_builder import build_web_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, login, set_password
 
@@ -477,13 +478,7 @@ def test_people_overview_rejects_before_heavy_queries(
         return "token"
 
     register_people_routes(
-        app,
-        ready,
-        lambda _request: True,
-        lambda _token: False,
-        directory,
-        None,
-        None,
+        app, ready, lambda _request: True, lambda _token: False, ProfileSources(people=directory)
     )
     with TestClient(app) as client:
         response = client.get("/api/people/overview")

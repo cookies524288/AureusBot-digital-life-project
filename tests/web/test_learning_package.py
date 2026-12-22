@@ -16,7 +16,7 @@ from aureus.memory.language import LanguageContent, LanguageKind, LanguagePackag
 from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus
 from aureus.memory.language_package import read_package
 from aureus.web.language_package_api import register_language_package_routes
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 
 ORIGIN = {"Origin": "http://testserver"}
 LEARNING = "/api/resources/learning"
@@ -33,7 +33,9 @@ def _client(store: LanguageStore, *, raise_server_exceptions: bool = True) -> Te
     app = FastAPI()
     clock = ManualClock(NOW)
     register_language_package_routes(app, require_ready, same_origin, store, clock)
-    register_resource_routes(app, require_ready, store, None, same_origin=same_origin, clock=clock)
+    register_resource_routes(
+        app, require_ready, ResourceStores(language=store), same_origin=same_origin, clock=clock
+    )
     return TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
 

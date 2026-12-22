@@ -28,7 +28,7 @@ from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase
 from aureus.web.app_context import WebStoreDeps
 from aureus.web.memory_transfer_api import register_memory_transfer_routes
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 from aureus.web.server import SESSION_COOKIE
 from tests.web.app_builder import build_web_app
 from tests.web.test_server import FakeHeartbeat, Rig, set_password
@@ -137,7 +137,9 @@ def _client(
         require_preview_access=require_ready,
         people=people,
     )
-    register_resource_routes(app, require_ready, None, memory, same_origin=same_origin)
+    register_resource_routes(
+        app, require_ready, ResourceStores(memory=memory), same_origin=same_origin
+    )
     return TestClient(app)
 
 

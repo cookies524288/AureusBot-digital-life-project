@@ -14,9 +14,8 @@ from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.social_observer import verified_social_speaker
-from aureus.memory import MemoryIndex, SummaryScope
+from aureus.memory import MemoryIndex
 from aureus.memory.resources import PERSON_CLUE_LIMIT
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
 from aureus.people.person import RobotMark
@@ -24,6 +23,7 @@ from aureus.people.social_ledger import THREAD_TOPIC_MAX, SocialLedger
 from aureus.timeline import ActorType, TimelineDatabase
 
 from .core_bridge import Bridge, SameLoopBridge
+from .profile_sources import ProfileSources
 
 
 class SpecialChange(BaseModel):
@@ -78,35 +78,38 @@ class ThreadSources:
     allows_inbox: Callable[[ConversationKey], bool] | None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PeopleServices:
+    """Person-specific relationships, attention and memory clues."""
+
+    affinity: AffinityBook | None = None
+    attention: InboxAttention | None = None
+    memory: MemoryIndex | None = None
+    social_ledger: SocialLedger | None = None
+
+
 def register_people_routes(
     app: FastAPI,
     require_ready: Callable[..., Awaitable[str]],
     same_origin: Callable[[Request], bool],
     active: Callable[[str], bool],
-    people: PeopleDirectory | None,
-    affinity: AffinityBook | None,
-    attention: InboxAttention | None,
-    bridge: Bridge | None = None,
+    profiles: ProfileSources,
     *,
-    memory: MemoryIndex | None = None,
-    social_ledger: SocialLedger | None = None,
+    services: PeopleServices = PeopleServices(),
     sources: ThreadSources | None = None,
-    refresh: ProfileRefresh | None = None,
-    allows_profile_source: Callable[[SummaryScope], bool] | None = None,
+    bridge: Bridge | None = None,
     on_change: Callable[[str], None] | None = None,
 ) -> None:
-    """复用已登录维护者和同源检查；不创建独立的名单。
-
-    on_change: 人物写操作成功后按分区名通知网页刷新（3.151）；为 None 时不通知。
-    """
+    """Register signed-in people views and publish successful changes to the console."""
     bridge = bridge if bridge is not None else SameLoopBridge()
-
-    def refresh_visible(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
-        return (
-            refresh is not None
-            and allows_profile_source is not None
-            and refresh.visible(conn, row, allows_profile_source)
-        )
+    people = profiles.people
+    refresh = profiles.refresh
+    allows_profile_source = profiles.can_show_summary
+    affinity = services.affinity
+    attention = services.attention
+    memory = services.memory
+    social_ledger = services.social_ledger
+    refresh_visible = profiles.refresh_visible
 
     def notify() -> None:
         if on_change is not None:
