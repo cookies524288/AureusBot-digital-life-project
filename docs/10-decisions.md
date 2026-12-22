@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Post-reply decision and delivery | D498 | [3.273](tasks/3.273.md) |
 | Planner location and conversation switching | D497 | [3.272](tasks/3.272.md) |
 | Round 8 backend completion | D495 | [Implementation plan](tasks/round8.md) |
 | Round 7 backend structure and lobby delegation | D494 | [Repair and split plan](backend-structure-tracker.md) |
@@ -562,3 +563,7 @@ Extend D452. Keep every nested card folded unless the Planner explicitly selects
 ### D497 · Show the current path and explain how to switch conversations (2026-12-22)
 
 Extend D340 and D345. The monitor stores the location in layers while the Planner sees only the current title. The exit declaration leaves the default return to selection implicit. Put a readable path in the dynamic title and describe the default return, optional end and silent browsing in the available navigation tools. Reuse the existing limits and authorization checks. See [3.272](tasks/3.272.md).
+
+### D498 · Choose whether to continue after confirmed delivery (2026-12-22)
+
+Extend D345, D355 and D497. Replace implicit resumption of a standalone conversational reply with a stable after_reply choice. Default to stop and use continue for unfinished actions. Confirm the complete delivery before resuming once under the original budgets. A patrol or unrelated background job must not consume the opportunity. Preserve newer foreground ownership and D437 authorization at the destination. See [3.273](tasks/3.273.md).
