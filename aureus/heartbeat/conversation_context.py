@@ -17,7 +17,7 @@ from aureus.common import (
     VisionConfig,
 )
 from aureus.common.time_format import format_local_time
-from aureus.heartbeat import interest_changes
+from aureus.heartbeat import conversation_identity, interest_changes
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state
 from aureus.heartbeat.chat_history import CHAT_EVENTS, ChatHistory, record_route
 from aureus.heartbeat.context import (
@@ -36,11 +36,6 @@ from aureus.heartbeat.conversation_deps import (
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
 from aureus.heartbeat.conversation_round import (
     _Heard,
-    _is_proactive_entry,
-    _person_id_of,
-    _profile_account_of,
-    _profile_proactive_target,
-    _profile_speaker,
     _ReplyJob,
     _RoundRecall,
     _RoundTrace,
@@ -234,7 +229,7 @@ class ConversationContext:
                 for heard in job.target_candidates
                 if heard.perception.route is not None
                 and ConversationKey.from_perception(heard.perception) == key
-                and (person_id := _person_id_of(heard.record)) is not None
+                and (person_id := conversation_identity._person_id_of(heard.record)) is not None
             ]
             social_context = await asyncio.to_thread(
                 format_candidate_social_context,
@@ -266,13 +261,14 @@ class ConversationContext:
         participants = {
             pid
             for record in (*job.history, *job.messages)
-            if record_route(record) == key and (pid := _person_id_of(record)) is not None
+            if record_route(record) == key
+            and (pid := conversation_identity._person_id_of(record)) is not None
         }
         participants.update(
             pid
             for candidate in job.target_candidates
             if record_route(candidate.record) == key
-            and (pid := _person_id_of(candidate.record)) is not None
+            and (pid := conversation_identity._person_id_of(candidate.record)) is not None
         )
         edge = await asyncio.to_thread(
             ledger.tone_edge, job.person_id, participants, job.session_scope
@@ -300,16 +296,16 @@ class ConversationContext:
         if self._people is None or not self._people_config.history_in_reply_enabled or limit <= 0:
             return ""
         channel = record.metadata.get("channel")
-        account = _profile_account_of(record)
+        account = conversation_identity._profile_account_of(record)
         if not isinstance(channel, str) or not account:
             return ""
         person = await asyncio.to_thread(self._people.find, channel, account)
         if person is None or person.id != person_id:
             return ""
         if not (
-            _profile_proactive_target(record, route, person)
-            if _is_proactive_entry(record)
-            else _profile_speaker(record, route, person)
+            conversation_identity._profile_proactive_target(record, route, person)
+            if conversation_identity._is_proactive_entry(record)
+            else conversation_identity._profile_speaker(record, route, person)
         ):
             return ""
         group = await asyncio.to_thread(
@@ -768,7 +764,7 @@ class ConversationContext:
         if heard.is_user != (perception.trust is TrustLevel.VERIFIED_USER):
             return False
         route = perception.route
-        recorded_person_id = _person_id_of(heard.record)
+        recorded_person_id = conversation_identity._person_id_of(heard.record)
         if route is not None:
             key = ConversationKey.from_perception(perception)
             if (
@@ -841,7 +837,7 @@ class ConversationContext:
         bindings: dict[str, tuple[int, bool]] | None = None,
     ) -> bool:
         """Check the same authority and original constraints for batch and individual reads."""
-        if _is_proactive_entry(heard.record):
+        if conversation_identity._is_proactive_entry(heard.record):
             return self._proactive_source_available(heard)
         if heard.record.metadata.get("qq_social_notice") == "reaction":
             return self.chat_history.reaction_target(heard.record) is not None
@@ -865,7 +861,9 @@ class ConversationContext:
                 binding = (person.id, person.is_user) if person else None
             else:
                 binding = bindings.get(heard.perception.sender_id)
-            if (binding[0] if binding else None) != _person_id_of(heard.record):
+            if (binding[0] if binding else None) != conversation_identity._person_id_of(
+                heard.record
+            ):
                 return False
             if heard.perception.trust is TrustLevel.VERIFIED_USER and not (
                 binding and binding[1] and key.kind == "private" and key.temporary_group_id is None

@@ -5,7 +5,7 @@ from dataclasses import replace
 from itertools import zip_longest
 
 from aureus.heartbeat.chat_history import record_route
-from aureus.heartbeat.conversation_round import _person_id_of, _self_recall
+from aureus.heartbeat.conversation_identity import _person_id_of, _self_recall
 from aureus.heartbeat.heuristic_recall import PrefetchKey
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.perception import TrustLevel

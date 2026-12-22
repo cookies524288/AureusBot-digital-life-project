@@ -21,7 +21,7 @@ from aureus.heartbeat.conversation import (
     _Thought,
     _ThoughtOutcome,
 )
-from aureus.heartbeat.conversation_round import _is_proactive_entry, _person_id_of
+from aureus.heartbeat.conversation_identity import _is_proactive_entry, _person_id_of
 from aureus.heartbeat.delivery_options import MessageDeliveryOptions, ReplyDeliveryOptions
 from aureus.heartbeat.emoji_followups import (
     FollowupContext,

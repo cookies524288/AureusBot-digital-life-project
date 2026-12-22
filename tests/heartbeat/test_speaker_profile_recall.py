@@ -16,6 +16,7 @@ from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.profile_refresh import ProfileRefresh
+from aureus.heartbeat.social_observer import verified_social_speaker
 from aureus.memory import HistoricalMemory, MemorySource, parse_delta
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.people import HistoricalKind, HistoricalRecord
@@ -376,6 +377,109 @@ async def test_owner_profile_from_a_previous_conversation(
         inbox.mark_recalled(ConversationKey.from_scope_key(window.scope[0]), "one")
         assert client.get(path).json()["clues"] == [migrated[0], fact, *migrated[1:9]]
     assert not env.index.recheck_profile_hits(hits)
+
+
+@pytest.mark.asyncio
+async def test_speaker_identity_matrix_preserves_authority(env: MemoryEnv) -> None:
+    owner = env.people.ensure_user("Owner", [("qq", "owner"), ("web", "local")])
+    env.people.publish_history(
+        [
+            HistoricalRecord(
+                instance="test",
+                kind=HistoricalKind.PROFILE,
+                source_key="owner",
+                subject_key="owner",
+                account=("qq", "owner"),
+                impression="Owner profile",
+            )
+        ]
+    )
+    flow = env.build()._conversation
+    direct = ConversationKey("qq", "bot", "private", "owner")
+    group = ConversationKey("qq", "bot", "group", "room")
+    temporary = ConversationKey("qq", "bot", "private", "owner", "room")
+    web = ConversationKey("web", "", "local", "local")
+
+    async def check(
+        route: ConversationKey, record: TimelineRecord, *, speaker: bool, profile: bool
+    ) -> None:
+        assert verified_social_speaker(record, route, owner) is speaker
+        summaries = flow.recall._profile_summaries([record], (route, record.visibility))
+        assert [item.person_id for item in summaries] == ([owner.id] if profile else [])
+        history = await flow.context.reply_people_history(record, owner.id, route, 500)
+        assert ("Owner profile" in history) is profile
+
+    private = TimelineRecord(
+        id=1,
+        timestamp=env.clock.now(),
+        actor_type=ActorType.USER,
+        actor_id="owner",
+        event_type="message",
+        visibility=VisibilityScope.USER_ONLY,
+        metadata={
+            "channel": "qq",
+            "account_id": "bot",
+            "message_type": "private",
+            "recipient_id": "owner",
+            "person_id": owner.id,
+            "trust": TrustLevel.VERIFIED_USER,
+        },
+    )
+    await check(direct, private, speaker=True, profile=True)
+    for route, changes in (
+        (temporary, {"temporary_group_id": "room"}),
+        (direct, {"person_id": True}),
+        (direct, {"qq_social_notice": "poke"}),
+    ):
+        invalid = private.model_copy(update={"metadata": {**private.metadata, **changes}})
+        await check(route, invalid, speaker=False, profile=False)
+
+    group_record = private.model_copy(
+        update={
+            "visibility": VisibilityScope.GROUP,
+            "metadata": {**private.metadata, "message_type": "group", "recipient_id": "room"},
+        }
+    )
+    await check(group, group_record, speaker=False, profile=False)
+    contact = group_record.model_copy(
+        update={
+            "actor_type": ActorType.PERSON,
+            "metadata": {**group_record.metadata, "trust": TrustLevel.VERIFIED_CONTACT},
+        }
+    )
+    await check(group, contact, speaker=True, profile=True)
+
+    local = private.model_copy(
+        update={
+            "actor_id": "local",
+            "metadata": {
+                "channel": "web",
+                "person_id": owner.id,
+                "trust": TrustLevel.VERIFIED_USER,
+            },
+        }
+    )
+    await check(web, local, speaker=True, profile=True)
+    for route, original, event in (
+        (direct, private, "conversation_opened"),
+        (web, local, "conversation_recheck"),
+    ):
+        marker = original.model_copy(
+            update={
+                "id": 0,
+                "actor_id": "",
+                "actor_type": ActorType.SYSTEM,
+                "event_type": event,
+                "metadata": {**original.metadata, "destination_account_id": original.actor_id},
+            }
+        )
+        await check(route, marker, speaker=False, profile=True)
+        for patch in (
+            {"id": 1},
+            {"visibility": VisibilityScope.GROUP},
+            {"metadata": {**marker.metadata, "destination_account_id": "another"}},
+        ):
+            await check(route, marker.model_copy(update=patch), speaker=False, profile=False)
 
 
 @pytest.mark.asyncio
