@@ -39,6 +39,8 @@
 
 ## State and Source Records
 
+`InboxStore` owns writes and read cursors. Its [summary reader](../../aureus/heartbeat/inbox_summary_queries.py) handles evidence windows and platform or timeline exclusion IDs. Pass the current transaction to `summary_window` and `summary_evidence` when validating a write. Its [attention reader](../../aureus/heartbeat/inbox_attention_queries.py) exposes prioritized rows, mentions and eligible unread candidates. Neither reader advances a cursor.
+
 `PeopleDirectory` exposes [platform profiles and linked recall](../../aureus/people/profile_reading.py) and [profile details, preview, apply and undo](../../aureus/people/profile_editing.py). Both use [historical records](../../aureus/people/history.py). Pass the existing connection through revision checks and the edit so an outdated preview cannot publish a partial change.
 
 The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`. The core loop filters session permissions; a timeline read thread calls `InboxQueries.find_platform_messages` to batch-read source records by full session key and message ID. On return, permissions are checked again and records are projected in input order.[Projection](../../aureus/heartbeat/chat_history.py) · [Inbox queries](../../aureus/heartbeat/inbox_queries.py)

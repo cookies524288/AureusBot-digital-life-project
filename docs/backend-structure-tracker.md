@@ -186,3 +186,4 @@ Parent `3d61fdf69` produced the 23 keys above with the original guardrails. The 
 | 0 | R80. The real lobby failed on missing `retrieve` before dispatch. Disabled delegation passed. With the explicit binding, a bounded summary returns to the same Planner and no conversation tool is granted. | 23 |
 | 1 | R81–R83 at `60155f168`. Removed S18, S10 and S15. The summary index has 39 direct methods. Transport and resource routes now have 855 and 776 lines. | 20 |
 | 2 | R84–R86 at `f20c664cb`. Cleared S06, S11 and S13. The expression index, history and catalog contain 881, 827 and 747 lines respectively. | 17 |
+| 3 | R87–R89 at `454bb9fc8`. Cleared S09, S07, S17, S22 and S23. Conversation round has 836 lines and the inbox has 784 lines with 38 direct methods. Contact selection and coordinator construction use 8 and 11 arguments. | 12 |
