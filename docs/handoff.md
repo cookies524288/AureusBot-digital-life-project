@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-- [3.273](tasks/3.273.md) D498 is ready for implementation. Separate ordinary stop from explicitly requested continuation after the last required receipt. Preserve D437 and protect ownership against patrol and background contention.
+- [3.273](tasks/3.273.md) D498 passed D77 at 5625acf4. The joint selection passed 846 cases, the final overlapping selection 514, and synthetic QQ 333. Navigable replies default to stop. Only confirmed `after_reply=continue` can carry the fatigue exception through live navigation. Preserve D437 and the ordinary patrol limit. After the maintainer restarts the launcher, observe the choice, last receipt, lobby transition and authorized destination. A scripted replay does not predict the model's choice.
 
 - [3.272](tasks/3.272.md) D497 passed D77 at 4cbf5dc6c and all 333 synthetic QQ checks. Keep the current path in the late user screen or latest tool receipt. Default leave requests the lobby within the existing limits. The per-account suffix still varies. After the maintainer restarts the launcher, observe silent browsing, switching from one chat to another and cache usage on comparable routes.
 
