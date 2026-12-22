@@ -45,7 +45,7 @@ from aureus.timeline import ActorType, VisibilityScope
 from aureus.web.assemble import open_web
 from aureus.web.auth import PasswordStore
 from aureus.web.language_package_api import register_language_package_routes
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 from tests.heartbeat.test_judging_flow import NOW
 from tests.prompt_assertions import dialogue_text
 from tests.test_exploration_runtime import _paths
@@ -907,7 +907,9 @@ async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requ
         (LanguageKind.JARGON, LanguageContent("GG", "永不映射"), []),
     ]
     app = FastAPI()
-    register_resource_routes(app, require_ready, store, None, same_origin=same_origin, inbox=inbox)
+    register_resource_routes(
+        app, require_ready, ResourceStores(language=store, inbox=inbox), same_origin=same_origin
+    )
     endpoint = "/api/resources/learning/scope"
     headers = {"Origin": "http://testserver"}
     express_key = ""
@@ -1067,7 +1069,7 @@ async def test_same_language_in_reply_depends_on_reuse_eligibility(
     else:
         app = FastAPI()
         register_resource_routes(
-            app, require_ready, store, None, same_origin=same_origin, inbox=inbox
+            app, require_ready, ResourceStores(language=store, inbox=inbox), same_origin=same_origin
         )
         register_language_package_routes(app, require_ready, same_origin, store, clock)
         headers = {"Origin": "http://testserver"}

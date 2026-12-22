@@ -62,7 +62,7 @@ from aureus.timeline import (
     VisibilityScope,
 )
 from aureus.web.recall_feedback_api import register_recall_feedback_routes
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 from tests.heartbeat.test_judging_flow import NOW
 from tests.memory.test_bundle_interop import TEXT as BUNDLE_TEXT
 from tests.memory.test_bundle_interop import _make_bundle, _png
@@ -772,8 +772,7 @@ async def test_batch_removal_suppresses_real_recall_without_changing_original_st
     register_resource_routes(
         app,
         require_session,
-        None,
-        env.index,
+        ResourceStores(memory=env.index),
         same_origin=lambda request: request.headers.get("origin") == "http://testserver",
     )
     rig = env.build()

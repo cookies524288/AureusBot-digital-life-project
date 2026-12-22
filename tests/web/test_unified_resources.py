@@ -15,7 +15,8 @@ from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.profile_sources import ProfileSources
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 
 
 async def _require_session(request: Request) -> str:
@@ -72,7 +73,9 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             ]
         )
         app = FastAPI()
-        register_resource_routes(app, _require_session, None, memory, same_origin=lambda _: True)
+        register_resource_routes(
+            app, _require_session, ResourceStores(memory=memory), same_origin=lambda _: True
+        )
         with TestClient(app) as client:
             endpoint = "/api/resources/memory"
             params = {"q": "同期", "limit": 1}
@@ -274,7 +277,9 @@ def test_people_catalog_keeps_recent_three_profiles_per_bound_person(tmp_path: P
         assert first_person is not None and second_person is not None
         assert first_person.id != second_person.id
         app = FastAPI()
-        register_resource_routes(app, _require_session, None, None, people=people)
+        register_resource_routes(
+            app, _require_session, ResourceStores(), profiles=ProfileSources(people=people)
+        )
         with TestClient(app) as client:
             endpoint = "/api/resources/profiles"
             assert client.get(endpoint).status_code == 401

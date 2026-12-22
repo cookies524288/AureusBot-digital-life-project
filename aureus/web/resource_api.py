@@ -4,7 +4,7 @@ import asyncio
 import json
 import sqlite3
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from hmac import compare_digest
 from hmac import digest as sign_digest
@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from aureus.common import Clock, SystemClock
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
-from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.memory import (
     MAX_DETAIL,
     MAX_EXAMPLE,
@@ -33,7 +32,6 @@ from aureus.memory import (
     MemoryIndex,
     MemoryKind,
     MemorySource,
-    SummaryScope,
     SummaryVisibilityChangedError,
 )
 from aureus.memory.emoji import (
@@ -45,13 +43,13 @@ from aureus.memory.emoji import (
 from aureus.memory.expression_ranking import display_version
 from aureus.memory.language_matching import JargonStatus
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
-from aureus.people import PeopleDirectory
 from aureus.safety import CallRejectedError
 from aureus.web.emoji_package_api import register_emoji_package_routes
 from aureus.web.emoji_requests import EmojiReplacementConfirm, EmojiReviewUpdate, EmojiUpdate
 from aureus.web.media_resource_api import register_media_resource_routes
 from aureus.web.memory_removal_api import MAX_BATCH, register_permanent_removal
 from aureus.web.picture_api import register_picture_routes
+from aureus.web.profile_sources import ProfileSources
 from aureus.web.request_timing import request_stage
 
 DEFAULT_SIZE = 30
@@ -160,30 +158,51 @@ class ProfileAliasUpdate(BaseModel):
     aliases: list[str] | None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResourceStores:
+    """Optional stores and archive locations used by the resource catalog."""
+
+    language: LanguageStore | None = None
+    memory: MemoryIndex | None = None
+    images: InboxImageIndex | None = None
+    memory_dir: Path | None = None
+    emojis: EmojiStore | None = None
+    database: Path | None = None
+    inbox: InboxStore | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResourceOperations:
+    """Core-backed emoji operations and post-commit resource notifications."""
+
+    suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None
+    emoji_vector_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None
+    on_change: Callable[[str], None] | None = None
+
+
+_NO_PROFILE_SOURCES = ProfileSources()
+
+
 def register_resource_routes(
     app: FastAPI,
     require_ready: Callable[..., Awaitable[str]],
-    language: LanguageStore | None,
-    memory: MemoryIndex | None,
-    images: InboxImageIndex | None = None,
-    people: PeopleDirectory | None = None,
-    memory_dir: Path | None = None,
-    emojis: EmojiStore | None = None,
+    stores: ResourceStores,
     *,
     same_origin: Callable[[Request], bool] | None = None,
-    database: Path | None = None,
     clock: Clock | None = None,
-    inbox: InboxStore | None = None,
-    can_show_summary: Callable[[SummaryScope], bool] | None = None,
-    profile_refresh: ProfileRefresh | None = None,
-    suggest_emoji_replacement: Callable[[OrganRequest], Awaitable[OrganResponse]] | None = None,
-    emoji_vector_coverage: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
-    on_change: Callable[[str], None] | None = None,
+    profiles: ProfileSources = _NO_PROFILE_SOURCES,
+    operations: ResourceOperations = ResourceOperations(),
 ) -> None:
-    """注册资源浏览和维护，使用工作线程里的独立数据库连接。
-
-    on_change: 长期记忆维护成功后按资源名通知网页刷新（3.151）；为 None 时不通知。
-    """
+    """Register resource reads and edits using independent worker connections."""
+    language = stores.language
+    memory = stores.memory
+    images = stores.images
+    emojis = stores.emojis
+    inbox = stores.inbox
+    people = profiles.people
+    can_show_summary = profiles.can_show_summary
+    on_change = operations.on_change
+    suggest_emoji_replacement = operations.suggest_emoji_replacement
     review_clock = clock if clock is not None else SystemClock()
     register_emoji_package_routes(app, require_ready, same_origin, emojis)
     register_permanent_removal(app, require_ready, memory, same_origin, can_show_summary, on_change)
@@ -408,8 +427,8 @@ def register_resource_routes(
         require_ready,
         emojis,
         memory,
-        memory_dir,
-        emoji_vector_coverage,
+        stores.memory_dir,
+        operations.emoji_vector_coverage,
         DEFAULT_SIZE,
         MAX_SIZE,
     )
@@ -432,11 +451,7 @@ def register_resource_routes(
                     offset,
                     limit,
                     include_versions=include_versions,
-                    refresh_visible=lambda conn, row: (
-                        profile_refresh is not None
-                        and can_show_summary is not None
-                        and profile_refresh.visible(conn, row, can_show_summary)
-                    ),
+                    refresh_visible=profiles.refresh_visible,
                 )
 
         with request_stage(request.scope, "profiles"):
@@ -482,7 +497,9 @@ def register_resource_routes(
             raise HTTPException(404, "找不到已关联账号的画像来源。")
         return {**asdict(details), "effective_aliases": details.effective_aliases}
 
-    register_picture_routes(app, require_ready, database, memory, images, DEFAULT_SIZE, MAX_SIZE)
+    register_picture_routes(
+        app, require_ready, stores.database, memory, images, DEFAULT_SIZE, MAX_SIZE
+    )
 
     @app.get("/api/resources/learning")
     async def browse_learning(

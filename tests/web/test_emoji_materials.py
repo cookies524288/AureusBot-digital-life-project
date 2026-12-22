@@ -13,7 +13,7 @@ from PIL import Image
 from aureus.common import ManualClock
 from aureus.memory import EmojiStore
 from aureus.organs import OrganRequest, OrganResponse
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceOperations, ResourceStores, register_resource_routes
 
 ORIGIN = {"Origin": "http://testserver"}
 MATERIALS = "/api/resources/emoji/materials"
@@ -42,12 +42,10 @@ def _client(store: EmojiStore, clock: ManualClock, requests: list[OrganRequest])
     register_resource_routes(
         app,
         ready,
-        None,
-        None,
-        emojis=store,
+        ResourceStores(emojis=store),
+        operations=ResourceOperations(suggest_emoji_replacement=suggest),
         clock=clock,
         same_origin=same_origin,
-        suggest_emoji_replacement=suggest,
     )
     return TestClient(app)
 

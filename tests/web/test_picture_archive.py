@@ -16,7 +16,7 @@ from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStor
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceStores, register_resource_routes
 
 PICTURES = "/api/resources/pictures"
 IMAGES = "/api/resources/images"
@@ -79,7 +79,7 @@ def gallery(tmp_path: Path) -> Gallery:
 def client(gallery: Gallery) -> Iterator[TestClient]:
     app = FastAPI()
     register_resource_routes(
-        app, _require_session, None, None, gallery.images, database=gallery.path
+        app, _require_session, ResourceStores(images=gallery.images, database=gallery.path)
     )
     with TestClient(app) as client:
         assert client.get(PICTURES).status_code == 401
@@ -194,7 +194,7 @@ def test_route_revocation_applies_to_catalog_counts_and_similarity(gallery: Gall
     gallery.receive("other", attachment, account="other account")
     app = FastAPI()
     register_resource_routes(
-        app, _require_session, None, None, gallery.images, database=gallery.path
+        app, _require_session, ResourceStores(images=gallery.images, database=gallery.path)
     )
     with TestClient(app, cookies={"session": "fixture"}) as client:
         assert client.get(PICTURES).json()["total"] == 3
@@ -215,7 +215,9 @@ def test_changed_embedding_space_preserves_archive_and_explains_stale_id(gallery
     row = gallery.receive("one", MediaReference("image", "file-id"))
     images._save(row.id, "file-id", "old", (1.0,))
     app = FastAPI()
-    register_resource_routes(app, _require_session, None, None, images, database=gallery.path)
+    register_resource_routes(
+        app, _require_session, ResourceStores(images=images, database=gallery.path)
+    )
     with TestClient(app, cookies={"session": "fixture"}) as client:
         [original] = client.get(PICTURES).json()["items"]
         assert original["index_status"] == "ready"

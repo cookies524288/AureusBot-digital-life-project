@@ -31,7 +31,7 @@ from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.memory.language import ExpressionReviewStatus, LanguageContent, LanguagePackageRow
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import TimelineDatabase, VisibilityScope
-from aureus.web.resource_api import register_resource_routes
+from aureus.web.resource_api import ResourceOperations, ResourceStores, register_resource_routes
 from tests.heartbeat.test_emoji_embeddings import synthetic_gif, synthetic_image
 from tests.memory.test_bundle_interop import _make_bundle, _png
 from tests.web.test_picture_archive import _require_session
@@ -82,11 +82,8 @@ def test_media_routes_preserve_read_contract(tmp_path: Path) -> None:
         register_resource_routes(
             app,
             _require_session,
-            None,
-            memory,
-            memory_dir=tmp_path,
-            emojis=emojis,
-            emoji_vector_coverage=coverage,
+            ResourceStores(memory=memory, emojis=emojis, memory_dir=tmp_path),
+            operations=ResourceOperations(emoji_vector_coverage=coverage),
         )
         with TestClient(app) as client:
             originals = [
@@ -125,7 +122,7 @@ def test_media_routes_preserve_read_contract(tmp_path: Path) -> None:
 
 def test_media_without_stores() -> None:
     app = FastAPI()
-    register_resource_routes(app, _require_session, None, None)
+    register_resource_routes(app, _require_session, ResourceStores())
     with TestClient(app) as client:
         client.cookies.set("session", "fixture")
         empty = {"enabled": False, "total": 0, "items": [], "next_offset": None}
@@ -156,7 +153,7 @@ def test_media_rejects_resolved_paths_outside_archive(
 
     monkeypatch.setattr(Path, "resolve", redirect)
     app = FastAPI()
-    register_resource_routes(app, _require_session, None, None, memory_dir=root)
+    register_resource_routes(app, _require_session, ResourceStores(memory_dir=root))
     with TestClient(app) as client:
         client.cookies.set("session", "fixture")
         assert client.get(f"{MEDIA}/{digest}").status_code == 404
@@ -205,7 +202,7 @@ async def test_image_resource_returns_ranked_sources_only_to_signed_in_user(tmp_
         return "test"
 
     app = FastAPI()
-    register_resource_routes(app, require_ready, None, None, images)
+    register_resource_routes(app, require_ready, ResourceStores(images=images))
     with TestClient(app) as client:
         endpoint = "/api/resources/images"
         assert client.get(endpoint).status_code == 401
@@ -240,7 +237,7 @@ def test_learning_resources_filter_and_page_real_observations(tmp_path: Path) ->
         return "test"
 
     app = FastAPI()
-    register_resource_routes(app, require_ready, language, None)
+    register_resource_routes(app, require_ready, ResourceStores(language=language))
     with TestClient(app) as client:
         endpoint = "/api/resources/learning"
         params = {"q": "庆祝跑步", "limit": 1}
@@ -347,7 +344,7 @@ def test_learning_browse_combines_explicit_conversation_and_filters(
         return "test"
 
     app = FastAPI()
-    register_resource_routes(app, require_ready, language, None, inbox=inbox)
+    register_resource_routes(app, require_ready, ResourceStores(language=language, inbox=inbox))
     endpoint = "/api/resources/learning"
     with TestClient(app) as client:
         targets = {
@@ -473,7 +470,7 @@ def test_learning_origin_and_authorization_are_independent(
         return "test"
 
     app = FastAPI()
-    register_resource_routes(app, require_ready, language, None, inbox=inbox)
+    register_resource_routes(app, require_ready, ResourceStores(language=language, inbox=inbox))
     endpoint = "/api/resources/learning"
     with TestClient(app) as client:
 
@@ -537,7 +534,7 @@ def test_resource_filters_pages_and_reads_evidence(tmp_path: Path) -> None:
             return "test"
 
         app = FastAPI()
-        register_resource_routes(app, require_ready, None, memory)
+        register_resource_routes(app, require_ready, ResourceStores(memory=memory))
         client = TestClient(app)
         endpoint = "/api/resources/memory"
         assert client.get(endpoint).status_code == 401
@@ -617,7 +614,9 @@ def test_picture_catalog_filters_and_counts_the_unpaged_snapshot(tmp_path: Path)
 
         app = FastAPI()
         register_resource_routes(
-            app, require_ready, None, memory, images, emojis=emojis, database=path
+            app,
+            require_ready,
+            ResourceStores(memory=memory, images=images, database=path, emojis=emojis),
         )
         with TestClient(app) as client:
             endpoint = "/api/resources/pictures"
