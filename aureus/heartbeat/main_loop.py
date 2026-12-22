@@ -15,14 +15,12 @@ import logging
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime, timedelta
-from functools import partial
+from datetime import datetime
 from typing import Any, cast
 
 from aureus.actions.web import WebReader
 from aureus.attention import (
     Inbox,
-    PeopleAttention,
 )
 from aureus.attention.focus_memory import FocusMemory
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
@@ -30,19 +28,18 @@ from aureus.body import BodyReading, EnergyTier
 from aureus.common import (
     AttentionDriftConfig,
     BudgetCalendar,
-    DiaryConfig,
     ExplorationConfig,
     IndexingConfig,
     InitiativeConfig,
     LanguageConfig,
     MemoryConfig,
-    PersonaGrowthConfig,
 )
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.core import CognitiveObserver, CognitiveState
 from aureus.heartbeat import (
     exploration_runner,
     focus_runtime,
+    heartbeat_assembly,
     heartbeat_channels,
     heartbeat_controls,
     heartbeat_delivery,
@@ -63,7 +60,6 @@ from aureus.heartbeat import (
     subagent_callbacks,
     thought_slot,
 )
-from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.agenda_hooks import AgendaHooks
 from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
 from aureus.heartbeat.associative_thoughts import AssociativeThoughts
@@ -75,14 +71,6 @@ from aureus.heartbeat.conversation import (
     _PendingJudgment,
     _Thought,
 )
-from aureus.heartbeat.conversation_deps import (
-    ConversationChannelDeps,
-    ConversationCoreDeps,
-    ConversationDeps,
-    ConversationMemoryDeps,
-    ConversationSocialDeps,
-)
-from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.debounce import MessageDebouncer
 from aureus.heartbeat.deps import HeartbeatDeps, LegacyHeartbeatOptions, group_legacy_options
 from aureus.heartbeat.dialogue_feedback import DialogueFeedback
@@ -124,11 +112,7 @@ from aureus.heartbeat.inbox_attention import (
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.initiative_runner import InitiativeTracker
-from aureus.heartbeat.language_curation import LanguageCuration
-from aureus.heartbeat.language_maintenance import LanguageMaintenance
 from aureus.heartbeat.live import LiveEventHub
-from aureus.heartbeat.memory_consolidation import MemoryConsolidator
-from aureus.heartbeat.memory_summary_source import PlatformSummarySource, person_for_claim
 from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import (
@@ -136,10 +120,7 @@ from aureus.heartbeat.perception import (
     MessageSink,
     Perception,
 )
-from aureus.heartbeat.platform_history import PlatformHistory
-from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps, ProactiveCoordinator
-from aureus.heartbeat.profile_memory_coordinator import ProfileMemoryCoordinator
-from aureus.heartbeat.profile_refresh import ProfileRefresh
+from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.quote_distance import QuoteReceipts
@@ -149,8 +130,6 @@ from aureus.heartbeat.reply_outbox import (
     ReplyOutbox,
 )
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
-from aureus.heartbeat.social_observer import SocialObserver
-from aureus.heartbeat.subagent import SubagentWeb
 from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
 from aureus.identity import (
     Identity,
@@ -198,50 +177,30 @@ class Heartbeat:
             raise TypeError("分组依赖和旧版关键字不能同时传入")
         clock = deps.core.clock
         timeline = deps.core.timeline
-        organs = deps.core.organs
-        identity = deps.core.identity
         permissions = deps.core.permissions
-        emergency_stop = deps.core.emergency_stop
         timezone = deps.core.timezone
         body = deps.core.body
-        identity_history = deps.core.identity_history
-        samples = deps.core.samples
         feedback = deps.core.feedback
         hormones = deps.core.hormones
         mood = deps.core.mood
         memory = deps.memory.memory
         emoji_store = deps.memory.emoji_store
-        language = deps.memory.language
-        expression_index = deps.memory.expression_index
         diary = deps.memory.diary
         working_memory = deps.memory.working_memory
         people = deps.social.people
-        affinity = deps.social.affinity
         agenda = deps.social.agenda
         calendar = deps.social.calendar
         interests = deps.social.interests
         findings = deps.social.findings
         search = deps.social.search
         reader = deps.social.reader
-        social_random = deps.social.social_random
-        social_ledger = deps.social.social_ledger
         inbox_store = deps.channels.inbox_store
-        session_settings = deps.channels.session_settings
-        web_inbound_queue_limit = deps.channels.web_inbound_queue_limit
         config = deps.options.config
-        vision = deps.options.vision
-        people_config = deps.options.people_config
-        judge = deps.options.judge
         empathy = deps.options.empathy
-        cortisol = deps.options.cortisol
         exploration = deps.options.exploration
         has_exploration_organ = deps.options.has_exploration_organ
         memory_config = deps.options.memory_config
         language_config = deps.options.language_config
-        persona_growth = deps.options.persona_growth
-        has_persona_organ = deps.options.has_persona_organ
-        style_guard = deps.options.style_guard
-        speech_rules = deps.options.speech_rules
 
         self._clock = clock
         self._timeline = timeline
@@ -260,8 +219,8 @@ class Heartbeat:
         )
         self._focus_tasks: set[asyncio.Task[None]] = set()
         self._focus_compaction_task: asyncio.Task[None] | None = None
-        self._organs = organs
-        self._identity = identity
+        self._organs = deps.core.organs
+        self._identity = deps.core.identity
         self._config = config
         self._attention_drift = deps.options.attention_drift or AttentionDriftConfig()
         self._indexing = deps.options.indexing or IndexingConfig()
@@ -269,7 +228,7 @@ class Heartbeat:
         self._image_spaces: tuple[tuple[int, str], ...] = ()
         self._inbox_image_index: InboxImageIndex | None = None
         self._permissions = permissions
-        self._emergency_stop = emergency_stop
+        self._emergency_stop = deps.core.emergency_stop
         self._halt_status = HaltStatus(halted=False)  # 最近一拍看到的急停状态
         self._timezone = timezone
         self._body = body
@@ -279,44 +238,17 @@ class Heartbeat:
             enabled=bool(body and body.config.boredom_enabled and not config.roleplay_mode),
         )
         self._people = people
-        self._social_ledger = social_ledger
-        self.session_settings = session_settings
+        self._social_ledger = deps.social.social_ledger
+        self.session_settings = deps.channels.session_settings
         self._platform_route_allowed: Callable[[ConversationKey], bool] = lambda _: True
         self._is_qq_owner: Callable[[str], bool] = lambda _: False
-        self._social_observer = (
-            SocialObserver(social_ledger, clock, self._call_organ, inbox=inbox_store, people=people)
-            if social_ledger is not None
-            else None
-        )
-        self._people_attention = (
-            PeopleAttention(
-                people,
-                timeline,
-                special_enabled=config.inbox_attention_enabled and not config.roleplay_mode,
+        self._social_observer, self._people_attention, self._platform_inbox = (
+            heartbeat_assembly.build_attention(
+                deps.core, deps.social, deps.channels, config, self._call_organ
             )
-            if people is not None
-            else None
         )
-        self._platform_inbox = (
-            InboxAttention(
-                inbox_store,
-                timeline,
-                people,
-                ((account.platform, account.id) for account in identity.user.accounts),
-                enabled=config.inbox_attention_enabled and not config.roleplay_mode,
-                read_limit=config.inbox_read_limit,
-                stale_message_seconds=config.inbox_stale_message_seconds,
-                clock=clock,
-                residence_seconds=config.inbox_residence_seconds,
-                mention_pull_enabled=config.mention_pull_enabled,
-                idle_before_reading_seconds=config.inbox_idle_before_reading_seconds,
-                people_attention=self._people_attention,
-            )
-            if inbox_store is not None
-            else None
-        )
-        self._identity_history = identity_history
-        self._samples = samples
+        self._identity_history = deps.core.identity_history
+        self._samples = deps.core.samples
         self._last_sample_at: datetime | None = None  # 上一次记样本的时刻
         self._identity_changes: list[IdentityLayer] = []  # 这次醒来前用户改了哪几层
         self._live_identity_changes: list[IdentityLayer] = []  # 运行中刚改的，只说一次
@@ -326,9 +258,9 @@ class Heartbeat:
         self._last_user_contact: Perception | None = None  # 自检通知发往的地方
         self._last_user_contact_at: datetime | None = None
         self._observer = CognitiveObserver(clock, feedback)
-        self._judge = judge
+        self._judge = deps.options.judge
         self._hormones = hormones
-        self._affinity = affinity
+        self._affinity = deps.social.affinity
         self._empathy_focus = EmpathyFocus(
             timeline,
             working_memory,
@@ -349,7 +281,7 @@ class Heartbeat:
         self._agenda_hooks = AgendaHooks(
             agenda, timeline, clock, feedback, timezone, feedback_hormones
         )
-        self._language = language
+        self._language = deps.memory.language
         self._language_config = language_config or LanguageConfig()
         self._language_learners: dict[
             tuple[str, language_runner.LanguageKind], language_runner.TrimmedLearner
@@ -368,87 +300,26 @@ class Heartbeat:
             else None
         )
         self._persona_lock = asyncio.Lock()
-        self._language_curation = (
-            LanguageCuration(
-                language,
-                expression_index,
-                clock,
-                self._language_config,
-                lambda: self._identity,
-                self._call_organ,
-                persona_lock=self._persona_lock,
-                timeline=timeline,
-                inbox=inbox_store,
-                robot=people.is_robot_account if people is not None else None,
-                emoji=emoji_store,
-            )
-            if language is not None
-            else None
-        )
-        self._language_maintenance = (
-            LanguageMaintenance(
-                language,
-                clock,
-                self._language_config.cleanup_enabled,
-                timedelta(hours=self._language_config.cleanup_interval_hours),
-                self._language_config.cleanup_batch_limit,
-                self._language_curation,
-            )
-            if language is not None
-            else None
+        self._language_curation, self._language_maintenance = heartbeat_assembly.build_language(
+            deps.core,
+            deps.memory,
+            deps.social,
+            deps.channels,
+            self._language_config,
+            lambda: self._identity,
+            self._call_organ,
+            self._persona_lock,
         )
         self._conversation = heartbeat_rounds.build_conversation(
             self,
-            ConversationDeps(
-                core=ConversationCoreDeps(
-                    clock=clock,
-                    timeline=timeline,
-                    config=config,
-                    call=self._call_organ,
-                    timezone=timezone,
-                    attention_drift=self._attention_drift,
-                    style_guard=style_guard,
-                    speech_rules=speech_rules,
-                    subagent_web=SubagentWeb(permissions, search, reader),
-                    prompts=self._prompts,
-                    context_allowances=self._context_allowances,
-                ),
-                social=ConversationSocialDeps(
-                    judge=judge,
-                    hormones=hormones,
-                    affinity=affinity,
-                    empathy=empathy,
-                    empathy_focus=self._empathy_focus,
-                    agenda=agenda,
-                    people=people,
-                    people_config=people_config,
-                    social_ledger=social_ledger,
-                    session_settings=session_settings,
-                ),
-                memory=ConversationMemoryDeps(
-                    memory=memory,
-                    memory_config=memory_config,
-                    language=language,
-                    language_config=self._language_config,
-                    expression_index=expression_index,
-                    working_memory=working_memory,
-                    focus_memory=self._focus_memory,
-                ),
-                channels=ConversationChannelDeps(
-                    emoji_store=emoji_store,
-                    vision=vision,
-                    platform_history=(
-                        PlatformHistory(inbox_store, timeline.platform_history, clock)
-                        if inbox_store
-                        else None
-                    ),
-                    history_retention=(
-                        HistoryRetention(inbox_store, timeline.platform_history, clock, timezone)
-                        if inbox_store is not None
-                        else None
-                    ),
-                    inbox_store=inbox_store,
-                ),
+            heartbeat_assembly.conversation_dependencies(
+                deps,
+                call=self._call_organ,
+                attention_drift=self._attention_drift,
+                context_allowances=self._context_allowances,
+                empathy_focus=self._empathy_focus,
+                focus_memory=self._focus_memory,
+                language_config=self._language_config,
             ),
         )
         vision_config = self._conversation.vision
@@ -471,46 +342,20 @@ class Heartbeat:
             self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
         self._conversation.impression_allowed = lambda: impression_allowed(self._reading)
         self._memory = MemoryTracker(memory, memory_config or MemoryConfig(), people, findings)
-        self._memory_consolidator = (
-            MemoryConsolidator(memory, self._memory.config, clock, timeline)
-            if memory is not None
-            and self._memory.config.consolidation_enabled
-            and not config.roleplay_mode
-            else None
-        )
-        profile_refresh_enabled = people is not None and self._memory.config.auto_correction_enabled
-        self._platform_summary_source: PlatformSummarySource | None = None
-        # D445: even read-only recall needs the original evidence and route checks.
-        if memory is not None and not config.roleplay_mode:
-            source = PlatformSummarySource(inbox_store, memory, timeline, clock=clock)
-            self._platform_summary_source = source
-            source.web_enabled = lambda: WEB_CHANNEL_NAME in self._sinks
-            if self._memory_consolidator is not None:
-                self._memory_consolidator.source = source
-            memory.summary_evidence = source.check_evidence
-            memory.summary_scope_allowed = source.allows_scope
-            if people is not None:
-                memory.summary_person_for_claim = partial(person_for_claim, people)
-                memory.summary_person_accounts = lambda conn, person_id: tuple(
-                    account for _, account in people.accounts_of(person_id, connection=conn)
-                )
-                people.profile_refresh_visible = ProfileRefresh(memory, clock).visible
-        self._profile_memory = ProfileMemoryCoordinator(
-            clock, memory, enabled=profile_refresh_enabled and not config.roleplay_mode
+        self._memory_consolidator, self._platform_summary_source, self._profile_memory = (
+            heartbeat_assembly.build_evidence(
+                deps.core,
+                deps.social,
+                deps.channels,
+                self._memory,
+                roleplay=config.roleplay_mode,
+                web_enabled=lambda: WEB_CHANNEL_NAME in self._sinks,
+            )
         )
         self._diary = diary
-        self._persona_growth: growth.PersonaGrowthTracker | None = None
-        if identity_history is not None:
-            self._persona_growth = growth.PersonaGrowthTracker(
-                timeline,
-                identity_history,
-                persona_growth or PersonaGrowthConfig(),
-                calendar or BudgetCalendar(timezone),
-                has_persona_organ,
-                clock,
-                affinity=affinity.current if affinity is not None else None,
-                diary_config=diary.config if diary is not None else DiaryConfig(enabled=False),
-            )
+        self._persona_growth = heartbeat_assembly.build_persona_growth(
+            deps.core, deps.memory, deps.social, deps.options
+        )
         initiative_config = deps.options.initiative or InitiativeConfig()
         if config.roleplay_mode:
             initiative_config = initiative_config.model_copy(update={"enabled": False})
@@ -522,10 +367,9 @@ class Heartbeat:
             call=self._call_organ,
         )
         self._reflection = ReflectionTracker(self, calendar)
-        self._conversation.context.reflections = self._reflection
-        if self._working_memory is not None:
-            self._working_memory.note_nightly_reflection(self._reflection.context)
-        self._focus_memory.set_nightly_reflection(self._reflection.context)
+        heartbeat_assembly.link_reflection(
+            self._reflection, self._conversation.context, self._working_memory, self._focus_memory
+        )
         self._initiative = InitiativeTracker(
             initiative_config,
             timeline,
@@ -541,15 +385,12 @@ class Heartbeat:
             deps.social.open_loops,
         )
         self._open_loop_runtime.current_reflections = self._reflection.current_loops
-        self._cortisol = (
-            CortisolTiming(cortisol, calendar.timezone, feedback)
-            if cortisol is not None and cortisol.enabled and initiative_config.enabled
-            else None
-        )
-        self._proactive = ProactiveCoordinator(
+        self._cortisol, self._proactive = heartbeat_assembly.build_proactive(
+            deps.core,
+            deps.social,
+            deps.options,
             self._initiative,
-            config,
-            self._timezone,
+            calendar,
             self._attention_drift,
             reply=InitiativeReplyDeps(
                 call=self._call_organ,
@@ -557,11 +398,6 @@ class Heartbeat:
                 finish_reply=self._conversation._finish_reply,
             ),
             context_allowances=self._context_allowances,
-            people=self._people,
-            agenda=self._agenda,
-            ledger=self._social_ledger,
-            affinity=self._affinity,
-            cortisol=self._cortisol,
         )
         self._sinks: dict[str, MessageSink] = {}
         self._receipt_channels: set[str] = set()
@@ -571,7 +407,7 @@ class Heartbeat:
         self._quote_routes: dict[str, Callable[[MessageRoute], bool]] = {}
         self._sticker_followups = StickerFollowups(clock)
         self._social_receipts = QQSocialReceipts(config)
-        self._social_random = social_random
+        self._social_random = deps.social.social_random
         self._random_images_in_flight: set[ConversationKey] = set()
         self._pending_social: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
         self._random_reactions_in_flight: set[ConversationKey] = set()
@@ -616,7 +452,7 @@ class Heartbeat:
         self._bound_arrivals = 0
         self._priority_inbox_pending = False
         self._unanswered: Inbox[_Heard] = Inbox()  # 记进时间线了、还没开始回复；用户先回（1.8）
-        self._web_inbound_queue_limit = web_inbound_queue_limit
+        self._web_inbound_queue_limit = deps.channels.web_inbound_queue_limit
         self._thought: _Thought | None = None
         # 判断与回复分开持有：回复交付后仍在跑、等后续拍收取（D110）。
         self._pending_judgments: list[_PendingJudgment] = []
