@@ -188,3 +188,4 @@ Parent `3d61fdf69` produced the 23 keys above with the original guardrails. The 
 | 2 | R84–R86 at `f20c664cb`. Cleared S06, S11 and S13. The expression index, history and catalog contain 881, 827 and 747 lines respectively. | 17 |
 | 3 | R87–R89 at `454bb9fc8`. Cleared S09, S07, S17, S22 and S23. Conversation round has 836 lines and the inbox has 784 lines with 38 direct methods. Contact selection and coordinator construction use 8 and 11 arguments. | 12 |
 | 4 | R90–R92 at `ed0b1ea32`, plus R91 local timeline controls in `8306eec5c`. Cleared S08, S19, S21, S05, S16 and S12. Context, navigation and delivery now have 693, 822 and 755 lines. Both request builders take 12 arguments and navigation defines 38 methods. | 6 |
+| 5 | R93–R95 at `54b498bfc`. Cleared S04, S03, S02 and S20. QQ, recall and tools contain 808, 800 and 884 lines. Dispatch takes 11 arguments. The QQ constructor also reaches the default of 12. | 2 |
