@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Round 7 backend structure and lobby delegation | D494 | [Repair and split plan](backend-structure-tracker.md) |
 | Default console expression clusters | D493 | [Cluster console](tasks/expression-cluster-console.md) |
 | Bounded completion of missing sticker fields | D492 | [Sticker maintenance](tasks/sticker-completion.md) |
 | Shared settings template for all platforms | D491 | [Console and QQ](tasks/platform-settings-layout.md) |
@@ -539,3 +540,7 @@ Extend D483 at the maintainer's request. Existing bounded background maintenance
 ### D493 · Show all usable expression clusters in the signed-in workbench (2026-12-21)
 
 The maintainer chose default visibility. Supersede R28 and R66 per-entry display gating for the console workbench only. The signed-in expression list already exposes the shared corpus, while an empty grant table hid every group. Use the current eligible pool, protect source metadata and keep resource API grants separate. Show situations and counts with larger groups first. The D451 recall switch, similarity rules and embedding permissions stay independent. See [acceptance](tasks/expression-cluster-console.md).
+
+### D494 · Repair lobby delegation and split backend responsibilities in dependency order (2026-12-21)
+
+The maintainer chose Option B for [Round 7](backend-structure-tracker.md). Isolate the F01 lobby executor repair first. Bind the existing no-retrieval callback explicitly for the lobby child and retain scoped retrieval in both conversation paths. Then address S01–S23 by moving cohesive responsibilities to their owners and grouping related inputs. The six batches protect shared interfaces, receipt ordering, operational budgets and source validation. Prove zero violations against the existing D312 caps before tightening any touched exception. Aim for 900 lines, 40 methods and 12 arguments. Leave unrelated historical exceptions outside this round. Minimal line cuts would leave oversized orchestration in place, while a full migration of unrelated compatibility interfaces would broaden the regression surface. [R80–R97](backend-structure-tracker.md#task-register) are planned. Execution and acceptance remain pending.
