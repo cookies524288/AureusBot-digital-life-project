@@ -114,7 +114,7 @@ async def test_withdrawn_evidence_renews_a_profile_from_surviving_facts(
                 f"最近正在练习{remaining}。"
             ]
             people.profile_refresh_visible = refresh.visible
-            assert people.visible_profile_sections(person.id) == [remaining]
+            assert people.profile_recall.visible_profile_sections(person.id) == [remaining]
             assert len(organs.requests) == 2
         assert not await run()
         assert not await ProfileRefresh(rig.index, rig.clock).run(
@@ -235,7 +235,7 @@ async def test_withdrawal_preserves_manual_review_and_explicit_decisions(
             assert "双拼" not in organs.requests[-1].prompt
         else:
             assert details is None
-        assert people.visible_profile_sections(person.id) == ["人工正文"]
+        assert people.profile_recall.visible_profile_sections(person.id) == ["人工正文"]
         assert not await run()
         assert len(organs.requests) == (2 if decision == "pending" else 1)
     finally:
@@ -293,7 +293,9 @@ async def test_new_user_activities_refresh_across_group_and_verified_web(
             assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == [
                 f"最近正在练习{value}。"
             ]
-            assert people.visible_profile_sections(person.id) == [f"最近在练{value}。"]
+            assert people.profile_recall.visible_profile_sections(person.id) == [
+                f"最近在练{value}。"
+            ]
         assert not await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
 
         record = rig.timeline.append(
@@ -313,7 +315,7 @@ async def test_new_user_activities_refresh_across_group_and_verified_web(
             "最近正在练习速算。",
             "最近正在练习双拼。",
         ]
-        assert people.visible_profile_sections(user.id) == ["近期练习速算和双拼。"]
+        assert people.profile_recall.visible_profile_sections(user.id) == ["近期练习速算和双拼。"]
         rig.add("m3", "我在练双拼。")
         rig.add("m4", "大家一起练球。")
         repeat = rig.window()
@@ -430,7 +432,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             )
         )
         original = "维护者正文" if manual else "既有画像"
-        assert people.visible_profile_sections(person.id) == [original]
+        assert people.profile_recall.visible_profile_sections(person.id) == [original]
         rig.index.summary_scope_allowed = rig.source.allows_scope
         for offset, place, replaces in ((1, "晴桂巷", None), (3, "梧桐路", 1)):
             message = f"m{offset}"
@@ -443,7 +445,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
 
         refresh = ProfileRefresh(rig.index, rig.clock)
         people.profile_refresh_visible = refresh.visible
-        rig.index._profile_summaries = people.recall_profile_summaries
+        rig.index._profile_summaries = people.profile_recall.recall_profile_summaries
 
         def profile_record(item: dict[str, object]) -> HistoricalRecord:
             record = item["record"]
@@ -451,18 +453,20 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
             return record
 
         def assert_profile_readers(expected: str) -> None:
-            assert people.visible_profile_sections(person.id) == [expected]
+            assert people.profile_recall.visible_profile_sections(person.id) == [expected]
             assert people.overview()[0].profile_summary == expected
-            assert people.recall_profile_summaries() == [(person.id, person.name, expected)]
-            group = people.recall_group_for_account("qq", "200")
+            assert people.profile_recall.recall_profile_summaries() == [
+                (person.id, person.name, expected)
+            ]
+            group = people.profile_recall.recall_group_for_account("qq", "200")
             assert group is not None and [p.summary for p in group[1].platforms] == [expected]
-            entries, total = people.browse_profile_resources("", 0, 10)
+            entries, total = people.profiles.browse_profile_resources("", 0, 10)
             assert 1 <= total <= 3 and any(
                 item.get("record") and profile_record(item).summary == expected for item in entries
             )
-            filtered, count = people.browse_profile_resources(expected, 0, 1)
+            filtered, count = people.profiles.browse_profile_resources(expected, 0, 1)
             assert count == 1 and profile_record(filtered[0]).summary == expected
-            assert people.browse_profile_resources(expected, 1, 1) == ([], count)
+            assert people.profiles.browse_profile_resources(expected, 1, 1) == ([], count)
 
         called = 0
         invalid = True
@@ -618,7 +622,7 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                 )
                 assert before_revocation is not None
                 assert not rig.index.recheck_profile_hits(before_revocation)
-            entries, total = people.browse_profile_resources("", 0, 10)
+            entries, total = people.profiles.browse_profile_resources("", 0, 10)
             assert 1 <= total <= 3 and all(
                 item.get("entry_type") != "profile" or profile_record(item).summary != "画像甲"
                 for item in entries
@@ -850,8 +854,10 @@ async def test_profile_retention_keeps_latest_three_across_reopen(
                 root.id, "qq", ("retention-b" if linked == second else "retention-a")
             )
             for member in (first, second):
-                assert [v.summary for v in people.platform_profiles(member.id)] == ["甲画像4"]
-                group = people.recall_group(member.id, limit=3)
+                assert [v.summary for v in people.profile_recall.platform_profiles(member.id)] == [
+                    "甲画像4"
+                ]
+                group = people.profile_recall.recall_group(member.id, limit=3)
                 assert [v.summary for v in group.platforms] == ["甲画像4"]
             assert people.unlink_person_account(
                 root.id, "qq", "retention-b" if linked == second else "retention-a"

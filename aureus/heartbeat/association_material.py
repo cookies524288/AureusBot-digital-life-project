@@ -220,7 +220,7 @@ def profile_context(
     refresh = ProfileRefresh(index, host._clock)
     parts = []
     for person_id in dict.fromkeys(item.person_id for item in pair if item.person_id is not None):
-        profile = people.visible_profile_sections(
+        profile = people.profile_recall.visible_profile_sections(
             person_id,
             refresh_visible=lambda conn, row: refresh.visible(
                 conn,

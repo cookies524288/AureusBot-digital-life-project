@@ -76,9 +76,9 @@ async def test_fact_selection_and_profile_lookup(rig: Rig, monkeypatch: pytest.M
     host = Mock()
     host._memory.index = rig.index
     host._clock = rig.clock
-    host._people.visible_profile_sections.return_value = ["喜欢园艺"]
+    host._people.profile_recall.visible_profile_sections.return_value = ["喜欢园艺"]
     assert "喜欢园艺" in material.profile_context(host, (selected, selected), rig.key)
-    host._people.visible_profile_sections.assert_called_once()
+    host._people.profile_recall.visible_profile_sections.assert_called_once()
     assert material.pair_current(host, (selected, selected))
     rig.index.summary_scope_allowed = lambda _: False
     assert not material.pair_current(host, (selected, selected))

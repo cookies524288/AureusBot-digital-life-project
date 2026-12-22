@@ -159,7 +159,7 @@ async def test_auto_recall_uses_only_exact_unambiguous_named_profile(
 
     def summaries(ids: Sequence[int] | None) -> list[tuple[int, str, str]]:
         looked_up.append(ids)
-        return env.people.recall_profile_summaries(ids) if visible else []
+        return env.people.profile_recall.recall_profile_summaries(ids) if visible else []
 
     env.index._profile_summaries = summaries
     answer = env.organs.call
@@ -232,7 +232,7 @@ async def test_owner_profile_from_a_previous_conversation(
     command.upgrade(migration, "0009_profile_refresh")
     owner = env.people.ensure_user("阿明", [("qq", "200")])
     other = env.people.meet("qq", "201", "阿明")
-    env.index._profile_summaries = env.people.recall_profile_summaries
+    env.index._profile_summaries = env.people.profile_recall.recall_profile_summaries
     env.organs.keywords = None
     inbox = InboxStore(env.database, env.clock)
     rig = env.build(MemoryConfig(), HeartbeatConfig(message_debounce_mode="off"), inbox_store=inbox)
@@ -288,8 +288,10 @@ async def test_owner_profile_from_a_previous_conversation(
     refresh = ProfileRefresh(env.index, env.clock)
     assert await refresh.run(summarize, ModelPreference.CHEAPEST, lambda: True)
     env.clock.advance(timedelta(days=3))
-    assert env.people.recall_profile_summaries() == [(owner.id, owner.name, generated)]
-    assert env.people.recall_profile_summaries(use_local_content=False) == [
+    assert env.people.profile_recall.recall_profile_summaries() == [
+        (owner.id, owner.name, generated)
+    ]
+    assert env.people.profile_recall.recall_profile_summaries(use_local_content=False) == [
         (owner.id, owner.name, generated)
     ]
     profiles = [item for item in env.index.knowledge_missing("test") if item.kind == "profile"]

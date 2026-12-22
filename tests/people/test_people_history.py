@@ -177,7 +177,7 @@ def test_profile_plans_reject_alias_changes_even_if_legacy_endpoint_restores_val
 
         register_profile_lifecycle_routes(app, ready, people, lambda _: True, lambda _: True)
         endpoint = "/api/resources/profiles/maintenance"
-        assert people.set_profile_aliases(original.id, ["原别名"]) is not None
+        assert people.profiles.set_profile_aliases(original.id, ["原别名"]) is not None
         with TestClient(app) as client:
             response = client.post(
                 endpoint + "/preview", json={"source": source, "edit": {"summary": "修订画像"}}
@@ -190,8 +190,8 @@ def test_profile_plans_reject_alias_changes_even_if_legacy_endpoint_restores_val
             )
             assert response.status_code == 200
             pending_id = response.json()["plan_id"]
-            assert people.set_profile_aliases(original.id, ["暂时别名"]) is not None
-            assert people.set_profile_aliases(original.id, None) is not None
+            assert people.profiles.set_profile_aliases(original.id, ["暂时别名"]) is not None
+            assert people.profiles.set_profile_aliases(original.id, None) is not None
             assert client.post(f"{endpoint}/{pending_id}/apply").status_code == 409
             assert client.post(f"{endpoint}/{plan_id}/undo").status_code == 409
             assert (
@@ -304,7 +304,7 @@ def test_profile_maintenance_reports_database_errors_as_unavailable(
     def broken(*_args: object, **_kwargs: object) -> None:
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(PeopleDirectory, operation, broken)
+    monkeypatch.setattr(directory.profiles, operation, broken)
     app = FastAPI()
 
     async def ready() -> str:
@@ -514,12 +514,12 @@ def test_old_snapshot_remains_recallable_and_editable(tmp_path: Path) -> None:
         clock.advance(timedelta(days=1))
         person = people.find("qq", "110")
         assert person is not None
-        [profile] = people.platform_profiles(person.id)
+        [profile] = people.profile_recall.platform_profiles(person.id)
         assert profile.summary
         assert people.overview()[0].profile_summary == profile.summary
         from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
 
-        preview = people.preview_profile(
+        preview = people.profiles.preview_profile(
             ProfileSource(*json.loads(source)), ProfileEdit(summary="新正文"), lambda: True
         )
         assert preview is not None

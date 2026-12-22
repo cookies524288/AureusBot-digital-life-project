@@ -1083,7 +1083,7 @@ async def test_local_source_can_mark_explicit_robot_without_qq_write_component(
         await harness.exchange("终端用户明确说明 matrix 账号 special-bot 是机器人")
 
         assert harness.heartbeat._platform_inbox is None
-        assert people.is_robot(marked_contact.id)
+        assert people.robots.is_robot(marked_contact.id)
         [marked] = harness.records("robot_mark_changed")
         assert marked.metadata["by"] == "planner"
         assert marked.metadata["source_record_id"] is not None
@@ -1092,21 +1092,21 @@ async def test_local_source_can_mark_explicit_robot_without_qq_write_component(
         assert len(harness.records("special_contact_changed")) == 2
 
         await harness.exchange("终端用户明确取消此前对 special-bot 的机器人标记")
-        assert not people.is_robot(marked_contact.id)
+        assert not people.robots.is_robot(marked_contact.id)
 
         await harness.exchange("终端用户明确说明 matrix 账号 explicit-bot 是机器人")
         person = people.find("matrix", "explicit-bot")
-        assert person is not None and people.is_robot(person.id)
+        assert person is not None and people.robots.is_robot(person.id)
 
         assert web.send_from_user("网页登录用户明确说明 matrix 账号 web-bot 是机器人")
         await harness.heartbeat.beat()
         await harness.heartbeat.wait_for_thought()
         await harness.heartbeat.beat()
         web_person = people.find("matrix", "web-bot")
-        assert web_person is not None and people.is_robot(web_person.id)
+        assert web_person is not None and people.robots.is_robot(web_person.id)
 
         await harness.exchange("终端输入明确主人账号不可标记")
-        assert not people.is_robot(owner.id)
+        assert not people.robots.is_robot(owner.id)
         assert len(harness.records("robot_mark_changed")) == 5
         rejected = harness.records("robot_mark_changed")[-1]
         assert rejected.metadata["changed"] is False

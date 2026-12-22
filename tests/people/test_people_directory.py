@@ -10,8 +10,14 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.common.sqlite import open_connection
-from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory, PeopleError, PersonKind
-from aureus.people import directory as directory_module
+from aureus.people import (
+    HistoricalKind,
+    HistoricalRecord,
+    PeopleDirectory,
+    PeopleError,
+    PersonKind,
+    profile_recall,
+)
 
 NOW = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 USER_ACCOUNTS = [("terminal", "local"), ("qq", "10000")]
@@ -60,25 +66,45 @@ def test_an_unknown_account_is_not_found(directory: PeopleDirectory) -> None:
     assert directory.find("qq", "20000") is None
 
 
+def test_robot_mark_reads_share_uncommitted_account_and_rollback(
+    directory: PeopleDirectory, tmp_path: Path
+) -> None:
+    with closing(open_connection(tmp_path / "aureus.db")) as conn:
+        conn.execute("BEGIN")
+        person_id = directory.meet_robot_account(conn, "qq", "pending")
+        assert directory.robots.change_robot(
+            conn, person_id, robot=True, by="maintainer", verified=True, reason="synthetic"
+        )
+        assert directory.robots.is_robot(person_id, connection=conn)
+        assert directory.robots.is_robot_account("qq", "pending", conn)
+        assert directory.robots.robot_is_verified(conn, person_id)
+        assert not directory.robots.is_robot_account("qq", "pending")
+        conn.rollback()
+    assert directory.find("qq", "pending") is None
+    assert not directory.robots.is_robot(person_id)
+
+
 def test_robot_marks_follow_verified_people_not_display_names(directory: PeopleDirectory) -> None:
     user = directory.ensure_user("同名", USER_ACCOUNTS)
     contact = directory.meet("qq", "bot", "同名")
     human = directory.meet("qq", "human", "同名")
-    assert not directory.mark_robot(user.id, by="maintainer", verified=True, reason="主人")
-    assert not directory.mark_robot(contact.id, by="planner", verified=True, reason="越权")
-    assert directory.mark_robot(contact.id, by="planner", verified=False, reason="自称机器人")
-    assert directory.is_robot_account("qq", "bot")
-    assert not directory.is_robot(human.id)
-    assert not directory.is_robot_account("other", "bot")
-    assert directory.unmark_robot(contact.id, by="planner")
-    assert directory.mark_robot(contact.id, by="maintainer", verified=True, reason="验证")
+    assert not directory.robots.mark_robot(user.id, by="maintainer", verified=True, reason="主人")
+    assert not directory.robots.mark_robot(contact.id, by="planner", verified=True, reason="越权")
+    assert directory.robots.mark_robot(
+        contact.id, by="planner", verified=False, reason="自称机器人"
+    )
+    assert directory.robots.is_robot_account("qq", "bot")
+    assert not directory.robots.is_robot(human.id)
+    assert not directory.robots.is_robot_account("other", "bot")
+    assert directory.robots.unmark_robot(contact.id, by="planner")
+    assert directory.robots.mark_robot(contact.id, by="maintainer", verified=True, reason="验证")
     directory.close()
     directory.open()
-    mark = directory.robot_marks()[contact.id]
+    mark = directory.robots.robot_marks()[contact.id]
     assert mark.verified and mark.marked_by == "maintainer" and mark.marked_at == NOW
-    assert not directory.unmark_robot(contact.id, by="planner")
-    assert not directory.mark_robot(contact.id, by="planner", verified=False, reason="覆盖")
-    assert directory.unmark_robot(contact.id, by="maintainer")
+    assert not directory.robots.unmark_robot(contact.id, by="planner")
+    assert not directory.robots.mark_robot(contact.id, by="planner", verified=False, reason="覆盖")
+    assert directory.robots.unmark_robot(contact.id, by="maintainer")
     assert directory.browse_people(limit=1) == [(user, directory.accounts_of(user.id))]
     assert not directory.has_profile_or_history(contact.id)
 
@@ -458,17 +484,17 @@ def test_recall_profile_summaries_uses_one_connection(
     person_ids = _profile_contacts(directory)
     expected = [(pid, f"人物{i}", f"画像{i}") for i, pid in enumerate(person_ids)]
     opened = []
-    original = directory_module.open_connection
+    original = profile_recall.open_connection
 
     def counted(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
         connection = original(path, read_only=read_only)
         opened.append(connection)
         return connection
 
-    monkeypatch.setattr(directory_module, "open_connection", counted)
-    assert directory.recall_profile_summaries() == expected
+    monkeypatch.setattr(profile_recall, "open_connection", counted)
+    assert directory.profile_recall.recall_profile_summaries() == expected
     assert len(opened) == 1
-    assert directory.recall_profile_summaries() == expected
+    assert directory.profile_recall.recall_profile_summaries() == expected
     assert len(opened) == 2
 
 
@@ -479,14 +505,14 @@ def test_recall_profile_summaries_filters_person_ids(
     person_ids = _profile_contacts(directory)
     expected = [
         (pid, name, summary)
-        for pid, name, summary in directory.recall_profile_summaries()
+        for pid, name, summary in directory.profile_recall.recall_profile_summaries()
         if pid == person_ids[1]
     ]
-    assert directory.recall_profile_summaries((person_ids[1],)) == expected
-    assert directory.visible_profile_sections(person_ids[1]) == [expected[0][2]]
+    assert directory.profile_recall.recall_profile_summaries((person_ids[1],)) == expected
+    assert directory.profile_recall.visible_profile_sections(person_ids[1]) == [expected[0][2]]
 
     def unexpected(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
         pytest.fail("空人物序列不应打开数据库")
 
-    monkeypatch.setattr(directory_module, "open_connection", unexpected)
-    assert directory.recall_profile_summaries(()) == []
+    monkeypatch.setattr(profile_recall, "open_connection", unexpected)
+    assert directory.profile_recall.recall_profile_summaries(()) == []

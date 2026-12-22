@@ -309,7 +309,7 @@ class ConversationContext:
         ):
             return ""
         group = await asyncio.to_thread(
-            self._people.recall_group,
+            self._people.profile_recall.recall_group,
             person_id,
             limit=self._people_config.history_in_reply_limit,
             current_platform=channel,
@@ -505,15 +505,15 @@ class ConversationContext:
             )
 
         if self._people is not None:
-            history = prompt_speakers(history, self._people.is_robot_account)
-            messages = prompt_speakers(messages, self._people.is_robot_account)
+            history = prompt_speakers(history, self._people.robots.is_robot_account)
+            messages = prompt_speakers(messages, self._people.robots.is_robot_account)
             if material.viewport_page is not None:
                 material = replace(
                     material,
                     viewport_page=replace(
                         material.viewport_page,
                         messages=prompt_speakers(
-                            material.viewport_page.messages, self._people.is_robot_account
+                            material.viewport_page.messages, self._people.robots.is_robot_account
                         ),
                     ),
                 )

@@ -345,7 +345,7 @@ async def test_reply_uses_linked_profiles_until_the_link_is_split(
             for number in (1, 2)
         ]
     )
-    limited = rig.people.recall_group(person.id, limit=2, current_platform=CHANNEL)
+    limited = rig.people.profile_recall.recall_group(person.id, limit=2, current_platform=CHANNEL)
     assert limited.platforms[0].platform == CHANNEL
     assert {profile.platform for profile in limited.platforms} == {
         CHANNEL,
@@ -354,7 +354,9 @@ async def test_reply_uses_linked_profiles_until_the_link_is_split(
         "other",
     }
     assert not limited.others
-    with_event = rig.people.recall_group(person.id, limit=5, current_platform=CHANNEL)
+    with_event = rig.people.profile_recall.recall_group(
+        person.id, limit=5, current_platform=CHANNEL
+    )
     assert [entry.record.summary for entry in with_event.others] == ["仅计入剩余名额的事件2"]
     full = format_people_context_group(limited, person.id, 900)
     first_platform = "\n".join(full.splitlines()[:3])
@@ -392,7 +394,7 @@ async def test_people_recall_database_failure_does_not_prevent_reply(
     def unavailable(*args: object, **kwargs: object) -> None:
         raise sqlite3.OperationalError("synthetic failure")
 
-    monkeypatch.setattr(rig.people, "recall_group", unavailable)
+    monkeypatch.setattr(rig.people.profile_recall, "recall_group", unavailable)
     rig.say(STRANGER, "合成问候", TrustLevel.VERIFIED_CONTACT)
     await rig.settle()
 
@@ -427,7 +429,7 @@ async def test_people_recheck_database_failure_blocks_a_draft_that_used_the_prof
         raise sqlite3.OperationalError("synthetic recheck failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr(rig.people, "recall_group", unavailable)
+        patch.setattr(rig.people.profile_recall, "recall_group", unavailable)
         with pytest.raises(sqlite3.OperationalError, match="synthetic recheck failure"):
             await rig.heartbeat.beat()
     assert not rig.heartbeat.is_thinking

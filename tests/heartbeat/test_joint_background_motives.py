@@ -82,7 +82,7 @@ def _curator(env: ProactiveEnv, entered: asyncio.Event, release: asyncio.Event) 
         judge,
         persona_lock=heart._persona_lock,
         timeline=env.timeline,
-        robot=env.people.is_robot_account,
+        robot=env.people.robots.is_robot_account,
     )
     curator.has_judge = True
     return curator

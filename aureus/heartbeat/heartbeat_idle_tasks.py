@@ -216,7 +216,7 @@ async def authorize_contact(
                 not config.allow_friends
                 or person_id is None
                 or people is None
-                or await asyncio.to_thread(people.is_robot, person_id)
+                or await asyncio.to_thread(people.robots.is_robot, person_id)
                 or affinity is None
                 or await asyncio.to_thread(affinity.current, person_id) < config.friend_min_affinity
             ):

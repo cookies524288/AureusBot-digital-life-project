@@ -80,7 +80,7 @@ def platform_candidates(
         if original is None:
             continue
         person = people.find(key.platform, key.recipient_id)
-        if person is None or person.is_user or people.is_robot(person.id):
+        if person is None or person.is_user or people.robots.is_robot(person.id):
             continue
         result.append(
             ProactiveCandidate(

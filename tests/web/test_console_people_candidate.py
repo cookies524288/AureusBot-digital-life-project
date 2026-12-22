@@ -88,8 +88,8 @@ def _people_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig]]:
             ]
         )
         assert owner.is_user
-        people.mark_robot(visitor.id, by="planner", verified=False, reason="合成标记")
-        people.mark_robot(robot.id, by="maintainer", verified=True, reason="合成标记")
+        people.robots.mark_robot(visitor.id, by="planner", verified=False, reason="合成标记")
+        people.robots.mark_robot(robot.id, by="maintainer", verified=True, reason="合成标记")
         set_password(rig)
         people_app(rig, people, attention)
         rig.app.mount("/people-fixture", StaticFiles(directory=bundle))

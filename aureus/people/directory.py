@@ -9,9 +9,7 @@
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
@@ -21,9 +19,6 @@ from aureus.people import (
     history_keys,
     overview_queries,
     profile_aliases,
-    profile_editing,
-    profile_reading,
-    profile_refresh,
 )
 from aureus.people.account_ownership import AccountOwnership
 from aureus.people.affinity import AffinityBook
@@ -34,10 +29,11 @@ from aureus.people.history import (
     HistoricalRecord,
     PeopleError,
 )
-from aureus.people.person import Person, PersonKind, PersonOverview, RobotMark
-from aureus.people.profile_aliases import ProfileAliases
-from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
+from aureus.people.person import Person, PersonKind, PersonOverview
+from aureus.people.profile_recall import ProfileRecall
 from aureus.people.profile_refresh import RefreshVisible
+from aureus.people.profiles import Profiles
+from aureus.people.robot_marks import RobotMarks
 
 _LINK_PLATFORM_MAX_CHARS = 64
 _LINK_ACCOUNT_MAX_CHARS = 200
@@ -47,9 +43,6 @@ def _temporary_name(platform: str, account_id: str) -> str:
     """没有显示名时的临时称呼：平台名加账号，如「QQ 12345」；平台未知时只用账号（D130）。"""
     label = platform.strip()
     return f"{label.upper()} {account_id}" if label else account_id
-
-
-MarkSource = Literal["planner", "maintainer"]
 
 
 @dataclass(frozen=True)
@@ -69,6 +62,9 @@ class PeopleDirectory(AccountOwnership):
     def __init__(self, db_path: Path, clock: Clock) -> None:
         super().__init__(db_path, clock)
         self.profile_refresh_visible: RefreshVisible | None = None
+        self.profiles = Profiles(self)
+        self.robots = RobotMarks(self)
+        self.profile_recall = ProfileRecall(self)
 
     def open(self) -> None:
         """打开数据库连接并建表。已经打开时什么也不做。"""
@@ -399,30 +395,6 @@ class PeopleDirectory(AccountOwnership):
             use_local_content=use_local_content,
         )
 
-    def profile_for_account(
-        self,
-        platform: str,
-        account_id: str,
-        *,
-        use_local_aliases: bool,
-        use_local_content: bool,
-    ) -> tuple[Person, HistoricalEntry] | None:
-        """用独立只读连接，按当前账号读取已经生效的一条回复画像。"""
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            conn.execute("BEGIN")
-            person = self.find(platform, account_id, connection=conn)
-            if person is None or person.is_user:
-                return None
-            entries = history.for_recall(
-                conn,
-                person.id,
-                1,
-                self._clock.now().timestamp(),
-                use_local_aliases=use_local_aliases,
-                use_local_content=use_local_content,
-            )
-            return (person, entries[0]) if entries else None
-
     def account_bindings(
         self, platform: str, account_ids: Sequence[str]
     ) -> dict[str, tuple[int, bool]]:
@@ -462,160 +434,9 @@ class PeopleDirectory(AccountOwnership):
         """按来源取资料原值和解析结果，包括尚未关联的人物与关系。"""
         return history.get_record(self._require_open(), instance, kind, source_key)
 
-    def browse_profiles(self, query: str, offset: int, limit: int) -> list[HistoricalEntry]:
-        """使用独立连接分页浏览迁入人物画像。"""
-        rows, _total = self.browse_profiles_page(query, offset, limit)
-        return rows
-
-    def browse_profiles_page(
-        self, query: str, offset: int, limit: int
-    ) -> tuple[list[HistoricalEntry], int]:
-        """使用独立连接分页浏览迁入人物画像，并返回筛选总数。"""
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            return history.browse_profiles(conn, query, offset, limit)
-
-    def browse_profile_resources(
-        self,
-        query: str,
-        offset: int,
-        limit: int,
-        *,
-        include_versions: bool = True,
-        refresh_visible: RefreshVisible | None = None,
-    ) -> tuple[list[dict[str, object]], int]:
-        """只浏览有已绑定画像的人物，按人物限制可见版本数。"""
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            return history.browse_profile_resources(
-                conn,
-                query,
-                offset,
-                limit,
-                include_versions=include_versions,
-                refresh_visible=refresh_visible or self.profile_refresh_visible,
-            )
-
-    def profile_alias_details(self, profile_id: int) -> ProfileAliases | None:
-        """按画像原件读取别名；未经账号关联的原件没有维护入口。"""
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            conn.execute("BEGIN")
-            return history.profile_alias_details(conn, profile_id, self._clock.now().timestamp())
-
-    def profile_details(
-        self, source: ProfileSource, active: Callable[[], bool]
-    ) -> dict[str, object] | None:
-        """查询已绑定来源组的有效画像。"""
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            return profile_editing.profile_details(conn, source, self._clock.now(), active)
-
-    def preview_profile(
-        self,
-        source: ProfileSource,
-        edit: ProfileEdit,
-        active: Callable[[], bool],
-    ) -> dict[str, object] | None:
-        """为可信画像生成带版本的本机覆盖计划。"""
-        with write_transaction(self._db_path, operation="people.profile_preview") as conn:
-            return profile_editing.preview_profile(conn, source, edit, self._clock.now(), active)
-
-    def change_profile(self, plan: str, active: Callable[[], bool], *, undo: bool) -> bool:
-        """确认或撤销画像覆盖。"""
-        with write_transaction(self._db_path, operation="people.profile_change") as conn:
-            return profile_editing.change_profile(conn, plan, self._clock.now(), active, undo=undo)
-
-    def set_profile_aliases(
-        self, profile_id: int, aliases: list[str] | None
-    ) -> ProfileAliases | None:
-        """保存校验后的完整本机覆盖，或用 None 只撤销本机覆盖。"""
-        normalized = None if aliases is None else profile_aliases.normalize_aliases(aliases)
-        with write_transaction(self._db_path, operation="people.profile_aliases") as conn:
-            return history.profile_alias_details(
-                conn, profile_id, self._clock.now().timestamp(), write=True, aliases=normalized
-            )
-
-    def is_robot(self, person_id: int, *, connection: sqlite3.Connection | None = None) -> bool:
-        """人物是否已有机器人标记。"""
-        return (connection if connection is not None else self._require_open()).execute(
-            "SELECT 1 FROM robot_marks WHERE person_id = ?", (person_id,)
-        ).fetchone() is not None
-
-    def is_robot_account(
-        self, platform: str, account_id: str, connection: sqlite3.Connection | None = None
-    ) -> bool:
-        """仅按平台账号识别，不按昵称归类。"""
-        return (connection if connection is not None else self._require_open()).execute(
-            "SELECT 1 FROM accounts JOIN robot_marks USING(person_id) "
-            "WHERE platform = ? AND account_id = ?",
-            (platform, account_id),
-        ).fetchone() is not None
-
-    def robot_marks(self) -> dict[int, RobotMark]:
-        """读取标记来源与验证状态。"""
-        return {
-            row[0]: RobotMark(row[0], datetime.fromisoformat(row[1]), row[2], bool(row[3]), row[4])
-            for row in self._require_open().execute(
-                "SELECT person_id, marked_at, marked_by, verified, reason FROM robot_marks"
-            )
-        }
-
-    def mark_robot(self, person_id: int, *, by: MarkSource, verified: bool, reason: str) -> bool:
-        """只有维护者可验证；规划器不得覆盖维护者的验证。"""
-        self._require_open()
-        with write_transaction(self._db_path, operation="people.mark_robot") as conn:
-            return self.change_robot(
-                conn, person_id, robot=True, by=by, verified=verified, reason=reason
-            )
-
-    def change_robot(
-        self,
-        conn: sqlite3.Connection,
-        person_id: int,
-        *,
-        robot: bool,
-        by: MarkSource,
-        verified: bool,
-        reason: str,
-    ) -> bool:
-        """在调用方持有的同库事务内改变标记，不单独提交。"""
-        if not robot:
-            return (
-                conn.execute(
-                    "DELETE FROM robot_marks WHERE person_id = ? "
-                    "AND (verified = 0 OR ? = 'maintainer')",
-                    (person_id, by),
-                ).rowcount
-                == 1
-            )
-        if verified and by != "maintainer":
-            return False
-        changed = conn.execute(
-            "INSERT INTO robot_marks(person_id, marked_at, marked_by, verified, reason) "
-            "SELECT id, ?, ?, ?, ? FROM people WHERE id = ? AND kind = 'contact' "
-            "ON CONFLICT(person_id) DO UPDATE SET marked_at=excluded.marked_at, "
-            "marked_by=excluded.marked_by, verified=excluded.verified, reason=excluded.reason "
-            "WHERE excluded.marked_by='maintainer' AND "
-            "(marked_by != excluded.marked_by OR verified != excluded.verified)",
-            (self._now(), by, int(verified), reason, person_id),
-        )
-        return changed.rowcount == 1
-
-    def unmark_robot(self, person_id: int, *, by: MarkSource) -> bool:
-        """规划器只可撤销未验证标记。"""
-        self._require_open()
-        with write_transaction(self._db_path, operation="people.unmark_robot") as conn:
-            return self.change_robot(conn, person_id, robot=False, by=by, verified=False, reason="")
-
     def meet_robot_account(self, conn: sqlite3.Connection, platform: str, account_id: str) -> int:
         """手动登记账号和标记属于同一事务。"""
         return self._meet_id(conn, platform, account_id)
-
-    def robot_is_verified(self, conn: sqlite3.Connection, person_id: int) -> bool:
-        """在标记事务里核对维护者是否已验证该机器人。"""
-        return (
-            conn.execute(
-                "SELECT 1 FROM robot_marks WHERE person_id = ? AND verified = 1", (person_id,)
-            ).fetchone()
-            is not None
-        )
 
     def browse_people(self, *, limit: int = 500) -> list[tuple[Person, list[tuple[str, str]]]]:
         """查询人物与账号，主人优先，然后按首次记录倒序。"""
@@ -670,160 +491,4 @@ class PeopleDirectory(AccountOwnership):
                 affinity=affinity,
                 now=now,
                 refresh_visible=refresh_visible or self.profile_refresh_visible,
-            )
-
-    def visible_profile_sections(
-        self, person_id: int, *, refresh_visible: RefreshVisible | None = None
-    ) -> list[str]:
-        """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            return profile_editing.visible_profile_sections(
-                conn, person_id, self._clock.now(), refresh_visible or self.profile_refresh_visible
-            )
-
-    def unique_profile_names(self, names: Sequence[str]) -> dict[str, int]:
-        """Match exact, unambiguous topics without assigning a speaker identity."""
-        if not names:
-            return {}
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            rows = conn.execute(
-                f"""SELECT name, min(id) FROM people
-                    WHERE name IN ({",".join("?" for _ in names)})
-                      AND EXISTS (SELECT 1 FROM accounts WHERE accounts.person_id = people.id)
-                    GROUP BY name HAVING count(*) = 1""",
-                names,
-            )
-            return dict(rows)
-
-    def recall_profile_summaries(
-        self, person_ids: Sequence[int] | None = None, *, use_local_content: bool = True
-    ) -> list[tuple[int, str, str]]:
-        """读取生效的人物画像摘要，供长期记忆建立派生索引。"""
-        if person_ids is not None and not person_ids:
-            return []
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            condition = ""
-            if person_ids is not None:
-                condition = f" WHERE id IN ({','.join('?' for _ in person_ids)})"
-            people = conn.execute(
-                f"SELECT id, name FROM people{condition} ORDER BY id",
-                () if person_ids is None else person_ids,
-            ).fetchall()
-            sections = profile_editing.visible_profile_sections_many(
-                conn,
-                [row["id"] for row in people],
-                self._clock.now(),
-                self.profile_refresh_visible,
-                use_local_content=use_local_content,
-            )
-        return [
-            (row["id"], row["name"], summary)
-            for row in people
-            if (summary := "；".join(sections[row["id"]]))
-        ]
-
-    def platform_profiles(
-        self,
-        person_id: int,
-        *,
-        use_local_aliases: bool = True,
-        use_local_content: bool = True,
-        refresh_visible: RefreshVisible | None = None,
-    ) -> tuple[history.PersonPlatformProfile, ...]:
-        """在同一只读快照中解析关联组和已授权的最新画像。"""
-        self._require_open()
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            conn.execute("BEGIN")
-            return profile_reading.platform_profiles(
-                conn,
-                self.linked_person_ids(person_id, connection=conn),
-                self._clock.now().timestamp(),
-                use_local_aliases=use_local_aliases,
-                use_local_content=use_local_content,
-                refresh_visible=refresh_visible or self.profile_refresh_visible,
-            )
-
-    def recall_group(
-        self,
-        person_id: int,
-        *,
-        limit: int,
-        current_platform: str | None = None,
-        use_local_aliases: bool = True,
-        use_local_content: bool = True,
-        refresh_visible: RefreshVisible | None = None,
-        include_linked: bool = True,
-    ) -> history.PersonRecallGroup:
-        """在同一只读快照中读取关联组资料。"""
-        self._require_open()
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            conn.execute("BEGIN")
-            person_ids = (
-                self.linked_person_ids(person_id, connection=conn)
-                if include_linked
-                else (person_id,)
-            )
-            refresh_visible = refresh_visible or self.profile_refresh_visible
-            if len(person_ids) > 1 or (
-                refresh_visible is not None
-                and profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
-                is not None
-            ):
-                return profile_reading.recall_group(
-                    conn,
-                    person_id,
-                    person_ids,
-                    limit,
-                    self._clock.now().timestamp(),
-                    current_platform=current_platform,
-                    use_local_aliases=use_local_aliases,
-                    use_local_content=use_local_content,
-                    refresh_visible=refresh_visible,
-                )
-            return history.PersonRecallGroup(
-                person_ids,
-                {},
-                (),
-                tuple(
-                    self.history_for(
-                        person_id,
-                        limit=limit,
-                        use_local_aliases=use_local_aliases,
-                        use_local_content=use_local_content,
-                        connection=conn,
-                    )
-                ),
-            )
-
-    def recall_group_for_account(
-        self,
-        platform: str,
-        account_id: str,
-        *,
-        use_local_aliases: bool = True,
-        use_local_content: bool = True,
-        include_linked: bool = True,
-    ) -> tuple[Person, history.PersonRecallGroup] | None:
-        """Resolve a registered speaker and their authorized profile in one snapshot."""
-        self._require_open()
-        with read_only_connection(self._db_path, opener=open_connection) as conn:
-            conn.execute("BEGIN")
-            person = self.find(platform, account_id, connection=conn)
-            if person is None:
-                return None
-            person_ids = (
-                self.linked_person_ids(person.id, connection=conn)
-                if include_linked
-                else (person.id,)
-            )
-            return person, profile_reading.recall_group(
-                conn,
-                person.id,
-                person_ids,
-                1,
-                self._clock.now().timestamp(),
-                current_platform=platform,
-                use_local_aliases=use_local_aliases,
-                use_local_content=use_local_content,
-                refresh_visible=self.profile_refresh_visible,
             )

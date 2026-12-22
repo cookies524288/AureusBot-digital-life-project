@@ -131,7 +131,9 @@ async def test_curation_persona_filter_conservative_vs_adapt_and_skips_robots(
         robot_style = "自动播报已完成"
         robot = people.meet("qq", "robot", "合成群友")
         people.meet("qq", "friend", "合成群友")
-        assert people.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
+        assert people.robots.mark_robot(
+            robot.id, by="maintainer", verified=True, reason="合成机器人"
+        )
         route = {"message_type": "group", "channel": "qq", "account_id": "bot", "recipient_id": "g"}
         samples, proposals = [], []
         for sender, style in (
@@ -178,7 +180,7 @@ async def test_curation_persona_filter_conservative_vs_adapt_and_skips_robots(
             identity,
             judge,
             timeline=timeline,
-            robot=people.is_robot_account,
+            robot=people.robots.is_robot_account,
         )
         curation.has_judge = True
         disabled = {rejected_style}

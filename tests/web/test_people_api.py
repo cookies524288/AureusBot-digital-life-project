@@ -88,7 +88,9 @@ def test_people_routes_authentication_groups_and_special_updates(
         owner = people.ensure_user("主人", [("test", "local")])
         robot = people.meet("qq", "bot")
         contact = people.meet("qq", "human")
-        people.mark_robot(robot.id, by="maintainer", verified=True, reason="不应输出的调试原因")
+        people.robots.mark_robot(
+            robot.id, by="maintainer", verified=True, reason="不应输出的调试原因"
+        )
         attention = InboxAttention(
             InboxStore(path, rig.clock),
             rig.timeline,
@@ -154,14 +156,14 @@ def test_people_routes_authentication_groups_and_special_updates(
                 )
             with pytest.raises(sqlite3.IntegrityError, match="synthetic failure"):
                 client.post(robot_url, json={"robot": True}, headers=origin)
-            assert not people.is_robot(contact.id) and contact.id in attention.special_ids()
+            assert not people.robots.is_robot(contact.id) and contact.id in attention.special_ids()
             assert not rig.timeline.query(TimelineQuery(event_type="robot_mark_changed"))
             with closing(open_connection(path)) as conn, conn:
                 conn.execute("DROP TRIGGER fail_audit")
             assert client.post(
                 robot_url, json={"robot": True, "verified": True}, headers=origin
             ).json()["changed"]
-            assert people.is_robot(contact.id) and contact.id not in attention.special_ids()
+            assert people.robots.is_robot(contact.id) and contact.id not in attention.special_ids()
             [change] = rig.timeline.query(TimelineQuery(event_type="robot_mark_changed"))
             assert change.metadata["by"] == "maintainer" and change.metadata["verified"] is True
             assert client.post(robot_url, json={"robot": False}, headers=origin).json()["changed"]
@@ -172,7 +174,7 @@ def test_people_routes_authentication_groups_and_special_updates(
                 headers=origin,
             ).json()["changed"]
             added = people.find("test", "synthetic-bot")
-            assert added and people.robot_marks()[added.id].verified
+            assert added and people.robots.robot_marks()[added.id].verified
             assert (
                 client.post(
                     "/api/people/robots",
@@ -225,7 +227,7 @@ def test_people_routes_authentication_groups_and_special_updates(
                 rig.sessions.revoke_all()
                 return (PersonPlatformProfile("qq", "已失权的结果", (), 1, person_id, 1, 1),)
 
-            monkeypatch.setattr(people, "platform_profiles", revoked)
+            monkeypatch.setattr(people.profile_recall, "platform_profiles", revoked)
             response = client.get(f"/api/people/{contact.id}")
             assert response.status_code == 401 and "已失权" not in response.text
             # 概览不再逐人读画像；撤销登录后请求在重查询之前就返回 401。
@@ -483,7 +485,7 @@ def test_people_account_link_detail_and_idempotent_split(
     rig, people = people_rig
     contact = people.meet("qq", "100")
     owner = people.ensure_user("主人", [("qq", "owner")])
-    people.mark_robot(contact.id, by="maintainer", verified=True, reason="仅供测试")
+    people.robots.mark_robot(contact.id, by="maintainer", verified=True, reason="仅供测试")
     set_password(rig)
     url = f"/api/people/{contact.id}/links"
     account = {"platform": " wechat ", "account_id": " 200 "}
@@ -501,7 +503,7 @@ def test_people_account_link_detail_and_idempotent_split(
         linked = people.find("wechat", "200")
         assert linked is not None and not linked.is_user
         assert people.accounts_of(contact.id) == [("qq", "100")]
-        assert not people.is_robot(linked.id)
+        assert not people.robots.is_robot(linked.id)
         detail = client.get(f"/api/people/{contact.id}").json()
         assert detail["linked_persons"] == [
             {"person_id": linked.id, "name": linked.name, "accounts": [["wechat", "200"]]}

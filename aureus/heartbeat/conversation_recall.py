@@ -365,7 +365,7 @@ class ConversationRecall:
     ) -> tuple[Person, PersonRecallGroup] | None:
         if self._people is None:
             return None
-        return self._people.recall_group_for_account(
+        return self._people.profile_recall.recall_group_for_account(
             route.platform,
             account_id,
             use_local_aliases=self._people_config.profile_alias_maintenance_in_reply_enabled,
@@ -636,7 +636,7 @@ class ConversationRecall:
         if not names:
             return current
         owners = (
-            await asyncio.to_thread(self._people.unique_profile_names, names)
+            await asyncio.to_thread(self._people.profile_recall.unique_profile_names, names)
             if self._people is not None and self._can_recall_profiles()
             else {}
         )

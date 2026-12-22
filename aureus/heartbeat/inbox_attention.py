@@ -21,7 +21,7 @@ from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planning import Plan, robot_reason
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
-from aureus.people.directory import MarkSource
+from aureus.people.robot_marks import MarkSource
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineDatabase, TimelineRecord
 

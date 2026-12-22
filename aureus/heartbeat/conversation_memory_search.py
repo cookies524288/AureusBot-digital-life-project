@@ -43,7 +43,7 @@ class ConversationMemorySearch:
         """Look up topic names without treating the subjects as speakers."""
         if self._people is None or self._memory is None:
             return []
-        names = self._people.unique_profile_names(words)
+        names = self._people.profile_recall.unique_profile_names(words)
         return self._memory.search_named_profiles(names)[
             : self._memory_config.heuristic_profile_max_results
         ]

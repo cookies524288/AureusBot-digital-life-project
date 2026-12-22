@@ -444,7 +444,7 @@ def open_core(
                     write_queue=write_queue,
                     profile_summaries=(
                         partial(
-                            people.recall_profile_summaries,
+                            people.profile_recall.recall_profile_summaries,
                             use_local_content=runtime.people.profile_content_maintenance_in_reply_enabled,
                         )
                         if runtime.people.history_in_reply_enabled
@@ -495,7 +495,7 @@ def open_core(
             language.observed_original_current = partial(observed_original_current, timeline)
             language.learning_input_current = partial(
                 learning_evidence_current,
-                robot_sender=people.is_robot_account,
+                robot_sender=people.robots.is_robot_account,
             )
         emoji_store = EmojiStore(
             paths.database_file,

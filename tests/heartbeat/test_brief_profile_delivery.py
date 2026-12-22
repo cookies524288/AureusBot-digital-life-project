@@ -84,7 +84,7 @@ def _conversation(
 
 def _unlink(env: MemoryEnv, person: int) -> None:
     assert env.people.unlink_person_account(person, "wechat", "beth")
-    group = env.people.recall_group(person, limit=5, current_platform="qq")
+    group = env.people.profile_recall.recall_group(person, limit=5, current_platform="qq")
     assert all(profile.summary != _SUMMARY for profile in group.platforms)
 
 
