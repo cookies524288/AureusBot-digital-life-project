@@ -1,8 +1,8 @@
 # Round 7 · Backend structure and lobby delegation
 
-**Implementation in progress · D494 · Phase 3 · 2026-12-21**
+**R80–R97 implemented · D494 · Phase 3 · D77 reviewed**
 
-The maintainer selected Option B. Repair the missing lobby delegate binding first. Then remove all 23 violations of the existing backend gate in six batches, aiming for the default limits wherever the split naturally permits. Keep all other behavior intact. The register defines scope. See the [review record](#final-review-record) and task evidence for measured outcomes.
+The maintainer selected Option B. The lobby delegate now receives an explicit no-memory binding. All 23 selected keys meet the default thresholds. The [joint results](#joint-results) distinguish the two known J13 failures from new regressions. The [performance comparison](#measured-workloads) uses offline fixtures. See the [review record](#final-review-record) and task evidence for measured outcomes.
 
 [Decision log](10-decisions.md) · [Roadmap](08-roadmap.md#L349) · [Handoff](handoff.md) · [Task format and D77](tasks/README.md) · [Round 6 evidence](cross-system-tracker.md#integrated-review) · [QQ counterexamples](tasks/qq-regression-audit.md)
 
@@ -14,48 +14,49 @@ The static comparison uses production Python under `aureus/` and the unchanged [
 |---|---:|---:|---:|---:|---:|
 | Round 6 `0f10d48ae` | 525 | 36 | 13 / 3 / 4 | 20 | 15 |
 | Round 7 start `4d470597b` | 532 | 38 | 15 / 3 / 5 | 23 | 18 |
+| Integrated `23b4b927a` | 553 | 13 | 0 / 0 / 0 | 0 | 0 |
 
-All 20 prior keys remain. D479 and the QQ quote change brought delivery from 874 to 910 lines. Adaptive context wiring moved the main loop from 1050 to 1058 lines and the proactive constructor from 12 to 13 parameters. The 15 other above-default measurements still fit their historical caps. The limit for each unlisted key is 900 lines, 40 methods or 12 arguments. Preserve D312. No bulk baseline refresh.
+At the start of Round 7 all 20 prior keys remained. D479 and the QQ quote change brought delivery from 874 to 910 lines. Adaptive context wiring moved the main loop from 1050 to 1058 lines and the proactive constructor from 12 to 13 parameters. The 15 other above-default measurements still fit their historical caps. The limit for each unlisted key is 900 lines, 40 methods or 12 arguments. Preserve D312. No bulk baseline refresh.
 
-**F01 · P1 · original failure.** [Lobby tool exposure](../aureus/heartbeat/conversation_planning.py#L240) depends on the existing delegation switch. The [lobby delegate](../aureus/heartbeat/conversation_planning.py#L329) passes a bare dispatcher. [SubagentRunner.run](../aureus/heartbeat/subagent.py#L261) supplies three positional inputs and omits the [required retrieval callback](../aureus/heartbeat/planner_tools.py#L283). The original call failed before the child's first organ call in both R80 reproduction cases. The parent lobby already supplies `no_memory`. The in-conversation delegates bind separate callbacks at lines 889 and 927. Reproduce with the real runner, explicitly bind the existing lobby no-op and establish a typed executor contract in [R80](tasks/R80.md). No change to D432 shared memory or the private disclosure rules. This concerns internal Planner delegation under D339, outside Phase 5 external delegation.
+**F01 · P1 · original failure.** At `3d61fdf69` the [lobby](../aureus/heartbeat/conversation_planning.py) passed a bare dispatcher to [SubagentRunner.run](../aureus/heartbeat/subagent.py). The child omitted the required retrieval argument. Both completion formats failed before the first child call. [R80](tasks/R80.md) bound the existing lobby no-op explicitly. The [dispatcher](../aureus/heartbeat/planner_tools.py) requires [PlannerOperations](../aureus/heartbeat/planner_tool_queries.py) even after R95. Conversation delegates retain their own access and budgets. D432 shared memory and privacy rules are unchanged. This is internal D339 delegation.
 
 ## Finding ledger
 
 | Functional finding | Owner | Completion evidence |
 |---|---|---|
-| F01 | [R80](tasks/R80.md) | Reproduced lobby binding failure, passing delegation and both conversation controls. Recheck after R95 and R96. |
+| F01 | [R80](tasks/R80.md) | Reproduced lobby binding failure, passing delegation and both conversation controls. Replayed after R95 and R96 and in the integrated suites. |
 
-The cap is the current gate. The goal is the default threshold or better. Record final values for both donor and receiving symbols. The task links below contain baseline code locations, test files and expected assertions.
+Cap gives the gate at the start of Round 7. Final gives the integrated measurement. Task records include receiving symbols. The task links below contain baseline code locations, test files and expected assertions.
 
-| ID | Production file or symbol under `aureus/` | Start | Cap | Goal | Owner |
-|---|---|---:|---:|---:|---|
-| S01 | `heartbeat/conversation_planning.py` | 1093 | 900 | ≤900 | [R96](tasks/R96.md) |
-| S02 | `heartbeat/planner_tools.py` | 1086 | 900 | ≤900 | [R95](tasks/R95.md) |
-| S03 | `heartbeat/conversation_recall.py` | 1053 | 900 | ≤900 | [R94](tasks/R94.md) |
-| S04 | `channels/qq.py` | 1144 | 1003 | ≤900 | [R93](tasks/R93.md) |
-| S05 | `heartbeat/heartbeat_navigation.py` | 1020 | 900 | ≤900 | [R91](tasks/R91.md) |
-| S06 | `memory/expression_index.py` | 1074 | 986 | ≤900 | [R84](tasks/R84.md) |
-| S07 | `heartbeat/inbox_store.py` | 1003 | 921 | ≤900 | [R88](tasks/R88.md) |
-| S08 | `heartbeat/context.py` | 954 | 912 | ≤900 | [R90](tasks/R90.md) |
-| S09 | `heartbeat/conversation_round.py` | 941 | 900 | ≤900 | [R87](tasks/R87.md) |
-| S10 | `organs/http_transport.py` | 939 | 900 | ≤900 | [R82](tasks/R82.md) |
-| S11 | `people/history.py` | 1337 | 1322 | ≤900 | [R85](tasks/R85.md) |
-| S12 | `heartbeat/heartbeat_delivery.py` | 910 | 900 | ≤900 | [R92](tasks/R92.md) |
-| S13 | `heartbeat/planner_tool_catalog.py` | 906 | 900 | ≤900 | [R86](tasks/R86.md) |
-| S14 | `heartbeat/main_loop.py` | 1058 | 1053 | ≤900 | [R97](tasks/R97.md) |
-| S15 | `web/resource_api.py` | 901 | 900 | ≤900 | [R83](tasks/R83.md) |
-| S16 | `heartbeat/heartbeat_navigation.py::PlannerNavigation` | 45 | 40 | ≤40 | [R91](tasks/R91.md) |
-| S17 | `heartbeat/inbox_store.py::InboxStore` | 47 | 42 | ≤40 | [R88](tasks/R88.md) |
-| S18 | `memory/index_store.py::MemoryIndexStore` | 41 | 40 | ≤40 | [R81](tasks/R81.md) |
-| S19 | `heartbeat/context.py::build_plan_prompt` | 21 | 18 | ≤12 | [R90](tasks/R90.md) |
-| S20 | `heartbeat/planner_tools.py::dispatch_planner_tools` | 20 | 18 | ≤12 | [R95](tasks/R95.md) |
-| S21 | `heartbeat/context.py::build_reply_request` | 20 | 19 | ≤12 | [R90](tasks/R90.md) |
-| S22 | `heartbeat/initiative.py::decide` | 13 | 12 | ≤12 | [R89](tasks/R89.md) |
-| S23 | `heartbeat/proactive_coordinator.py::ProactiveCoordinator.__init__` | 13 | 12 | ≤12 | [R89](tasks/R89.md) |
+| ID | Production file or symbol under `aureus/` | Start | Cap | Goal | Final | Owner |
+|---|---|---:|---:|---:|---:|---|
+| S01 | `heartbeat/conversation_planning.py` | 1093 | 900 | ≤900 | 724 | [R96](tasks/R96.md) |
+| S02 | `heartbeat/planner_tools.py` | 1086 | 900 | ≤900 | 884 | [R95](tasks/R95.md) |
+| S03 | `heartbeat/conversation_recall.py` | 1053 | 900 | ≤900 | 800 | [R94](tasks/R94.md) |
+| S04 | `channels/qq.py` | 1144 | 1003 | ≤900 | 808 | [R93](tasks/R93.md) |
+| S05 | `heartbeat/heartbeat_navigation.py` | 1020 | 900 | ≤900 | 822 | [R91](tasks/R91.md) |
+| S06 | `memory/expression_index.py` | 1074 | 986 | ≤900 | 881 | [R84](tasks/R84.md) |
+| S07 | `heartbeat/inbox_store.py` | 1003 | 921 | ≤900 | 784 | [R88](tasks/R88.md) |
+| S08 | `heartbeat/context.py` | 954 | 912 | ≤900 | 693 | [R90](tasks/R90.md) |
+| S09 | `heartbeat/conversation_round.py` | 941 | 900 | ≤900 | 836 | [R87](tasks/R87.md) |
+| S10 | `organs/http_transport.py` | 939 | 900 | ≤900 | 855 | [R82](tasks/R82.md) |
+| S11 | `people/history.py` | 1337 | 1322 | ≤900 | 827 | [R85](tasks/R85.md) |
+| S12 | `heartbeat/heartbeat_delivery.py` | 910 | 900 | ≤900 | 755 | [R92](tasks/R92.md) |
+| S13 | `heartbeat/planner_tool_catalog.py` | 906 | 900 | ≤900 | 748 | [R86](tasks/R86.md) |
+| S14 | `heartbeat/main_loop.py` | 1058 | 1053 | ≤900 | 894 | [R97](tasks/R97.md) |
+| S15 | `web/resource_api.py` | 901 | 900 | ≤900 | 776 | [R83](tasks/R83.md) |
+| S16 | `heartbeat/heartbeat_navigation.py::PlannerNavigation` | 45 | 40 | ≤40 | 38 | [R91](tasks/R91.md) |
+| S17 | `heartbeat/inbox_store.py::InboxStore` | 47 | 42 | ≤40 | 38 | [R88](tasks/R88.md) |
+| S18 | `memory/index_store.py::MemoryIndexStore` | 41 | 40 | ≤40 | 37 | [R81](tasks/R81.md) |
+| S19 | `heartbeat/context.py::build_plan_prompt` | 21 | 18 | ≤12 | 12 | [R90](tasks/R90.md) |
+| S20 | `heartbeat/planner_tools.py::dispatch_planner_tools` | 20 | 18 | ≤12 | 11 | [R95](tasks/R95.md) |
+| S21 | `heartbeat/context.py::build_reply_request` | 20 | 19 | ≤12 | 12 | [R90](tasks/R90.md) |
+| S22 | `heartbeat/initiative.py::decide` | 13 | 12 | ≤12 | 8 | [R89](tasks/R89.md) |
+| S23 | `heartbeat/proactive_coordinator.py::ProactiveCoordinator.__init__` | 13 | 12 | ≤12 | 11 | [R89](tasks/R89.md) |
 
 ### Historical exceptions
 
-Keep the following 15 nonblocking items separately visible. Values are start / cap. R90 and R93 may simplify their adjacent signatures when covered by the same migration.
+Of the 15 initially nonblocking items, R90 reduced `build_system_context` to ten arguments and R93 reduced `QQChannel.__init__` to 12. The other 13 remain. Values below are start / cap.
 
 - Files include `debug_restart.py` 1135/1135, `migration_schema.py` 1088/1088, `learning_workbench_api.py` 984/985 and `server.py` 1089/1133.
 - The `PeopleDirectory` class has 51/62 direct methods. Its file already fits the default.
@@ -128,7 +129,7 @@ Stop the affected increment on changed permissions, duplicate operations, budget
 
 ## Joint acceptance
 
-All cases are planned. Use the actual collaborating production paths with fake inputs. Record the exercise, revision, observed values, test IDs and disposition per row. The last column names the lead tasks, with adjacent tasks responsible for checking their side of each contract.
+The [results](#joint-results) record the integrated observations and test names for these scenarios. The last column names the lead tasks, with adjacent tasks responsible for checking their side of each contract.
 
 | ID | Synthetic exercise | Required observations | Leads |
 |---|---|---|---|
@@ -162,7 +163,7 @@ J24 and J25 extend the 23 audit scenarios to cover the Web and monitor contracts
 
 ## Shared gates
 
-These commands and measurements are for the later implementation phase. During planning only documentation consistency is checked.
+The following protocol was used for implementation and acceptance. See the [review record](#final-review-record) for actual results.
 
 1. **Freeze the comparison.** Before changing runtime code, capture the actual parent commit, gate output, exception caps, test identities and synthetic behavior. Reconcile any drift from `4d470597b` by key. Record the failing F01 case against that parent. Compare the [two existing restart failures](tasks/expression-cluster-console.md#acceptance-review) in `tests/test_language_runtime.py::test_language_normal_inbound_across_group_and_private_after_restart` at the same revision. Reproduction on `07ee8cd10` is historical evidence only.
 2. **Review each increment.** Use disposable fixtures, fake clocks and organs, offline dependencies and mock transports. No live accounts, external requests, personal data or real models. Preserve D432 shared recall with non-disclosure, owner-only identity, append-only timelines, clock injection and nonblocking heartbeat work. Run the task's linked suites with `uv run --offline --no-sync python -m pytest -q <paths>` and check the relevant joint assertions. Defer only cases whose other owners are pending and explicitly track them for integration. Check formatting, Ruff, Pyright, import contracts and changed documentation. Review live owners, actual side effects and long functions under D77.
@@ -191,3 +192,145 @@ Parent `3d61fdf69` produced the 23 keys above with the original guardrails. The 
 | 5 | R93–R95 at `54b498bfc`. Cleared S04, S03, S02 and S20. QQ, recall and tools contain 808, 800 and 884 lines. Dispatch takes 11 arguments. The QQ constructor also reaches the default of 12. | 2 |
 | 6a | R96 at `f3775de2f`. S01 cleared. Planning now has 724 lines and `_plan` spans 314. Stale conversation and lobby requests are rejected before the first dispatch. | 1 |
 | 6b | R97 at `23b4b927a`. S14 cleared. The main loop has 894 lines and a 305-line constructor. The original unmodified checker and caps passed before any exception removal. | 0 |
+
+### Behavioral findings during integration
+
+- **Lobby delegation (R80).** Both explicit finish and plain child output used to fail before a first child request. Binding the existing no-memory callback at the two lobby dispatch sites keeps the conversation tools unavailable. Each permitted child can deliver one bounded summary. R95 now requires retrieval on `PlannerOperations` and preserves a typed child executor.
+- **Window ownership (R91).** At `454bb9fc8` the late-review, late-refresh and late-scroll probes all failed after either a clear or same-key reentry. Ordinary paging passed. The navigation and focus files matched the original parent. Check ownership after asynchronous reads, under the selection write transaction and before consuming a continuation. Tests cover rejection without marking IDs seen, carrying retry delays into the replacement or clearing its wait. An intermediate build retained a count of two in a latest-page snapshot after resetting the counter. Both now reset together. Acquired memories keep their original permissions.
+- **Tool execution (R95).** Isolated replays of `ed0b1ea32` and `8cbde0ef5` matched across 21 scripts, 33 fake Planner calls and 14 visible tool pairs per revision. Compared action order and reasons, timing, effects, activity, request history, continuation and outcome. The ordered traces shared SHA-256 `fb5fe095ffdfaef0cb93e74364b5eba3173787223fe3d6c19f573cee33d35f80`. Cancellation terminates the task. A separate normal continuation verifies rejection of reused IDs.
+- **Final authorization (R96).** On `3d61fdf69`, three repeats of five isolated probes produced one call each for ordinary conversation and a pending replan, zero for a disabled route, and one each for allowed and revoked lobby access. The same two stale dispatches occurred on `54b498bfc`. Revalidate after the last awaited source check. A stale preparation must not charge recall or publish a dispatched input.
+
+### Joint results
+
+Reviewed the merged runtime at `23b4b927a`. The only later test correction at `05cbb0531` targets the QQ marker and changes three fixture references. Production code and daily-selected tests did not change. The D77 conclusion is **Round 7 accepted within scope, repository checks still non-green**. No observed new failure remains. Live acceptance by the maintainer is pending.
+
+| Check | Evidence and disposition |
+|---|---|
+| Original and tightened guardrails | The checker and baseline matched `3d61fdf69` at the first zero-blocker run. All selected keys meet 900 lines, 40 methods and 12 arguments. `87226c621` deleted 12 caps without additions. Both the repeated check and nine guardrail tests passed. |
+| Exception diff | Removed file caps on QQ, context, inbox, main loop, expression index and profile history, the inbox class cap and the five function caps for QQ construction, plan, reply, system and dispatch. The remaining 14 entries include 13 measured excesses and the unrelated obsolete `people/directory.py` file entry. No unrelated cap changed. |
+| Long functions | `_plan` 684 → 314, dispatch 808 → 44, nested round 656 → 76 in its new owner, QQ send 309 → 176, heartbeat constructor 449 → 305 and resource registrar 733 → 614. The catalog finished at 748 after R95 added a shared type. The constructor, conversation planner and resource registrar remain large enough to warrant care in future work. |
+| Batch smoke runs | Independent integrated selections passed 231, 132, 308, 188, 244 and 165 tests. These overlap the final suites and must not be summed. |
+| Daily | `uv run --offline --no-sync python scripts/check.py --daily` returned nonzero. Pytest ran 8,259 cases in 1,478.34 s with 8,252 passes, four skips and three failures. The four skips were two Windows symlink restrictions, Unix-only file mode checks and a fixed public source interoperability fixture. |
+| J13 baseline | Both recall-enabled restart variants failed on missing synthetic jargon at [line 1334](../tests/test_language_runtime.py#L1334). The two 937-character failure bodies match the original parent exactly. No change to eligibility, wording or assertions. |
+| Web baseline | [The Web thread check](../tests/web/test_no_direct_core_access.py#L106) flagged [progress.expression_index](../aureus/web/server.py#L767) outside the bridge. An isolated parent run matched the full 289-character failure body. Both files were untouched. Track this separately from media routing. |
+| QQ | The first integrated selection had 313 passes and two missing-attribute failures. [The fixture](../tests/channels/test_chat_plugin_replay.py#L384) was still patching the old image classifier. Changed only the import and references to `qq_action_prepare.image_mime`. The 40 focused controls and the full `uv run --offline --no-sync python -m pytest -q -m qq_integration` replay passed. All 315 IDs passed in 294.47 s, including all 313 comparison IDs plus withdrawal after sticker read and draining both lookups before disconnect. No external account was contacted. |
+| Static checks | Full Pyright initially caught the same QQ fixture. Recheck on `05cbb0531` reported zero errors and warnings. All 11 import contracts, OpenAPI, handbook and core document checks passed. Ruff lint and format passed on all 127 changed Python files. The repository still reports formatting in `aureus/web/people_api.py` and `tests/web/test_console_layout.py` and seven E501 findings in the layout and model candidate tests. These three files match the parent. |
+| Scope | No production launch, external model, private account, user database, console rebuild, separate browser or CLI suite. The QQ marker includes the CLI and deployment replays it selects. |
+
+The following 25 rows map to 169 distinct parameterized test IDs in the daily and QQ reports. All 167 controls outside the two known failing variants passed. Names omit module paths and parameter suffixes. Each task links its supporting suites.
+
+| Case | Result | Observation | Representative tests |
+|---|---|---|---|
+| J01 | Pass | Both child completion formats return to the correct lobby. Disabling delegation hides the tool. | `test_lobby_subagent_finishes_without_conversation_lookup` |
+| J02 | Pass | Recalled profiles are rechecked before the next child request. Group authority stays tied to the speaker. | `test_delegated_queries_revalidate_before_repeating_results`, `test_speaker_identity_matrix_preserves_authority` |
+| J03 | Pass | Sibling budgets and destinations remain independent when the foreground changes. | `test_background_queries_keep_separate_budgets_and_original_destination` |
+| J04 | Pass | Revocation and replan block stale calls. A previously completed native effect cannot run again. | `test_revoked_during_first_query_discards_result_and_skips_write_and_reply`, `test_native_effect_and_cost_survive_screen_change`, `test_replanned_request_tracks_only_dispatched_fragments`, `test_lobby_authorization_after_continuation_check` |
+| J05 | Pass | Cancellation and timeouts retain the first settlement. A pending query cannot remain requested. | `test_settled_transition_timeout_does_not_replay_or_omit_siblings`, `test_cancelled_query_does_not_remain_requested`, `test_dispatched_action_is_not_replayed_after_late_cancellation` |
+| J06 | Pass | Navigation carries paired results, counters and elapsed tool time. Terminal wait stops dispatch. | `test_navigation_continues_with_one_budget_and_history`, `test_tool_seconds_survive_window_transitions` |
+| J07 | Pass | Applied model limits propagate after initialization, including the initially empty mapping. | `test_pressure_rechecks_only_changed_inputs_and_honors_reloaded_limits`, `test_proactive_plan_uses_refreshed_route_limits`, `test_heartbeat_assembly_shares_refreshed_allowances_and_owners` |
+| J08 | Pass | Protected originals and summaries remain usable under the hard input ceiling. | `test_oversized_summary_has_a_readable_original_and_never_disappears`, `test_curated_rows_and_omission_marker_respect_the_hard_limit` |
+| J09 | Pass | Of two equal text fragments, only the fitted fact is registered. Denial publishes no request. | `test_context_grouping_preserves_same_text_distinct_sources` |
+| J10 | Pass | Only retained sources can block adoption. Switching the embedding space cannot publish stale vectors. | `test_rejected_child_depends_only_on_dispatched_sources`, `test_trimmed_brief_unused`, `test_search_space_switch_does_not_publish_stale_candidates`, `test_background_batch_keeps_its_original_embedding_space` |
+| J11 | Pass | Withdrawal prevents live use. D490 still permits acquired working memory, subject to clear. | `test_group_withdrawal_distinguishes_working_memory_from_live_target` |
+| J12 | Pass | Partial grants, stale vectors and incomplete sticker fields preserve the 0.92 grouping boundary. | `test_usage_groups_keep_workbench_and_recall_permissions_distinct`, `test_emotion_only_sticker_keeps_partial_progress_across_passes` |
+| J13 | Paired failure | Two recall-enabled variants still lack the synthetic jargon after restart. The recall-off control passes. | `test_language_normal_inbound_across_group_and_private_after_restart` |
+| J14 | Pass | Forward enrichment keeps the author's attachments. A withdrawn original is rejected after reading. | `test_json_forward_uses_official_resource_only_and_never_inline_content`, `test_resending_sticker_original_rechecks_the_same_catalog_entry_at_send`, `test_forward_images_keep_original_authors_without_automatic_vision` |
+| J15 | Pass | Unresolved stickers reach visual calls. Text handoff keeps later scene details. | `test_unknown_qq_sticker_reaches_first_plan_without_vlm`, `test_unresolved_sticker_reaches_visual_routes_without_vlm` |
+| J16 | Pass | Quote checks use the first delivered text and its actual distance, including preceding nontext parts. | `test_quote_first_text_segment`, `test_first_text_rechecks_distance_after_before_text_emoji` |
+| J17 | Pass | The second delay starts at successful recall. Failure, lost permission or stop suppresses resend. | `test_recall_resend_cancelled_when_invalidated_during_delay`, `test_failed_recall_neither_corrects_nor_changes_delivered_history` |
+| J18 | Pass | Reentry and clear reject stale reads, reviews and continuation claims. Normal pagination still works. | `test_late_page_review_cannot_replace_reentered_window`, `test_late_page_read_keeps_replacement_snapshot`, `test_stale_focus_result_does_not_block_selection_in_new_window`, `test_replaced_entry_keeps_new_continuation_and_wait`, `test_page_callbacks_survive_other_clear_only` |
+| J19 | Pass | Foreground work, reminders and motives share one slot with no duplicate lobby. | `test_foreground_during_lobby_wait`, `test_one_lobby_for_motives` |
+| J20 | Pass | Audit failure rolls back the cursor and candidates. Transactional evidence sees the writer's exclusions. | `test_consolidation_rollback_keeps_cursor_and_audit_together`, `test_query_split_observes_transaction_and_keeps_cursors` |
+| J21 | Pass | Profile edits and undo revalidate bindings, aliases and original evidence. | `test_profile_preview_cannot_apply_after_binding_change`, `test_profile_maintenance_uses_stable_source_and_rejects_stale_undo` |
+| J22 | Pass | Direct and streaming chat conversions agree. Cancellation closes the response once. | `test_direct_response_preserves_stream_tool_usage`, `test_cancel_direct_chat_stream_closes_response_once` |
+| J23 | Pass | Stop prevents new work. Lookup tasks settle before disconnect, with focus and index cleanup covered. | `test_shutdown_focus_compaction_grace_and_zero_cancel`, `test_close_settles_forward_and_group_lookups_before_disconnect` |
+| J24 | Pass | Ordered routes and read contracts are unchanged. Resolved paths outside the archive are rejected. | `test_media_routes_preserve_read_contract`, `test_media_rejects_resolved_paths_outside_archive` |
+| J25 | Pass | Visible targets, available tools and captured request content agree with the fitted dispatch. | `test_catalog_split_preserves_dynamic_tool_contracts`, `test_recent_originals_survive_dispatch_and_monitor` |
+
+### Round 6 replays
+
+All 465 cases across the following 22 modules passed in the integrated reports. The four combined scenarios cover a foreground interruption of the lobby, topic handoffs, a tired timeout with one receipt and two windows, and simultaneous background motives. The gateway probe was run separately.
+
+| Round 6 checks | Evidence modules under tests, omitting the test_ prefix |
+|---|---|
+| J01–J04 | mood_recovery, dialogue_receipts |
+| J05–J08, J21 | foreground_priority, callback_priority, wait_accounting, tired_reminder |
+| J09–J13 | speaker_profile_recall, recall_composition, recall_dispatch |
+| J14–J15 | language_curation, topic_handoffs, social_ledger_integration |
+| J16–J19 | autonomous_inbox, exploration_flow, open_loops, group_flow |
+| J22–J24 | initiative_lobby, lobby_motive_adoption, flow_and_coupling, feedback_hormones |
+| Combined controls | joint_foreground_lobby, topic_handoffs, dialogue_receipts, joint_background_motives |
+
+For Round 6 J20, (capacity, occupied background permits) of (1, 0), (1, 1), (5, 0), (5, 1) and (5, 5) gave 0, 250, 0, 0 and 250 ms of queue delay. Each fake execution took 13 ms. Ledger row counts were 1, 2, 1, 2 and 6 respectively. Parent and candidate matched. Saturation still delays foreground work.
+
+### Measured workloads
+
+Paired `3d61fdf69` with `05cbb0531` on the same Windows host. Two isolated Python workers alternated which revision started each pair. Omit one warmup per worker per workload. Five pairs use identical fixture hashes, fake clock, scripted calls and disposable databases. The harness rejected network connections. These are offline comparisons. F01 has its own replay because the old child could not start.
+
+The busy group received 100 messages. Idle used ten beats six seconds apart with 120 unchanged unread messages. The tight-window case uses a 12,000-token Planner ceiling. Its large third input belongs to the Replyer. Recall issues three searches. The split reply confirms and records each of two segments separately. SQL counts cover SELECT and WITH statements. Tokens are estimates per model request. All non-timing fields matched in all pairs, including write counts (113, 0, 13, 21 and 17), request sizes, returned tool calls, events and empty pending-task lists at completion and after shutdown.
+
+| Workload | SQL at first plan / reply / end | Page / mention reads | Model / embedding / search / tool / send | Input tokens | Observed order |
+|---|---|---|---|---|---|
+| Busy group | 351 / 360 / 373 | 4 / 2 | 2 / 0 / 0 / 2 / 1 | 5306, 3749 | plan1 → reply1 → send1 |
+| Idle | – / – / 50 | 0 / 0 | 0 / 0 / 0 / 0 / 0 | – | – |
+| Tight window | 24 / 39 / 45 | 3 / 1 | 4 / 0 / 0 / 3 / 0 | 3481, 4327, 56587, 3616 | plan1 → plan2 → reply1 → plan3 |
+| Recall | 33 / 82 / 90 | 0 / 0 | 4 / 0 / 3 / 3 / 1 | 3121, 3406, 3688, 2938 | plan1 → plan2 → plan3 → reply1 → send1 → delivered1 |
+| Split reply | 29 / 38 / 63 | 2 / 1 | 2 / 0 / 0 / 1 / 2 | 4056, 2521 | plan1 → reply1 → send1 → confirm1 → delivered1 → send2 → confirm2 → delivered2 |
+
+Times below are milliseconds since the fixture's foreground start. Each cell gives the median and range. Delta is the median of within-pair differences, so it can differ from the difference between column medians.
+
+| Workload | Checkpoint | Parent | Round 7 | Paired delta |
+|---|---|---:|---:|---:|
+| Busy group | plan1 | 424.1 (421.6–476.2) | 415.3 (405.9–419.9) | -15.7 |
+| Busy group | reply1 | 453.2 (447.5–504.0) | 439.7 (432.0–445.4) | -15.5 |
+| Busy group | send1 | 478.4 (470.7–529.2) | 462.7 (456.0–468.4) | -14.7 |
+| Busy group | end | 482.7 (474.9–534.0) | 466.5 (460.1–472.4) | -14.8 |
+| Idle | end | 41.7 (40.4–44.9) | 40.1 (39.5–44.8) | -2.2 |
+| Tight window | plan1 | 50.5 (48.1–56.2) | 55.9 (49.9–69.5) | 5.3 |
+| Tight window | reply1 | 88.0 (83.8–98.5) | 96.9 (90.6–112.2) | 6.7 |
+| Tight window | end | 105.8 (101.0–116.9) | 115.5 (107.3–130.9) | 6.3 |
+| Recall | plan1 | 29.0 (23.9–391.1) | 23.9 (22.6–26.6) | -3.6 |
+| Recall | reply1 | 75.0 (67.3–1002.3) | 64.6 (61.6–73.3) | -10.4 |
+| Recall | send1 | 85.1 (77.0–1013.9) | 73.2 (69.2–83.5) | -11.3 |
+| Recall | end | 101.9 (91.8–1030.5) | 86.7 (83.4–100.6) | -10.9 |
+| Split reply | plan1 | 52.7 (50.2–60.4) | 53.0 (51.0–63.6) | 0.9 |
+| Split reply | reply1 | 76.3 (70.1–84.1) | 72.5 (70.4–89.0) | 0.1 |
+| Split reply | send1 | 98.4 (88.9–109.2) | 93.4 (91.6–114.4) | 2.0 |
+| Split reply | end | 121.3 (109.7–136.2) | 116.0 (111.8–139.3) | 2.2 |
+
+| Workload | Raw end times on parent | Raw end times on Round 7 |
+|---|---|---|
+| Busy group | 534.0, 505.0, 474.9, 482.7, 478.0 | 464.5, 472.4, 460.1, 471.7, 466.5 |
+| Idle | 40.4, 44.6, 41.1, 41.7, 44.9 | 44.3, 40.0, 44.8, 39.5, 40.1 |
+| Tight window | 105.8, 116.9, 113.0, 105.5, 101.0 | 121.3, 115.5, 130.9, 110.5, 107.3 |
+| Recall | 299.9, 1030.5, 91.8, 94.3, 101.9 | 95.6, 85.2, 86.7, 83.4, 100.6 |
+| Split reply | 121.3, 122.3, 109.7, 109.7, 136.2 | 139.3, 116.0, 118.5, 111.8, 114.3 |
+
+Accumulated worker timings include overlapping jobs and can exceed elapsed time. Write queue, gate acquisition and time holding the gate measure different intervals.
+
+| Workload | Revision | Worker queue | Worker execution | Write queue | Write gate | Write held |
+|---|---|---:|---:|---:|---:|---:|
+| Busy group | Parent | 2.53 (2.14–2.57) | 270.52 (265.34–310.98) | 0.00 (0.00–0.00) | 0.14 (0.14–0.16) | 151.95 (149.49–169.85) |
+| Busy group | Round 7 | 1.92 (1.86–2.22) | 264.57 (255.67–268.33) | 0.00 (0.00–0.00) | 0.15 (0.14–0.15) | 148.56 (142.09–152.46) |
+| Idle | Parent | 1.42 (1.28–1.47) | 30.80 (28.88–32.56) | 0.00 (0.00–0.00) | 0.00 (0.00–0.00) | 0.00 (0.00–0.00) |
+| Idle | Round 7 | 1.35 (1.18–1.54) | 30.55 (29.31–32.84) | 0.00 (0.00–0.00) | 0.00 (0.00–0.00) | 0.00 (0.00–0.00) |
+| Tight window | Parent | 1.57 (1.26–1.68) | 65.18 (63.16–72.29) | 0.00 (0.00–0.00) | 0.02 (0.02–0.02) | 15.15 (14.62–16.40) |
+| Tight window | Round 7 | 1.77 (1.28–1.95) | 71.95 (66.50–83.85) | 0.00 (0.00–0.00) | 0.02 (0.02–0.03) | 17.69 (15.59–21.28) |
+| Recall | Parent | 5.83 (5.42–7.15) | 115.41 (100.13–131.03) | 0.00 (0.00–0.00) | 0.04 (0.03–0.04) | 43.23 (37.72–46.33) |
+| Recall | Round 7 | 5.25 (4.71–5.54) | 102.28 (95.45–113.93) | 0.00 (0.00–0.00) | 0.03 (0.03–0.04) | 36.85 (35.09–42.05) |
+| Split reply | Parent | 1.56 (1.37–1.74) | 58.68 (54.23–67.84) | 0.45 (0.42–0.59) | 0.02 (0.02–0.03) | 11.47 (10.15–13.61) |
+| Split reply | Round 7 | 1.66 (1.27–2.01) | 57.30 (56.47–68.70) | 0.44 (0.40–0.49) | 0.02 (0.02–0.03) | 11.25 (10.62–12.55) |
+
+**Repeatability check.** The first tight-window run showed a +6.3 ms paired median, with higher worker execution and write-hold times. The parent recall run had a 1,030.5 ms outlier. Split reply varied in both directions. An extra warmup and 11 alternating pairs for each of these workloads produced the same non-timing signatures. The tight-window worker medians were 64.93 and 66.52 ms and write-hold medians were 15.58 and 15.26 ms. The first timing gaps did not repeat at their original size. The samples cannot establish production latency or a speedup.
+
+| Workload | Checkpoint | Parent | Round 7 | Paired delta |
+|---|---|---:|---:|---:|
+| Tight window | end | 106.3 (98.9–112.6) | 108.7 (102.4–116.4) | 0.6 |
+| Recall | end | 86.0 (81.0–88.9) | 85.1 (80.5–88.3) | -0.5 |
+| Split reply | end | 118.9 (111.1–130.2) | 115.4 (112.0–120.8) | -2.0 |
+
+| Workload | Additional parent end times | Additional Round 7 end times |
+|---|---|---|
+| Tight window | 109.2, 106.1, 112.6, 105.4, 102.6, 98.9, 107.6, 110.3, 109.5, 106.3, 105.2 | 109.6, 102.9, 116.4, 104.9, 102.4, 108.2, 108.9, 108.7, 110.0, 109.9, 107.2 |
+| Recall | 81.9, 85.9, 87.5, 88.9, 86.8, 86.7, 81.0, 82.9, 81.3, 87.0, 86.0 | 85.1, 87.3, 84.8, 85.7, 85.4, 88.3, 80.5, 81.8, 82.6, 84.8, 86.0 |
+| Split reply | 119.5, 120.4, 115.8, 114.5, 118.9, 130.2, 121.2, 114.9, 111.1, 114.9, 119.4 | 120.8, 113.9, 112.0, 112.9, 116.9, 118.6, 116.2, 115.4, 115.6, 114.6, 114.6 |

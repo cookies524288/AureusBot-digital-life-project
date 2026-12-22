@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-- [Round 7 · D494](backend-structure-tracker.md) is in progress on the approved Option B. Baseline `3d61fdf69` retains runtime `4d470597b`. R80 reproduced missing `retrieve` on both lobby child completion modes. Track current integration in the [review record](backend-structure-tracker.md#final-review-record).
+- [Round 7 · D494](backend-structure-tracker.md#joint-results) passed D77 within scope. Runtime `23b4b927a`, QQ test correction `05cbb0531`, tighter baseline `87226c621`. All 23 keys meet defaults. Lobby delegation, late window ownership and last-moment Planner authorization have regression coverage. The synthetic QQ selection passed 315 cases. Daily had 8,252 passes, four skips and three parent failures.
 - [D492](tasks/sticker-completion.md) and [D493](tasks/expression-cluster-console.md) passed D77 and targeted offline acceptance. Both maintenance paths preserve populated fields and recognize D483 placeholders. Keep D471 manual registration. The signed-in workbench shows all usable groups by default. Resource grants and source labels stay separate. Keep the D451 threshold at 0.92. Sticker runtime `d8d9b14ed`, cluster backend `851f47246`, UI `5d35660d5` and console package `2bfe60aef` passed review. The independent rebuild matched 154 files.
 
 - The maintainer accepted [D491](tasks/platform-settings-layout.md) after D77 with source `221bcdf40` and console `500a18c0b`. The [shared settings template](handbook/frontend.md#platform-settings-template) is required for every platform. Keep the common header, SettingsLayout, field controls and registered icons. QQ shows four populated sections. Account verification, reset permissions and drafts retain their scopes.
@@ -23,7 +23,7 @@
 
 ## Next steps
 
-- After the [isolated R80 repair](tasks/R80.md), follow the [six batches](backend-structure-tracker.md#integration-order), serial D77 reviews and [joint matrix](backend-structure-tracker.md#joint-acceptance). Keep unrelated live observation separate.
+- After the maintainer restarts the root launcher, observe lobby delegation, reentry into the same QQ chat during refresh, interruptions while planning, first-text quotes and delayed corrections. Check that a route-limit change reaches conversation, proactive contact, idle visits and focus without a restart.
 - Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order. D492 uses the existing bounded maintenance schedule.
 
 - Await maintainer observation after the next root launcher restart. The agent must not restart Aureus. Record real findings separately from synthetic acceptance. Do not restore a pre-0031 schema over linked responses.
@@ -49,8 +49,8 @@
 
 ## Deferred work and pitfalls
 
-- Two recall-enabled cases in tests/test_language_runtime.py:1334 fail on the missing jargon prompt after restart. Reproduced on unmodified 07ee8cd10 and during D492–D493. See the [comparison](tasks/expression-cluster-console.md#acceptance-review).
+- Baseline follow-ups from [Round 7](backend-structure-tracker.md#joint-results) include the two J13 missing-jargon variants at `tests/test_language_runtime.py:1334`, direct access to `progress.expression_index` at `aureus/web/server.py:767`, two formatting differences and seven E501 findings. All three failing test bodies matched `3d61fdf69`. Keep the tests intact.
 
-- Repeated busy-group page reads and variable latency remain documented in the [paired comparison](conversation-lifecycle-tracker.md#paired-comparison). The [Round 6 comparison](cross-system-tracker.md#integrated-review) recorded 20 blockers. The [Round 7 ledger](backend-structure-tracker.md#finding-ledger) has 23 in 18 files, plus 15 within historical caps. Preserve the original caps and compare by symbol before tightening.
+- [Round 7 measurements](backend-structure-tracker.md#measured-workloads) retained the busy-group page count and all non-timing signatures. Check latency with paired runs. Thirteen [unrelated measurements](backend-structure-tracker.md#historical-exceptions) still exceed defaults within their caps. Preserve D312 and avoid a baseline refresh.
 - In 3.246, [Windows run 50216258769](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/50216258769) on `b774ee16` passed the installation, recovery and strict report checks. The full run failed one Graph first-paint check at 1,311 ms against 1,000 ms. Keep Phase G browser timing and the Phase F 24-hour 250 ms write-hold tail [deferred](https://github.com/cookies524288/AureusBot-digital-life-project/blob/54e423ab42b6a5c8cdfb1b02b20df445eab29bff/docs/tasks/3.246-governance.md#explicitly-deferred--maintainer-owned) until the other Phase 3 features are complete. Preserve the existing evidence under `E:/Temp/aureus-3246-3c07e7f1/soak-f6db5809`.
 - D403 authorizes manual Windows quality runs. D387 governs automatic checks. Use the local GitHub proxy on port 7897. Obtain fresh authorization for future pushes.
