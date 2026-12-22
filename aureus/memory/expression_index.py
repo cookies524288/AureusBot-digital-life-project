@@ -1,13 +1,12 @@
-"""记忆：表达的派生向量索引与排序，不修改语言原件。
+"""Versioned expression vector storage and publication.
 
-移植 MaiBot 1.3.15 的 expression_vector_index.py（GPL-3.0，见 THIRD_PARTY.md）。
-SQLite 替代 JSON/NPZ；键、有效范围及向量计算接 Aureus，不复制上游索引格式。
+Adapted from MaiBot 1.3.15 expression_vector_index.py (GPL-3.0, see THIRD_PARTY.md).
+SQLite stores Aureus keys and scope-aware snapshots in place of upstream JSON and NPZ files.
 """
 
 import json
-import re
 from _thread import LockType
-from collections import defaultdict, deque
+from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -20,10 +19,18 @@ from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory.expression_clusters import (
     ExpressionClusterMember,
     VisibleExpressionCluster,
-    _embedding_text,
     _fingerprint,
     _fit_clusters,
     _unit,
+)
+from aureus.memory.expression_ranking import (
+    IndexedExpression,
+    Vector,
+    display_version,
+    distinct_expressions,
+    fingerprint,
+    usage_groups,
+    usage_labels,
 )
 from aureus.memory.expression_snapshot import (
     ExpressionSnapshotCache,
@@ -31,29 +38,14 @@ from aureus.memory.expression_snapshot import (
     read_generation,
 )
 from aureus.memory.language import LanguageStore
-from aureus.memory.language_matching import (
-    LanguageEntry,
-    _terms,
-    expression_usage,
-    format_language,
-    normalize,
-    usage_member,
-)
+from aureus.memory.language_matching import LanguageEntry
 
-MIN_INDEXED_EXPRESSIONS = 10
 EXPRESSION_BACKFILL_BATCH = 200
 # 一次发布里每个写事务最多写入的向量行数（D210 第二条）。单行向量是几十 KB 的
 # JSON 文本，按行数限制；若压测仍有单批超过 1 秒，再调小这个常量。
 EXPRESSION_PUBLISH_BATCH_SIZE = 200
-# 硬上限（D119）；实际候选数由 [language] expression_vector_candidates 给出。
-MAX_VECTOR_CANDIDATES = 50
-_CLUSTER_POOL_SIZE = 16
 _MAX_CLUSTERS = 80
-_ITEM_WEIGHT = 0.875
-_CLUSTER_WEIGHT = 0.125
-_DIVERSITY_LAMBDA = 0.85
 
-type Vector = Sequence[float]
 type _StoredVector = tuple[str, str, int, int]
 
 _mutation_locks: dict[tuple[Path, str], LockType] = {}
@@ -76,15 +68,6 @@ class ExpressionIndexConflictError(RuntimeError):
     def __init__(self, space: str) -> None:
         self.space = space
         super().__init__(f"表达索引空间在发布前已变化：空间={space}")
-
-
-@dataclass(frozen=True)
-class IndexedExpression:
-    """与当前原件指纹匹配的向量和所属簇。"""
-
-    entry: LanguageEntry
-    vector: Vector
-    cluster: int
 
 
 @dataclass(frozen=True)
@@ -896,179 +879,3 @@ class ExpressionVectorIndex:
             )
             for cluster, group in enumerate(usage_groups(displayed.values(), labels), start=1)
         )
-
-
-def usage_groups(
-    entries: Collection[LanguageEntry], labels: Mapping[str, str]
-) -> list[list[LanguageEntry]]:
-    """Group current display entries by D451 usage, including unindexed variants."""
-    groups: dict[str, list[LanguageEntry]] = defaultdict(list)
-    for entry in sorted(entries, key=lambda item: item.entry_key):
-        usage = expression_usage(entry)
-        groups[labels.get(usage, usage)].append(entry)
-    return list(groups.values())
-
-
-def embedding_text(entry: LanguageEntry) -> str:
-    """采用上游情景、风格的输入，不包含例句或证据。"""
-    return _embedding_text(entry)
-
-
-def fingerprint(entry: LanguageEntry) -> str:
-    """使用本地稳定键及规范化的情景、风格。"""
-    return _fingerprint(f"{entry.entry_key}\n{embedding_text(entry)}")
-
-
-def display_version(entry: LanguageEntry) -> str:
-    """授权绑定精确展示内容，不把向量规范化后的文本当作人工确认。"""
-    return _fingerprint(json.dumps([entry.entry_key, entry.text, entry.detail], ensure_ascii=False))
-
-
-def distinct_expressions(
-    entries: Sequence[LanguageEntry], avoid: tuple[str, ...]
-) -> list[LanguageEntry]:
-    """排除避用表达；同情景同风格只保留一个候选。"""
-    excluded = tuple(filter(None, map(normalize, avoid)))
-    distinct: dict[tuple[str, str], LanguageEntry] = {}
-    for entry in entries:
-        style, situation = normalize(entry.text), normalize(entry.detail)
-        if style and situation and not any(term in style for term in excluded):
-            distinct.setdefault((situation, style), entry)
-    return list(distinct.values())
-
-
-# Require independent lexical overlap in addition to strong vector support.
-# The embedding also describes style, so vector proximity alone can join homonyms.
-_USAGE_SIMILARITY = 0.92
-_MIN_SHARED_TERMS = 2
-_MAX_TERM_ANCHORS = 8
-
-
-def usage_labels(indexed: Sequence[IndexedExpression]) -> dict[str, str]:
-    """Join compatible situation paraphrases without all-pairs vector comparison."""
-    labels: dict[str, str] = {}
-    anchors: dict[str, deque[IndexedExpression]] = defaultdict(
-        lambda: deque(maxlen=_MAX_TERM_ANCHORS)
-    )
-    for item in sorted(indexed, key=lambda source: source.entry.entry_key):
-        usage = expression_usage(item.entry)
-        if usage in labels:
-            continue
-        labels[usage] = usage
-        terms = _terms(usage)
-        overlaps: dict[str, int] = defaultdict(int)
-        for term in sorted(terms):
-            for previous in anchors.get(term, ()):
-                prior = expression_usage(previous.entry)
-                overlaps[prior] += 1
-                if overlaps[prior] != _MIN_SHARED_TERMS:
-                    continue
-                if (
-                    item.entry.text != previous.entry.text
-                    and re.findall(r"\d+", usage) == re.findall(r"\d+", prior)
-                    and len(item.vector) == len(previous.vector)
-                    and sumprod(item.vector, previous.vector) >= _USAGE_SIMILARITY
-                ):
-                    labels[usage] = prior
-                    break
-            if labels[usage] != usage:
-                break
-        if labels[usage] == usage:
-            for term in terms:
-                anchors[term].append(item)
-    return labels
-
-
-def rank_expressions(
-    indexed: Sequence[IndexedExpression],
-    raw_query: Vector,
-    candidate_limit: int,
-    *,
-    rerank_pool: bool = False,
-    usage_draws: dict[str, LanguageEntry] | None = None,
-) -> list[LanguageEntry]:
-    """近簇召回、成员与簇中心加权，再用 MMR 避免候选集中。
-
-    普通选词保留 D119 的上限，重排序粗召回使用 D293 的配置上限。
-    """
-    query = _unit(tuple(raw_query), label="表达查询向量")
-    if any(len(item.vector) != len(query) for item in indexed):
-        raise ValueError("表达查询与索引向量维度不一致。")
-    limit = candidate_limit if rerank_pool else min(candidate_limit, MAX_VECTOR_CANDIDATES)
-    groups: dict[int, list[IndexedExpression]] = defaultdict(list)
-    for item in indexed:
-        groups[item.cluster].append(item)
-    similarities = {
-        cluster: sumprod(
-            query,
-            _unit(
-                tuple(map(sum, zip(*(item.vector for item in group), strict=True))),
-                label="表达簇中心",
-            ),
-        )
-        for cluster, group in groups.items()
-    }
-    pool: list[tuple[float, IndexedExpression]] = []
-    labels = usage_labels(indexed) if usage_draws is not None else {}
-    usages: set[str] = set()
-    for number, cluster in enumerate(sorted(groups, key=similarities.__getitem__, reverse=True), 1):
-        pool.extend(
-            (
-                _ITEM_WEIGHT * sumprod(query, item.vector)
-                + _CLUSTER_WEIGHT * similarities[cluster],
-                item,
-            )
-            for item in groups[cluster]
-        )
-        if usage_draws is not None:
-            usages.update(labels[expression_usage(item.entry)] for item in groups[cluster])
-        size = len(pool) if usage_draws is None else len(usages)
-        if number >= _CLUSTER_POOL_SIZE and size >= limit:
-            break
-    if usage_draws is None:
-        return _select_by_mmr(pool, limit)
-
-    # Coarse vector partitions are an accelerator. Small indexes can split a single
-    # usage across many partitions, while incremental indexes can mix unrelated uses.
-    best: dict[str, tuple[float, IndexedExpression]] = {}
-    variants: dict[str, list[LanguageEntry]] = defaultdict(list)
-    for score, item in pool:
-        usage = labels[expression_usage(item.entry)]
-        if usage not in best or score > best[usage][0]:
-            best[usage] = (score, item)
-    for item in indexed:
-        usage = labels[expression_usage(item.entry)]
-        if usage in best:
-            variants[usage].append(item.entry)
-    selected = []
-    for entry in _select_by_mmr(list(best.values()), limit):
-        usage = labels[expression_usage(entry)]
-        if usage not in usage_draws:
-            usage_draws[usage] = usage_member(variants[usage])
-        selected.append(usage_draws[usage])
-    return selected
-
-
-def _select_by_mmr(pool: list[tuple[float, IndexedExpression]], limit: int) -> list[LanguageEntry]:
-    remaining = dict(enumerate(pool))
-    penalties: dict[int, float] = {}
-    selected: list[tuple[float, IndexedExpression]] = []
-    for _ in range(min(limit, len(pool))):
-        best = max(
-            remaining,
-            key=lambda key: (
-                _DIVERSITY_LAMBDA * remaining[key][0]
-                - (1 - _DIVERSITY_LAMBDA) * penalties.get(key, 0)
-            ),
-        )
-        match = remaining.pop(best)
-        selected.append(match)
-        for key, (_, item) in remaining.items():
-            similarity = sumprod(item.vector, match[1].vector)
-            penalties[key] = max(penalties.get(key, similarity), similarity)
-    return [item.entry for _, item in sorted(selected, key=lambda match: match[0], reverse=True)]
-
-
-def format_vector_expressions(entries: Sequence[LanguageEntry]) -> str:
-    """用原回复参考块渲染向量路径的已选候选，不按字数裁剪（D120）。"""
-    return format_language(entries, jargon=False)

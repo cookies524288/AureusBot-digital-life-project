@@ -60,7 +60,7 @@ from aureus.memory import (
     LanguageStore,
 )
 from aureus.memory.emoji import emoji_media_type
-from aureus.memory.expression_index import fingerprint
+from aureus.memory.expression_ranking import fingerprint
 from aureus.memory.language import LanguageEntry, LanguageSample
 from aureus.memory.workbench_id_backfill import (
     EmojiWorkbenchIdSource,

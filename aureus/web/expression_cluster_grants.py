@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.memory import LanguageStore
-from aureus.memory.expression_index import display_version
+from aureus.memory.expression_ranking import display_version
 from aureus.memory.language_matching import LanguageEntry
 
 

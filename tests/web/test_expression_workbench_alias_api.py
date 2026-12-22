@@ -14,7 +14,7 @@ from aureus.core.model_runtime import EmbeddingSpaces
 from aureus.heartbeat import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import LanguageContent, language_matching
-from aureus.memory.expression_index import rank_expressions, usage_groups, usage_labels
+from aureus.memory.expression_ranking import rank_expressions, usage_groups, usage_labels
 from aureus.timeline import VisibilityScope
 from aureus.web import create_app
 from aureus.web.expression_cluster_grants import ExpressionClusterDisplay
