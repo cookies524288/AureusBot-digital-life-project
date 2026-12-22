@@ -1,5 +1,6 @@
 """主动联系的十一道把关、真实原因和退避测试（D76）。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -7,10 +8,24 @@ import pytest
 
 from aureus.body import EnergyTier
 from aureus.common import InitiativeConfig
-from aureus.heartbeat.initiative import InitiativeState, daily_limit, decide, next_interval
+from aureus.heartbeat.initiative import (
+    InitiativeConditions,
+    InitiativeState,
+    daily_limit,
+    decide,
+    next_interval,
+)
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 CONFIG = InitiativeConfig(enabled=True)
+NORMAL = InitiativeConditions(
+    effective_tier=EnergyTier.NORMAL,
+    night=False,
+    halted=False,
+    busy=False,
+    cautious=False,
+    has_channel=True,
+)
 
 
 def arguments(**changes: Any) -> dict[str, Any]:
@@ -19,12 +34,7 @@ def arguments(**changes: Any) -> dict[str, Any]:
         "config": CONFIG,
         "state": InitiativeState(),
         "due_items": ("提醒开会",),
-        "effective_tier": EnergyTier.NORMAL,
-        "night": False,
-        "halted": False,
-        "busy": False,
-        "cautious": False,
-        "has_channel": True,
+        "conditions": NORMAL,
     }
     return values | changes
 
@@ -33,11 +43,11 @@ def arguments(**changes: Any) -> dict[str, Any]:
     "changes",
     [
         {"config": InitiativeConfig()},
-        {"halted": True},
-        {"busy": True},
-        {"night": True},
-        {"effective_tier": EnergyTier.SAVING},
-        {"has_channel": False},
+        {"conditions": replace(NORMAL, halted=True)},
+        {"conditions": replace(NORMAL, busy=True)},
+        {"conditions": replace(NORMAL, night=True)},
+        {"conditions": replace(NORMAL, effective_tier=EnergyTier.SAVING)},
+        {"conditions": replace(NORMAL, has_channel=False)},
         {"state": InitiativeState(unanswered_streak=3)},
         {"state": InitiativeState(pending_since=NOW)},
         {"state": InitiativeState(contacts_today=6)},
@@ -53,13 +63,35 @@ def test_each_of_the_eleven_gates_blocks(changes: dict[str, Any]) -> None:
 
 
 def test_first_failed_gate_is_reported() -> None:
-    decision = decide(**arguments(config=InitiativeConfig(), halted=True, busy=True))
+    conditions = replace(NORMAL, halted=True, busy=True)
+    decision = decide(**arguments(config=InitiativeConfig(), conditions=conditions))
     assert decision.blocked_by == "主动联系已关闭"
+
+
+def test_planned_contact_keeps_first_denial_and_cautious_limit() -> None:
+    state = InitiativeState(contacts_today=3)
+    planned = arguments(due_items=(), require_reason=False, state=state)
+    assert decide(**planned).allowed
+    assert (
+        decide(**planned, relationship_neglected=True).blocked_by
+        == "对方近期多次未回应，等对方先开口"
+    )
+    conditions = NORMAL
+    for change, reason in [
+        ({"cautious": True}, "今天主动的次数已满"),
+        ({"has_channel": False}, "还不知道用户在哪个通道"),
+        ({"night": True}, "夜间不打扰"),
+        ({"busy": True}, "还有正在处理的消息"),
+        ({"halted": True}, "急停中"),
+    ]:
+        conditions = replace(conditions, **change)
+        planned["conditions"] = conditions
+        assert decide(**planned).blocked_by == reason
 
 
 @pytest.mark.parametrize("tier", [None, EnergyTier.NORMAL, EnergyTier.UNLIMITED])
 def test_due_item_is_a_real_reason(tier: EnergyTier | None) -> None:
-    decision = decide(**arguments(effective_tier=tier))
+    decision = decide(**arguments(conditions=replace(NORMAL, effective_tier=tier)))
     assert decision.allowed and not decision.blocked_by
     assert decision.reasons == ("答应的事到期了：提醒开会",)
 

@@ -23,6 +23,18 @@ class InitiativeState:
 USER_TARGET = "user"
 
 
+@dataclass(frozen=True, kw_only=True)
+class InitiativeConditions:
+    """Current readings for one contact decision, independent of contact history."""
+
+    effective_tier: EnergyTier | None
+    night: bool
+    halted: bool
+    busy: bool
+    cautious: bool
+    has_channel: bool
+
+
 @dataclass(frozen=True)
 class InitiativeDecision:
     """允许考虑时给出真实原因，不允许时给出第一道没过的关。"""
@@ -53,12 +65,7 @@ def decide(
     config: InitiativeConfig,
     state: InitiativeState,
     due_items: Sequence[str],
-    effective_tier: EnergyTier | None,
-    night: bool,
-    halted: bool,
-    busy: bool,
-    cautious: bool,
-    has_channel: bool,
+    conditions: InitiativeConditions,
     thread_reasons: Sequence[str] = (),
     relationship_neglected: bool = False,
     require_reason: bool = True,
@@ -66,18 +73,21 @@ def decide(
     """按 D76 的顺序把关；原因只来自社交读数和到期约定，不让器官编造。"""
     checks = (
         (config.enabled, "主动联系已关闭"),
-        (not halted, "急停中"),
-        (not busy, "还有正在处理的消息"),
-        (not night, "夜间不打扰"),
+        (not conditions.halted, "急停中"),
+        (not conditions.busy, "还有正在处理的消息"),
+        (not conditions.night, "夜间不打扰"),
         (
-            effective_tier in (None, EnergyTier.NORMAL, EnergyTier.UNLIMITED),
+            conditions.effective_tier in (None, EnergyTier.NORMAL, EnergyTier.UNLIMITED),
             "有效精力档位不足",
         ),
-        (has_channel, "还不知道用户在哪个通道"),
+        (conditions.has_channel, "还不知道用户在哪个通道"),
         (not relationship_neglected, "对方近期多次未回应，等对方先开口"),
         (state.unanswered_streak < config.give_up_after, "连续没有回应，等对方先开口"),
         (state.pending_since is None, "还在等上一次的回应"),
-        (state.contacts_today < daily_limit(config, cautious=cautious), "今天主动的次数已满"),
+        (
+            state.contacts_today < daily_limit(config, cautious=conditions.cautious),
+            "今天主动的次数已满",
+        ),
         (
             state.last_considered_at is None
             or now - state.last_considered_at >= next_interval(state.unanswered_streak, config),

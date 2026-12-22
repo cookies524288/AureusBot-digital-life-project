@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, tzinfo
 
 from aureus.agenda import AgendaStore, Finding, describe_agenda
@@ -23,7 +23,12 @@ from aureus.heartbeat.conversation_round import (
     _ThoughtOutcome,
 )
 from aureus.heartbeat.cortisol import CortisolTiming
-from aureus.heartbeat.initiative import InitiativeDecision, decide, next_interval
+from aureus.heartbeat.initiative import (
+    InitiativeConditions,
+    InitiativeDecision,
+    decide,
+    next_interval,
+)
 from aureus.heartbeat.initiative_runner import InitiativeSend, InitiativeTracker
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -43,6 +48,15 @@ logger = logging.getLogger(__name__)
 _TOPIC_CHANGED = "待续话题已变化，本次不主动联系。"
 
 
+@dataclass(frozen=True, kw_only=True)
+class InitiativeReplyDeps:
+    """Conversation callbacks for planning, drafting and finishing proactive replies."""
+
+    call: Callable[[OrganRequest], Awaitable[OrganResponse]]
+    reply_instructions: Callable[[_ReplyJob], str]
+    finish_reply: Callable[[_ReplyJob, _ThoughtOutcome, OrganResponse], Awaitable[_ThoughtOutcome]]
+
+
 class ProactiveCoordinator:
     """将实时运行门禁和单思考槽留在 Heartbeat，负责主动行为本身。"""
 
@@ -53,11 +67,7 @@ class ProactiveCoordinator:
         timezone: tzinfo | None,
         attention_drift: AttentionDriftConfig,
         *,
-        call: Callable[[OrganRequest], Awaitable[OrganResponse]],
-        reply_instructions: Callable[[_ReplyJob], str],
-        finish_reply: Callable[
-            [_ReplyJob, _ThoughtOutcome, OrganResponse], Awaitable[_ThoughtOutcome]
-        ],
+        reply: InitiativeReplyDeps,
         people: PeopleDirectory | None,
         agenda: AgendaStore | None,
         ledger: SocialLedger | None,
@@ -70,9 +80,7 @@ class ProactiveCoordinator:
         self._context_allowances = context_allowances
         self._timezone = timezone
         self._attention_drift = attention_drift
-        self._call_organ = call
-        self._reply_instructions = reply_instructions
-        self._finish_reply = finish_reply
+        self._reply = reply
         self._people = people
         self._agenda = agenda
         self._social_ledger = ledger
@@ -305,12 +313,14 @@ class ProactiveCoordinator:
                 pending_since=None if group else state.pending_since,
             ),
             due_items=due_items,
-            effective_tier=effective_tier,
-            night=reading.sleep.night if reading is not None else False,
-            halted=False,
-            busy=busy,
-            cautious=mood.cautious if mood is not None else False,
-            has_channel=True,
+            conditions=InitiativeConditions(
+                effective_tier=effective_tier,
+                night=reading.sleep.night if reading is not None else False,
+                halted=False,
+                busy=busy,
+                cautious=mood.cautious if mood is not None else False,
+                has_channel=True,
+            ),
             thread_reasons=reasons,
             relationship_neglected=neglected,
             require_reason=not planned,
@@ -333,7 +343,7 @@ class ProactiveCoordinator:
                 *planner_limits(self._config, self._context_allowances, self._config.plan_organ),
                 background=(conversation.working_context, conversation.activity_context),
             )
-            response = await self._call_organ(
+            response = await self._reply.call(
                 budget.fit(
                     _organ_request(
                         conversation,
@@ -363,7 +373,7 @@ class ProactiveCoordinator:
                 return _ThoughtOutcome(initiative_plan=plan, notice="反思来源或分享权限已变化")
             if not await self._proposal_current(job):
                 return _ThoughtOutcome(initiative_plan=plan, notice=_TOPIC_CHANGED)
-            response = await self._call_organ(
+            response = await self._reply.call(
                 _organ_request(
                     conversation,
                     organ_id=self._config.reply_organ,
@@ -382,7 +392,7 @@ class ProactiveCoordinator:
                         ]
                     ),
                     system_context=replyer_system_context(
-                        join_prompt([self._reply_instructions(conversation), *shared], ""),
+                        join_prompt([self._reply.reply_instructions(conversation), *shared], ""),
                         self._attention_drift,
                     ),
                     system_suffix=conversation.contact_context,
@@ -391,7 +401,7 @@ class ProactiveCoordinator:
             )
             if not response.suggestion.strip():
                 return _ThoughtOutcome(initiative_plan=plan, notice="回复器返回空内容")
-            return await self._finish_reply(
+            return await self._reply.finish_reply(
                 conversation, _ThoughtOutcome(initiative_plan=plan, response=response), response
             )
         except CallRejectedError as error:

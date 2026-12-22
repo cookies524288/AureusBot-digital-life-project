@@ -22,11 +22,12 @@ from aureus.heartbeat.exploration import ExplorationResult
 from aureus.heartbeat.exploration_runner import ExplorationOutcome, ExplorationTracker
 from aureus.heartbeat.idle_coordinator import IdleCoordinator
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
-from aureus.heartbeat.proactive_coordinator import ProactiveCoordinator
+from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps, ProactiveCoordinator
 from aureus.heartbeat.profile_memory_coordinator import ProfileMemoryCoordinator
 from aureus.heartbeat.reply_strategy import choose_strategy
 from aureus.memory import MemoryIndex
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
+from aureus.organs.context_window import ContextAllowance
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_recall_flow import MemoryEnv
@@ -96,17 +97,16 @@ async def test_cancelled_reflection_consumes_only_used_material(
     assert record.content == "新结果。"
 
 
-@pytest.mark.asyncio
-async def test_proactive_decline_does_not_call_reply_organ() -> None:
-    config = HeartbeatConfig()
+def _initiative_job(config: HeartbeatConfig, working_context: str = "") -> _InitiativeJob:
     strategy = choose_strategy(None, config)
-    job = _InitiativeJob(
+    return _InitiativeJob(
         _ReplyJob(
             strategy=strategy,
             history=(),
             messages=(),
             user_name="用户",
             full_context="背景",
+            working_context=working_context,
             replyer_context="",
             base_strategy=strategy,
             person_id=None,
@@ -116,6 +116,37 @@ async def test_proactive_decline_does_not_call_reply_organ() -> None:
         reasons=("有到期的约定",),
         due_item_ids=(1,),
     )
+
+
+@pytest.mark.asyncio
+async def test_proactive_plan_uses_refreshed_route_limits(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = AsyncMock(return_value=OrganResponse("planner", '{"reach_out": false}'))
+    monkeypatch.setattr(env.organs, "call", call)
+    config = HeartbeatConfig(planner_context_max_tokens=0)
+    heart = env.build(heartbeat=config)
+    job = _initiative_job(config, "星图" * 1500)
+    for limits, visible in [
+        ({}, True),
+        ({"planner": ContextAllowance(1000, 1000)}, False),
+        ({"planner": ContextAllowance(12000, 12000)}, True),
+    ]:
+        heart.update_available_organs(frozenset({"planner"}), context_allowances=limits)
+        result = await heart._proactive.run(job)
+        assert result.declined
+        call.assert_awaited_once()
+        assert call.await_args is not None
+        request = call.await_args.args[0]
+        assert "有到期的约定" in request.prompt
+        assert ("星图" in request.prompt) == visible
+        call.reset_mock()
+
+
+@pytest.mark.asyncio
+async def test_proactive_decline_does_not_call_reply_organ() -> None:
+    config = HeartbeatConfig()
+    job = _initiative_job(config)
     call = AsyncMock(return_value=OrganResponse("planner", '{"reach_out": false}'))
     finish_reply = AsyncMock()
     coordinator = ProactiveCoordinator(
@@ -123,9 +154,7 @@ async def test_proactive_decline_does_not_call_reply_organ() -> None:
         config,
         UTC,
         AttentionDriftConfig(),
-        call=call,
-        reply_instructions=Mock(),
-        finish_reply=finish_reply,
+        reply=InitiativeReplyDeps(call=call, reply_instructions=Mock(), finish_reply=finish_reply),
         people=None,
         agenda=None,
         ledger=None,
