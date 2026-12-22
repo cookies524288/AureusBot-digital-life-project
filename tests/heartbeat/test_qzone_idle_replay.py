@@ -39,6 +39,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.public_gallery import PublicGallery
+from aureus.heartbeat.qzone_operations import QzoneOperations
 from aureus.heartbeat.qzone_platform import PublicWrite, QzonePlatform
 from aureus.organs import CallAttempt, CallPurpose, OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
@@ -166,10 +167,12 @@ async def space_rig(
             BudgetCalendar(UTC),
             PermissionChecker(rig.emergency_stop),
             people,
-            lambda: channel.connected,
-            channel.call,
-            no_profile_like,
-            (OneBotError,),
+            QzoneOperations(
+                connected=lambda: channel.connected,
+                space=channel.call,
+                profile_like=no_profile_like,
+                platform_errors=(OneBotError,),
+            ),
         )
     )
     rig.heartbeat.update_available_organs(frozenset({"planner", "replyer"}))

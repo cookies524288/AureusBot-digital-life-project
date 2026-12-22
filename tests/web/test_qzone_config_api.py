@@ -15,6 +15,7 @@ from aureus.heartbeat.planner_tools import (
     dispatch_planner_tools,
     planner_tools,
 )
+from aureus.heartbeat.qzone_operations import QzoneOperations
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.people import PeopleDirectory
@@ -146,10 +147,12 @@ async def test_qzone_status_uses_committed_receipts_and_disabled_writes_stay_una
         BudgetCalendar(),
         PermissionChecker(stop),
         people,
-        lambda: True,
-        transport,
-        no_profile_like,
-        (OneBotError,),
+        QzoneOperations(
+            connected=lambda: True,
+            space=transport,
+            profile_like=no_profile_like,
+            platform_errors=(OneBotError,),
+        ),
     )
     monkeypatch.setattr(rig.heartbeat, "qzone_status", platform.snapshot, raising=False)
     try:

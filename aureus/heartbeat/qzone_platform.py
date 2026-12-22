@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,6 +27,7 @@ from aureus.heartbeat.events import (
 from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qzone_budget import QzoneBudget
+from aureus.heartbeat.qzone_operations import QzoneOperations, SpaceOperation
 from aureus.heartbeat.qzone_pages import QzonePages
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
@@ -42,16 +43,6 @@ from aureus.timeline.database import PrivateEvent
 logger = logging.getLogger(__name__)
 _WATCH_LIMIT = 5
 _COMMENT_PAGE_SIZE = 100
-type SpaceOperation = Literal[
-    "get_qzone_feeds",
-    "get_qzone_msg_list",
-    "get_qzone_msg_detail",
-    "like_qzone",
-    "unlike_qzone",
-    "send_qzone_msg",
-    "comment_qzone",
-    "delete_qzone_msg",
-]
 type PublicWrite = Literal["post", "comment", "delete"]
 _WRITE_ACTIONS: dict[PublicWrite, SpaceOperation] = {
     "post": "send_qzone_msg",
@@ -77,10 +68,7 @@ class QzonePlatform:
         calendar: BudgetCalendar,
         permissions: PermissionChecker,
         people: PeopleDirectory,
-        connected: Callable[[], bool],
-        space: Callable[[SpaceOperation, dict[str, Any]], Awaitable[Any]],
-        profile_like: Callable[[str, int], Awaitable[None]],
-        platform_errors: tuple[type[Exception], ...],
+        operations: QzoneOperations,
         *,
         gallery: PublicGallery | None = None,
     ) -> None:
@@ -97,8 +85,8 @@ class QzonePlatform:
         self._visit_due: datetime | None = None
         self._timeline, self._clock, self._calendar = timeline, clock, calendar
         self._permissions, self._people = permissions, people
-        self._connected, self._space, self._profile_like = connected, space, profile_like
-        self._platform_errors = (*platform_errors, TimeoutError, OSError)
+        self._operations = operations
+        self._platform_errors = (*operations.platform_errors, TimeoutError, OSError)
         self._space_lock = asyncio.Lock()
         self._post_lock = Lock()
         self._post_cursor = 0
@@ -108,10 +96,10 @@ class QzonePlatform:
 
     def enabled(self) -> bool:
         """配置开启且现有传输已经连通。"""
-        return self.config.enabled and self._connected()
+        return self.config.enabled and self._operations.connected()
 
     def _allowed(self, action: str) -> bool:
-        return self._connected() and self._permissions.check(action).allowed
+        return self._operations.connected() and self._permissions.check(action).allowed
 
     def _read[T](self, read: Callable[[Connection], T]) -> T:
         with closing(open_connection(self._database, read_only=True)) as connection:
@@ -433,7 +421,7 @@ class QzonePlatform:
                 detail = "空间公开写入未获准，或缺少可核验原件、冷却未结束、配额已用完。"
                 return await self.reject_write(action, arguments, detail)
             try:
-                response = await self._space(_WRITE_ACTIONS[action], params)
+                response = await self._operations.space(_WRITE_ACTIONS[action], params)
                 if action == "post" and isinstance(response, dict):
                     identifier = response.get("tid", response.get("id"))
                     if isinstance(identifier, (str, int)) and not isinstance(identifier, bool):
@@ -488,7 +476,7 @@ class QzonePlatform:
             if isinstance(item, dict)
         }
         while self._can_read():
-            data = await self._space(
+            data = await self._operations.space(
                 "get_qzone_msg_detail",
                 {
                     "tid": key,
@@ -552,7 +540,7 @@ class QzonePlatform:
         """SnowLuma's friend feed omits our own posts. Check one page per visit."""
         self._own_page_checked = True
         try:
-            data = await self._space(
+            data = await self._operations.space(
                 "get_qzone_msg_list", {"pos": self._own_offset, "num": _WATCH_LIMIT}
             )
             if not isinstance(data, dict) or not isinstance(data.get("msglist"), list):
@@ -684,7 +672,7 @@ class QzonePlatform:
             try:
                 if not self._visit_started:
                     self._pages.clear()
-                raw = await self._pages.fetch(self._space, page, limit)
+                raw = await self._pages.fetch(self._operations.space, page, limit)
                 warnings.extend(raw.get("warnings", []))
                 feeds, changes = await self._page(raw, page, warnings, now)
                 if not self._can_read():
@@ -760,7 +748,7 @@ class QzonePlatform:
             if feed[1] is not unlike:
                 return "这条动态已是指定点赞状态。"
             try:
-                await self._space(
+                await self._operations.space(
                     "unlike_qzone" if unlike else "like_qzone",
                     {"tid": identifier, "target_uin": int(feed[0])},
                 )
@@ -810,7 +798,7 @@ class QzonePlatform:
                 "limits": QzoneBudget(self.config, self._calendar).status(
                     connection,
                     self._clock.now(),
-                    self._connected(),
+                    self._operations.connected(),
                     self._permissions,
                     self._has_own_post,
                 ),
@@ -820,7 +808,7 @@ class QzonePlatform:
 
         return {
             "enabled": self.config.enabled,
-            "connected": self._connected(),
+            "connected": self._operations.connected(),
             "post_enabled": self.config.post_enabled,
             "comment_enabled": self.config.comment_enabled,
             "browse_cooldown_seconds": self.config.browse_cooldown_seconds,
@@ -860,7 +848,7 @@ class QzonePlatform:
                 status, detail = "rejected", "名片点赞未获准、目标未知或超过当日配额。"
             else:
                 try:
-                    await self._profile_like(target, times)
+                    await self._operations.profile_like(target, times)
                     status, detail = "completed", "平台确认名片点赞。"
                 except self._platform_errors as error:
                     logger.warning("QQ 名片点赞未确认（%s）", type(error).__name__)

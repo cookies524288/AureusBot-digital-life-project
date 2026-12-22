@@ -18,6 +18,7 @@ from aureus.common.config import QzoneConfig
 from aureus.common.sqlite import write_transaction
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.events import EVENT_DIARY_WRITTEN, EVENT_QZONE_ACTION, EVENT_QZONE_FEED_READ
+from aureus.heartbeat.qzone_operations import QzoneOperations
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
@@ -48,6 +49,7 @@ class Zone:
         self.own: list[Row] | None = []
         self.details: dict[tuple[str, int], Row] = {}
         self.calls: list[tuple[str, Row]] = []
+        self.connected = True
         self.reject = False
         self.receipt: Row | None = None
         self.focus = FocusMemoryStore(database)
@@ -72,10 +74,12 @@ class Zone:
             BudgetCalendar(UTC),
             PermissionChecker(self.stop),
             self.people,
-            lambda: True,
-            self.call,
-            no_profile_like,
-            (OneBotError,),
+            QzoneOperations(
+                connected=lambda: self.connected,
+                space=self.call,
+                profile_like=no_profile_like,
+                platform_errors=(OneBotError,),
+            ),
         )
         self.memory = FocusMemory(self.focus, self.timeline)
         self.platform.focus_memory = self.memory
@@ -145,6 +149,25 @@ def zone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Zone]:
         yield rig
     finally:
         rig.close()
+
+
+async def test_post_rechecks_connection_and_authorization_before_transport(zone: Zone) -> None:
+    platform = zone.platform
+    entry = zone.timeline.append(EVENT_DIARY_WRITTEN, "Synthetic diary", ActorType.ME)
+    args = {"source_id": entry.id, "content": "Synthetic post"}
+    sources = await platform.post_sources()
+    zone.connected = False
+    assert not platform.enabled()
+    await platform.public_write("post", args, sources, lambda: True)
+    zone.connected = True
+    assert platform.enabled()
+    decisions = iter((True, False))
+    await platform.public_write("post", args, sources, lambda: next(decisions))
+    assert zone.calls == []
+    await platform.public_write("post", args, sources, lambda: True)
+    assert zone.calls == [("send_qzone_msg", {"content": "Synthetic post"})]
+    events = zone.timeline.query(TimelineQuery(event_type=EVENT_QZONE_ACTION))
+    assert [event.metadata["outcome"] for event in events] == ["rejected", "rejected", "success"]
 
 
 async def test_one_admission_for_all_pages_and_selected_originals_survive_restart(
