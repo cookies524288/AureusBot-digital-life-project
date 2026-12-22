@@ -6,10 +6,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 
+from aureus.channels.onebot_transport import OneBotError
 from aureus.common import BudgetCalendar, QQConfig
 from aureus.common.config import QzoneConfig
 from aureus.core.migrations import _alembic_config
-from aureus.heartbeat.events import EVENT_QZONE_FEED_READ
+from aureus.heartbeat.events import EVENT_QQ_PROFILE_LIKE, EVENT_QZONE_FEED_READ
+from aureus.heartbeat.qzone_operations import QzoneOperations
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
@@ -34,8 +36,12 @@ async def test_space_browsing_deduplicates_and_checks_cooldown(
             return [{"tid": "feed", "uin": 2000, "nickname": "朋友", "content": "合成动态"}]
         return None
 
-    async def profile_like(target, times):
+    profile_error: Exception | None = None
+
+    async def profile_like(target: str, times: int) -> None:
         requests.append((target, times))
+        if profile_error is not None:
+            raise profile_error
 
     timeline = TimelineDatabase(database, harness.clock)
     timeline.open()
@@ -51,10 +57,12 @@ async def test_space_browsing_deduplicates_and_checks_cooldown(
             BudgetCalendar(UTC),
             PermissionChecker(harness.emergency_stop),
             people,
-            lambda: True,
-            space,
-            profile_like,
-            (),
+            QzoneOperations(
+                connected=lambda: True,
+                space=space,
+                profile_like=profile_like,
+                platform_errors=(OneBotError,),
+            ),
         )
         assert "合成动态" in await platform.browse(2)
         assert "冷却" in await platform.browse(2)
@@ -78,6 +86,29 @@ async def test_space_browsing_deduplicates_and_checks_cooldown(
             ("2000", 2),
         ]
         assert len(platform.snapshot()["feeds"]) == 1
+
+        harness.clock.advance(timedelta(days=1))
+        requests.clear()
+        for error in (OneBotError(), TimeoutError(), OSError()):
+            profile_error = error
+            receipt = await platform.profile_like_receipt("2000", 2, frozenset(), lambda: True)
+            assert receipt.status == "failed"
+        profile_error = None
+        for authorized, expected in ((False, "rejected"), (True, "completed"), (True, "rejected")):
+            receipt = await platform.profile_like_receipt(
+                "2000", 2, frozenset(), lambda allowed=authorized: allowed
+            )
+            assert receipt.status == expected
+        assert requests == [("2000", 2)] * 4
+        events = timeline.query(TimelineQuery(event_type=EVENT_QQ_PROFILE_LIKE))
+        assert [event.metadata["outcome"] for event in events][-6:] == [
+            "failed",
+            "failed",
+            "failed",
+            "rejected",
+            "success",
+            "rejected",
+        ]
     finally:
         people.close()
         timeline.close()

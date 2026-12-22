@@ -92,6 +92,7 @@ from aureus.heartbeat.maintainer_commands import accept_qq_command, match_comman
 from aureus.heartbeat.platform_directory import DirectoryUnavailableError
 from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
+from aureus.heartbeat.qzone_operations import QzoneOperations
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.heartbeat.style_guard import blocked_response
@@ -707,10 +708,12 @@ def open_core(
                 calendar,
                 permissions,
                 people,
-                lambda: qq.qzone.connected,
-                qq.qzone.call,
-                qq.send_profile_like,
-                (OneBotError,),
+                QzoneOperations(
+                    connected=lambda: qq.qzone.connected,
+                    space=qq.qzone.call,
+                    profile_like=qq.send_profile_like,
+                    platform_errors=(OneBotError,),
+                ),
                 gallery=gallery,
             )
             heartbeat.attach_qzone(qzone)
