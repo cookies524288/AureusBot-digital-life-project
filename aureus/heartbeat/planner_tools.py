@@ -55,6 +55,7 @@ from aureus.heartbeat.planner_tool_catalog import (
     planner_tools,
     result_reader,
 )
+from aureus.heartbeat.planner_tool_selection import TERMINAL_TOOLS, select_calls
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
@@ -79,7 +80,6 @@ from aureus.heartbeat.tool_result_store import (
 from aureus.organs import (
     OrganRequest,
     OrganResponse,
-    ToolCall,
     ToolDefinition,
     ToolExchange,
     ToolResult,
@@ -122,43 +122,6 @@ class SubagentDispatch[Recall]:
     record_activity: Callable[[str, str, str, str], Awaitable[None]] | None = None
     continuation: PlannerContinuation | None = None
     screen: str = ""
-
-
-_TERMINAL_TOOLS = frozenset({"wait", "stop", "robot_mark", "finish_subagent"})
-
-
-def _final_decision_calls(
-    calls: tuple[ToolCall, ...],
-    enabled_names: set[str],
-    round_number: int,
-    mark_not_run: Callable[[ToolCall, str], None],
-) -> tuple[ToolCall, ...] | None:
-    """D361：保留最终回复及可合并的终止动作，并为其他动作留痕。"""
-    if not calls:
-        logger.warning("规划器最终调用没有选择工具（可能只回了文字）：轮次=%d", round_number)
-        return None
-    first_call = calls[0]
-    reply = next((call for call in calls if call.name == "reply"), None)
-    if reply is None:
-        if len(calls) > 1:
-            names = ",".join(call.name for call in calls)[:200]
-            logger.warning(
-                "规划器最终调用返回了 %d 个工具：%s（轮次=%d）", len(calls), names, round_number
-            )
-            return None
-        if first_call.name not in enabled_names:
-            mark_not_run(first_call, "预算耗尽后的最终调用必须选择终止工具")
-            return ()
-        return calls
-    selected = [reply]
-    for call in calls:
-        if call is reply:
-            continue
-        if call.name in {"wait", "stop"} and call.name in enabled_names:
-            selected.append(call)
-        else:
-            mark_not_run(call, "终止工具已结束规划")
-    return tuple(selected)
 
 
 async def dispatch_planner_tools[Recall](
@@ -312,7 +275,7 @@ async def dispatch_planner_tools[Recall](
         final_call = budget_expired()
         if final_call:
             evidence.append(PlannerAction("planner", "not_run", "工具时间预算已用完"))
-            terminal_names = _TERMINAL_TOOLS | {"reply"}
+            terminal_names = TERMINAL_TOOLS | {"reply"}
             request = replace(
                 request,
                 tools=tuple(tool for tool in request.tools if tool.name in terminal_names),
@@ -374,19 +337,7 @@ async def dispatch_planner_tools[Recall](
                 return None
             mark_invalid_calls(calls)
             return None, None
-        if final_call:
-            enabled_names = {tool.name for tool in request.tools}
-            final_calls = _final_decision_calls(calls, enabled_names, round_number, mark_not_run)
-            if final_calls is None:
-                mark_invalid_calls(calls)
-                return None, None
-            if not final_calls:
-                return None, None
-            calls = final_calls
-        if legacy_mode and len(calls) > 1:
-            mark_invalid_calls(calls)
-            return None, None
-        if not calls:
+        if not calls and not final_call:
             if (
                 not final_call
                 and not legacy_mode
@@ -408,34 +359,30 @@ async def dispatch_planner_tools[Recall](
                 mark_not_run(call, "已达到工具总调用上限")
             evidence.append(PlannerAction("planner", "not_run", "规划工具循环达到总调用上限"))
             return None, None
-        selected = calls[: loop_config.max_calls_per_round]
-        for call in calls[loop_config.max_calls_per_round :]:
-            mark_not_run(call, "超过单轮工具调用上限")
-        remaining = loop_config.max_total_calls - total_calls
-        if not final_call and len(selected) > remaining:
-            for call in selected[remaining:]:
-                mark_not_run(call, "已达到工具总调用上限")
-            selected = selected[:remaining]
-        if not legacy_mode:
-            has_reply = any(call.name == "reply" for call in selected)
-            has_lobby_action = any(
-                call.name in ("start_exploration", "visit_qzone") for call in selected
-            )
-            terminal_order = (
-                {"reply": 1, "wait": 2}
-                if has_reply
-                else {"start_exploration": 1, "visit_qzone": 1}
-                if has_lobby_action
-                else {}
-            )
-            selected = tuple(
-                sorted(
-                    selected,
-                    key=lambda call: terminal_order.get(
-                        call.name, 3 if call.name in _TERMINAL_TOOLS else 0
-                    ),
+        selection = select_calls(
+            calls,
+            loop_config,
+            total_calls,
+            legacy=legacy_mode,
+            final_tools={tool.name for tool in request.tools} if final_call else None,
+        )
+        for skipped, reason in selection.skipped:
+            mark_not_run(skipped, reason)
+        if selection.invalid:
+            if final_call and not calls:
+                logger.warning(
+                    "规划器最终调用没有选择工具（可能只回了文字）：轮次=%d", round_number
                 )
-            )
+            elif final_call and not selection.calls:
+                names = ",".join(call.name for call in calls)[:200]
+                logger.warning(
+                    "规划器最终调用返回了 %d 个工具：%s（轮次=%d）", len(calls), names, round_number
+                )
+            mark_invalid_calls(selection.calls or calls)
+            return None, None
+        selected = selection.calls
+        if not selected and final_call:
+            return None, None
 
         query_calls: list[Any] = []
         query_results: list[ToolResult] = []
@@ -689,7 +636,7 @@ async def dispatch_planner_tools[Recall](
                             )
                             await _record_tool("completed", reason)
                         later_calls = selected[index + 1 :]
-                        if continuation is not None and name not in _TERMINAL_TOOLS:
+                        if continuation is not None and name not in TERMINAL_TOOLS:
                             query_calls.append(call)
                             query_results.append(ToolResult(call.call_id, reason))
                             exchange = ToolExchange(tuple(query_calls), tuple(query_results))
@@ -709,7 +656,7 @@ async def dispatch_planner_tools[Recall](
                             )
                         if (
                             not legacy_mode
-                            and (name == "reply" or (continuation and name not in _TERMINAL_TOOLS))
+                            and (name == "reply" or (continuation and name not in TERMINAL_TOOLS))
                             and any(
                                 later.name == "wait"
                                 or ((continuation or final_call) and later.name == "stop")
