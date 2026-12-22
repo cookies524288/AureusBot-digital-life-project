@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
 from subprocess import CompletedProcess
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from aureus.cli import debug_restart
+from aureus.cli import debug_chain, debug_pipe, debug_processes, debug_restart
 from aureus.common.paths import HomePathError
 
 PROJECT_ROOT = Path(debug_restart.__file__).resolve().parents[2]
@@ -21,6 +22,20 @@ HOME = Path("C:/aureus-home")
 STARTS = ("2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z")
 NEW_STARTS = ("2026-01-01T00:00:00Z", "2026-01-01T00:00:11Z", "2026-01-01T00:00:12Z")
 URL = "http://127.0.0.1:29501"
+
+
+@pytest.fixture(autouse=True)
+def block_live_control(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail immediately if any test misses an operating system or network mock."""
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("Unexpected live control call")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    monkeypatch.setattr(debug_pipe, "io", SimpleNamespace(FileIO=unexpected))
+    monkeypatch.setattr(debug_pipe, "ctypes", SimpleNamespace(WinDLL=unexpected))
+    monkeypatch.setattr(debug_restart.httpx, "get", unexpected)
+    monkeypatch.setattr(debug_restart.webbrowser, "open", unexpected)
 
 
 def make_chain(
@@ -31,8 +46,8 @@ def make_chain(
     listener_pid: int = 44,
     started: tuple[str, str, str] = STARTS,
     web_url: str | None = URL,
-) -> debug_restart.InstanceChain:
-    return debug_restart.InstanceChain(
+) -> debug_chain.InstanceChain:
+    return debug_chain.InstanceChain(
         launcher_pid=launcher_pid,
         middle_pid=middle_pid,
         listener_pid=listener_pid,
@@ -53,10 +68,10 @@ def make_host_worker_chain(
     worker_pid: int = 44,
     started: tuple[str, str, str] = STARTS,
     web_url: str | None = URL,
-    host_shim: debug_restart.ProcessRef | None = None,
-    worker_shim: debug_restart.ProcessRef | None = None,
-) -> debug_restart.InstanceChain:
-    return debug_restart.InstanceChain(
+    host_shim: debug_chain.ProcessRef | None = None,
+    worker_shim: debug_chain.ProcessRef | None = None,
+) -> debug_chain.InstanceChain:
+    return debug_chain.InstanceChain(
         launcher_pid=launcher_pid,
         listener_pid=host_pid,
         worker_pid=worker_pid,
@@ -221,8 +236,8 @@ def validate(
     expected_owner: int | None = 42,
     web_url: str | None = URL,
     base_pythonw: Path,
-) -> debug_restart.InstanceChain | None:
-    return debug_restart._validate_chain(
+) -> debug_chain.InstanceChain | None:
+    return debug_chain.validate_chain(
         records,
         listener_pid=listener_pid,
         base_pythonw=base_pythonw,
@@ -242,8 +257,8 @@ def validate_host_worker(
     expected_owner: int | None = 42,
     web_url: str | None = URL,
     base_pythonw: Path,
-) -> debug_restart.InstanceChain | None:
-    return debug_restart._validate_host_worker_chain(
+) -> debug_chain.InstanceChain | None:
+    return debug_chain.validate_host_worker_chain(
         worker_records,
         listener_records,
         listener_pid=host_pid,
@@ -358,8 +373,8 @@ def test_host_worker_chain_with_venv_shims_is_accepted(base_pythonw: Path) -> No
             "2026-01-01T00:00:02Z",
             "2026-01-01T00:00:04Z",
         ),
-        host_shim=debug_restart.ProcessRef(43, "2026-01-01T00:00:01Z"),
-        worker_shim=debug_restart.ProcessRef(45, "2026-01-01T00:00:03Z"),
+        host_shim=debug_chain.ProcessRef(43, "2026-01-01T00:00:01Z"),
+        worker_shim=debug_chain.ProcessRef(45, "2026-01-01T00:00:03Z"),
     )
 
 
@@ -595,12 +610,7 @@ def test_chain_accepts_only_verifiable_aliases_of_the_base_interpreter(
     install = base_pythonw.parent
     alias = tmp_path / "alias"
     if sys.platform == "win32":
-        subprocess.run(
-            ["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(install)],
-            check=True,
-            capture_output=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        import_module("_winapi").CreateJunction(str(install), str(alias))
     else:
         alias.symlink_to(install, target_is_directory=True)
     records = chain_records(base_pythonw=base_pythonw)
@@ -621,27 +631,27 @@ def test_chain_accepts_only_verifiable_aliases_of_the_base_interpreter(
 def test_find_instance_chain_uses_published_listener(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
-    monkeypatch.setattr(debug_restart, "_lock_matches", lambda home, pid: True)
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [44])
+    monkeypatch.setattr(debug_processes, "_lock_matches", lambda home, pid: True)
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_process_chain_records",
         lambda pid: chain_records(base_pythonw=base_pythonw),
     )
-    assert debug_restart._find_instance_chain(tmp_path) == make_chain(tmp_path)
+    assert debug_processes.find_instance_chain(tmp_path) == make_chain(tmp_path)
 
 
 def test_find_instance_chain_accepts_host_worker_with_worker_lock(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
     seen_pids: list[int] = []
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [43])
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [43])
 
     def records(pid: int) -> list[dict[str, object]]:
         seen_pids.append(pid)
@@ -651,48 +661,48 @@ def test_find_instance_chain_accepts_host_worker_with_worker_lock(
         assert pid == 43
         return listener_records
 
-    monkeypatch.setattr(debug_restart, "_process_chain_records", records)
+    monkeypatch.setattr(debug_processes, "_process_chain_records", records)
     (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
-    assert debug_restart._find_instance_chain(tmp_path) == make_host_worker_chain(tmp_path)
+    assert debug_processes.find_instance_chain(tmp_path) == make_host_worker_chain(tmp_path)
     assert seen_pids == [44, 43]
 
 
 def test_find_instance_chain_rejects_wrong_listener_or_lock_owner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: (URL, 42))
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_process_chain_records",
         lambda pid: host_worker_records()[1 if pid == 43 else 0],
     )
     (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
-    assert debug_restart._find_instance_chain(tmp_path) is None
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [43])
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [44])
+    assert debug_processes.find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [43])
     (tmp_path / "aureus.lock.pid").write_text("45\n", encoding="utf-8")
-    assert debug_restart._find_instance_chain(tmp_path) is None
+    assert debug_processes.find_instance_chain(tmp_path) is None
     (tmp_path / "aureus.lock.pid").unlink()
-    assert debug_restart._find_instance_chain(tmp_path) is None
+    assert debug_processes.find_instance_chain(tmp_path) is None
 
 
 def test_find_instance_chain_accepts_host_worker_with_venv_shims(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [44])
 
     def records(pid: int) -> list[dict[str, object]]:
         worker_records, listener_records = host_worker_records_with_shims()
         return worker_records if pid == 46 else listener_records
 
-    monkeypatch.setattr(debug_restart, "_process_chain_records", records)
+    monkeypatch.setattr(debug_processes, "_process_chain_records", records)
     (tmp_path / "aureus.lock.pid").write_text("46\n", encoding="utf-8")
-    assert debug_restart._find_instance_chain(tmp_path) == make_host_worker_chain(
+    assert debug_processes.find_instance_chain(tmp_path) == make_host_worker_chain(
         tmp_path,
         host_pid=44,
         worker_pid=46,
@@ -701,24 +711,24 @@ def test_find_instance_chain_accepts_host_worker_with_venv_shims(
             "2026-01-01T00:00:02Z",
             "2026-01-01T00:00:04Z",
         ),
-        host_shim=debug_restart.ProcessRef(43, "2026-01-01T00:00:01Z"),
-        worker_shim=debug_restart.ProcessRef(45, "2026-01-01T00:00:03Z"),
+        host_shim=debug_chain.ProcessRef(43, "2026-01-01T00:00:01Z"),
+        worker_shim=debug_chain.ProcessRef(45, "2026-01-01T00:00:03Z"),
     )
 
 
 def test_find_instance_chain_without_web_accepts_host_worker_from_worker_lock(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: None)
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_process_chain_records",
         lambda pid: host_worker_records()[1 if pid == 43 else 0],
     )
     (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
-    assert debug_restart._find_instance_chain(tmp_path) == make_host_worker_chain(
+    assert debug_processes.find_instance_chain(tmp_path) == make_host_worker_chain(
         tmp_path, web_url=None
     )
 
@@ -726,70 +736,89 @@ def test_find_instance_chain_without_web_accepts_host_worker_from_worker_lock(
 def test_find_instance_chain_refuses_multiple_or_mismatched_listeners(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: (URL, 42))
-    monkeypatch.setattr(debug_restart, "_process_chain_records", pytest.fail)
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44, 45])
-    assert debug_restart._find_instance_chain(tmp_path) is None
-    monkeypatch.setattr(debug_restart, "_listening_pids", lambda port: [44])
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: (URL, 42))
+    monkeypatch.setattr(debug_processes, "_process_chain_records", pytest.fail)
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [44, 45])
+    assert debug_processes.find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_processes, "_listening_pids", lambda port: [44])
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_process_chain_records",
         lambda pid: chain_records(base_pythonw=base_pythonw),
     )
-    monkeypatch.setattr(debug_restart, "_lock_matches", lambda home, pid: False)
-    assert debug_restart._find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_processes, "_lock_matches", lambda home, pid: False)
+    assert debug_processes.find_instance_chain(tmp_path) is None
+
+
+def test_headless_control_uses_only_the_requested_home_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "aureus.lock.pid").write_text("44", encoding="utf-8")
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: None)
+    monkeypatch.setattr(debug_processes, "_process_chain_records", pytest.fail)
+    assert debug_processes.find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(
+        debug_processes,
+        "_process_chain_records",
+        lambda pid: host_worker_records()[1 if pid == 43 else 0],
+    )
+    assert debug_processes.find_instance_chain(other) == make_host_worker_chain(other, web_url=None)
 
 
 def test_find_instance_chain_without_web_uses_lock_pid(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: None)
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_process_chain_records",
         lambda pid: chain_records(base_pythonw=base_pythonw),
     )
     (tmp_path / "aureus.lock.pid").write_text("44\n", encoding="utf-8")
-    assert debug_restart._find_instance_chain(tmp_path) == make_chain(tmp_path, web_url=None)
+    assert debug_processes.find_instance_chain(tmp_path) == make_chain(tmp_path, web_url=None)
 
 
 def test_find_instance_chain_without_web_rejects_lock_mismatch(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: None)
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_process_chain_records",
         lambda pid: chain_records(base_pythonw=base_pythonw),
     )
     (tmp_path / "aureus.lock.pid").write_text("45\n", encoding="utf-8")
-    assert debug_restart._find_instance_chain(tmp_path) is None
+    assert debug_processes.find_instance_chain(tmp_path) is None
 
 
 def test_find_instance_chain_does_not_guess_without_any_instance(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, base_pythonw: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: base_pythonw)
-    monkeypatch.setattr(debug_restart, "running_web_instance", lambda home: None)
-    monkeypatch.setattr(debug_restart, "_process_chain_records", pytest.fail)
-    assert debug_restart._find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: base_pythonw)
+    monkeypatch.setattr(debug_processes, "running_web_instance", lambda home: None)
+    monkeypatch.setattr(debug_processes, "_process_chain_records", pytest.fail)
+    assert debug_processes.find_instance_chain(tmp_path) is None
 
 
 def test_find_instance_chain_requires_windows_and_project_pythonw(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "linux")
-    assert debug_restart._find_instance_chain(tmp_path) is None
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_base_pythonw_path", lambda root: None)
-    assert debug_restart._find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_processes.sys, "platform", "linux")
+    assert debug_processes.find_instance_chain(tmp_path) is None
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_base_pythonw_path", lambda root: None)
+    assert debug_processes.find_instance_chain(tmp_path) is None
 
 
 def test_base_pythonw_is_derived_only_from_the_project_venv(
@@ -809,52 +838,52 @@ def test_base_pythonw_is_derived_only_from_the_project_venv(
         base_prefix=str(installation),
         _base_executable=str(python),
     )
-    monkeypatch.setattr(debug_restart, "sys", runtime)
-    assert debug_restart._base_pythonw_path(root) == pythonw
+    monkeypatch.setattr(debug_processes, "sys", runtime)
+    assert debug_processes._base_pythonw_path(root) == pythonw
     for invalid in (python, "", None):
         runtime._base_executable = invalid
-        assert debug_restart._base_pythonw_path(root) is None
+        assert debug_processes._base_pythonw_path(root) is None
     del runtime._base_executable
-    assert debug_restart._base_pythonw_path(root) is None
+    assert debug_processes._base_pythonw_path(root) is None
     runtime._base_executable = str(python)
     pythonw.unlink()
-    assert debug_restart._base_pythonw_path(root) is None
+    assert debug_processes._base_pythonw_path(root) is None
     runtime.prefix = str(tmp_path / "other-venv")
-    assert debug_restart._base_pythonw_path(root) is None
+    assert debug_processes._base_pythonw_path(root) is None
     runtime.prefix = str(venv)
     runtime._base_executable = str(tmp_path / "missing-python.exe")
-    assert debug_restart._base_pythonw_path(root) is None
+    assert debug_processes._base_pythonw_path(root) is None
 
 
 def test_terminal_instance_is_detected_from_lock_holder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(debug_restart.sys, "platform", "win32")
-    monkeypatch.setattr(debug_restart, "_lock_listener_pid", lambda home: 55)
+    monkeypatch.setattr(debug_processes.sys, "platform", "win32")
+    monkeypatch.setattr(debug_processes, "_lock_listener_pid", lambda home: 55)
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_run_powershell",
         lambda command: json.dumps([{"CommandLine": "python -m aureus chat"}]),
     )
-    assert debug_restart._terminal_instance(tmp_path) is True
+    assert debug_processes.terminal_instance(tmp_path) is True
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_run_powershell",
         lambda command: json.dumps(
             [{"CommandLine": "pythonw.exe -m aureus.cli.windows_launcher --tray --owner-pid 42"}]
         ),
     )
-    assert debug_restart._terminal_instance(tmp_path) is False
+    assert debug_processes.terminal_instance(tmp_path) is False
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_run_powershell",
         lambda command: json.dumps(
             [{"CommandLine": "pythonw.exe -m aureus.cli.worker --home C:/aureus-home"}]
         ),
     )
-    assert debug_restart._terminal_instance(tmp_path) is False
-    monkeypatch.setattr(debug_restart, "_run_powershell", lambda command: "[]")
-    assert debug_restart._terminal_instance(tmp_path) is False
+    assert debug_processes.terminal_instance(tmp_path) is False
+    monkeypatch.setattr(debug_processes, "_run_powershell", lambda command: "[]")
+    assert debug_processes.terminal_instance(tmp_path) is False
 
 
 # ---------------------------------------------------------------------------
@@ -865,7 +894,18 @@ def test_terminal_instance_is_detected_from_lock_holder(
 def test_pipe_name_matches_shared_hash_algorithm() -> None:
     canonical = os.path.normcase(str(PROJECT_ROOT.resolve())).rstrip("\\/")
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
-    assert debug_restart._pipe_name(PROJECT_ROOT) == "\\\\.\\pipe\\AureusControl-" + digest
+    assert debug_pipe._pipe_name(PROJECT_ROOT) == "\\\\.\\pipe\\AureusControl-" + digest
+
+
+def test_pipe_wait_expires_before_control(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = iter([0.0, 0.0, 5.0])
+    sleeps: list[float] = []
+    monkeypatch.setattr(debug_pipe, "_pipe_exists", lambda name: False)
+    monkeypatch.setattr(
+        debug_pipe, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=sleeps.append)
+    )
+    assert not debug_pipe.wait_for_pipe(make_chain())
+    assert sleeps == [0.5]
 
 
 def test_send_control_writes_one_line_and_accepts_response(
@@ -874,15 +914,15 @@ def test_send_control_writes_one_line_and_accepts_response(
     captured: list[tuple[str, bytes, float]] = []
     responses = [b'{"ok":true,"state":"accepted"}\n']
     monkeypatch.setattr(
-        debug_restart,
+        debug_pipe,
         "_exchange_pipe",
         lambda pipe, payload, timeout: (
             captured.append((pipe, payload, timeout)) or responses.pop(0)
         ),
     )
     chain = make_chain()
-    debug_restart._send_control(chain, "restart")
-    assert captured == [(debug_restart._pipe_name(PROJECT_ROOT), b'{"command":"restart"}\n', 5.0)]
+    debug_pipe.send_control(chain, "restart")
+    assert captured == [(debug_pipe._pipe_name(PROJECT_ROOT), b'{"command":"restart"}\n', 5.0)]
 
 
 def test_send_control_refuses_rejection_invalid_json_and_unknown_command(
@@ -894,24 +934,24 @@ def test_send_control_refuses_rejection_invalid_json_and_unknown_command(
         b'{"ok":true,"state":"other"}\n',
     ]
     monkeypatch.setattr(
-        debug_restart, "_exchange_pipe", lambda pipe, payload, timeout: responses.pop(0)
+        debug_pipe, "_exchange_pipe", lambda pipe, payload, timeout: responses.pop(0)
     )
     chain = make_chain()
     for command in ("restart", "shutdown", "restart"):
-        with pytest.raises(debug_restart.ControlError):
-            debug_restart._send_control(chain, command)
-    with pytest.raises(debug_restart.ControlError):
-        debug_restart._send_control(chain, "open")
+        with pytest.raises(debug_pipe.ControlError):
+            debug_pipe.send_control(chain, command)
+    with pytest.raises(debug_pipe.ControlError):
+        debug_pipe.send_control(chain, "open")
     assert responses == []
 
 
 def test_send_control_surfaces_pipe_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     def timeout(pipe: str, payload: bytes, seconds: float) -> bytes:
-        raise debug_restart.ControlError("控制通道没有响应。")
+        raise debug_pipe.ControlError("控制通道没有响应。")
 
-    monkeypatch.setattr(debug_restart, "_exchange_pipe", timeout)
-    with pytest.raises(debug_restart.ControlError):
-        debug_restart._send_control(make_chain(), "shutdown")
+    monkeypatch.setattr(debug_pipe, "_exchange_pipe", timeout)
+    with pytest.raises(debug_pipe.ControlError):
+        debug_pipe.send_control(make_chain(), "shutdown")
 
 
 class BrokenWriteHandle:
@@ -936,15 +976,15 @@ class EmptyReadHandle:
 def test_exchange_pipe_converts_write_error_to_control_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(debug_restart, "_connect_pipe", lambda name, timeout: BrokenWriteHandle())
-    with pytest.raises(debug_restart.ControlError):
-        debug_restart._exchange_pipe("\\\\.\\pipe\\test", b"{}\n", 1.0)
+    monkeypatch.setattr(debug_pipe, "_connect_pipe", lambda name, timeout: BrokenWriteHandle())
+    with pytest.raises(debug_pipe.ControlError):
+        debug_pipe._exchange_pipe("\\\\.\\pipe\\test", b"{}\n", 1.0)
 
 
 def test_exchange_pipe_reports_empty_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(debug_restart, "_connect_pipe", lambda name, timeout: EmptyReadHandle())
-    with pytest.raises(debug_restart.ControlError):
-        debug_restart._exchange_pipe("\\\\.\\pipe\\test", b"{}\n", 1.0)
+    monkeypatch.setattr(debug_pipe, "_connect_pipe", lambda name, timeout: EmptyReadHandle())
+    with pytest.raises(debug_pipe.ControlError):
+        debug_pipe._exchange_pipe("\\\\.\\pipe\\test", b"{}\n", 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -957,17 +997,17 @@ def test_processes_gone_compares_creation_time_not_only_pid(
 ) -> None:
     chain = make_chain()
     times = {42: STARTS[0], 43: STARTS[1], 44: STARTS[2]}
-    monkeypatch.setattr(debug_restart, "_process_started_times", lambda pids: dict(times))
-    assert not debug_restart._processes_gone(chain, include_launcher=True)
-    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    monkeypatch.setattr(debug_processes, "_process_started_times", lambda pids: dict(times))
+    assert not debug_processes.processes_gone(chain, include_launcher=True)
+    assert not debug_processes.processes_gone(chain, include_launcher=False)
     times[43] = "different"
     times[44] = "reused"
-    assert debug_restart._processes_gone(chain, include_launcher=False)
-    assert not debug_restart._processes_gone(chain, include_launcher=True)
+    assert debug_processes.processes_gone(chain, include_launcher=False)
+    assert not debug_processes.processes_gone(chain, include_launcher=True)
     del times[42]
-    assert debug_restart._processes_gone(chain, include_launcher=True)
-    monkeypatch.setattr(debug_restart, "_process_started_times", lambda pids: None)
-    assert not debug_restart._processes_gone(chain, include_launcher=True)
+    assert debug_processes.processes_gone(chain, include_launcher=True)
+    monkeypatch.setattr(debug_processes, "_process_started_times", lambda pids: None)
+    assert not debug_processes.processes_gone(chain, include_launcher=True)
 
 
 def test_host_worker_processes_gone_watches_host_and_worker(
@@ -975,22 +1015,22 @@ def test_host_worker_processes_gone_watches_host_and_worker(
 ) -> None:
     chain = make_host_worker_chain()
     times = {42: STARTS[0], 43: STARTS[1], 44: STARTS[2]}
-    monkeypatch.setattr(debug_restart, "_process_started_times", lambda pids: dict(times))
-    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    monkeypatch.setattr(debug_processes, "_process_started_times", lambda pids: dict(times))
+    assert not debug_processes.processes_gone(chain, include_launcher=False)
     times[43] = "different"
     times[44] = "reused"
-    assert debug_restart._processes_gone(chain, include_launcher=False)
-    assert not debug_restart._processes_gone(chain, include_launcher=True)
+    assert debug_processes.processes_gone(chain, include_launcher=False)
+    assert not debug_processes.processes_gone(chain, include_launcher=True)
     del times[42]
-    assert debug_restart._processes_gone(chain, include_launcher=True)
+    assert debug_processes.processes_gone(chain, include_launcher=True)
 
 
 def test_host_worker_processes_gone_also_watches_venv_shims(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     chain = make_host_worker_chain(
-        host_shim=debug_restart.ProcessRef(45, "2026-01-01T00:00:03Z"),
-        worker_shim=debug_restart.ProcessRef(46, "2026-01-01T00:00:04Z"),
+        host_shim=debug_chain.ProcessRef(45, "2026-01-01T00:00:03Z"),
+        worker_shim=debug_chain.ProcessRef(46, "2026-01-01T00:00:04Z"),
     )
     times = {
         42: STARTS[0],
@@ -999,14 +1039,14 @@ def test_host_worker_processes_gone_also_watches_venv_shims(
         45: "2026-01-01T00:00:03Z",
         46: "2026-01-01T00:00:04Z",
     }
-    monkeypatch.setattr(debug_restart, "_process_started_times", lambda pids: dict(times))
+    monkeypatch.setattr(debug_processes, "_process_started_times", lambda pids: dict(times))
     times[43] = "host gone"
     times[44] = "worker gone"
-    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    assert not debug_processes.processes_gone(chain, include_launcher=False)
     times[45] = "host shim gone"
-    assert not debug_restart._processes_gone(chain, include_launcher=False)
+    assert not debug_processes.processes_gone(chain, include_launcher=False)
     times[46] = "worker shim gone"
-    assert debug_restart._processes_gone(chain, include_launcher=False)
+    assert debug_processes.processes_gone(chain, include_launcher=False)
 
 
 def test_launcher_identity_requires_same_path_and_creation_time(
@@ -1014,17 +1054,19 @@ def test_launcher_identity_requires_same_path_and_creation_time(
 ) -> None:
     chain = make_chain()
     monkeypatch.setattr(
-        debug_restart,
+        debug_processes,
         "_launcher_identity",
         lambda chain: (str(PROJECT_ROOT / "Aureus.exe"), STARTS[0]),
     )
-    assert debug_restart._launcher_is_current(chain)
+    assert debug_processes.launcher_is_current(chain)
     monkeypatch.setattr(
-        debug_restart, "_launcher_identity", lambda chain: (str(PROJECT_ROOT / "Aureus.exe"), "new")
+        debug_processes,
+        "_launcher_identity",
+        lambda chain: (str(PROJECT_ROOT / "Aureus.exe"), "new"),
     )
-    assert not debug_restart._launcher_is_current(chain)
-    monkeypatch.setattr(debug_restart, "_launcher_identity", lambda chain: None)
-    assert not debug_restart._launcher_is_current(chain)
+    assert not debug_processes.launcher_is_current(chain)
+    monkeypatch.setattr(debug_processes, "_launcher_identity", lambda chain: None)
+    assert not debug_processes.launcher_is_current(chain)
 
 
 # ---------------------------------------------------------------------------
@@ -1037,8 +1079,8 @@ def test_wait_for_restart_requires_new_python_under_same_launcher(
 ) -> None:
     chain = make_chain(tmp_path)
     new_chain = make_chain(tmp_path, middle_pid=53, listener_pid=54, started=NEW_STARTS)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: new_chain)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: True)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: new_chain)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: 0.0)
     assert debug_restart._wait_for_restart(tmp_path, chain, 190.0) == new_chain
@@ -1049,8 +1091,8 @@ def test_wait_for_restart_requires_new_host_and_worker_under_same_launcher(
 ) -> None:
     chain = make_host_worker_chain(tmp_path)
     new_chain = make_host_worker_chain(tmp_path, host_pid=53, worker_pid=54, started=NEW_STARTS)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: new_chain)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: True)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: new_chain)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: 0.0)
     assert debug_restart._wait_for_restart(tmp_path, chain, 190.0) == new_chain
@@ -1064,11 +1106,11 @@ def test_wait_for_restart_requires_new_host_and_worker_under_same_launcher(
     ],
 )
 def test_wait_for_restart_rejects_wrong_candidate(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, candidate: debug_restart.InstanceChain
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, candidate: debug_chain.InstanceChain
 ) -> None:
     chain = make_chain(tmp_path)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: candidate)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: True)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: candidate)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
     ticks = iter([0.0, 190.0])
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: next(ticks))
@@ -1081,8 +1123,8 @@ def test_wait_for_restart_accepts_reused_pid_with_newer_start(
 ) -> None:
     chain = make_chain(tmp_path)
     reused = make_chain(tmp_path, middle_pid=43, listener_pid=44, started=NEW_STARTS)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: reused)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: True)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: reused)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: 0.0)
     assert debug_restart._wait_for_restart(tmp_path, chain, 190.0) == reused
@@ -1090,7 +1132,7 @@ def test_wait_for_restart_accepts_reused_pid_with_newer_start(
 
 def test_wait_for_restart_times_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     chain = make_chain(tmp_path)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: False)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: False)
     ticks = iter([0.0, 190.0])
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(debug_restart.time, "sleep", lambda seconds: None)
@@ -1101,10 +1143,10 @@ def test_wait_for_tree_exit_and_new_launcher(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     chain = make_chain(tmp_path)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: True)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: True)
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: 0.0)
     assert debug_restart._wait_for_tree_exit(chain, 190.0)
-    monkeypatch.setattr(debug_restart, "_processes_gone", lambda chain, include_launcher: False)
+    monkeypatch.setattr(debug_processes, "processes_gone", lambda chain, include_launcher: False)
     ticks = iter([0.0, 190.0])
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: next(ticks))
     monkeypatch.setattr(debug_restart.time, "sleep", lambda seconds: None)
@@ -1121,7 +1163,7 @@ def test_wait_for_tree_exit_and_new_launcher(
             "2026-01-01T00:00:12Z",
         ),
     )
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: new_chain)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: new_chain)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: 0.0)
     assert debug_restart._wait_for_new_launcher(tmp_path, chain, 190.0) == new_chain
@@ -1132,7 +1174,7 @@ def test_wait_for_new_launcher_times_out_on_same_launcher(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     chain = make_chain(tmp_path)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: chain)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: chain)
     monkeypatch.setattr(debug_restart, "_healthy", lambda url: True)
     ticks = iter([0.0, 190.0])
     monkeypatch.setattr(debug_restart.time, "monotonic", lambda: next(ticks))
@@ -1147,13 +1189,13 @@ def test_wait_for_new_launcher_times_out_on_same_launcher(
 
 def patch_prepare(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> tuple[debug_restart.InstanceChain, list[str]]:
+) -> tuple[debug_chain.InstanceChain, list[str]]:
     chain = make_chain(tmp_path)
     sent: list[str] = []
     monkeypatch.setattr(debug_restart, "_prepare_control", lambda home, action: chain)
     monkeypatch.setattr(
-        debug_restart,
-        "_send_control",
+        debug_pipe,
+        "send_control",
         lambda chain, command: sent.append(command),
     )
     return chain, sent
@@ -1174,10 +1216,10 @@ def test_restart_control_error_does_not_wait(
 ) -> None:
     _chain, _sent = patch_prepare(monkeypatch, tmp_path)
 
-    def refuse(chain: debug_restart.InstanceChain, command: str) -> None:
-        raise debug_restart.ControlError("控制通道拒绝了请求。")
+    def refuse(chain: debug_chain.InstanceChain, command: str) -> None:
+        raise debug_pipe.ControlError("控制通道拒绝了请求。")
 
-    monkeypatch.setattr(debug_restart, "_send_control", refuse)
+    monkeypatch.setattr(debug_pipe, "send_control", refuse)
     monkeypatch.setattr(debug_restart, "_wait_for_restart", pytest.fail)
     assert debug_restart._restart(tmp_path, force_wait=190.0) == 1
 
@@ -1189,9 +1231,38 @@ def test_restart_timeout_then_cancel_ends_nothing(
     monkeypatch.setattr(debug_restart, "_wait_for_restart", lambda home, chain, wait: None)
     monkeypatch.setattr(debug_restart, "_report_current", lambda home: None)
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: False)
-    monkeypatch.setattr(debug_restart, "_taskkill_launcher", pytest.fail)
+    monkeypatch.setattr(debug_processes, "taskkill_launcher", pytest.fail)
     assert debug_restart._restart(tmp_path, force_wait=5.0) == 1
     assert sent == ["restart"]
+
+
+@pytest.mark.parametrize("action", [debug_restart._restart, debug_restart._shutdown])
+@pytest.mark.parametrize("change", ["chain", "root", "started", "unavailable"])
+def test_force_rechecks_chain_and_launcher_before_kill(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: Callable[..., int], change: str
+) -> None:
+    chain, sent = patch_prepare(monkeypatch, tmp_path)
+    current = make_chain(tmp_path, launcher_pid=52) if change == "chain" else chain
+    monkeypatch.setattr(debug_restart, "_wait_for_restart", lambda home, chain, wait: None)
+    monkeypatch.setattr(debug_restart, "_wait_for_tree_exit", lambda chain, wait: False)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: current)
+    monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: word == "FORCE")
+    monkeypatch.setattr(debug_processes, "taskkill_launcher", pytest.fail)
+    monkeypatch.setattr(debug_processes, "start_launcher", pytest.fail)
+    queries: list[str] = []
+
+    def query(command: str) -> str | None:
+        queries.append(command)
+        if change == "unavailable":
+            return None
+        root = tmp_path if change == "root" else PROJECT_ROOT
+        started = NEW_STARTS[1] if change == "started" else STARTS[0]
+        return json.dumps({"ExecutablePath": str(root / "Aureus.exe"), "Started": started})
+
+    monkeypatch.setattr(debug_processes, "_run_powershell", query)
+    assert action(tmp_path, force_wait=5.0) == 1
+    assert sent == ["restart" if action is debug_restart._restart else "shutdown"]
+    assert len(queries) == (0 if change == "chain" else 1)
 
 
 def test_restart_force_target_change_ends_nothing(
@@ -1202,7 +1273,7 @@ def test_restart_force_target_change_ends_nothing(
     monkeypatch.setattr(debug_restart, "_report_current", lambda home: None)
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: word == "FORCE")
     monkeypatch.setattr(debug_restart, "_verify_before_force", lambda home, chain: False)
-    monkeypatch.setattr(debug_restart, "_taskkill_launcher", pytest.fail)
+    monkeypatch.setattr(debug_processes, "taskkill_launcher", pytest.fail)
     assert debug_restart._restart(tmp_path, force_wait=5.0) == 1
     assert sent == ["restart"]
 
@@ -1217,7 +1288,7 @@ def test_restart_force_success_order_and_taskkill_failure(
     monkeypatch.setattr(debug_restart, "_verify_before_force", lambda home, chain: True)
     actions: list[str] = []
     monkeypatch.setattr(
-        debug_restart, "_taskkill_launcher", lambda chain: actions.append("kill") or True
+        debug_processes, "taskkill_launcher", lambda chain: actions.append("kill") or True
     )
     monkeypatch.setattr(
         debug_restart,
@@ -1225,7 +1296,7 @@ def test_restart_force_success_order_and_taskkill_failure(
         lambda chain, seconds: actions.append("exit") or True,
     )
     monkeypatch.setattr(
-        debug_restart, "_start_launcher", lambda chain: actions.append("start") or True
+        debug_processes, "start_launcher", lambda chain: actions.append("start") or True
     )
     monkeypatch.setattr(
         debug_restart,
@@ -1237,7 +1308,7 @@ def test_restart_force_success_order_and_taskkill_failure(
 
     actions.clear()
     monkeypatch.setattr(debug_restart, "_wait_for_restart", lambda home, chain, wait: None)
-    monkeypatch.setattr(debug_restart, "_taskkill_launcher", lambda chain: False)
+    monkeypatch.setattr(debug_processes, "taskkill_launcher", lambda chain: False)
     assert debug_restart._restart(tmp_path, force_wait=5.0) == 1
 
 
@@ -1250,17 +1321,17 @@ def test_shutdown_cancel_force_and_success(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(debug_restart, "_wait_for_tree_exit", lambda chain, seconds: False)
     monkeypatch.setattr(debug_restart, "_report_current", lambda home: None)
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: False)
-    monkeypatch.setattr(debug_restart, "_taskkill_launcher", pytest.fail)
+    monkeypatch.setattr(debug_processes, "taskkill_launcher", pytest.fail)
     assert debug_restart._shutdown(tmp_path, force_wait=5.0) == 1
 
     actions: list[str] = []
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: word == "FORCE")
     monkeypatch.setattr(debug_restart, "_verify_before_force", lambda home, chain: True)
     monkeypatch.setattr(
-        debug_restart, "_taskkill_launcher", lambda chain: actions.append("kill") or True
+        debug_processes, "taskkill_launcher", lambda chain: actions.append("kill") or True
     )
 
-    def wait_exit(chain: debug_restart.InstanceChain, seconds: float) -> bool:
+    def wait_exit(chain: debug_chain.InstanceChain, seconds: float) -> bool:
         if seconds == debug_restart._FORCE_EXIT_WAIT_SECONDS:
             actions.append("exit")
             return True
@@ -1268,7 +1339,7 @@ def test_shutdown_cancel_force_and_success(monkeypatch: pytest.MonkeyPatch, tmp_
         return False
 
     monkeypatch.setattr(debug_restart, "_wait_for_tree_exit", wait_exit)
-    monkeypatch.setattr(debug_restart, "_start_launcher", pytest.fail)
+    monkeypatch.setattr(debug_processes, "start_launcher", pytest.fail)
     assert debug_restart._shutdown(tmp_path, force_wait=5.0) == 0
     assert actions == ["timeout", "kill", "exit"]
 
@@ -1281,7 +1352,7 @@ def test_shutdown_force_target_change_ends_nothing(
     monkeypatch.setattr(debug_restart, "_report_current", lambda home: None)
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: word == "FORCE")
     monkeypatch.setattr(debug_restart, "_verify_before_force", lambda home, chain: False)
-    monkeypatch.setattr(debug_restart, "_taskkill_launcher", pytest.fail)
+    monkeypatch.setattr(debug_processes, "taskkill_launcher", pytest.fail)
     assert debug_restart._shutdown(tmp_path, force_wait=5.0) == 1
 
 
@@ -1299,17 +1370,17 @@ def test_taskkill_targets_only_the_verified_launcher_tree(
         calls.append((args, options))
         return CompletedProcess(args, 0)
 
-    monkeypatch.setattr(debug_restart.subprocess, "run", run)
-    assert debug_restart._taskkill_launcher(make_chain())
+    monkeypatch.setattr(debug_processes.subprocess, "run", run)
+    assert debug_processes.taskkill_launcher(make_chain())
     assert calls[0][0] == ["taskkill", "/T", "/F", "/PID", "42"]
     assert calls[0][1]["creationflags"] == subprocess.CREATE_NO_WINDOW
 
     monkeypatch.setattr(
-        debug_restart.subprocess,
+        debug_processes.subprocess,
         "run",
         lambda args, **options: CompletedProcess(args, 1),
     )
-    assert not debug_restart._taskkill_launcher(make_chain())
+    assert not debug_processes.taskkill_launcher(make_chain())
 
 
 def test_start_launcher_calls_start_process_for_root_exe(
@@ -1321,8 +1392,8 @@ def test_start_launcher_calls_start_process_for_root_exe(
         commands.append(args)
         return CompletedProcess(args, 0)
 
-    monkeypatch.setattr(debug_restart.subprocess, "run", run)
-    assert debug_restart._start_launcher(make_chain())
+    monkeypatch.setattr(debug_processes.subprocess, "run", run)
+    assert debug_processes.start_launcher(make_chain())
     assert commands[0][:4] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
     assert "Start-Process -FilePath" in commands[0][-1]
     assert str(PROJECT_ROOT / "Aureus.exe") in commands[0][-1]
@@ -1337,18 +1408,18 @@ def test_prepare_control_reports_unverified_or_terminal_instances(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(debug_restart, "_interactive_terminal", lambda: True)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: None)
-    monkeypatch.setattr(debug_restart, "_terminal_instance", lambda home: True)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: None)
+    monkeypatch.setattr(debug_processes, "terminal_instance", lambda home: True)
     assert debug_restart._prepare_control(tmp_path, "重启") is None
     assert "/restart" in capsys.readouterr().out
 
-    monkeypatch.setattr(debug_restart, "_terminal_instance", lambda home: False)
+    monkeypatch.setattr(debug_processes, "terminal_instance", lambda home: False)
     assert debug_restart._prepare_control(tmp_path, "重启") is None
     assert "找不到完整且核对通过" in capsys.readouterr().out
 
     chain = make_chain(tmp_path)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: chain)
-    monkeypatch.setattr(debug_restart, "_wait_for_pipe", lambda chain: False)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: chain)
+    monkeypatch.setattr(debug_pipe, "wait_for_pipe", lambda chain: False)
     assert debug_restart._prepare_control(tmp_path, "重启") is None
     assert "旧版 exe" in capsys.readouterr().out
 
@@ -1358,15 +1429,15 @@ def test_prepare_control_cancel_and_target_change(
 ) -> None:
     chain = make_chain(tmp_path)
     monkeypatch.setattr(debug_restart, "_interactive_terminal", lambda: True)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: chain)
-    monkeypatch.setattr(debug_restart, "_wait_for_pipe", lambda chain: True)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: chain)
+    monkeypatch.setattr(debug_pipe, "wait_for_pipe", lambda chain: True)
     monkeypatch.setattr(debug_restart, "_report_chain", lambda chain, home: None)
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: False)
     assert debug_restart._prepare_control(tmp_path, "重启") is None
 
     changed = make_chain(tmp_path, launcher_pid=52)
     checks = iter([chain, changed])
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", lambda home: next(checks))
+    monkeypatch.setattr(debug_processes, "find_instance_chain", lambda home: next(checks))
     monkeypatch.setattr(debug_restart, "_confirm", lambda prompt, word: True)
     assert debug_restart._prepare_control(tmp_path, "重启") is None
 
@@ -1375,7 +1446,7 @@ def test_prepare_control_refuses_noninteractive_terminal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(debug_restart, "_interactive_terminal", lambda: False)
-    monkeypatch.setattr(debug_restart, "_find_instance_chain", pytest.fail)
+    monkeypatch.setattr(debug_processes, "find_instance_chain", pytest.fail)
     monkeypatch.setattr("builtins.input", pytest.fail)
     assert debug_restart._prepare_control(tmp_path, "重启") is None
 
