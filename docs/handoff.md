@@ -2,7 +2,7 @@
 
 ## Current baseline
 
-- [3.271](tasks/3.271.md) D496 in progress on 374772d0f. Keep selected nested reads explicit, quoted and bound to the original. The live ticket survived both attempts. Historical response contents are unknown.
+- [3.271](tasks/3.271.md) D496 passed D77 at 2837e0e06. Focused checks passed 342 cases. All 333 synthetic QQ cases passed across the integration and final focused runs. Keep the default D452 preview. Explicit reads use one-based child paths up to five steps below the chosen outer card. Preserve the private child tree, current source checks, attributed media and failed tool reasons. The reported resource was requested at admission and twice afterwards. The historical response shape is unknown.
 
 - [Round 8](tasks/round8.md) R98–R113 passed D77 and all 30 joint checks. Runtime ca0c2cd81, clean daily b8ed5c5c0. The three previous failures now pass. Daily 8,313 passed with four unchanged skips, synthetic QQ 315 passed and the selected browser modules passed 63 in isolation. Preserve D495 direct jargon evidence, D203 thread ownership and empty D312 allowances.
 
@@ -26,6 +26,8 @@
 - [3.270](08-roadmap.md#L351) passed maintainer acceptance. Keep the approved desktop palettes, borderless startup and `scripts/webview2/` beside the root launcher. The profile lives under the data root in `cache/webview2/`. Keep the shared monitor shell and independent status and log tabs. [3.269](08-roadmap.md#L352) passed authorized automated acceptance at `e6ab6c70`. Keep per-speaker suffixes, static judgment templates and original activity snapshots. 3.257 and 3.259–3.268 passed maintainer acceptance. 3.258 passed authorized automated acceptance.
 
 ## Next steps
+
+- After the maintainer restarts the root launcher, verify a fresh three-level QQ forward in a group and a private chat. Inspect the innermost answer, unchanged folding of siblings and the monitored reason for any failure. A pending original with a retained ticket can be tried again. Previously flattened child references cannot be inferred from text.
 
 - After the maintainer restarts the root launcher, observe long conversations using previously learned terms, expression progress during a rebuild, profile edits and ordered split replies. Keep acquisition separate from recall and preserve the configured prompt budget.
 

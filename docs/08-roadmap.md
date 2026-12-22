@@ -221,7 +221,6 @@ End-to-end acceptance uses the designated test instance. Original conversations,
 
 ### 3.10 · Platform Inbox (Complete)
 Per D94, deliver in three stages: ingest QQ inbox, heartbeat autonomous browsing and special-interest priority, read-only management web view. Acceptance scenarios in [3.10 task document](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.10.md).
-
 Per D95, complete [conversation reading](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.10a.md), [residence and streaming debounce](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.10b.md), [replyer review](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.10-reply-review.md). Cross-mechanism tests verify replanning after interruption, internal rejection, silence, and single reinjection.
 
 ### 3.11 · Bounded Working Memory and Resource Management (Complete)
@@ -348,7 +347,7 @@ Per maintainer decision (D293–D300), uphold “no decoration” and “digital
 | 3.246 | D381–D392, D403–D405 | [Architecture governance and commercial-delivery readiness](tasks/3.246-governance.md) | A–E passed offline. F/G resumed. On one million messages, both serial list trials passed on `f6db5809`. One of two concurrent runs exceeded the 250 ms hold limit at 265.69 ms. The fresh 24-hour trial has a write overrun. Windows recovery and strict reports passed on both candidates, with browser failures under review. See the task for Windows checks, recovery, durability, license review and maintainer acceptance. |
 | Phase 3 audit | D401, D415, D416, D419, D432–D434, D436–D478, D494–D495 | [Core mechanisms and follow-up repairs](core-audit-tracker.md) · [Memory and learning](memory-learning-audit.md) | R1–R22 passed D77, including the 13 regressions from 3.269 and all nine approved design decisions. Maintainer observation pending. [R23–R31](memory-learning-tracker.md) passed D77 for 24 repairs, [six decisions and expression clusters](memory-learning-questions.md). ML01 closed by design. [Round 3 conversation lifecycle](conversation-lifecycle-tracker.md) R32–R41 passed D77 for CL01–CL27, DQ16 and DQ17 (both C) and 12 joint checks. Live observation pending. [Round 4 consistency audit](frontend-backend-consistency-tracker.md) R42–R53 passed D77 for FC01–FC38, DQ18–DQ23 and 12 joint checks. Live observation pending. [Round 5 settings clarity](console-settings-tracker.md) R54–R68 passed D77 for UX01–UX50, DQ24–DQ33 (D461–D470) and 15 joint checks. [Maintainer follow-up](console-settings-tracker.md#maintainer-follow-up) covers manual registration, compact pages and fixed UTC offsets (D471–D473). Live observation pending. [Round 6 cross-system review](cross-system-tracker.md) R69–R79 passed D77 for CS01–CS13, DQ34–DQ38 (D474–D478), 24 joint checks and four combined scenarios. Live observation pending. [Round 7 backend structure](backend-structure-tracker.md) R80–R97 passed D77 for F01 and S01–S23. All selected keys meet defaults. [Joint review](backend-structure-tracker.md#joint-results) covers 24 passing rows, paired J13 failures, Round 6 replays and existing Web and style findings. Live observation pending. [Round 8](tasks/round8.md) R98–R113 passed D77 and all 30 joint checks. Three historical failures resolved, S24–S36 closed and D312 allowances cleared. Live observation pending. |
 | Phase 3 repair | D480–D482, D490–D493 | [QQ media](tasks/qq-media-regressions.md) · [Model image sizes and private QQ quotes](tasks/qq-image-size-private-quotes.md) · [Regression audit](tasks/qq-regression-audit.md) · [QQ withdrawals and working memory](tasks/qq-recall-working-memory.md) · [Shared platform settings](tasks/platform-settings-layout.md) · [Sticker completion](tasks/sticker-completion.md) · [Expression clusters](tasks/expression-cluster-console.md) | Maintainer accepted D490 and D491. D480–D482 and D492–D493 passed offline checks and await live observation. |
-| 3.271 | D496 | [Explicit nested QQ forward reads](tasks/3.271.md) | In progress. Verify selected layers, quoted pages, source checks and failure status. |
+| 3.271 | D496 | [Explicit nested QQ forward reads](tasks/3.271.md) | D77 passed for selected layers, quoted pages, source checks and failure status. Live observation pending. |
 | 3.270 | D435 | [Shared Windows desktop console](tasks/3.270.md) | Complete. Accepted by maintainer on 2026-12-19 |
 | 3.269 | D434 | [Prompt-cache hit-rate optimization](tasks/3.269.md) | Complete. Maintainer-authorized automated acceptance passed on 2026-12-19 |
 | 3.268 | D433 | [Reusable maintainer chat commands](tasks/3.268.md) | Accepted by maintainer on 2026-12-19 |
@@ -408,7 +407,8 @@ Per maintainer decision (D293–D300), uphold “no decoration” and “digital
 1. Delegate a programming task to an external agent and accept its result.
 2. Derive a reusable skill from a successful experience and record its success rate.
 
-### Phase 6 · Online Life — Participate in online life like a person
+### Phase 6 · Online Life
+**Goal**: Participate in online life like a person.
 
 **Candidate content** (each to be separately planned later):
 
