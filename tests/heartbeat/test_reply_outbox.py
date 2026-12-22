@@ -1,13 +1,13 @@
 """同一会话的每次投递必须各自结算。"""
 
 from datetime import UTC, datetime
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.perception import Perception, QQChatAction, TrustLevel
-from aureus.heartbeat.reply_outbox import PartReceipt, ReplyOutbox
+from aureus.heartbeat.reply_outbox import PartReceipt, ReplyOutbox, ReplyQuote, ReplyReceipts
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 
@@ -35,9 +35,8 @@ def test_duplicate_receipt_cannot_release_another_delivery(accepted: bool) -> No
             [f"回复{number}"],
             None,
             None,
-            track_receipts=True,
+            receipts=ReplyReceipts(track_receipts=True, on_receipt=notify),
             on_activity=activity,
-            on_receipt=notify,
         )
     first: PartReceipt = send.call_args_list[0].args[6]
     second: PartReceipt = send.call_args_list[1].args[6]
@@ -76,8 +75,7 @@ def test_invalid_mention_fails_once_without_reserving_delivery() -> None:
         None,
         failure,
         qq_action=QQChatAction("at", "1234"),
-        track_receipts=True,
-        on_receipt=receipt,
+        receipts=ReplyReceipts(track_receipts=True, on_receipt=receipt),
     )
     outbox.deliver_due()
     outbox.clear()
@@ -86,3 +84,53 @@ def test_invalid_mention_fails_once_without_reserving_delivery() -> None:
     discard.assert_called_once_with(record, None)
     failure.assert_called_once_with()
     receipt.assert_called_once_with(None, False)
+
+
+@pytest.mark.parametrize("track, wait", [(True, False), (False, True), (True, True)])
+def test_tracking_and_segment_wait_are_independent(track: bool, wait: bool) -> None:
+    clock = ManualClock(datetime(2026, 12, 12, tzinfo=UTC))
+    target = Perception("qq", "user", "hello", VisibilityScope.GROUP, TrustLevel.VERIFIED_CONTACT)
+    send, discard = Mock(return_value=True), Mock()
+    notify, platform = Mock(return_value=None), Mock()
+    config = HeartbeatConfig(typing_delay_enabled=False, stop_segments_on_failure=True)
+    outbox = ReplyOutbox(clock, config, send, discard, Mock())
+    record = TimelineRecord(
+        id=1,
+        timestamp=clock.now(),
+        actor_type=ActorType.ME,
+        event_type="message",
+        visibility=VisibilityScope.GROUP,
+    )
+    assert outbox.enqueue(
+        target,
+        record,
+        ("first", "second"),
+        None,
+        None,
+        quote=ReplyQuote(requested=True),
+        receipts=ReplyReceipts(
+            on_receipt=notify,
+            on_platform_receipt=platform,
+            track_receipts=track,
+            await_platform_receipt=wait,
+        ),
+    )
+    assert send.call_count == (1 if wait else 2)
+    first = send.call_args_list[0].args
+    assert first[1:5] == ("first", record, True, 1)
+    first[8](1, "platform-id")
+    platform.assert_called_once_with(1, "platform-id")
+    outbox.deliver_due()
+    assert send.call_count == (1 if wait else 2)
+    first[6](1, True)
+    outbox.deliver_due()
+    assert send.call_count == 2
+    second = send.call_args_list[1].args
+    assert second[1:5] == ("second", record, False, 2)
+    assert outbox.has_pending(target) is track
+    second[6](2, False)
+    outbox.deliver_due()
+    assert not outbox.pending
+    assert send.call_count == 2
+    assert notify.call_args_list == [call(1, True), call(2, False)]
+    discard.assert_not_called()

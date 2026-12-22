@@ -65,6 +65,16 @@ class ReplyQuote:
     inbox_message_id: int | None = None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReplyReceipts:
+    """Keep per-reply callbacks and independent tracking and waiting policies together."""
+
+    on_receipt: PartReceipt | None = None
+    on_platform_receipt: PlatformPartReceipt | None = None
+    track_receipts: bool = False
+    await_platform_receipt: bool = False
+
+
 def valid_reply_parts(
     parts: Sequence[str], emoji: EmojiReplyPart | None, action: QQChatAction | None
 ) -> bool:
@@ -95,13 +105,10 @@ class _Reply:
     on_failed: Callable[[], None] | None
     can_deliver: _DeliveryGuard | None
     quote: ReplyQuote
+    receipts: ReplyReceipts
     delivered: bool = False
     text_parts: int = 0
-    on_receipt: PartReceipt | None = None
-    on_platform_receipt: PlatformPartReceipt | None = None
     segment_confirmed: bool | None = True
-    await_platform_receipt: bool = False
-    track_receipts: bool = False
     on_activity: Callable[[], None] | None = None
     timing: RoundTiming | None = None
 
@@ -244,15 +251,13 @@ class ReplyOutbox:
         qq_action: QQChatAction | None = None,
         quote: ReplyQuote = ReplyQuote(),
         can_deliver: _DeliveryGuard | None = None,
-        on_receipt: PartReceipt | None = None,
-        on_platform_receipt: PlatformPartReceipt | None = None,
-        track_receipts: bool = False,
-        await_platform_receipt: bool = False,
+        receipts: ReplyReceipts = ReplyReceipts(),
         on_activity: Callable[[], None] | None = None,
         timing: RoundTiming | None = None,
     ) -> bool:
         """同一次回复的后续段计入打字时间，并立即投递已到期的段。"""
         if not valid_reply_parts(parts, emoji, qq_action):
+            on_receipt = receipts.on_receipt
             # Match the draft's receipt slots. A pending send can also return
             # False, so the caller cannot settle rejected receipts itself.
             for segment in range(1, len(parts) + 1):
@@ -306,10 +311,7 @@ class ReplyOutbox:
             on_failed,
             can_deliver,
             quote,
-            on_receipt=on_receipt,
-            on_platform_receipt=on_platform_receipt,
-            track_receipts=track_receipts,
-            await_platform_receipt=await_platform_receipt,
+            receipts=receipts,
             on_activity=on_activity,
             timing=timing,
         )
@@ -350,12 +352,12 @@ class ReplyOutbox:
                 text_parts += 1
                 segment = text_parts
             if segment is None and not self._nontext_was_recorded(reply, part):
-                if reply.on_receipt is not None:
-                    reply.on_receipt(None, False)
+                if reply.receipts.on_receipt is not None:
+                    reply.receipts.on_receipt(None, False)
                 continue
             self._record_discard(reply.record, segment)
-            if reply.on_receipt is not None:
-                reply.on_receipt(segment, False)
+            if reply.receipts.on_receipt is not None:
+                reply.receipts.on_receipt(segment, False)
         reply.fail()
 
     @staticmethod
@@ -389,8 +391,8 @@ class ReplyOutbox:
         def receipt(segment: int | None, accepted: bool) -> ReceiptTail | None:
             reply.segment_confirmed = accepted
             self._wake()
-            if reply.on_receipt is not None:
-                return reply.on_receipt(segment, accepted)
+            if reply.receipts.on_receipt is not None:
+                return reply.receipts.on_receipt(segment, accepted)
             return None
 
         return receipt
@@ -411,15 +413,15 @@ class ReplyOutbox:
             if isinstance(content, (str, AtReplyPart)):
                 reply.text_parts += 1
                 segment = reply.text_parts
-            receipt = reply.on_receipt
+            receipt = reply.receipts.on_receipt
             stop_on_failure = isinstance(content, str) and self._config.stop_segments_on_failure
             if reply.parts and (
                 isinstance(content, AtReplyPart)
-                or (stop_on_failure and reply.await_platform_receipt)
+                or (stop_on_failure and reply.receipts.await_platform_receipt)
             ):
                 reply.segment_confirmed = None
                 receipt = self._segment_receipt(reply)
-            if reply.track_receipts:
+            if reply.receipts.track_receipts:
                 receipt = self._awaiting_receipt.register(address, reply.on_activity, receipt)
             delivered = self._send(
                 reply.target,
@@ -430,11 +432,11 @@ class ReplyOutbox:
                 reply.can_deliver,
                 receipt,
                 reply.timing,
-                reply.on_platform_receipt,
+                reply.receipts.on_platform_receipt,
                 reply.quote.mode,
                 reply.quote.inbox_message_id,
             )
-            if delivered and not reply.track_receipts and reply.on_activity is not None:
+            if delivered and not reply.receipts.track_receipts and reply.on_activity is not None:
                 reply.on_activity()
             if not delivered and (stop_on_failure or isinstance(content, AtReplyPart)):
                 reply.segment_confirmed = False
