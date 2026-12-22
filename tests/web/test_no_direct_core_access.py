@@ -22,6 +22,7 @@ FORBIDDEN_ROOTS = {
     "live",
     "recall",
     "progress",
+    "embedding_progress",
     "model_runtime",
     "attention",
     "qq_link",
@@ -66,6 +67,46 @@ class _DirectAccess(ast.NodeVisitor):
     def __init__(self) -> None:
         self._bridge_depth = 0
         self.violations: list[str] = []
+        self._progress_names = {"progress", "embedding_progress"}
+        self._function = ""
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        previous, names = self._function, self._progress_names
+        self._function = node.name
+        self._progress_names = names.copy()
+        self.generic_visit(node)
+        self._function, self._progress_names = previous, names
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.visit_FunctionDef(node)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        # Wire the frozen service's worker-safe store once, before requests begin.
+        if (
+            self._function == "create_app_from_context"
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == "cluster_store"
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "expression_index"
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "embedding_progress"
+        ):
+            return
+        for target in node.targets:
+            if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple):
+                for name, value in zip(target.elts, node.value.elts, strict=False):
+                    self._track_progress(name, value)
+            else:
+                self._track_progress(target, node.value)
+        self.generic_visit(node)
+
+    def _track_progress(self, name: ast.expr, value: ast.expr) -> None:
+        if isinstance(name, ast.Name) and (
+            (isinstance(value, ast.Name) and value.id in self._progress_names)
+            or (isinstance(value, ast.Attribute) and value.attr == "embedding_progress")
+        ):
+            self._progress_names.add(name.id)
 
     def visit_Call(self, node: ast.Call) -> None:
         function = node.func
@@ -75,6 +116,14 @@ class _DirectAccess(ast.NodeVisitor):
             and isinstance(function.value, ast.Name)
             and function.value.id == "bridge"
         )
+        # Resolving a bound method here already reads the service on the Web thread.
+        if (
+            is_bridge
+            and node.args
+            and isinstance(node.args[0], ast.Attribute)
+            and _root_name(node.args[0]) in self._progress_names
+        ):
+            self.visit(node.args[0])
         if is_bridge:
             self._bridge_depth += 1
         try:
@@ -87,11 +136,34 @@ class _DirectAccess(ast.NodeVisitor):
         root = _root_name(node)
         if (
             self._bridge_depth == 0
-            and root in FORBIDDEN_ROOTS
+            and (root in FORBIDDEN_ROOTS or root in self._progress_names)
             and (root, node.attr) not in ALLOWED_MEMBERS
         ):
             self.violations.append(f"line {node.lineno}: {root}.{node.attr}")
         self.generic_visit(node)
+
+
+def test_progress_aliases_are_checked_inside_callbacks() -> None:
+    checker = _DirectAccess()
+    checker.visit(
+        ast.parse("""
+def create_app_from_context(context):
+    embedding_progress = context.services.embedding_progress
+    cluster_store = embedding_progress.expression_index
+    async def read():
+        service = embedding_progress
+        other, recall = service, None
+        await bridge.call(lambda: service.read(organ), name="embedding.read")
+        await bridge.call(service.expression_scopes, name="embedding.scopes")
+        return service.expression_index, other.emoji_coverage, embedding_progress.models
+""")
+    )
+    assert [violation.split(": ")[1] for violation in checker.violations] == [
+        "service.expression_scopes",
+        "service.expression_index",
+        "other.emoji_coverage",
+        "embedding_progress.models",
+    ]
 
 
 def test_no_direct_core_access() -> None:

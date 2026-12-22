@@ -78,12 +78,16 @@ def register_expression_vector_routes(
             lambda: progress_service.models.embedding_spaces, name="embedding.binding"
         )
         try:
-            scopes = await bridge.call(progress_service.expression_scopes, name="embedding.scopes")
+            scopes = await bridge.call(
+                lambda: progress_service.expression_scopes(), name="embedding.scopes"
+            )
             rows = await bridge.call(
                 lambda: progress_service.expression_spaces(scopes, active),
                 name="embedding.spaces",
             )
-            current = await bridge.call(progress_service.expression_scopes, name="embedding.scopes")
+            current = await bridge.call(
+                lambda: progress_service.expression_scopes(), name="embedding.scopes"
+            )
         except (sqlite3.Error, OSError):
             raise HTTPException(503, "暂时无法读取表达向量空间。", headers=_NO_STORE) from None
         await check_session(token)
@@ -223,7 +227,7 @@ def register_expression_vector_routes(
             lambda: service.models.embedding_spaces, name="embedding.binding"
         )
         try:
-            scopes = await bridge.call(service.expression_scopes, name="embedding.scopes")
+            scopes = await bridge.call(lambda: service.expression_scopes(), name="embedding.scopes")
         except (sqlite3.Error, OSError):
             raise HTTPException(503, "暂时无法核对来源授权。", headers=_NO_STORE) from None
         await check_session(token)
@@ -234,7 +238,9 @@ def register_expression_vector_routes(
             raise HTTPException(409, "模型路线已变更，请刷新。", headers=_NO_STORE)
 
         async def allows() -> bool:
-            current = await bridge.call(service.expression_scopes, name="embedding.scopes")
+            current = await bridge.call(
+                lambda: service.expression_scopes(), name="embedding.scopes"
+            )
             return (
                 scopes <= current
                 and await asyncio.to_thread(session_is_active, token)
