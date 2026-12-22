@@ -19,6 +19,7 @@ from aureus.heartbeat.planner_limits import effective_limits
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerExecutionPolicy,
     PlannerTool,
     PlannerToolLoopConfig,
     SubagentDispatch,
@@ -170,12 +171,9 @@ class _ChildExecutor[Recall](Protocol):
         /,
         *,
         actions: list[PlannerAction],
-        context_budget: PlannerBudget,
+        policy: PlannerExecutionPolicy,
         still_authorized: Callable[[], bool],
         subagent_dispatch: SubagentDispatch[Recall],
-        slimming: PlannerSlimmingConfig,
-        loop_config: PlannerToolLoopConfig,
-        with_monologue: bool,
     ) -> tuple[Plan | None, tuple[Recall, ...] | None]: ...
 
 
@@ -283,11 +281,21 @@ class SubagentRunner[Recall]:
                     request,
                     allowed,
                     call,
-                    actions=actions,
-                    context_budget=PlannerBudget(
-                        resolve_limits=self.config.context_limits,
-                        bodies=(request.prompt,),
+                    policy=PlannerExecutionPolicy(
+                        loop_config=PlannerToolLoopConfig(
+                            max_rounds=self.config.max_rounds,
+                            max_total_calls=self.config.max_total_calls,
+                        ),
+                        slimming=PlannerSlimmingConfig(
+                            deferred_tools=False, preview_chars=self.config.preview_chars
+                        ),
+                        context_budget=PlannerBudget(
+                            resolve_limits=self.config.context_limits,
+                            bodies=(request.prompt,),
+                        ),
+                        with_monologue=False,
                     ),
+                    actions=actions,
                     still_authorized=still_authorized,
                     subagent_dispatch=SubagentDispatch(
                         finish=finish,
@@ -295,14 +303,6 @@ class SubagentRunner[Recall]:
                         history_used=history_used,
                         manage_open_loops=open_loop_operation,
                     ),
-                    slimming=PlannerSlimmingConfig(
-                        deferred_tools=False, preview_chars=self.config.preview_chars
-                    ),
-                    loop_config=PlannerToolLoopConfig(
-                        max_rounds=self.config.max_rounds,
-                        max_total_calls=self.config.max_total_calls,
-                    ),
-                    with_monologue=False,
                 ),
                 timeout=self.config.timeout_seconds,
             )

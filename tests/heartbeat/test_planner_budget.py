@@ -22,6 +22,8 @@ from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -209,11 +211,13 @@ async def test_oversize_scroll_with_slimming_disabled_keeps_usable_page() -> Non
         OrganRequest("planner", "本轮问题", system_context="稳定前缀"),
         planner_tools() + navigation_tools((), lobby=False),
         call,
-        AsyncMock(),
+        PlannerOperations(retrieve=AsyncMock()),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(),
+            slimming=PlannerSlimmingConfig(deferred_tools=False, compact=False),
+            context_budget=PlannerBudget(2000, 2400),
+        ),
         subagent_dispatch=SubagentDispatch(navigate=AsyncMock(return_value=HistoryToolText(body))),
-        loop_config=PlannerToolLoopConfig(),
-        slimming=PlannerSlimmingConfig(deferred_tools=False, compact=False),
-        context_budget=PlannerBudget(2000, 2400),
     )
     first, second, third = requests
     assert "read_tool_result" not in {t.name for t in first.tools}
@@ -289,7 +293,7 @@ async def test_child_estimates_each_call_and_keeps_parent_history_out() -> None:
         SubagentRequest("只查两项"),
         OrganRequest("planner", "父级原始请求"),
         planner_tools(PlannerToolOptions(recall=True), slimming=True),
-        partial(dispatch_planner_tools, retrieve=query),
+        partial(dispatch_planner_tools, operations=PlannerOperations(retrieve=query)),
         lambda: True,
     )
     assert result.status == "completed" and result.summary == "已核实"
@@ -330,11 +334,13 @@ async def test_fragmented_question_still_gets_a_terminal_call_after_expiry(
         OrganRequest("planner", join_prompt(["不要忽略这一条规则", body])),
         planner_tools(PlannerToolOptions(recall=True), slimming=True),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(budget_seconds=20),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(budget_seconds=20),
+            slimming=PlannerSlimmingConfig(),
+            context_budget=PlannerBudget(2000, 3000, bodies=(body,)),
+        ),
         subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation(tool_seconds=15)),
-        slimming=PlannerSlimmingConfig(),
-        context_budget=PlannerBudget(2000, 3000, bodies=(body,)),
     )
     assert plan and not plan.should_reply
     first, last = requests

@@ -11,6 +11,8 @@ from aureus.heartbeat.planner_navigation import LobbyAction
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     PlatformAction,
@@ -61,9 +63,11 @@ async def test_one_action_carries_private_judgment_in_one_tool_slot(
             PlannerToolOptions(inbox=True, robot_marks=True, recall=True, conversation_wait=True)
         ),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(
-            with_judgment=True, max_rounds=1, max_total_calls=1, max_calls_per_round=1
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(
+                with_judgment=True, max_rounds=1, max_total_calls=1, max_calls_per_round=1
+            )
         ),
     )
     [request] = requests
@@ -112,8 +116,8 @@ async def test_invalid_or_unsolicited_judgment_cannot_retry_or_leak(
         OrganRequest("planner", "message"),
         planner_tools(),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(with_judgment=enabled),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(with_judgment=enabled)),
         subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation()),
     )
     [request] = requests
@@ -139,8 +143,8 @@ async def test_combined_decision_uses_only_reply_judgment(finish: str) -> None:
         OrganRequest("planner", "message"),
         planner_tools(PlannerToolOptions(conversation_wait=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(with_judgment=True),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(with_judgment=True)),
         subagent_dispatch=SubagentDispatch(continuation=PlannerContinuation()),
     )
     assert plan and plan.should_reply and plan.judgment
@@ -202,10 +206,10 @@ async def test_qzone_pages_reach_planner_in_full_and_allow_explicit_revisit() ->
         OrganRequest("planner", "Read Qzone"),
         planner_tools(options, slimming=True),
         call,
-        no_memory,
-        platform_call=browse,
-        loop_config=PlannerToolLoopConfig(),
-        slimming=PlannerSlimmingConfig(),
+        PlannerOperations(retrieve=no_memory, platform_call=browse),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(), slimming=PlannerSlimmingConfig()
+        ),
     )
     assert plan is not None and not plan.should_reply
     assert received == [
@@ -240,7 +244,7 @@ async def test_robot_tool_defaults_to_current_sender_and_summarizes_reason(
             OrganRequest("planner", "当前消息"),
             planner_tools(options),
             call,
-            retrieve,
+            PlannerOperations(retrieve=retrieve),
             actions=actions,
         )
     assert "不应保存" not in str(actions)
@@ -294,7 +298,11 @@ async def test_robot_tool_uses_exact_account_or_rejects_invalid_target(
 
     actions: list[PlannerAction] = []
     plan, _ = await dispatch_planner_tools(
-        OrganRequest("planner", "当前消息"), planner_tools(options), call, retrieve, actions=actions
+        OrganRequest("planner", "当前消息"),
+        planner_tools(options),
+        call,
+        PlannerOperations(retrieve=retrieve),
+        actions=actions,
     )
     if expected is None:
         assert plan is None
@@ -337,7 +345,7 @@ async def test_missing_or_invalid_tool_cannot_authorize_reply(
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     ) == (None, None)
     assert actions[-1].status == ("rejected" if calls or invalid else "not_run")
@@ -363,9 +371,9 @@ async def test_missing_tool_call_retries_with_bounded_structured_feedback() -> N
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(max_error_retries=2)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(max_error_retries=2),
     )
 
     assert plan is not None and plan.should_reply
@@ -391,9 +399,9 @@ async def test_missing_tool_call_retries_stop_at_configured_budget() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(max_error_retries=1)),
         actions=actions,
-        loop_config=PlannerToolLoopConfig(max_error_retries=1),
     )
 
     assert plan is None
@@ -439,7 +447,7 @@ async def test_reply_quote_requires_capability_and_valid_mode(
         pytest.fail(f"不应读取记忆：{words}，limit={limit}")
 
     plan, _ = await dispatch_planner_tools(
-        OrganRequest("planner", "当前消息"), tools, call, retrieve
+        OrganRequest("planner", "当前消息"), tools, call, PlannerOperations(retrieve=retrieve)
     )
     if expected_mode is not None:
         assert plan is not None and plan.quote_mode == expected_mode
@@ -472,7 +480,7 @@ async def test_invalid_non_interest_argument_still_rejects_whole_call() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(interests=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     ) == (None, None)
     assert actions[-1].status == "rejected"
@@ -488,7 +496,10 @@ async def test_explicit_reply_needs_no_arguments() -> None:
         pytest.fail("回复无需查询记忆")
 
     plan, _ = await dispatch_planner_tools(
-        OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
+        OrganRequest("planner", "当前消息"),
+        planner_tools(),
+        call,
+        PlannerOperations(retrieve=retrieve),
     )
     assert plan is not None and plan.should_reply
     assert plan.monologue == ""
@@ -515,7 +526,7 @@ async def test_only_explicit_terminal_choice_after_real_tool_result(finish: Tool
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     )
     first, second = requests
@@ -558,9 +569,9 @@ async def test_successful_reply_plan_always_keeps_private_monologue(summarize_re
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(summarize_reply=summarize_reply),
         actions=actions,
-        summarize_reply=summarize_reply,
     )
     assert plan is not None and plan.should_reply
     assert actions[-1].status == "completed"
@@ -596,7 +607,7 @@ async def test_non_reply_terminal_action_keeps_reference_empty(
         OrganRequest("planner", "当前消息"),
         planner_tools(options),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     )
     assert plan is not None and not plan.should_reply
@@ -638,7 +649,7 @@ async def test_common_model_argument_shapes_are_normalized_before_validation() -
         OrganRequest("planner", "当前消息"),
         planner_tools(options),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     )
     assert plan is not None
@@ -681,7 +692,7 @@ async def test_invalid_reply_arguments_report_specific_field(
         OrganRequest("planner", "当前消息"),
         planner_tools(),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     ) == (None, None)
     assert actions[-1].status == "rejected"
@@ -709,8 +720,8 @@ async def test_query_memory_accepts_single_string_keywords() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
-        loop_config=PlannerToolLoopConfig(2, 1, 2, 2),
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(2, 1, 2, 2)),
     )
     assert retrieved == [(("木卫二",), None)]
     assert plan is not None and plan.should_reply
@@ -733,7 +744,7 @@ async def test_one_character_keyword_reports_index_and_rejects_call() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(recall=True)),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
         actions=actions,
     ) == (None, None)
     assert actions[-1].status == "rejected"
@@ -764,7 +775,7 @@ async def test_rejected_unknown_argument_logs_name_without_value(
             OrganRequest("planner", "当前消息"),
             planner_tools(),
             call,
-            retrieve,
+            PlannerOperations(retrieve=retrieve),
             actions=actions,
         ) == (None, None)
     assert actions[-1].reason == "工具参数无效：person_id"
@@ -789,7 +800,10 @@ async def test_validation_log_does_not_include_chat_text(
 
     with caplog.at_level(logging.WARNING):
         assert await dispatch_planner_tools(
-            OrganRequest("planner", "当前消息"), planner_tools(), call, retrieve
+            OrganRequest("planner", "当前消息"),
+            planner_tools(),
+            call,
+            PlannerOperations(retrieve=retrieve),
         ) == (None, None)
     assert "length" in caplog.text
     assert "聊天正文" not in caplog.text
@@ -833,12 +847,12 @@ async def test_qq_native_aborts_round_when_scope_revoked(revoke_before_execution
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(qq_conversation="private")),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         actions=actions,
         still_authorized=lambda: authorized,
         record_monologue=record,
         subagent_dispatch=SubagentDispatch(native=native),
-        loop_config=PlannerToolLoopConfig(),
     )
     assert plan is None
     assert calls == (
@@ -882,11 +896,11 @@ async def test_platform_history_and_its_pages_stay_in_the_tool_exchange() -> Non
         OrganRequest("planner", "查询历史"),
         planner_tools(PlannerToolOptions(platform_history=True), slimming=True),
         planner,
-        retrieve,
-        read_history=read_history,
+        PlannerOperations(retrieve=retrieve, read_history=read_history),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(), slimming=PlannerSlimmingConfig()
+        ),
         subagent_dispatch=SubagentDispatch(record_activity=record_activity),
-        loop_config=PlannerToolLoopConfig(),
-        slimming=PlannerSlimmingConfig(),
     )
     assert "limit=5" in recorded["read_platform_history"]
     assert "offset=1000" in recorded["read_tool_result"]
@@ -933,9 +947,9 @@ async def test_record_activity_logs_arguments_and_untruncated_result() -> None:
         OrganRequest("planner", "当前消息"),
         planner_tools(PlannerToolOptions(qq_conversation="group")),
         call,
-        retrieve,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
         subagent_dispatch=SubagentDispatch(native=native, record_activity=record_activity),
-        loop_config=PlannerToolLoopConfig(),
     )
     assert len(recorded) == 2
     first_name, first_status, first_summary = recorded[0]

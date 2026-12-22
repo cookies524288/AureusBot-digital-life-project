@@ -17,6 +17,8 @@ from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_limits import planner_limits
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     PlatformAction,
@@ -229,29 +231,30 @@ class IdleCoordinator:
                 ),
                 tools,
                 self._call_organ,
-                no_memory,
-                platform_call=submit,
-                context_budget=PlannerBudget(
-                    resolve_limits=partial(
-                        planner_limits, config, self._context_allowances, config.plan_organ
+                PlannerOperations(retrieve=no_memory, platform_call=submit),
+                policy=PlannerExecutionPolicy(
+                    loop_config=PlannerToolLoopConfig(
+                        max_rounds=config.planner_max_rounds,
+                        max_calls_per_round=config.planner_max_calls_per_round,
+                        max_total_calls=config.planner_max_total_calls,
+                        duplicate_call_limit=config.planner_duplicate_call_limit,
                     ),
-                    background=(memories,),
+                    slimming=PlannerSlimmingConfig(
+                        deferred_tools=config.planner_deferred_tools_enabled,
+                        preview_chars=config.tool_result_preview_chars,
+                        compact=config.tool_micro_compact_enabled,
+                        compact_min_steps=config.tool_micro_compact_min_steps,
+                        compact_keep_recent=config.tool_micro_compact_keep_recent,
+                    ),
+                    context_budget=PlannerBudget(
+                        resolve_limits=partial(
+                            planner_limits, config, self._context_allowances, config.plan_organ
+                        ),
+                        background=(memories,),
+                    ),
+                    with_monologue=config.inner_monologue_enabled,
                 ),
                 still_authorized=allowed,
-                slimming=PlannerSlimmingConfig(
-                    deferred_tools=config.planner_deferred_tools_enabled,
-                    preview_chars=config.tool_result_preview_chars,
-                    compact=config.tool_micro_compact_enabled,
-                    compact_min_steps=config.tool_micro_compact_min_steps,
-                    compact_keep_recent=config.tool_micro_compact_keep_recent,
-                ),
-                loop_config=PlannerToolLoopConfig(
-                    max_rounds=config.planner_max_rounds,
-                    max_calls_per_round=config.planner_max_calls_per_round,
-                    max_total_calls=config.planner_max_total_calls,
-                    duplicate_call_limit=config.planner_duplicate_call_limit,
-                ),
-                with_monologue=config.inner_monologue_enabled,
                 record_monologue=lambda action, text: record_monologue(turn, action, text),
             )
         except (TimeoutError, CallRejectedError, OrganCallError) as error:

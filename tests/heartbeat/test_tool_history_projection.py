@@ -10,7 +10,7 @@ import pytest
 from aureus.attention.focus_memory import FocusMemory
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
-from aureus.heartbeat.planner_tools import _make_record_tool
+from aureus.heartbeat.planner_tool_activity import make_record_tool
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import ActorType, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
@@ -65,7 +65,7 @@ async def test_tool_audit_and_projection(
     env: MemoryEnv, name: str, arguments: dict[str, Any], status: str, expected: str
 ) -> None:
     heart = env.build()
-    recorder = _make_record_tool(
+    recorder = make_record_tool(
         partial(heart._conversation.planning._record_tool_activity, "scope"), name, arguments
     )
     await recorder(status, _PRIVATE)

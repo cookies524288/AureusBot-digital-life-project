@@ -10,6 +10,7 @@ from aureus.common import BudgetCalendar, QQConfig, RuntimeConfig
 from aureus.common.config import QzoneConfig, load_runtime_config
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
+    PlannerOperations,
     PlannerToolOptions,
     dispatch_planner_tools,
     planner_tools,
@@ -213,8 +214,7 @@ async def test_qzone_status_uses_committed_receipts_and_disabled_writes_stay_una
             OrganRequest("planner", "合成空间决策"),
             tools,
             unapproved,
-            unexpected_tool,
-            platform_call=unexpected_tool,
+            PlannerOperations(retrieve=unexpected_tool, platform_call=unexpected_tool),
             actions=actions,
         )
         assert [(action.action, action.status) for action in actions] == [

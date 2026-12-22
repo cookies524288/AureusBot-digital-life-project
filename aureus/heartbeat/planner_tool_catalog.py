@@ -245,6 +245,26 @@ def _cleanup(arguments: _Arguments) -> date | None:
         return None
 
 
+type PlannerToolRequest = (
+    Plan
+    | _MemoryQuery
+    | HistoryQuery
+    | ChatRequest
+    | NoteChange
+    | date
+    | SearchPlannerTools
+    | ReadToolResult
+    | PlatformAction
+    | SubagentRequest
+    | SubagentManagement
+    | SubagentFinish
+    | SubagentWebRequest
+    | NavigationRequest
+    | OpenLoopOperation
+    | QQNativeRequest
+)
+
+
 @dataclass(frozen=True)
 class PlannerTool:
     """一个工具的说明、参数模型和执行入口；发出的定义从这里生成。"""
@@ -252,26 +272,7 @@ class PlannerTool:
     name: str
     description: str
     arguments: type[_Arguments]
-    handle: Callable[
-        [_Arguments],
-        Plan
-        | _MemoryQuery
-        | HistoryQuery
-        | ChatRequest
-        | NoteChange
-        | date
-        | SearchPlannerTools
-        | ReadToolResult
-        | PlatformAction
-        | SubagentRequest
-        | SubagentManagement
-        | SubagentFinish
-        | SubagentWebRequest
-        | NavigationRequest
-        | OpenLoopOperation
-        | QQNativeRequest
-        | None,
-    ]
+    handle: Callable[[_Arguments], PlannerToolRequest | None]
     deferred: bool = False
     brief: str = ""
     category: Literal["communicate", "navigation", "memory", "lobby"] = "communicate"

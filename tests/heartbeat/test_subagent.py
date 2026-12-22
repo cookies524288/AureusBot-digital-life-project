@@ -14,6 +14,8 @@ from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -108,18 +110,24 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
 
     async def run_subagent(task):
         return await runner.run(
-            task, parent, old_tools, partial(dispatch_planner_tools, retrieve=lookup), lambda: True
+            task,
+            parent,
+            old_tools,
+            partial(dispatch_planner_tools, operations=PlannerOperations(retrieve=lookup)),
+            lambda: True,
         )
 
     plan, recalled = await dispatch_planner_tools(
         parent,
         new_tools,
         main,
-        lookup,
+        PlannerOperations(retrieve=lookup),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(),
+            slimming=PlannerSlimmingConfig(),
+            with_monologue=False,
+        ),
         subagent_dispatch=SubagentDispatch(run=run_subagent),
-        with_monologue=False,
-        loop_config=PlannerToolLoopConfig(),
-        slimming=PlannerSlimmingConfig(),
     )
     assert plan is not None and not plan.should_reply
     assert recalled == ("记忆编号",)
@@ -165,7 +173,7 @@ async def test_delegate_uses_new_route_limits_between_tools_and_keeps_evidence()
         SubagentRequest("核实约定"),
         OrganRequest("planner", "父级"),
         planner_tools(PlannerToolOptions(recall=True), slimming=True),
-        partial(dispatch_planner_tools, retrieve=lookup),
+        partial(dispatch_planner_tools, operations=PlannerOperations(retrieve=lookup)),
         lambda: True,
     )
     assert result.status == "completed" and len(requests) == 3
@@ -199,7 +207,7 @@ async def test_subagent_reports_timeout_or_revoked_scope(revoked: bool) -> None:
         SubagentRequest("整理资料"),
         OrganRequest("planner", "独立请求"),
         (),
-        partial(dispatch_planner_tools, retrieve=lookup),
+        partial(dispatch_planner_tools, operations=PlannerOperations(retrieve=lookup)),
         lambda: authorized,
     )
     assert result.status == ("cancelled" if revoked else "timeout")

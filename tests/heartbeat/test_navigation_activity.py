@@ -24,6 +24,8 @@ from aureus.heartbeat.planner_navigation import (
 )
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -248,10 +250,10 @@ async def test_qq_navigation_preserves_live_results_and_withdrawal(
             OrganRequest("planner", "查看"),
             planner_tools(PlannerToolOptions()) + navigation_tools(("qq",), lobby=directory),
             call,
-            retrieve,
+            PlannerOperations(retrieve=retrieve),
+            policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
             still_authorized=lambda: authorized,
             subagent_dispatch=SubagentDispatch(navigate=navigate, record_activity=record),
-            loop_config=PlannerToolLoopConfig(),
         )
         assert _MARKER not in str(records)
         if revoke:

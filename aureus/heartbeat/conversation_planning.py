@@ -47,6 +47,8 @@ from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tool_catalog import PlannerTool, navigation_tools
 from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
     PlannerToolLoopConfig,
     PlannerToolOptions,
     SubagentDispatch,
@@ -331,7 +333,7 @@ class ConversationPlanning:
                 task,
                 request,
                 (),
-                partial(dispatch_planner_tools, retrieve=no_memory),
+                partial(dispatch_planner_tools, operations=PlannerOperations(retrieve=no_memory)),
                 allowed,
                 open_loop_operation=open_loop_operation if open_loops_enabled else None,
                 check_recall=partial(self._recall.require_continuation, continuation),
@@ -365,34 +367,39 @@ class ConversationPlanning:
                     request,
                     tools,
                     call_lobby,
-                    no_memory,
-                    still_authorized=allowed,
-                    slimming=PlannerSlimmingConfig(
-                        deferred_tools=False,
-                        preview_chars=self._config.tool_result_preview_chars,
-                        compact=False,
-                    ),
-                    context_budget=PlannerBudget(
-                        resolve_limits=partial(
-                            planner_limits, self._config, self._context_allowances, request.organ_id
+                    PlannerOperations(retrieve=no_memory),
+                    policy=PlannerExecutionPolicy(
+                        loop_config=PlannerToolLoopConfig(
+                            budget_seconds=self._config.planner_tool_budget_seconds,
+                            max_rounds=self._config.planner_max_rounds,
+                            max_calls_per_round=self._config.planner_max_calls_per_round,
+                            max_total_calls=self._config.planner_max_total_calls,
                         ),
-                        prompts=self._prompts,
-                        screen=screen,
-                        background=background,
+                        slimming=PlannerSlimmingConfig(
+                            deferred_tools=False,
+                            preview_chars=self._config.tool_result_preview_chars,
+                            compact=False,
+                        ),
+                        context_budget=PlannerBudget(
+                            resolve_limits=partial(
+                                planner_limits,
+                                self._config,
+                                self._context_allowances,
+                                request.organ_id,
+                            ),
+                            prompts=self._prompts,
+                            screen=screen,
+                            background=background,
+                        ),
+                        with_monologue=False,
                     ),
-                    with_monologue=False,
+                    still_authorized=allowed,
                     subagent_dispatch=SubagentDispatch(
                         navigate=navigation,
                         continuation=continuation,
                         screen=screen,
                         run=delegate if self._config.planner_subagent_enabled else None,
                         record_activity=partial(self._record_tool_activity, "大厅"),
-                    ),
-                    loop_config=PlannerToolLoopConfig(
-                        budget_seconds=self._config.planner_tool_budget_seconds,
-                        max_rounds=self._config.planner_max_rounds,
-                        max_calls_per_round=self._config.planner_max_calls_per_round,
-                        max_total_calls=self._config.planner_max_total_calls,
                     ),
                 )
         except (
@@ -858,19 +865,22 @@ class ConversationPlanning:
         first_action = len(actions)
 
         try:
-
-            def synchronous_authorized() -> bool:
-                if options.platform_history or options.merged_forward or options.chat_operations:
-                    return still_authorized()
-                return planning_current()
-
-            foreground_note = notes.bind(planning_current) if notes is not None else None
-
+            history_enabled = options.platform_history or options.merged_forward
+            foreground_authorized = (
+                still_authorized if history_enabled or options.chat_operations else planning_current
+            )
+            foreground = PlannerOperations(
+                retrieve=explicit.retrieve,
+                read_history=read_scoped_history if history_enabled else None,
+                chat_lookup=chat_lookup if options.chat_operations else None,
+                session_note=notes.bind(planning_current) if notes is not None else None,
+                preview_cleanup=preview_cleanup if options.platform_cleanup else None,
+            )
             loop_operation = job.open_loop_operation
 
             async def synchronous_loop(operation: OpenLoopOperation) -> str:
                 assert loop_operation is not None
-                return await loop_operation(operation, synchronous_authorized)
+                return await loop_operation(operation, foreground_authorized)
 
             async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
                 child_queries = QueryBudget()
@@ -882,15 +892,11 @@ class ConversationPlanning:
                     ),
                     partial(
                         dispatch_planner_tools,
-                        retrieve=partial(explicit.retrieve, child=child_queries),
-                        read_history=read_scoped_history
-                        if options.platform_history or options.merged_forward
-                        else None,
-                        chat_lookup=chat_lookup if options.chat_operations else None,
-                        session_note=foreground_note,
-                        preview_cleanup=preview_cleanup if options.platform_cleanup else None,
+                        operations=replace(
+                            foreground, retrieve=partial(explicit.retrieve, child=child_queries)
+                        ),
                     ),
-                    synchronous_authorized,
+                    foreground_authorized,
                     open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
                     call_with_memory=partial(
@@ -920,12 +926,14 @@ class ConversationPlanning:
                 child_queries = QueryBudget()
                 execute = partial(
                     dispatch_planner_tools,
-                    retrieve=partial(explicit.retrieve, child=child_queries),
-                    read_history=partial(read_scoped_history, target=child_recall)
-                    if child_options.platform_history or child_options.merged_forward
-                    else None,
-                    chat_lookup=chat_lookup if child_options.chat_operations else None,
-                    session_note=notes.bind(delegate_authorized) if notes is not None else None,
+                    operations=PlannerOperations(
+                        retrieve=partial(explicit.retrieve, child=child_queries),
+                        read_history=partial(read_scoped_history, target=child_recall)
+                        if child_options.platform_history or child_options.merged_forward
+                        else None,
+                        chat_lookup=chat_lookup if child_options.chat_operations else None,
+                        session_note=notes.bind(delegate_authorized) if notes is not None else None,
+                    ),
                 )
 
                 async def work() -> SubagentToolResult[_Recall]:
@@ -1017,19 +1025,32 @@ class ConversationPlanning:
                 request,
                 tools,
                 call_planner,
-                explicit.retrieve,
+                foreground,
+                policy=PlannerExecutionPolicy(
+                    loop_config=PlannerToolLoopConfig(
+                        budget_seconds=self._config.planner_tool_budget_seconds,
+                        max_rounds=self._config.planner_max_rounds,
+                        max_calls_per_round=self._config.planner_max_calls_per_round,
+                        max_total_calls=self._config.planner_max_total_calls,
+                        duplicate_call_limit=self._config.planner_duplicate_call_limit,
+                        stay_in_conversation=options.stay_in_conversation,
+                        with_judgment=bool(judgment),
+                    ),
+                    slimming=PlannerSlimmingConfig(
+                        deferred_tools=defer_tools,
+                        preview_chars=self._config.tool_result_preview_chars,
+                        compact=self._config.tool_micro_compact_enabled,
+                        compact_min_steps=self._config.tool_micro_compact_min_steps,
+                        compact_keep_recent=self._config.tool_micro_compact_keep_recent,
+                    ),
+                    context_budget=budget,
+                    with_monologue=with_monologue,
+                    summarize_reply=not job.subagent_callback_text
+                    and (trace is None or not trace.used_platform_history),
+                ),
                 prepare_request=prepare_request,
-                context_budget=budget,
                 actions=actions,
-                read_history=read_scoped_history
-                if options.platform_history or options.merged_forward
-                else None,
-                chat_lookup=chat_lookup if options.chat_operations else None,
-                session_note=foreground_note,
-                preview_cleanup=preview_cleanup if options.platform_cleanup else None,
-                still_authorized=still_authorized
-                if options.platform_history or options.merged_forward or options.chat_operations
-                else planning_current,
+                still_authorized=foreground_authorized,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
                     continuation=carry if job.navigation_call is not None else None,
@@ -1041,31 +1062,10 @@ class ConversationPlanning:
                     history_used=mark_history_used,
                     record_activity=partial(self._record_tool_activity, job.session_scope),
                 ),
-                with_monologue=with_monologue,
-                slimming=PlannerSlimmingConfig(
-                    deferred_tools=defer_tools,
-                    preview_chars=self._config.tool_result_preview_chars,
-                    compact=self._config.tool_micro_compact_enabled,
-                    compact_min_steps=self._config.tool_micro_compact_min_steps,
-                    compact_keep_recent=self._config.tool_micro_compact_keep_recent,
-                ),
-                record_monologue=(
-                    (lambda action, text: self._feedback._record_monologue(job, action, text))
-                    if with_monologue
-                    else None
-                ),
+                record_monologue=partial(self._feedback._record_monologue, job)
+                if with_monologue
+                else None,
                 tool_timing=trace.timing if trace is not None else None,
-                summarize_reply=not job.subagent_callback_text
-                and (trace is None or not trace.used_platform_history),
-                loop_config=PlannerToolLoopConfig(
-                    budget_seconds=self._config.planner_tool_budget_seconds,
-                    max_rounds=self._config.planner_max_rounds,
-                    max_calls_per_round=self._config.planner_max_calls_per_round,
-                    max_total_calls=self._config.planner_max_total_calls,
-                    duplicate_call_limit=self._config.planner_duplicate_call_limit,
-                    stay_in_conversation=options.stay_in_conversation,
-                    with_judgment=bool(judgment),
-                ),
             )
             if pending is not None and still_authorized() and trace is not None:
                 trace.cleanup_preview = pending
