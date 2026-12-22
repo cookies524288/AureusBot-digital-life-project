@@ -15,7 +15,16 @@ from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
-from aureus.people import bundle_profiles, history, history_keys, overview_queries, profile_aliases
+from aureus.people import (
+    bundle_profiles,
+    history,
+    history_keys,
+    overview_queries,
+    profile_aliases,
+    profile_editing,
+    profile_reading,
+    profile_refresh,
+)
 from aureus.people.account_ownership import AccountOwnership
 from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
@@ -496,7 +505,7 @@ class PeopleDirectory(AccountOwnership):
     ) -> dict[str, object] | None:
         """查询已绑定来源组的有效画像。"""
         with read_only_connection(self._db_path, opener=open_connection) as conn:
-            return history.profile_details(conn, source, self._clock.now(), active)
+            return profile_editing.profile_details(conn, source, self._clock.now(), active)
 
     def preview_profile(
         self,
@@ -506,12 +515,12 @@ class PeopleDirectory(AccountOwnership):
     ) -> dict[str, object] | None:
         """为可信画像生成带版本的本机覆盖计划。"""
         with write_transaction(self._db_path, operation="people.profile_preview") as conn:
-            return history.preview_profile(conn, source, edit, self._clock.now(), active)
+            return profile_editing.preview_profile(conn, source, edit, self._clock.now(), active)
 
     def change_profile(self, plan: str, active: Callable[[], bool], *, undo: bool) -> bool:
         """确认或撤销画像覆盖。"""
         with write_transaction(self._db_path, operation="people.profile_change") as conn:
-            return history.change_profile(conn, plan, self._clock.now(), active, undo=undo)
+            return profile_editing.change_profile(conn, plan, self._clock.now(), active, undo=undo)
 
     def set_profile_aliases(
         self, profile_id: int, aliases: list[str] | None
@@ -668,7 +677,7 @@ class PeopleDirectory(AccountOwnership):
     ) -> list[str]:
         """按长期记忆人物维护的同一读模型取生效摘要，绝不回传原件或证据。"""
         with read_only_connection(self._db_path, opener=open_connection) as conn:
-            return history.visible_profile_sections(
+            return profile_editing.visible_profile_sections(
                 conn, person_id, self._clock.now(), refresh_visible or self.profile_refresh_visible
             )
 
@@ -700,7 +709,7 @@ class PeopleDirectory(AccountOwnership):
                 f"SELECT id, name FROM people{condition} ORDER BY id",
                 () if person_ids is None else person_ids,
             ).fetchall()
-            sections = history.visible_profile_sections_many(
+            sections = profile_editing.visible_profile_sections_many(
                 conn,
                 [row["id"] for row in people],
                 self._clock.now(),
@@ -725,7 +734,7 @@ class PeopleDirectory(AccountOwnership):
         self._require_open()
         with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
-            return history.platform_profiles(
+            return profile_reading.platform_profiles(
                 conn,
                 self.linked_person_ids(person_id, connection=conn),
                 self._clock.now().timestamp(),
@@ -757,10 +766,10 @@ class PeopleDirectory(AccountOwnership):
             refresh_visible = refresh_visible or self.profile_refresh_visible
             if len(person_ids) > 1 or (
                 refresh_visible is not None
-                and history.profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
+                and profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
                 is not None
             ):
-                return history.recall_group(
+                return profile_reading.recall_group(
                     conn,
                     person_id,
                     person_ids,
@@ -807,7 +816,7 @@ class PeopleDirectory(AccountOwnership):
                 if include_linked
                 else (person.id,)
             )
-            return person, history.recall_group(
+            return person, profile_reading.recall_group(
                 conn,
                 person.id,
                 person_ids,
