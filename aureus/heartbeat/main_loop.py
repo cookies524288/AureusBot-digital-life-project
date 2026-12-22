@@ -136,7 +136,7 @@ from aureus.heartbeat.perception import (
     Perception,
 )
 from aureus.heartbeat.platform_history import PlatformHistory
-from aureus.heartbeat.proactive_coordinator import ProactiveCoordinator
+from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps, ProactiveCoordinator
 from aureus.heartbeat.profile_memory_coordinator import ProfileMemoryCoordinator
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
@@ -232,7 +232,6 @@ class Heartbeat:
         people_config = deps.options.people_config
         judge = deps.options.judge
         empathy = deps.options.empathy
-        initiative = deps.options.initiative
         cortisol = deps.options.cortisol
         exploration = deps.options.exploration
         has_exploration_organ = deps.options.has_exploration_organ
@@ -240,7 +239,6 @@ class Heartbeat:
         language_config = deps.options.language_config
         persona_growth = deps.options.persona_growth
         has_persona_organ = deps.options.has_persona_organ
-        attention_drift = deps.options.attention_drift
         style_guard = deps.options.style_guard
         speech_rules = deps.options.speech_rules
         typo_generator = deps.options.typo_generator
@@ -265,7 +263,7 @@ class Heartbeat:
         self._organs = organs
         self._identity = identity
         self._config = config
-        self._attention_drift = attention_drift or AttentionDriftConfig()
+        self._attention_drift = deps.options.attention_drift or AttentionDriftConfig()
         self._indexing = deps.options.indexing or IndexingConfig()
         self._text_spaces: tuple[tuple[int, str], ...] = ()
         self._image_spaces: tuple[tuple[int, str], ...] = ()
@@ -513,7 +511,7 @@ class Heartbeat:
                 affinity=affinity.current if affinity is not None else None,
                 diary_config=diary.config if diary is not None else DiaryConfig(enabled=False),
             )
-        initiative_config = initiative or InitiativeConfig()
+        initiative_config = deps.options.initiative or InitiativeConfig()
         if config.roleplay_mode:
             initiative_config = initiative_config.model_copy(update={"enabled": False})
         calendar = calendar or BudgetCalendar(timezone)
@@ -553,10 +551,12 @@ class Heartbeat:
             config,
             self._timezone,
             self._attention_drift,
-            call=self._call_organ,
-            reply_instructions=self._conversation.delivery.reply_instructions,
+            reply=InitiativeReplyDeps(
+                call=self._call_organ,
+                reply_instructions=self._conversation.delivery.reply_instructions,
+                finish_reply=self._conversation._finish_reply,
+            ),
             context_allowances=self._context_allowances,
-            finish_reply=self._conversation._finish_reply,
             people=self._people,
             agenda=self._agenda,
             ledger=self._social_ledger,
