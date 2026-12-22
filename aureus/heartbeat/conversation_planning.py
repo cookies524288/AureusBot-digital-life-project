@@ -349,6 +349,8 @@ class ConversationPlanning:
                 continuation, recall=continuation.queries.visible(current, continuation.recall)
             )
             await self._recall.require_continuation(checked)
+            if not allowed():
+                raise _SummaryRecallChangedError("大厅规划已被抢占或失去访问权限")
             response = await self._recall.call_with_recall(
                 current,
                 self._call,
@@ -799,6 +801,8 @@ class ConversationPlanning:
                 request, packed.checked.retained, inherited=carry.recall if carry else ()
             )
             await self._recall._require_current_recall(job, packed.checked)
+            if not foreground_authorized():
+                raise _SummaryRecallChangedError("会话已被抢占或失去读取权限")
             response = await self._recall.call_with_recall(
                 request,
                 self._call,
