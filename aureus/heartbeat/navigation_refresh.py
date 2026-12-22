@@ -131,6 +131,9 @@ async def natural_lobby_wakeup(
     """空闲达到配置间隔后自然打开大厅。"""
     host = navigation.host
     if patrol and unread and not navigation._thought_active():
+        entry = navigation.current
+        if entry is not None and host._reply_outbox.has_pending_conversation(entry.key):
+            return
         navigation.leave_idle_conversation()
     if (
         navigation.pending_lobby is not None

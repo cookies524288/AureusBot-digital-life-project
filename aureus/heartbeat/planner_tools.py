@@ -154,6 +154,8 @@ async def dispatch_planner_tools[Recall](
         plan, recalled = outcome
         if plan is not None and plan.continuation is not None:
             # Capture time only once the final handler's finally clause has run.
+            if plan.after_reply == "continue" and loop._expired():
+                return replace(plan, after_reply="stop", continuation=None), recalled
             carry = replace(plan.continuation, tool_seconds=loop.tool_seconds)
             return replace(plan, continuation=carry), recalled
         return outcome
@@ -444,7 +446,11 @@ class _ToolLoop[Recall]:
         self._finish(attempt, "completed", summary, duration=True, timing_reason="")
         await prepared.record("completed", summary)
         continuation = self.delegates.continuation
-        if continuation is not None and name not in TERMINAL_TOOLS:
+        if (
+            continuation is not None
+            and name not in TERMINAL_TOOLS
+            and (name != "reply" or result.after_reply == "continue")
+        ):
             batch.add(call, reason)
             result = replace(
                 result,
@@ -458,6 +464,7 @@ class _ToolLoop[Recall]:
                     tuple(self.seen.items()),
                     remembered=continuation.remembered,
                     queries=continuation.queries,
+                    reply_delivered=continuation.reply_delivered and result.navigation is not None,
                 ),
             )
         if (
@@ -475,10 +482,13 @@ class _ToolLoop[Recall]:
             carry = reply.continuation
             result = replace(
                 reply,
-                continuation=replace(carry, terminal_wait=result.wait_seconds)
+                continuation=replace(
+                    carry, terminal_wait=result.wait_seconds, reply_delivered=False
+                )
                 if carry and not reply.should_reply
                 else None,
                 wait_seconds=max(reply.wait_seconds, result.wait_seconds),
+                after_reply="stop",
                 followup_seconds=0,
                 stay_in_conversation=True
                 if name == "wait" and self.config.stay_in_conversation

@@ -7,6 +7,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 | Assemble a Planner or Replyer request | [Prompt assembly](behavior.md#incoming-messages-and-delivery) | `context_templates`, `build_plan_prompt`, `build_reply_request`, `build_system_context` |
 | Inspect pagination and delayed review | [Navigation](behavior.md#planner-tools) | `navigation_pages`, `window_generation`, `navigate_page`, `conversation_page` |
 | Trace the Planner's current location and return to selection | [Session navigation](behavior.md#planner-tools) | `PlannerNavigation.title`, `render_lobby`, `platform_layer_label`, `navigation_tools`, `leave_conversation` |
+| Choose whether to act after a confirmed reply | [Post-reply decisions](behavior.md#planner-tools) | `reply.after_reply`, `PlannerContinuation.reply_delivered`, `resume_after_reply`, `at_screen` |
 | Trace a scheduled typo correction | [Delivery](behavior.md#incoming-messages-and-delivery) | `heartbeat_typo_delivery`, `_typo_receipt`, `_deliver_due_typo_corrections`, `_typo_due` |
 | Trace QQ enrichment and native sends | [Channel ownership](backend.md#runtime-and-extensions) | `qq_inbound`, `qq_action_prepare`, `QQChannel`, `QQEmojiCallbacks`, `read_merged_forward` |
 | Trace recall from candidate selection to use | [Recall sources](backend.md#state-and-source-records) | `conversation_memory_search`, `ConversationRecall`, `build_knowledge_batch` |

@@ -84,6 +84,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
             "interest",
             "expression_intent",
             "reply_mode",
+            "after_reply",
             "select_emoji",
             "quote_source",
         }

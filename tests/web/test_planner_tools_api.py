@@ -146,6 +146,8 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         assert not qq_group["tools"] and not qq_private["tools"]
         reply = next(tool for tool in catalog["tools"] if tool["name"] == "reply")
         reply_options = reply["parameters"]["properties"]
+        assert reply_options["after_reply"]["default"] == "stop"
+        assert reply_options["after_reply"]["enum"] == ["stop", "continue"]
         assert reply_options["quote_source"]["default"] == "auto"
         assert reply_options["quote_source"]["enum"] == ["auto", "always", "never"]
         assert {"qq_action", "stay_in_conversation", "read_inbox", "mention_target"}.isdisjoint(
@@ -176,6 +178,10 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
             "qq_open_private_chat",
         }
         assert "mention_target" in group_tools["reply"]["parameters"]["properties"]
+        assert (
+            group_tools["reply"]["parameters"]["properties"]["after_reply"]
+            == reply_options["after_reply"]
+        )
         assert {tool["name"] for tool in groups["qq_private"]} == {
             "qq_poke",
             "qq_recall",

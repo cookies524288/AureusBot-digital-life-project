@@ -10,6 +10,7 @@ import pytest
 from aureus.heartbeat import round_timing
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_navigation import LeaveConversation, LobbyAction
 from aureus.heartbeat.planner_tool_catalog import navigation_tools
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
@@ -33,6 +34,88 @@ def _query(call_id: str, word: str = "木卫二") -> ToolCall:
 
 
 _REPLY = ToolCall("reply", "reply", {"monologue": "我想回应"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arguments", "enabled", "expired", "outcome"),
+    [
+        ({}, True, False, "stop"),
+        ({"after_reply": "stop"}, True, False, "stop"),
+        ({"after_reply": "continue"}, True, False, "continue"),
+        ({"after_reply": "continue"}, True, True, "stop"),
+        ({"after_reply": "continue"}, False, False, "rejected"),
+        ({"after_reply": "unknown"}, True, False, "rejected"),
+        ({"after_reply": "continue", "followup_seconds": 5}, True, False, "rejected"),
+        ({"followup_seconds": 5}, True, False, "stop"),
+    ],
+)
+async def test_after_reply_decision(
+    arguments: dict[str, object], enabled: bool, expired: bool, outcome: str
+) -> None:
+    async def call(request: OrganRequest) -> OrganResponse:
+        reply = next(tool for tool in request.tools if tool.name == "reply")
+        assert ("after_reply" in reply.parameters["properties"]) == enabled
+        choice = ToolCall("reply", "ack", {**_REPLY.arguments, **arguments})
+        return OrganResponse("planner", "", tool_calls=(choice,))
+
+    actions: list[PlannerAction] = []
+    activity = AsyncMock()
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(PlannerToolOptions(viewport_enabled=enabled, chat_rechecks=True)),
+        call,
+        PlannerOperations(retrieve=AsyncMock()),
+        policy=PlannerExecutionPolicy(
+            loop_config=PlannerToolLoopConfig(max_error_retries=0, budget_seconds=1)
+        ),
+        actions=actions,
+        subagent_dispatch=SubagentDispatch(
+            continuation=PlannerContinuation(tool_seconds=1 if expired else 0) if enabled else None,
+            record_activity=activity,
+        ),
+    )
+    if outcome == "rejected":
+        assert plan is None and actions[-1].status == "rejected"
+        return
+    assert plan and plan.should_reply and plan.after_reply == outcome
+    assert plan.followup_seconds == arguments.get("followup_seconds", 0)
+    assert (plan.continuation is not None) == (outcome == "continue")
+    assert plan.to_metadata().get("after_reply", "stop") == outcome
+    if plan.continuation:
+        assert not plan.continuation.reply_delivered
+        assert "已送达" not in plan.continuation.at_screen("画面")[-1].results[-1].content
+    if "after_reply" in arguments:
+        assert activity.await_args is not None
+        assert f"after_reply={arguments['after_reply']}" in activity.await_args.args[-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("next_step", ["leave", "wait", "qzone", "reply"])
+async def test_only_live_navigation_preserves_confirmed_reply(next_step: str) -> None:
+    calls = (ToolCall("leave_conversation", "back", {}),)
+    decision = Plan(False, "", None, "", navigation=LeaveConversation())
+    if next_step == "wait":
+        calls += (ToolCall("wait", "later", {"seconds": 5}),)
+    elif next_step == "qzone":
+        calls = (ToolCall("visit_qzone", "visit", {}),)
+        decision = Plan(False, "", None, "", lobby_action=LobbyAction("qzone"))
+    elif next_step == "reply":
+        calls = (ToolCall("reply", "ack", {**_REPLY.arguments, "after_reply": "continue"}),)
+    options = PlannerToolOptions(viewport_enabled=True, conversation_wait=True, lobby_qzone=True)
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "当前消息"),
+        planner_tools(options) + navigation_tools((), lobby=False),
+        AsyncMock(return_value=OrganResponse("planner", "", tool_calls=calls)),
+        PlannerOperations(retrieve=AsyncMock()),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
+        subagent_dispatch=SubagentDispatch(
+            continuation=PlannerContinuation(reply_delivered=True),
+            navigate=AsyncMock(return_value=decision),
+        ),
+    )
+    assert plan and plan.continuation
+    assert plan.continuation.reply_delivered == (next_step == "leave")
 
 
 @pytest.mark.asyncio
@@ -1181,13 +1264,14 @@ async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange(
     with_continuation: bool,
 ) -> None:
     requests: list[OrganRequest] = []
+    reply = ToolCall("reply", "reply", {**_REPLY.arguments, "after_reply": "continue"})
     responses = iter(
         (
             (
                 ToolCall("query_memory", "bad-q", {"keywords": ["短"]}),
                 _query("good-q", "木卫二"),
             ),
-            (_REPLY,),
+            (reply if with_continuation else _REPLY,),
         )
     )
 
@@ -1200,7 +1284,7 @@ async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange(
 
     plan, recalled = await dispatch_planner_tools(
         OrganRequest("planner", "当前消息"),
-        planner_tools(PlannerToolOptions(recall=True)),
+        planner_tools(PlannerToolOptions(recall=True, viewport_enabled=with_continuation)),
         call,
         PlannerOperations(retrieve=retrieve),
         policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig()),
@@ -1220,7 +1304,7 @@ async def test_batch_with_invalid_then_valid_query_keeps_paired_exchange(
         assert (continuation.rounds, continuation.calls, continuation.retries) == (2, 3, 1)
         assert continuation.used_ids == {"bad-q", "good-q", "reply"}
         assert continuation.history[0] == exchange
-        assert continuation.history[1].calls == (_REPLY,)
+        assert continuation.history[1].calls == (reply,)
     else:
         assert plan.continuation is None
 

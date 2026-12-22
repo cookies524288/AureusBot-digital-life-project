@@ -73,13 +73,18 @@ async def test_lobby_uses_body_emotion_mood_and_legacy_checkpoint(tmp_path: Path
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-async def test_web_reply_only_resumes_once_after_delivery(tmp_path: Path, accepted: bool) -> None:
+@pytest.mark.parametrize("after_reply", [None, "stop", "continue"])
+async def test_web_reply_only_resumes_once_after_delivery(
+    tmp_path: Path, accepted: bool, after_reply: str | None
+) -> None:
     class ReplyThenStop(ScriptedOrgans):
-        async def call(self, request: OrganRequest) -> OrganResponse:
-            if request.context.get("task") == "plan" and request.tool_history:
-                self.requests.append(request)
+        def plan(self, request: OrganRequest) -> OrganResponse:
+            if request.tool_history:
                 return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "end", {}),))
-            return await super().call(request)
+            args = {"monologue": "回应一下"}
+            if after_reply:
+                args["after_reply"] = after_reply
+            return OrganResponse("planner", "", tool_calls=(ToolCall("reply", "ack", args),))
 
     rig = make_rig([], tmp_path, None, organs=ReplyThenStop(None), enabled=False)
     host = rig.heartbeat
@@ -106,9 +111,14 @@ async def test_web_reply_only_resumes_once_after_delivery(tmp_path: Path, accept
         await host.wait_for_thought()
         await host.beat()
         plans = [r for r in rig.organs.requests if r.context.get("task") == "plan"]
-        assert len(plans) == (2 if accepted else 1)
-        if accepted:
+        resumes = accepted and after_reply == "continue"
+        assert len(plans) == (2 if resumes else 1)
+        if resumes:
             assert plans[-1].tool_history[-1].calls[-1].name == "reply"
+            result = plans[-1].tool_history[-1].results[-1].content
+            assert "回复已送达" in result and "不要重复回复" in result
+        assert host._navigation.pending_entry is None
+        assert host._navigation.continuation is None
         assert rig.sent == [message]
     finally:
         await host.shut_down()

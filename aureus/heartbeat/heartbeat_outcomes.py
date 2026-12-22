@@ -62,7 +62,6 @@ from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
-from aureus.heartbeat.planner_navigation import EnterPlatformConversation
 from aureus.heartbeat.planning import (
     Plan,
     robot_reason,
@@ -781,7 +780,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
                 recheck_planned = False
             release_idle_after_receipt()
             return None
-        self._navigation.hops = 0
+        if self._navigation.window_generation == window_generation:
+            self._navigation.hops = 0
         if segment is None:
             # An accompanying sticker cannot stand in for an undelivered text reply.
             first_reply = not segments and not nontext_confirmed
@@ -796,22 +796,8 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             self._hormones.note_reply(person_id, self._clock.now(), retaliated=retaliated)
         all_delivered = nontext_confirmed and len(confirmed_segments) == len(segments)
         if continuation is not None and all_delivered:
-            current = self._navigation.current
-            if (
-                current is not None
-                and current.key == target_scope
-                and can_deliver()
-                and self._bound_arrivals == bound_arrivals
-                and not self._pending
-                and not self._unanswered
-                and self._thought is None
-                and self._navigation._can_act()
-            ):
-                self._navigation.continuation = continuation
-                self._navigation.pending_entry = EnterPlatformConversation(
-                    current, self._config.viewport_page_size
-                )
-                self._wake.set()
+            if self._bound_arrivals == bound_arrivals and can_deliver():
+                self._navigation.resume_after_reply(target_scope, window_generation, continuation)
             continuation = None
         if segment is None:
             if (

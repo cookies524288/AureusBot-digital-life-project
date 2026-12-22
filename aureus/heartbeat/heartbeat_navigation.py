@@ -10,6 +10,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Literal
 
 from aureus.common.prompt_text import join_prompt
@@ -120,9 +121,55 @@ class PlannerNavigation:
 
     @current.setter
     def current(self, value: PlatformConversationEntry | None) -> None:
+        self._cancel_pending_reply()
         self._current = value
         if value is not None:
             self._window_generation += 1
+
+    def _cancel_pending_reply(self) -> None:
+        """An unrelated foreground turn supersedes a waiting delivery chain."""
+        if (
+            self.continuation
+            and self.continuation.reply_delivered
+            and (self.pending_entry or self.pending_lobby is not None)
+        ):
+            self.pending_entry = None
+            self.pending_lobby = None
+            self.continuation = None
+
+    def resume_after_reply(
+        self, key: ConversationKey, generation: int, continuation: PlannerContinuation
+    ) -> None:
+        """Queue the next decision behind background work without taking its slot."""
+        host = self.host
+        current = self.current
+        thought = host._thought
+        if (
+            current is None
+            or current.key != key
+            or self.window_generation != generation
+            or host._pending
+            or host._unanswered
+            or host._priority_inbox_pending
+            or self.pending_entry is not None
+            or self.pending_lobby is not None
+            or self.pending_lobby_action is not None
+            or self.conversation_wait is not None
+            or (
+                thought is not None
+                and (
+                    thought.replying_to
+                    or thought.initiative is not None
+                    or thought.lobby_action_continuation is not None
+                    or thought.task.get_name() == LOBBY_TASK
+                )
+            )
+            or not self._can_act()
+        ):
+            return
+        self.continuation = replace(continuation, reply_delivered=True)
+        self.pending_entry = EnterPlatformConversation(current, host._config.viewport_page_size)
+        host._wake.set()
 
     @property
     def window_generation(self) -> int:
@@ -141,6 +188,7 @@ class PlannerNavigation:
 
     async def refresh_after_clear(self, key: ConversationKey) -> None:
         """Invalidate frozen prompts and reproject only the cleared foreground chat."""
+        self._cancel_pending_reply()
         self.continuation = None
         self.dispatch.clear()
         snapshot = self.host.pseudo_cli_snapshot()
@@ -202,6 +250,7 @@ class PlannerNavigation:
 
     def observe(self, target: Perception, record: TimelineRecord) -> None:
         """当前的自然聊天也切换顶栏。"""
+        self._cancel_pending_reply()
         key = social_scope(target)
         self.conversation_wait = None
         self.activity_at = self.host._clock.now()
@@ -220,11 +269,15 @@ class PlannerNavigation:
             self._current = PlatformConversationEntry(key, name)
         self._window_generation += 1
 
-    def _can_browse(self, platform: str | None = None) -> bool:
+    def _can_browse(
+        self, platform: str | None = None, *, continuation: PlannerContinuation | None = None
+    ) -> bool:
         """D94 leaves local Web navigation independent of the platform inbox switch."""
         reading = self.host._reading
         return (platform == WEB_CHANNEL_NAME or self.host._config.inbox_attention_enabled) and (
-            reading is None or not reading.fatigue.high
+            reading is None
+            or not reading.fatigue.high
+            or bool(continuation and continuation.reply_delivered)
         )
 
     def _can_act(self) -> bool:
@@ -340,7 +393,9 @@ class PlannerNavigation:
             unread_total=unread_total,
         )
 
-    async def tool(self, request: NavigationRequest) -> str | Plan:
+    async def tool(
+        self, request: NavigationRequest, *, continuation: PlannerContinuation | None = None
+    ) -> str | Plan:
         """目录查询和验证只返回建议，由心跳在采用时重新核对权限。"""
         if isinstance(request, ScrollPage):
             return await self.pages.scroll(request.direction)
@@ -354,7 +409,7 @@ class PlannerNavigation:
             return Plan(False, "", None, "离开会话", navigation=request)
         if request.platform not in self.platforms() or not self._can_act():
             return "该平台当前不可用。"
-        if not self._can_browse(request.platform):
+        if not self._can_browse(request.platform, continuation=continuation):
             return "当前不能自主翻阅收件箱。"
         directory = await self.directory.list_platform_conversations(request.platform)
         if isinstance(request, ListPlatformConversations):
@@ -511,7 +566,7 @@ class PlannerNavigation:
         self.pages.reset()
         self.conversation_wait = None
         self.activity_at = host._clock.now()
-        await self.render_lobby()
+        await self.render_lobby(continuation=continuation)
         self.continuation = continuation
         if isinstance(navigation, LeaveConversation):
             if continuation and not continuation.can_resume(
@@ -586,10 +641,12 @@ class PlannerNavigation:
         if self.activity_at is None:
             self.activity_at = self.host._clock.now()
 
-    async def render_lobby(self, *, background: bool = False) -> PseudoCliSnapshot:
+    async def render_lobby(
+        self, *, background: bool = False, continuation: PlannerContinuation | None = None
+    ) -> PseudoCliSnapshot:
         """用本地收件箱聚合生成大厅画面，查看平台时再读取实时名单。"""
         host = self.host
-        browsing = self._can_browse()
+        browsing = self._can_browse(continuation=continuation)
         overview = (
             {row.platform: row for row in await self.directory.unread_overview()}
             if browsing
@@ -660,6 +717,8 @@ class PlannerNavigation:
     async def start(self, *, unread: tuple[InboxConversation, ...] | None = None) -> None:
         """前台来信优先。随后立即打开排队的会话或大厅。"""
         host = self.host
+        if host._priority_inbox_pending:
+            self._cancel_pending_reply()
         if self.pending_lobby_action is not None and not self._thought_active():
             action, self.pending_lobby_action = self.pending_lobby_action, None
             if not self._can_act():
@@ -713,7 +772,8 @@ class PlannerNavigation:
             selected=loops.selected,
         )
         soft_hints = await lobby_state(host, now, strategy)
-        snapshot = await self.render_lobby()
+        continuation = self.take_continuation() or PlannerContinuation()
+        snapshot = await self.render_lobby(continuation=continuation)
         system_context, memories, revision = await lobby_context(host, now)
         if (
             host._priority_inbox_pending
@@ -725,7 +785,6 @@ class PlannerNavigation:
             self.motives.invalidate()
             self.motives.offered = None
             return
-        continuation = self.take_continuation() or PlannerContinuation()
         if continuation.working_revision is None:
             continuation = replace(continuation, working_revision=revision)
         trace = _RoundTrace(0)
@@ -750,7 +809,7 @@ class PlannerNavigation:
                 ),
                 self.platforms(),
                 strategy,
-                self.tool,
+                partial(self.tool, continuation=continuation),
                 self._can_act,
                 system_context=system_context,
                 open_loop_operation=lambda operation: loops.operate(

@@ -27,6 +27,7 @@ _EXPRESSION_INTENT_FIELDS = ("focus", "reply_act", "scene", "tone", "prefer")
 _EXPRESSION_INTENT_LABELS = ("贴合对象", "回复动作", "表达场景", "期望语气", "优先表达", "避免表达")
 _MAX_EXPRESSION_INTENT_CHARS = 80
 _MAX_EXPRESSION_INTENT_ITEMS = 3
+AfterReply = Literal["stop", "continue"]
 
 
 def robot_reason(reason: str) -> str:
@@ -177,6 +178,7 @@ class Plan:
     # Heartbeat records this privately, outside the action metadata (D400).
     judgment: "Judgment | None" = None
     motive: Literal["finding", "reflection", "topic"] | None = None
+    after_reply: AfterReply = "stop"
 
     @property
     def quote_source(self) -> bool:
@@ -214,6 +216,8 @@ class Plan:
             metadata["target_record_id"] = self.target_record_id
         if self.reply_mode != "text":
             metadata["reply_mode"] = self.reply_mode
+        if self.after_reply != "stop":
+            metadata["after_reply"] = self.after_reply
         return metadata
 
 

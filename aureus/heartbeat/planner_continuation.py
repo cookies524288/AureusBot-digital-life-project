@@ -133,6 +133,7 @@ class PlannerContinuation:
     history_ids: frozenset[int] = field(default=frozenset(), repr=False)
     tool_seconds: float = 0.0
     local_ids: frozenset[int] = field(default=frozenset(), repr=False)
+    reply_delivered: bool = field(default=False, kw_only=True)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""
@@ -144,13 +145,16 @@ class PlannerContinuation:
             return ()
         last = self.history[-1]
         result = last.results[-1]
+        content = result.content
+        if self.reply_delivered and last.calls[-1].name == "reply":
+            content = f"回复已送达。继续未完成的操作，不要重复回复。\n{content}"
         return (
             *self.history[:-1],
             replace(
                 last,
                 results=(
                     *last.results[:-1],
-                    replace(result, content=f"{result.content}\n{screen}"),
+                    replace(result, content=f"{content}\n{screen}"),
                 ),
             ),
         )

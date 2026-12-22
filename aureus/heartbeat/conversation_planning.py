@@ -272,7 +272,7 @@ class ConversationPlanning:
             stay_in_conversation=False,
             quote_source=False,
         )
-        options = replace(options, viewport_enabled=job.viewport_page is not None)
+        options = replace(options, viewport_enabled=job.navigation_call is not None)
         tools = list(planner_tools(options, slimming=True))
         if extra_navigation:
             tools.extend(navigation_tools((), lobby=False))

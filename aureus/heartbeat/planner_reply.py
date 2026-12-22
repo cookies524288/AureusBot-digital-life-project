@@ -86,6 +86,9 @@ def reply_plan(arguments: _Arguments) -> Plan | None:
     motive = data.pop("motive", None)
     if motive and data.get("reply_mode", "text") != "text":
         return None
+    after_reply = data.pop("after_reply", "stop")
+    if after_reply == "continue" and data.get("followup_seconds"):
+        return None
     mention_target = data.pop("mention_target", False)
     mention_user_id = data.pop("mention_user_id", None)
     if (mention_target or mention_user_id) and (
@@ -106,6 +109,7 @@ def reply_plan(arguments: _Arguments) -> Plan | None:
         open_loop_id=data.get("open_loop_id"),
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
+        after_reply=after_reply,
         reply_mode=data.get("reply_mode", "text"),
         mention_target=mention_target,
         mention_user_id=mention_user_id,

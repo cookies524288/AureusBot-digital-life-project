@@ -196,6 +196,7 @@ def planner_tool_definitions(
             replace(
                 options,
                 qq_conversation="group" if group else "private",
+                viewport_enabled=True,
                 qq_plus_one=True,
                 qq_profile_like=bool(platform and platform.qq.profile_like_enabled),
             )
@@ -217,7 +218,10 @@ def planner_tool_definitions(
             )
         )
     else:
-        tools = planner_tools(replace(options, conversation_wait=bool(platforms)), slimming=True)
+        tools = planner_tools(
+            replace(options, conversation_wait=bool(platforms), viewport_enabled=bool(platforms)),
+            slimming=True,
+        )
         if platforms:
             tools += navigation_tools((), lobby=False)
     with_judgment = (

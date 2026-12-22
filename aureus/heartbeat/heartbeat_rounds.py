@@ -70,6 +70,7 @@ from aureus.timeline import (
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.heartbeat.planner_continuation import PlannerContinuation
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +216,12 @@ async def _resident_precedes(
     return first is not None and first is not external
 
 
-async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = False) -> None:
+async def _maybe_start_thought(
+    self: Heartbeat,
+    *,
+    navigation_opened: bool = False,
+    continuation: PlannerContinuation | None = None,
+) -> None:
     """定焦点、想一想：有没回复的消息、又没在想别的，就在后台调用器官。"""
     if self._thought is not None or not self._unanswered or self._stop_requested:
         return
@@ -250,11 +256,19 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
     for heard in queued:
         unique.setdefault((record_source_kind(heard.record), heard.record.id), heard)
     batch = list(unique.values())
+    resuming = navigation_opened and continuation is not None and continuation.reply_delivered
+    if (
+        resuming
+        and batch
+        and (handed_off or self._priority_inbox_pending or _platform_key(batch[-1]) != active)
+    ):
+        return
     if batch and self._reading and self._reading.fatigue.high:
         route = batch[-1].perception.route
         if (
             route
             and route.kind == "group"
+            and not resuming
             and not any(
                 heard.is_user
                 or heard.perception.mentioned
@@ -399,7 +413,7 @@ async def _maybe_start_thought(self: Heartbeat, *, navigation_opened: bool = Fal
         job,
         round_trace=trace,
         navigation_opened=navigation_opened,
-        planner_continuation=self._navigation.take_continuation() if navigation_opened else None,
+        planner_continuation=continuation,
     )
     self._unanswered.remove(queued)
     if debouncer is not None:

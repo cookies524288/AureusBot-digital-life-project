@@ -76,6 +76,7 @@ _ACTIVITY_ENUMS = {
     "kind": {"group", "private", "all"},
     "platform": {"qq", "web", "terminal"},
     "reply_mode": {"text", "sticker", "sticker_duel", "repeat"},
+    "after_reply": {"stop", "continue"},
     "action": {"add", "update", "remove", "list", "close"},
     "quote_source": {"auto", "always", "never"},
 }

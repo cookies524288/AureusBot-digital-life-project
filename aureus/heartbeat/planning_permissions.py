@@ -211,6 +211,7 @@ async def resolve_planning_permissions(
         ),
         group_play=bool(key and key.kind == "group" and planning._config.qq_emoji_play_enabled),
         conversation_wait=job.navigation_call is not None and not is_recheck,
+        viewport_enabled=job.navigation_call is not None,
         open_loop_ids=job.open_loop_ids,
         qq_conversation=(key.kind if native and key and key.kind in ("group", "private") else None),
         qq_plus_one=plus_one is not None,
@@ -219,7 +220,7 @@ async def resolve_planning_permissions(
         qq_profile_like=bool(native and platform and platform.qq.profile_like_enabled),
     )
     tools = planner_tools(options, slimming=True, lobby_motives=reply_motives(job))
-    if options.viewport_enabled or job.navigation_call is not None:
+    if options.viewport_enabled:
         tools += navigation_tools((), lobby=False)
     return PlanningPermissions(
         options=options,

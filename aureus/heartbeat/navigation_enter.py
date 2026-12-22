@@ -32,6 +32,11 @@ async def enter(
     """复核并打开选中的会话。"""
     host = navigation.host
     key = entry.entry.key
+    # Claim the chain before asynchronous reads. A superseded entry cannot pass it
+    # to a new foreground window, even when both windows have the same address.
+    continuation = navigation.take_continuation()
+    resuming = bool(continuation and continuation.reply_delivered)
+    window_current = navigation.window_check()
     offered, navigation.motives.offered = navigation.motives.offered, None
     arrivals = host._bound_arrivals
 
@@ -39,7 +44,8 @@ async def enter(
         return (
             navigation.allows(key)
             and navigation._can_act()
-            and navigation._can_browse(key.platform)
+            and navigation._can_browse(key.platform, continuation=continuation)
+            and (not resuming or not host._priority_inbox_pending)
             and arrivals == host._bound_arrivals
         )
 
@@ -64,22 +70,32 @@ async def enter(
             host._submit_inbox(messages)
 
         messages = await inbox.enter_navigation(
-            key, entry.read_count, now=host._clock.now(), allowed=allowed, on_enter=accept
+            key,
+            entry.read_count,
+            now=host._clock.now(),
+            allowed=lambda: allowed() and (not resuming or window_current()),
+            on_enter=accept,
         )
+        if resuming and not window_current():
+            return
         if not allowed() or inbox.active_conversation != key:
-            if not navigation._can_browse(key.platform):
+            if resuming or not navigation._can_browse(key.platform):
                 navigation.rest()
             return
         if messages:
             await _record_read(navigation)
+            if resuming and not window_current():
+                return
         if messages and stale_age is None:
             await host._take_in_perceptions(browsing=True, residence=inbox.residence)
+            if resuming and not window_current():
+                return
             if not host._unanswered:
                 navigation.rest()
                 return
             navigation.current = entry.entry
             current = navigation.window_check()
-            await host._maybe_start_thought(navigation_opened=True)
+            await host._maybe_start_thought(navigation_opened=True, continuation=continuation)
             if host._thought is None and current():
                 navigation.rest()
             return
@@ -158,7 +174,7 @@ async def enter(
         effects=None,
         can_quote=False,
         navigation_opened=True,
-        planner_continuation=navigation.take_continuation(),
+        planner_continuation=continuation,
     )
     if trace.lobby_offer:
         trace.lobby_window = job.window_generation

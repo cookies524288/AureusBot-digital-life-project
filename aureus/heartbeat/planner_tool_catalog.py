@@ -48,7 +48,7 @@ from aureus.heartbeat.planner_tool_arguments import (
     _ToolSearchArguments,
     _WaitArguments,
 )
-from aureus.heartbeat.planning import Plan, robot_reason
+from aureus.heartbeat.planning import AfterReply, Plan, robot_reason
 from aureus.heartbeat.platform_history import (
     ForwardRead,
     HistoryBoundary,
@@ -402,6 +402,14 @@ def planner_tools(
                 ),
             ),
         )
+    if options.viewport_enabled:
+        extras["after_reply"] = (
+            AfterReply,
+            Field(
+                default="stop",
+                description="默认 stop 结束。换会话等后续操作选 continue，送达后下一轮执行。",
+            ),
+        )
     if options.chat_rechecks:
         extras["followup_seconds"] = (
             int,
@@ -504,7 +512,7 @@ def planner_tools(
     tools = [
         PlannerTool(
             "reply",
-            "仅在应该对当前会话发出可见回复时使用；提交回复方向，不写最终发言。",
+            "向当前会话发言。只写回复方向，不写最终发言。",
             create_model("ReplyArguments", __base__=_ReplyArguments, **extras),
             targeted_reply,
         ),

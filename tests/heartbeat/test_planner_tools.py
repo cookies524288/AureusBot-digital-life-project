@@ -106,7 +106,9 @@ async def test_invalid_or_unsolicited_judgment_cannot_retry_or_leak(
 
     async def call(request: OrganRequest) -> OrganResponse:
         requests.append(request)
-        reply = ToolCall("reply", "one", {**_REPLY.arguments, "judgment": report})
+        reply = ToolCall(
+            "reply", "one", {**_REPLY.arguments, "judgment": report, "after_reply": "continue"}
+        )
         return OrganResponse("planner", "", tool_calls=(reply,))
 
     async def retrieve(words: tuple[str, ...], limit: int | None) -> None:
@@ -114,7 +116,7 @@ async def test_invalid_or_unsolicited_judgment_cannot_retry_or_leak(
 
     plan, _ = await dispatch_planner_tools(
         OrganRequest("planner", "message"),
-        planner_tools(),
+        planner_tools(PlannerToolOptions(viewport_enabled=True)),
         call,
         PlannerOperations(retrieve=retrieve),
         policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(with_judgment=enabled)),
@@ -131,7 +133,9 @@ async def test_invalid_or_unsolicited_judgment_cannot_retry_or_leak(
 @pytest.mark.parametrize("finish", ["wait", "stop"])
 async def test_combined_decision_uses_only_reply_judgment(finish: str) -> None:
     async def call(request: OrganRequest) -> OrganResponse:
-        reply = ToolCall("reply", "one", {**_REPLY.arguments, "judgment": _REPORT})
+        reply = ToolCall(
+            "reply", "one", {**_REPLY.arguments, "judgment": _REPORT, "after_reply": "continue"}
+        )
         args = {"seconds": 3} if finish == "wait" else {}
         last = ToolCall(finish, "two", {**args, "judgment": {"others": [], "toward_me": []}})
         return OrganResponse("planner", "", tool_calls=(reply, last))
@@ -141,7 +145,7 @@ async def test_combined_decision_uses_only_reply_judgment(finish: str) -> None:
 
     plan, _ = await dispatch_planner_tools(
         OrganRequest("planner", "message"),
-        planner_tools(PlannerToolOptions(conversation_wait=True)),
+        planner_tools(PlannerToolOptions(conversation_wait=True, viewport_enabled=True)),
         call,
         PlannerOperations(retrieve=retrieve),
         policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(with_judgment=True)),
@@ -150,6 +154,7 @@ async def test_combined_decision_uses_only_reply_judgment(finish: str) -> None:
     assert plan and plan.should_reply and plan.judgment
     assert plan.judgment.to_metadata() == _REPORT
     assert plan.wait_seconds == (3 if finish == "wait" else 0)
+    assert plan.continuation is None and plan.after_reply == "stop"
 
 
 @pytest.mark.parametrize("subagent", [False, True])
