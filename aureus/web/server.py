@@ -351,17 +351,22 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     ) -> dict[str, object]:
         if organ not in {"text_embedding", "image_embedding"}:
             raise HTTPException(404, "该器官没有嵌入统计。")
-        if embedding_progress is None:
+        service = embedding_progress
+        if service is None:
             raise HTTPException(503, "当前运行未接入嵌入统计。")
         try:
-            spaces = embedding_progress.models.embedding_spaces
-            progress = await embedding_progress.read(organ)
+            spaces = await bridge.run(
+                lambda: service.models.embedding_spaces, name="embedding.binding"
+            )
+            progress = await bridge.call(lambda: service.read(organ), name="embedding.read")
         except (sqlite3.Error, OSError, ValueError) as error:
             logger.warning("嵌入统计读取失败（%s）", type(error).__name__)
             raise HTTPException(503, "暂时无法读取嵌入统计。") from None
         if not await asyncio.to_thread(sessions.is_active, token):
             raise HTTPException(401, "请先登录。")
-        if progress is None or spaces is not embedding_progress.models.embedding_spaces:
+        if progress is None or not await bridge.run(
+            lambda: spaces is service.models.embedding_spaces, name="embedding.binding"
+        ):
             raise HTTPException(409, "模型路线已切换，请重新打开配置。")
         response.headers["Cache-Control"] = "no-store"
         return {"items": progress}
@@ -751,36 +756,53 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
                 keys.append(key)
         return names | inbox_store.visible_conversation_names(keys) if keys else names
 
+    async def emoji_coverage() -> dict[str, object] | None:
+        service = embedding_progress
+        assert service is not None
+        return await bridge.call(lambda: service.emoji_coverage(), name="embedding.emoji_coverage")
+
+    async def expression_scopes() -> frozenset[str]:
+        service = embedding_progress
+        assert service is not None
+        return await bridge.call(lambda: service.expression_scopes(), name="embedding.scopes")
+
     workbench = LearningWorkbench(
         resource_language,
         resource_emojis,
         clock or SystemClock(),
         learning_scopes,
         learning_targets,
-        embedding_progress.emoji_coverage if embedding_progress else None,
+        emoji_coverage if embedding_progress is not None else None,
         jargon_scopes=jargon_scopes,
         invalidate=read_models.mark_dirty if read_models is not None else None,
     )
 
     async def expression_space() -> str | None:
-        progress = embedding_progress
-        if progress is None or progress.expression_index is None:
+        service = embedding_progress
+        if service is None:
             return None
         return await bridge.run(
-            lambda: progress.models.embedding_spaces.expression,
+            lambda: (
+                service.models.embedding_spaces.expression
+                if service.expression_index is not None
+                else None
+            ),
             name="embedding.expression_space",
         )
 
+    # The worker-safe store is wired once. Requests check its active space on the core loop.
+    cluster_store = expression_cluster_store
+    if cluster_store is None and embedding_progress is not None:
+        cluster_store = embedding_progress.expression_index
     register_expression_cluster_routes(
         app,
         require_ready,
         resource_language,
-        expression_cluster_store
-        or (embedding_progress.expression_index if embedding_progress else None),
+        cluster_store,
         expression_cluster_grants,
         sessions.is_active,
         display=expression_cluster_display,
-        scopes=embedding_progress.expression_scopes if embedding_progress else None,
+        scopes=expression_scopes if embedding_progress is not None else None,
         workbench=workbench,
         active_space=expression_space,
     )
@@ -791,7 +813,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         _same_http_origin,
         auth,
         expression_cluster_display,
-        embedding_progress.expression_scopes if embedding_progress else None,
+        expression_scopes if embedding_progress is not None else None,
     )
     register_expression_vector_routes(
         app,
@@ -847,7 +869,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             if suggest_emoji_replacement is not None
             else None
         ),
-        emoji_vector_coverage=embedding_progress.emoji_coverage if embedding_progress else None,
+        emoji_vector_coverage=emoji_coverage if embedding_progress is not None else None,
         on_change=publish_resource,
     )
 

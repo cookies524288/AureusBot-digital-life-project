@@ -88,12 +88,12 @@ class EmbeddingProgress:
         available = self.models.available_organs
         if organ == "image_embedding":
             result = await self._images(spaces.image)
-            result.extend(await asyncio.to_thread(self._emoji, spaces, organ))
+            result.extend(await self._emoji(spaces, organ))
         else:
             result = [
                 await self._expression(spaces.expression),
                 *await self._knowledge(spaces, available),
-                *await asyncio.to_thread(self._emoji, spaces, organ),
+                *await self._emoji(spaces, organ),
             ]
         return result if self.models.embedding_spaces is spaces else None
 
@@ -134,20 +134,29 @@ class EmbeddingProgress:
             IndexProgress("memory_rerank", rerank),
         ]
 
-    def _emoji(self, spaces: EmbeddingSpaces, organ: str | None = None) -> list[IndexProgress]:
-        store = self.emoji_store
-        if store is None:
+    async def _emoji(
+        self, spaces: EmbeddingSpaces, organ: str | None = None
+    ) -> list[IndexProgress]:
+        if self.emoji_store is None:
             return []
-        candidates = store.candidates()
-        sample = self.emoji_selector.sample_count(len(candidates)) if self.emoji_selector else None
-        rows = [
+        count, routes = await asyncio.to_thread(self._emoji_routes, self.emoji_store, spaces, organ)
+        sample = self.emoji_selector.sample_count(count) if self.emoji_selector else None
+        return [
             IndexProgress(
                 "emoji_sample",
                 "on_demand" if sample is not None else "disabled",
                 established=sample,
-                eligible=len(candidates),
-            )
+                eligible=count,
+            ),
+            *routes,
         ]
+
+    @staticmethod
+    def _emoji_routes(
+        store: EmojiStore, spaces: EmbeddingSpaces, organ: str | None
+    ) -> tuple[int, list[IndexProgress]]:
+        candidates = store.candidates()
+        rows: list[IndexProgress] = []
         axes: tuple[tuple[ProgressKind, EmojiVectorAxis], ...] = (
             ("emoji_emotion", "emotion"),
             ("emoji_content", "content"),
@@ -167,14 +176,14 @@ class EmbeddingProgress:
             for number, space in routes:
                 persisted = store.vector_digests("tag" if axis else "image", axis, space)
                 rows.append(_coverage(kind, len(eligible & persisted), len(eligible), number))
-        return rows
+        return len(candidates), rows
 
     async def emoji_coverage(self) -> dict[str, object] | None:
         """Use the same route rows as the organ view, preserving legacy best-route totals."""
         spaces = self.models.embedding_spaces
         if self.emoji_store is None:
             return None
-        sample, *routes = await asyncio.to_thread(self._emoji, spaces)
+        sample, *routes = await self._emoji(spaces)
         if self.models.embedding_spaces is not spaces:
             return None
 
