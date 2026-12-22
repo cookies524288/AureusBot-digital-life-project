@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from threading import Event, Thread
 
@@ -12,15 +13,39 @@ import pytest
 
 from aureus.common import AureusPaths
 from aureus.common.plugin_state import PluginStateFile, package_digest
+from aureus.plugins import PluginRestartPolicy, PluginTimeouts
 from aureus.plugins.errors import PluginBackendError
 from aureus.plugins.runtime import LocalPluginRuntime
 from tests.plugins.helpers import (
+    HOST_TIMEOUTS,
     confirm,
     install_user_plugin,
     make_host,
     storage_path,
     write_package,
 )
+
+
+def test_plugin_lifecycle_defaults_and_restart_cap() -> None:
+    assert PluginTimeouts() == PluginTimeouts(startup=5.0, callback=10.0, deactivate=2.0)
+    policy = PluginRestartPolicy()
+    assert policy.limit == 2
+    assert [policy.delay_seconds(n) for n in (1, 2, 5, 6, 7)] == [1, 2, 16, 30, 30]
+    capped = PluginRestartPolicy(limit=3, backoff_seconds=0.5, max_backoff_seconds=0.75)
+    assert [capped.delay_seconds(n) for n in (1, 2, 3)] == [0.5, 0.75, 0.75]
+
+
+def test_plugin_restart_limit_rejects_negative_counts() -> None:
+    with pytest.raises(ValueError, match="插件重启次数不能为负数。"):
+        PluginRestartPolicy(limit=-1)
+
+
+@pytest.mark.parametrize("seconds", [0.0, -1.0])
+def test_plugin_restart_backoff_requires_positive_intervals(seconds: float) -> None:
+    with pytest.raises(ValueError, match="插件重启退避必须大于 0。"):
+        PluginRestartPolicy(backoff_seconds=seconds)
+    with pytest.raises(ValueError, match="插件重启退避必须大于 0。"):
+        PluginRestartPolicy(max_backoff_seconds=seconds)
 
 
 def _paths(tmp_path: Path) -> AureusPaths:
@@ -90,9 +115,13 @@ def test_scheduled_callback_belongs_to_original_runtime(
         host.close()
 
 
-def test_official_backend_runs_in_worker_process_and_stops_cleanly(tmp_path: Path) -> None:
+@pytest.mark.parametrize("isolated", [False, True])
+def test_official_backend_runs_in_worker_process_and_stops_cleanly(
+    tmp_path: Path, isolated: bool
+) -> None:
     paths = _paths(tmp_path)
-    host = make_host(paths)
+    data = AureusPaths(tmp_path / "isolated") if isolated else paths
+    host = make_host(paths, plugin_data_dir=data.plugin_data_dir if isolated else None)
     try:
         host.start()
         assert host.wait_until_settled(5)
@@ -100,10 +129,12 @@ def test_official_backend_runs_in_worker_process_and_stops_cleanly(tmp_path: Pat
         assert status is not None
         assert status.state == "running"
         assert status.pid is None
-        assert _read_storage(paths, "welcome-panel")["status"] == "active"
+        assert _read_storage(data, "welcome-panel")["status"] == "active"
     finally:
         host.close()
-    assert _read_storage(paths, "welcome-panel")["status"] == "stopped"
+    assert _read_storage(data, "welcome-panel")["status"] == "stopped"
+    if isolated:
+        assert not storage_path(paths, "welcome-panel").exists()
 
 
 def test_unconfirmed_user_backend_never_runs_and_lifecycle_is_clean(tmp_path: Path) -> None:
@@ -164,13 +195,14 @@ def test_user_backend_crash_does_not_stop_official_backend(tmp_path: Path) -> No
         [],
     )
     confirm(paths, "synthetic-crash")
-    host = make_host(paths, restart_limit=0)
+    host = make_host(paths, restart_policy=PluginRestartPolicy(limit=0))
     try:
         host.start()
         assert host.wait_until_settled(5)
         crashed = host.status_for("synthetic-crash")
         assert crashed is not None
         assert crashed.state == "failed"
+        assert crashed.restarts == 0
         assert "合成崩溃" in (crashed.error or "")
         official = host.status_for("welcome-panel")
         assert official is not None and official.state == "running"
@@ -187,7 +219,7 @@ def test_user_backend_startup_timeout_is_killed(tmp_path: Path) -> None:
         [],
     )
     confirm(paths, "synthetic-timeout")
-    host = make_host(paths, startup_timeout=1.0, restart_limit=0)
+    host = make_host(paths, timeouts=replace(HOST_TIMEOUTS, startup=1.0))
     started = time.monotonic()
     try:
         host.start()
@@ -213,9 +245,7 @@ def test_user_backend_restart_policy_is_bounded(tmp_path: Path) -> None:
     confirm(paths, "synthetic-restart")
     host = make_host(
         paths,
-        restart_limit=1,
-        restart_backoff_seconds=0.05,
-        max_restart_backoff_seconds=0.05,
+        restart_policy=PluginRestartPolicy(limit=1, backoff_seconds=0.05, max_backoff_seconds=0.05),
     )
     try:
         host.start()
@@ -241,7 +271,7 @@ def test_official_backend_timeout_does_not_block_host(tmp_path: Path) -> None:
         paths,
         builtin_dir=builtin,
         builtin_ids=frozenset({"slow-official"}),
-        startup_timeout=0.1,
+        timeouts=replace(HOST_TIMEOUTS, startup=0.1),
     )
     started = time.monotonic()
     try:
@@ -313,11 +343,7 @@ def activate(context):
         ["schedule"],
     )
     confirm(paths, "synthetic-callback-timeout")
-    host = make_host(
-        paths,
-        callback_timeout=0.2,
-        restart_limit=0,
-    )
+    host = make_host(paths, timeouts=replace(HOST_TIMEOUTS, callback=0.2))
     try:
         host.start()
         assert host.wait_until_settled(5)

@@ -8,7 +8,12 @@ from aureus.plugins.errors import (
     PluginPermissionDenied,
     PluginResourceLimitError,
 )
-from aureus.plugins.host import PluginBackendHost, PluginBackendStatus
+from aureus.plugins.host import (
+    PluginBackendHost,
+    PluginBackendStatus,
+    PluginRestartPolicy,
+    PluginTimeouts,
+)
 
 __all__ = [
     "PluginBackendCrashed",
@@ -19,4 +24,6 @@ __all__ = [
     "PluginCapabilityError",
     "PluginPermissionDenied",
     "PluginResourceLimitError",
+    "PluginRestartPolicy",
+    "PluginTimeouts",
 ]
