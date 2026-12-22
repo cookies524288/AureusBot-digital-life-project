@@ -70,17 +70,18 @@ For changes crossing these boundaries, use the [historical counterexamples](docs
 - Work style: AI proceeds independently; the user makes decisions. Do not ask the user to write code. Prioritize robustness and extensibility: test edge cases, fail safely, and leave room for extension without designing unused features in advance.
 - After each completed step, briefly state what changed and how it was verified. Explain trade-offs so the user can decide.
 - Before writing code, identify the relevant phase and acceptance criteria in `docs/08-roadmap.md`.
-- Ask the user first before pushing to a remote, spending money (including real model calls), changing persona content, handling API keys, reading personal data, or deleting/overwriting data.
+- Ask the user first before pushing to a remote, spending money (including real model calls), changing persona content, or deleting/overwriting data.
 
 ## Prohibited Actions
 
 - Do not call real models. Tests must use fake clocks, fake organs, and `httpx.MockTransport`; do not connect to real networks.
-- Do not read `secrets.key`, `secrets.vault`, `.env`, or `aureus_home/identity.toml`; never print secrets.
+- Never read or print secrets, including API keys, tokens, passwords and private keys. Do not open `secrets.key`, `secrets.vault` or `.env`. For mixed sources, select only the relevant non-secret fields.
 - Do not use irreversible commands such as `git reset --hard` or force-push. Do not delete or overwrite user data.
 
 ## User Data and Privacy
 
-- MaiBot is installed on the user's machine. The project intends to migrate its expression style, jargon, memories, and persona (D29; see `docs/13-references-and-migration.md`). **Read only MaiBot's public source and documentation. Do not open or query the user's local MaiBot database, configuration, logs, or chat history**, which contain private conversations. The user runs migration tools themselves; test them with fabricated data.
+- The maintainer grants AI assistants standing read-only access to task-relevant personal information, including real chat history, databases, logs and non-secret settings in Aureus and local MaiBot. No separate permission is needed for these reads. Exclude secrets wherever they are stored. Keep private records local, report only necessary findings and use fabricated examples for tests and committed artifacts. This grant covers reading only.
+- MaiBot is installed on the user's machine. The project intends to migrate its expression style, jargon, memories and persona (D29, see `docs/13-references-and-migration.md`). The user runs migration tools themselves.
 - User data is kept in a separate directory (D28, D31; see `docs/14-user-data.md`). Source runs default to `aureus_home/` under the project root; `--home` and `AUREUS_HOME` override it. Software upgrades preserve the data directory; it can move with the project and supports export/import.
 - Reference projects and license conclusions are in `docs/13-references-and-migration.md`. Suggested references: MaiBot (expression and jargon), A-Memorix (memory), OpenClaw or VCP (autonomous action), Hermes (self-evolution), and digital-life-core (hormones and emotions). Where licenses are incompatible, borrow ideas only.
 

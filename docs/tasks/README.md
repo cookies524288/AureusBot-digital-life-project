@@ -18,7 +18,7 @@ Reviews use the task document, commits, and working tree as evidence, rerunning 
 - Under D102 and D104, commit, review, and serially merge each runnable increment into local `main` separately. Only remind the maintainer to restart for acceptance and list observation points; the agent must not restart anything or wait for acceptance before continuing to the next step. Record separately what has been merged, taken over, and tested by the maintainer. D104 takes precedence over conflicting legacy task templates. Do not routinely run the full suite; the final isolated check for 3.15 follows D103.
 - Before committing, `git add` only the specified files; do not use `git add -A`. Push only after review passes and the maintainer authorizes it.
 - If the task document is unclear or conflicts with an existing decision, do not decide independently: add the issue to “Open Design Questions” at the end of the task document, then stop.
-- Do not read `secrets.key`, `secrets.vault`, or `.env`, or print secrets; do not open private data from the user's local MaiBot; real model calls require maintainer authorization.
+- Follow [the project privacy rules](../../AGENTS.md#user-data-and-privacy) for authorized read-only access to real records. Never read or print secrets. Use fabricated test data. Real model calls require maintainer authorization.
 - After implementation, check every item in the “Self-Check” list: mark it `[x]` and add the corresponding test name or a summary of command output. If any item cannot be checked, the work is not deliverable. Finally, change the “Status” to “Ready for Review.”
 
 ## Quality Review (D77)
