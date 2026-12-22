@@ -3,10 +3,19 @@
 import asyncio
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 
-from aureus.attention import PeopleAttention
+from aureus.attention import PeopleAttention, WorkingMemory
 from aureus.attention.focus_memory import FocusMemory
-from aureus.common import AttentionDriftConfig, HeartbeatConfig, LanguageConfig
+from aureus.common import (
+    AttentionDriftConfig,
+    BudgetCalendar,
+    DiaryConfig,
+    HeartbeatConfig,
+    LanguageConfig,
+    PersonaGrowthConfig,
+)
+from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import (
     ConversationChannelDeps,
     ConversationCoreDeps,
@@ -15,8 +24,10 @@ from aureus.heartbeat.conversation_deps import (
     ConversationSocialDeps,
     OrganCall,
 )
+from aureus.heartbeat.cortisol import CortisolTiming
 from aureus.heartbeat.deps import (
     HeartbeatChannelDeps,
+    HeartbeatConfigDeps,
     HeartbeatCoreDeps,
     HeartbeatDeps,
     HeartbeatMemoryDeps,
@@ -25,9 +36,18 @@ from aureus.heartbeat.deps import (
 from aureus.heartbeat.empathy import EmpathyFocus
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.inbox_attention import InboxAttention
+from aureus.heartbeat.initiative_runner import InitiativeTracker
 from aureus.heartbeat.language_curation import LanguageCuration
 from aureus.heartbeat.language_maintenance import LanguageMaintenance
+from aureus.heartbeat.memory_consolidation import MemoryConsolidator
+from aureus.heartbeat.memory_summary_source import PlatformSummarySource, person_for_claim
+from aureus.heartbeat.persona_growth_runner import PersonaGrowthTracker
 from aureus.heartbeat.platform_history import PlatformHistory
+from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps, ProactiveCoordinator
+from aureus.heartbeat.profile_memory_coordinator import ProfileMemoryCoordinator
+from aureus.heartbeat.profile_refresh import ProfileRefresh
+from aureus.heartbeat.recall import MemoryTracker
+from aureus.heartbeat.reflection_runtime import ReflectionTracker
 from aureus.heartbeat.social_observer import SocialObserver
 from aureus.heartbeat.subagent import SubagentWeb
 from aureus.identity import Identity
@@ -176,3 +196,113 @@ def conversation_dependencies(
             inbox_store=inbox,
         ),
     )
+
+
+def build_evidence(
+    core: HeartbeatCoreDeps,
+    social: HeartbeatSocialDeps,
+    channels: HeartbeatChannelDeps,
+    tracker: MemoryTracker,
+    *,
+    roleplay: bool,
+    web_enabled: Callable[[], bool],
+) -> tuple[MemoryConsolidator | None, PlatformSummarySource | None, ProfileMemoryCoordinator]:
+    """Share the same evidence checks with read-only recall and consolidation (D445)."""
+    memory, config = tracker.index, tracker.config
+    people = social.people
+    consolidator = (
+        MemoryConsolidator(memory, config, core.clock, core.timeline)
+        if memory is not None and config.consolidation_enabled and not roleplay
+        else None
+    )
+    source = None
+    if memory is not None and not roleplay:
+        source = PlatformSummarySource(
+            channels.inbox_store, memory, core.timeline, clock=core.clock
+        )
+        source.web_enabled = web_enabled
+        if consolidator is not None:
+            consolidator.source = source
+        memory.summary_evidence = source.check_evidence
+        memory.summary_scope_allowed = source.allows_scope
+        if people is not None:
+            memory.summary_person_for_claim = partial(person_for_claim, people)
+            memory.summary_person_accounts = lambda conn, person_id: tuple(
+                account for _, account in people.accounts_of(person_id, connection=conn)
+            )
+            people.profile_refresh_visible = ProfileRefresh(memory, core.clock).visible
+    profile = ProfileMemoryCoordinator(
+        core.clock,
+        memory,
+        enabled=people is not None and config.auto_correction_enabled and not roleplay,
+    )
+    return consolidator, source, profile
+
+
+def build_persona_growth(
+    core: HeartbeatCoreDeps,
+    memory: HeartbeatMemoryDeps,
+    social: HeartbeatSocialDeps,
+    options: HeartbeatConfigDeps,
+) -> PersonaGrowthTracker | None:
+    """Keep the diary and affinity readers tied to the configured stores."""
+    if core.identity_history is None:
+        return None
+    return PersonaGrowthTracker(
+        core.timeline,
+        core.identity_history,
+        options.persona_growth or PersonaGrowthConfig(),
+        social.calendar or BudgetCalendar(core.timezone),
+        options.has_persona_organ,
+        core.clock,
+        affinity=social.affinity.current if social.affinity is not None else None,
+        diary_config=memory.diary.config
+        if memory.diary is not None
+        else DiaryConfig(enabled=False),
+    )
+
+
+def link_reflection(
+    reflection: ReflectionTracker,
+    context: ConversationContext,
+    working_memory: WorkingMemory | None,
+    focus_memory: FocusMemory,
+) -> None:
+    """Let all memory views read the latest reflection from the same tracker."""
+    context.reflections = reflection
+    if working_memory is not None:
+        working_memory.note_nightly_reflection(reflection.context)
+    focus_memory.set_nightly_reflection(reflection.context)
+
+
+def build_proactive(
+    core: HeartbeatCoreDeps,
+    social: HeartbeatSocialDeps,
+    options: HeartbeatConfigDeps,
+    tracker: InitiativeTracker,
+    calendar: BudgetCalendar,
+    attention_drift: AttentionDriftConfig,
+    reply: InitiativeReplyDeps,
+    context_allowances: dict[str, ContextAllowance],
+) -> tuple[CortisolTiming | None, ProactiveCoordinator]:
+    """Reuse the contact tracker, timing gate, reply path and current route limits."""
+    config = options.cortisol
+    cortisol = (
+        CortisolTiming(config, calendar.timezone, core.feedback)
+        if config is not None and config.enabled and tracker.config.enabled
+        else None
+    )
+    coordinator = ProactiveCoordinator(
+        tracker,
+        options.config,
+        core.timezone,
+        attention_drift,
+        reply=reply,
+        context_allowances=context_allowances,
+        people=social.people,
+        agenda=social.agenda,
+        ledger=social.social_ledger,
+        affinity=social.affinity,
+        cortisol=cortisol,
+    )
+    return cortisol, coordinator
