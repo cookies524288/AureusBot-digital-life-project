@@ -1,6 +1,6 @@
 # Round 8 · Historical defects and backend structure
 
-Status: Ready for Implementation
+Status: Integrated review in progress
 
 Design: [D495](../10-decisions.md) · [Roadmap](../08-roadmap.md#L349) · [Task conventions](README.md)
 
@@ -81,3 +81,21 @@ Close the two defects before structural changes. Require zero failing daily and 
 - Compare paired runs after warmup for language retrieval, fitted input, Web construction, person reads, expression clusters, receipts, schema and host construction. Capture non-timing outcomes including route, query or callback counts. Investigate repeatable regressions on equivalent inputs.
 - Require `uv run --offline --no-sync python scripts/check.py --daily` including docs, backend, OpenAPI, handbook, Ruff format and lint, Pyright and import contracts. Run `uv run --offline --no-sync python -m pytest -q -m qq_integration` and check the parent ID set. Check the complete diff, explicit residuals, clean status and remote revision.
 - Document decisions and reviews in English. Use Chinese for maintainer communication and commits. The main reviewer owns final handoff, roadmap, progress and links. The maintainer performs live launcher observation after delivery.
+
+## Integrated evidence
+
+Focused selections overlap. Use the final daily and QQ counts for comparison across releases.
+
+| Scenarios | Review evidence |
+|---|---|
+| J01–J04 | [R98](R98.md) at fb0cb0f66. Both recall-on variants and the recall-off control passed unchanged. Reopened storage retained the two meanings. Disabling acquisition left existing knowledge usable. |
+| J05–J08 | Message 105 first lost the terms during fitting. The 12,406-token candidate now fits in 11,956 against 12,000. Removal, restoration, editing and expiry selected the expected records. The 2,000 and 24,000 controls and one-token boundaries cover dispatch dependencies. |
+| J09–J13 | [R99](R99.md) and [R105](R105.md). Two-loop fixtures covered rebinding, rebuilding, missing indexes and grant removal. The independent probe recorded only core access for tracked callbacks across eight endpoints. Five operations each returned 503 when busy or stopped and 504 on timeout. |
+| J14–J15 | [R100](R100.md) and [R102](R102.md). Both legacy mappings matched the parent. Missing required and unknown keys failed. Three application configurations matched in order and schema. At e79ad198d all 258 Web checks passed, including three local loopback cases. In-flight withdrawal and grant removal each returned uncached 404 in place of a private 200. |
+| J16 | [R104](R104.md). Compared 50 responses, ordered routes, mixed filters and validation order. The original model reference and QQ request description survived extraction. The browser follow-up at 78786d9fd passed 40 people, learning and inbox cases. |
+| J17–J21 | [R101](R101.md) and [R103](R103.md). Checked ownership, stale previews, apply and undo, aliases, uncommitted robot marks and rollback, source-specific reads in the same transaction, and Web edits observed by the core. The 58 shared caller and context checks passed together. |
+| J22–J24 | [R106](R106.md). Tracking and waiting varied independently. Focused replays covered ordering, pending and rejected segments, interruptions, withdrawal, corrections and first-text accounting. |
+| J25 | [R107](R107.md). Both 81-case runs passed. Disconnection and late authorization denial blocked transport. A failed operation left the successful-like allowance intact. |
+| J26 | [R108](R108.md). The 67 plugin cases cover disablement, timeouts, capped backoff and separate data roots. Combined delivery, QQ space and host checks at 008a424f9 passed all 222 cases. |
+| J27 | [R109](R109.md). The 92 simulated cases covered both launch chains, stale PIDs, rejected identities, locks and pipe timeouts. All 51 classes and functions matched after normalizing names and docstrings. |
+| J28 | [R110](R110.md). The 139 migration checks passed. Ordered SQL, 196 trace entries, all 243 SQLite catalog rows and validation results matched the parent. Version 1 and the migration history are unchanged. |
