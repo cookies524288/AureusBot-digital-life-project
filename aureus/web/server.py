@@ -9,15 +9,11 @@ cookie 设成 HttpOnly 加 SameSite=Strict，别的网站发来的请求带不�
 """
 
 import asyncio
-import json
 import logging
-import math
-import os
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated, Any
-from uuid import uuid4
+from typing import Annotated
 
 from fastapi import (
     Depends,
@@ -26,14 +22,9 @@ from fastapi import (
     Request,
     Response,
 )
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
-from starlette.staticfiles import NotModifiedResponse
+from fastapi.responses import JSONResponse
 
 from aureus.common import SystemClock
-from aureus.common.config import QzoneConfig
-from aureus.core.crash_report import acknowledge_crash_summary, read_crash_summary
 from aureus.heartbeat import EVENT_MESSAGE
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey
@@ -48,38 +39,21 @@ from aureus.heartbeat.live import (
 from aureus.heartbeat.memory_summary_source import VISIBLE_SUMMARY_SCOPES, WEB_PRIVATE_SCOPE
 from aureus.heartbeat.profile_refresh import ProfileRefresh
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
-from aureus.heartbeat.session_notes import normalize_session_scope
 from aureus.memory.imported_messages import ImportedPlatformHistory
-from aureus.people import (
-    PeopleError,
-)
 from aureus.timeline import (
-    ActorType,
     TimelineRecord,
     VisibilityScope,
 )
 
 from .api_contracts import (
-    ChangePasswordRequest,
     IndexProgressResponse,
-    LoginRequest,
-    LoginResponse,
-    OkResponse,
-    SessionStatusResponse,
 )
 from .app_compat import create_app as create_app
 from .app_context import WebAppContext
-from .auth import (
-    LoginLockedError,
-    LoginRejectedError,
-    PasswordPolicyError,
-    is_loopback,
-)
-from .background_api import register_background_routes
 from .chat_api import history_message_key, register_chat_routes
 from .chat_socket import register_chat_socket
 from .config_api import register_config_routes
-from .console_assets import SHARED_ASSET_MEDIA_TYPES, register_console_assets
+from .console_assets import register_console_assets, register_shared_assets
 from .core_bridge import (
     CoreBusy,
     CoreNotRunning,
@@ -101,8 +75,8 @@ from .inbox_api import (
 from .inbox_operations import register_inbox_operations
 from .inbox_retention_api import register_inbox_retention_routes
 from .language_package_api import register_language_package_routes
+from .learning_scopes import build_learning_workbench
 from .learning_workbench_api import register_learning_workbench_routes
-from .learning_workbench_service import LearningWorkbench
 from .meme_wiki_api import register_meme_wiki_routes
 from .memory_graph_api import (
     register_memory_graph_grant_routes,
@@ -123,6 +97,12 @@ from .recall_feedback_api import register_recall_feedback_routes
 from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
 from .resource_api import ResourceOperations, ResourceStores, register_resource_routes
+from .session_api import (
+    SESSION_COOKIE,
+    register_config_folder_route,
+    register_power_route,
+    register_session_routes,
+)
 from .session_settings_api import register_session_settings_routes
 from .settings_api import register_settings_routes
 from .text_learning import register_text_learning_routes
@@ -132,33 +112,6 @@ from .timeline_api import register_timeline_routes
 logger = logging.getLogger(__name__)
 
 STATIC_ROOT = Path(__file__).parent / "static"
-
-SESSION_COOKIE = "aureus_session"
-SECONDS_PER_DAY = 86400
-# 可条件请求复用的共用资源；其余共用资源仍是 no-store。
-REVALIDATED_SHARED_ASSETS = frozenset({"ark-pixel.woff2", "organ-tile.png"})
-
-
-class OwnerConfirmation(BaseModel):
-    """Confirm the reviewed account and transfer, even across multiple tabs."""
-
-    challenge_id: str = Field(min_length=1, max_length=64)
-
-
-class QQLinkRequest(BaseModel):
-    """网页发起绑定时提供的 QQ 账号"""
-
-    account_id: str = Field(pattern=r"^[1-9][0-9]{0,19}$")
-
-
-def _remote_address(request: Request) -> str:
-    """来源 IP；拿不到时是空串，is_loopback 会把它当作不是本机（朝安全方向倒）。"""
-    return request.client.host if request.client else ""
-
-
-def _local_terminal_request(request: Request) -> bool:
-    host = request.url.hostname or ""
-    return is_loopback(_remote_address(request)) and (host == "localhost" or is_loopback(host))
 
 
 def _same_http_origin(request: Request) -> bool:
@@ -185,16 +138,6 @@ async def _core_timeout(_request: Request, _error: Exception) -> JSONResponse:
     return JSONResponse({"detail": CORE_TIMEOUT_DETAIL}, status_code=504)
 
 
-def _http_error(error: Exception) -> HTTPException:
-    """把登录和密码的错误换成 HTTP 错误；消息都是中文，不回显密码。"""
-    if isinstance(error, LoginLockedError):
-        seconds = max(1, math.ceil(error.retry_after.total_seconds()))
-        return HTTPException(429, detail=str(error), headers={"Retry-After": str(seconds)})
-    if isinstance(error, LoginRejectedError):
-        return HTTPException(401, detail=str(error))
-    return HTTPException(422, detail=str(error))
-
-
 def create_app_from_context(context: WebAppContext) -> FastAPI:
     """用已装配的依赖注册网页服务，不在这里打开存储。"""
     config = context.core.config
@@ -217,27 +160,20 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     expression_cluster_store = context.stores.expression_cluster_store
     ledger = context.stores.ledger
     log_dir = context.stores.log_dir
-    crash_summary_path = context.stores.crash_summary_path
     people_affinity = context.stores.people_affinity
     social_ledger = context.stores.social_ledger
     session_settings = context.stores.session_settings
     plugins_dir = context.stores.plugins_dir
     plugin_data_dir = context.stores.plugin_data_dir
-    background_jobs = context.stores.background_jobs
     read_models = context.stores.read_models
     settings = context.services.settings_service
     config_files = context.services.config_service
     model_runtime = context.services.model_runtime
     prompt_identity = context.services.prompt_identity
     planner_tool_definitions = context.services.planner_tool_definitions
-    open_terminal = context.services.open_terminal
-    request_shutdown = context.services.request_shutdown
-    request_restart = context.services.request_restart
     maintenance_paused = context.services.maintenance_paused
     set_maintenance_paused = context.services.set_maintenance_paused
     run_model_test = context.services.run_model_test
-    qq_link = context.services.qq_link
-    qq_status = context.services.qq_status
     inbox_retention = context.services.inbox_retention
     allows_inbox_conversation = context.services.allows_inbox_conversation
     inbox_archive_account_id = context.services.inbox_archive_account_id
@@ -269,8 +205,6 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     app.add_exception_handler(CoreBusy, _core_busy)
     app.add_exception_handler(CoreNotRunning, _core_not_running)
     app.add_exception_handler(CoreTimeout, _core_timeout)
-    max_age = config.session_days * SECONDS_PER_DAY
-    instance = uuid4().hex
     last_chat_delivery = 0
 
     def publish_timeline_event(record: TimelineRecord) -> None:
@@ -377,223 +311,9 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return {"items": progress}
 
-    # ---------- 登录、退出、改密码 ----------
-
-    @app.post("/api/login", response_model=LoginResponse)
-    async def login(body: LoginRequest, request: Request, response: Response) -> dict[str, bool]:
-        try:
-            result = await asyncio.to_thread(auth.login, body.password, _remote_address(request))
-        except (LoginLockedError, LoginRejectedError) as error:
-            raise _http_error(error) from None
-        response.set_cookie(
-            SESSION_COOKIE,
-            result.token,
-            max_age=max_age,
-            httponly=True,
-            samesite="strict",
-            path="/",
-        )
-        return {"must_change_password": result.must_change_password}
-
-    @app.post("/api/logout", response_model=OkResponse)
-    async def logout(
-        token: Annotated[str, Depends(require_session)], response: Response
-    ) -> dict[str, bool]:
-        await asyncio.to_thread(sessions.revoke, token)
-        if qq_link is not None:
-            link_service = qq_link
-            await bridge.run(lambda: link_service.revoke(token), name="qq_link.revoke")
-        response.delete_cookie(SESSION_COOKIE, path="/")
-        return {"ok": True}
-
-    @app.get("/api/qzone/status")
-    async def read_qzone_status(
-        response: Response, _token: Annotated[str, Depends(require_session)]
-    ) -> dict[str, object]:
-        response.headers["Cache-Control"] = "no-store"
-        status = getattr(heartbeat, "qzone_status", None)
-        state = await asyncio.to_thread(status) if status is not None else None
-        if state is not None:
-            return state
-        active = config_files.runtime.qzone if config_files is not None else QzoneConfig()
-        return {
-            "available": False,
-            "enabled": active.enabled,
-            "connected": False,
-            "post_enabled": active.post_enabled,
-            "comment_enabled": active.comment_enabled,
-            "browse_cooldown_seconds": active.browse_cooldown_seconds,
-            "feeds": [],
-            "actions": [],
-        }
-
-    @app.get("/api/qq/status")
-    async def read_qq_status(
-        response: Response, _token: Annotated[str, Depends(require_session)]
-    ) -> dict[str, bool | str | None]:
-        response.headers["Cache-Control"] = "no-store"
-        return (
-            await bridge.run(qq_status, name="qq.status")
-            if qq_status is not None
-            else {"available": False, "enabled": False, "connected": False, "last_error": None}
-        )
-
-    if request_shutdown is not None:
-
-        @app.post("/api/shutdown", response_model=OkResponse)
-        async def shutdown(
-            request: Request, _token: Annotated[str, Depends(require_ready)]
-        ) -> dict[str, bool]:
-            if not _same_http_origin(request):
-                raise HTTPException(403, detail="请在当前网页上确认退出。")
-            await bridge.run(request_shutdown, name="core.request_shutdown")
-            return {"ok": True}
-
-    if qq_link is not None:
-        links = qq_link
-
-        async def require_link_session(
-            request: Request, token: Annotated[str, Depends(require_ready)]
-        ) -> str:
-            if not _same_http_origin(request):
-                raise HTTPException(403, detail="请在当前网页上操作 QQ 绑定。")
-            return token
-
-        @app.post("/api/qq-link")
-        async def issue_link(
-            body: QQLinkRequest,
-            token: Annotated[str, Depends(require_link_session)],
-            response: Response,
-        ) -> dict[str, str | int]:
-            try:
-                preview = await bridge.run(
-                    lambda: links.issue_preview(token, body.account_id), name="qq_link.issue"
-                )
-            except PeopleError as error:
-                raise HTTPException(409, detail=str(error)) from None
-            response.headers["Cache-Control"] = "no-store"
-            return preview
-
-        @app.post("/api/qq-link/confirm")
-        async def confirm_link(
-            token: Annotated[str, Depends(require_link_session)],
-            body: OwnerConfirmation | None = None,
-        ) -> dict[str, str]:
-            try:
-                if body is None:
-                    raise PeopleError("请核对并确认授予此账号主人权限。")
-                account_id = await bridge.call(
-                    lambda: links.confirm(token, challenge_id=body.challenge_id),
-                    name="qq_link.confirm",
-                )
-            except PeopleError as error:
-                raise HTTPException(409, detail=str(error)) from None
-            await bridge.call(
-                lambda: timeline.async_append(
-                    "account_linked",
-                    "已通过网页会话和 QQ 私聊验证关联账号。",
-                    ActorType.USER,
-                    visibility=VisibilityScope.USER_ONLY,
-                    metadata={"platform": "qq", "account_id": account_id},
-                ),
-                name="timeline.append",
-            )
-            publish_console("persona")
-            publish_console("people")
-            return {"account_id": account_id}
-
-        @app.delete("/api/qq-link")
-        async def revoke_link(
-            token: Annotated[str, Depends(require_link_session)],
-        ) -> dict[str, bool]:
-            await bridge.run(lambda: links.revoke(token), name="qq_link.revoke")
-            return {"ok": True}
-
-    if request_restart is not None:
-
-        @app.post("/api/restart")
-        async def restart(
-            request: Request, _token: Annotated[str, Depends(require_ready)]
-        ) -> dict[str, str]:
-            if not _same_http_origin(request):
-                raise HTTPException(403, detail="请在当前网页上确认重启。")
-            await bridge.run(request_restart, name="core.request_restart")
-            return {"instance": instance}
-
-    @app.get("/api/status", response_model=SessionStatusResponse, response_model_exclude_unset=True)
-    async def status(
-        request: Request, _token: Annotated[str, Depends(require_session)]
-    ) -> dict[str, Any]:
-        must_change_password = auth.password_is_default
-        result: dict[str, Any] = {"must_change_password": must_change_password}
-        if not must_change_password:
-            result["incremental_updates"] = context.flags.incremental_updates_enabled
-        if settings is not None and not auth.password_is_default:
-            settings_service = settings
-            result["bot_pronoun"] = await bridge.run(
-                lambda: settings_service.heartbeat.identity.facts.pronoun,
-                name="heartbeat.pronoun",
-            )
-        if qq_link is not None and not auth.password_is_default:
-            result["qq_link"] = True
-        if request_restart is not None and not auth.password_is_default:
-            result["restart_instance"] = instance
-        if open_terminal is not None and not auth.password_is_default:
-            result["can_open_terminal"] = _local_terminal_request(request)
-        if crash_summary_path is not None and not auth.password_is_default:
-            summary = await asyncio.to_thread(read_crash_summary, crash_summary_path)
-            if summary is not None:
-                result["last_crash"] = summary.as_dict()
-        return result
-
-    if background_jobs is not None:
-        register_background_routes(app, require_ready, background_jobs, read_models)
-
-    if crash_summary_path is not None:
-
-        @app.post("/api/crash/ack")
-        async def acknowledge_crash(
-            request: Request, _token: Annotated[str, Depends(require_ready)]
-        ) -> dict[str, bool]:
-            if not _same_http_origin(request):
-                raise HTTPException(403, detail="请在当前网页上确认。")
-            await asyncio.to_thread(acknowledge_crash_summary, crash_summary_path)
-            return {"ok": True}
-
-    if open_terminal is not None:
-
-        @app.post("/api/terminal/open")
-        async def show_terminal(
-            request: Request, _token: Annotated[str, Depends(require_ready)]
-        ) -> dict[str, bool]:
-            if not _local_terminal_request(request) or not _same_http_origin(request):
-                raise HTTPException(403, detail="请从本机网页打开 CLI 窗口。")
-            try:
-                await open_terminal()
-            except OSError:
-                logger.exception("启动 CLI 窗口失败")
-                raise HTTPException(500, detail="无法打开 CLI 窗口，请查看日志。") from None
-            return {"ok": True}
-
-    @app.post("/api/password", response_model=OkResponse)
-    async def change_password(
-        body: ChangePasswordRequest,
-        request: Request,
-        response: Response,
-        _token: Annotated[str, Depends(require_session)],
-    ) -> dict[str, bool]:
-        try:
-            await asyncio.to_thread(
-                auth.change_password,
-                body.old_password,
-                body.new_password,
-                _remote_address(request),
-            )
-        except (LoginLockedError, LoginRejectedError, PasswordPolicyError) as error:
-            raise _http_error(error) from None
-        # 改密码会让所有设备的登录失效，包括这一台：清掉 cookie，让页面回到登录。
-        response.delete_cookie(SESSION_COOKIE, path="/")
-        return {"ok": True}
+    register_session_routes(
+        app, context, require_session, require_ready, _same_http_origin, publish_console
+    )
 
     register_chat_routes(app, require_ready, timeline, channel, bridge, heartbeat)
     register_chat_socket(
@@ -633,7 +353,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             avatars=qq_avatars,
         ),
         is_active=sessions.is_active,
-        live=InboxLiveCallbacks(
+        callbacks=InboxLiveCallbacks(
             is_replying=is_replying_to if heartbeat is not None else None,
             vlm_configured=(lambda: "vlm" in model_runtime.available_organs)
             if model_runtime
@@ -714,64 +434,6 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         publish_resource,
     )
 
-    def learning_targets() -> dict[str, dict[str, Any]]:
-        language_config = learning_language_config
-        recall = (
-            resource_language is not None
-            and language_config is not None
-            and language_config.recall_enabled
-        )
-        targets = {
-            json.dumps((platform, "local"), separators=(",", ":")): {
-                "chat_name": name,
-                "platform": platform,
-                "is_group": False,
-            }
-            for platform, name in (("web", "网页私聊"), ("terminal", "本机终端"))
-        }
-        if inbox_store is not None and allows_inbox_conversation is not None:
-            for conversation in inbox_store.list_conversations(visible_to_user=True):
-                key = conversation.key
-                if allows_inbox_conversation(key):
-                    targets[key.language_scope_key()] = {
-                        "chat_name": conversation.name,
-                        "platform": key.platform,
-                        "is_group": key.kind == "group",
-                        "account_id": key.account_id,
-                        "target_id": key.recipient_id,
-                    }
-        for scope, target in targets.items():
-            if session_settings is not None:
-                target["settings_scope"] = normalize_session_scope(scope)
-                target["learning_enabled"] = session_settings.learning_enabled(scope)
-            target["enable_learning"] = (
-                resource_language is not None
-                and resource_language.learning_source_allowed(scope)
-                and (session_settings is None or target["learning_enabled"])
-            )
-            target["use_expression"] = recall
-        return targets
-
-    def learning_scopes() -> dict[str, str]:
-        return {key: target["chat_name"] for key, target in learning_targets().items()}
-
-    def jargon_scopes(scope_keys: set[str]) -> dict[str, str]:
-        local_names = {'["web","local"]': "网页私聊", '["terminal","local"]': "本机终端"}
-        names = {key: name for key, name in local_names.items() if key in scope_keys}
-        if inbox_store is None or allows_inbox_conversation is None:
-            return names
-        keys = []
-        for scope in scope_keys - local_names.keys():
-            try:
-                key = ConversationKey.from_scope_key(scope)
-            except ValueError:
-                continue
-            if all(isinstance(item, str) for item in key.parameters()) and (
-                key.language_scope_key() == scope and allows_inbox_conversation(key)
-            ):
-                keys.append(key)
-        return names | inbox_store.visible_conversation_names(keys) if keys else names
-
     async def emoji_coverage() -> dict[str, object] | None:
         service = embedding_progress
         assert service is not None
@@ -782,14 +444,15 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         assert service is not None
         return await bridge.call(lambda: service.expression_scopes(), name="embedding.scopes")
 
-    workbench = LearningWorkbench(
-        resource_language,
-        resource_emojis,
-        clock or SystemClock(),
-        learning_scopes,
-        learning_targets,
-        emoji_coverage if embedding_progress is not None else None,
-        jargon_scopes=jargon_scopes,
+    workbench = build_learning_workbench(
+        resource_language=resource_language,
+        resource_emojis=resource_emojis,
+        clock=clock or SystemClock(),
+        inbox_store=inbox_store,
+        allows_inbox_conversation=allows_inbox_conversation,
+        session_settings=session_settings,
+        learning_language_config=learning_language_config,
+        emoji_coverage=emoji_coverage if embedding_progress is not None else None,
         invalidate=read_models.mark_dirty if read_models is not None else None,
     )
 
@@ -937,22 +600,15 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     )
 
     if maintenance_paused is not None and set_maintenance_paused is not None:
-
-        @app.post("/api/power/{action}")
-        async def power(
-            action: str, request: Request, _token: Annotated[str, Depends(require_ready)]
-        ) -> dict[str, bool]:
-            if not _same_http_origin(request):
-                raise HTTPException(403, detail="请在当前网页上暂停或恢复运行。")
-            if action not in ("start", "stop"):
-                raise HTTPException(404, detail="未知的维护操作。")
-            await bridge.run(
-                lambda: set_maintenance_paused(action == "stop"),
-                name="heartbeat.set_maintenance_paused",
-            )
-            paused = await bridge.run(maintenance_paused, name="heartbeat.maintenance_paused")
-            publish_console("power")
-            return {"maintenance_paused": paused}
+        register_power_route(
+            app,
+            require_ready,
+            _same_http_origin,
+            bridge,
+            maintenance_paused,
+            set_maintenance_paused,
+            publish_console,
+        )
 
     if heartbeat is not None and clock is not None:
         register_timeline_routes(
@@ -979,21 +635,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         )
 
     if config_files is not None:
-
-        @app.post("/api/open-config-folder")
-        async def open_config_folder(
-            request: Request, _token: Annotated[str, Depends(require_ready)]
-        ) -> dict[str, bool]:
-            """打开固定的配置文件夹。只接受本机网页的请求，不接收路径参数，也不回显路径。"""
-            if not _local_terminal_request(request) or not _same_http_origin(request):
-                raise HTTPException(403, detail="请从本机网页打开配置文件夹。")
-            try:
-                await asyncio.to_thread(os.startfile, config_files.paths.config_dir)
-            except OSError as error:
-                logger.warning("打开配置文件夹失败（%s）", type(error).__name__)
-                raise HTTPException(500, detail="无法打开配置文件夹，请查看日志。") from None
-            return {"ok": True}
-
+        register_config_folder_route(app, config_files, require_ready, _same_http_origin)
         register_config_routes(
             app,
             config_files,
@@ -1094,39 +736,5 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         return app
 
     register_console_assets(app, STATIC_ROOT / "console")
-
-    @app.api_route("/legacy", methods=["GET", "HEAD"], include_in_schema=False)
-    async def legacy_redirect() -> RedirectResponse:
-        """旧书签跳到新壳；不继续提供旧壳 HTML。"""
-        return RedirectResponse("/", status_code=307, headers={"Cache-Control": "no-store"})
-
-    shared_files = StaticFiles(directory=STATIC_ROOT, check_dir=False)
-
-    @app.api_route("/assets/{asset}", methods=["GET", "HEAD"], include_in_schema=False)
-    async def shared_asset(asset: str, request: Request) -> Response:
-        media_type = SHARED_ASSET_MEDIA_TYPES.get(asset)
-        path = STATIC_ROOT / asset
-        if media_type is None or not path.is_file():
-            raise HTTPException(404)
-        # 字体和纹理很少变，用条件请求复用；其余共用资源保持不缓存。
-        revalidated = asset in REVALIDATED_SHARED_ASSETS
-        cache_control = "private, no-cache" if revalidated else "no-store"
-        stat_result = await asyncio.to_thread(path.stat) if revalidated else None
-        response = FileResponse(
-            path,
-            media_type=media_type,
-            stat_result=stat_result,
-            headers={"Cache-Control": cache_control},
-        )
-        if revalidated and shared_files.is_not_modified(response.headers, request.headers):
-            return NotModifiedResponse(response.headers)
-        return response
-
-    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
-    async def favicon() -> FileResponse:
-        path = STATIC_ROOT / "aureus.ico"
-        if not path.is_file():
-            raise HTTPException(404)
-        return FileResponse(path, media_type="image/x-icon")
-
+    register_shared_assets(app, STATIC_ROOT)
     return app
