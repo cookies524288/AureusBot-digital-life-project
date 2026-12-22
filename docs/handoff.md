@@ -2,6 +2,8 @@
 
 ## Current baseline
 
+- [3.271](tasks/3.271.md) D496 in progress on 374772d0f. Keep selected nested reads explicit, quoted and bound to the original. The live ticket survived both attempts. Historical response contents are unknown.
+
 - [Round 8](tasks/round8.md) R98–R113 passed D77 and all 30 joint checks. Runtime ca0c2cd81, clean daily b8ed5c5c0. The three previous failures now pass. Daily 8,313 passed with four unchanged skips, synthetic QQ 315 passed and the selected browser modules passed 63 in isolation. Preserve D495 direct jargon evidence, D203 thread ownership and empty D312 allowances.
 
 - [Round 7 · D494](backend-structure-tracker.md#joint-results) passed D77 within scope. Runtime `23b4b927a`, QQ test correction `05cbb0531`, tighter baseline `87226c621`. All 23 keys meet defaults. Lobby delegation, late window ownership and last-moment Planner authorization have regression coverage. The synthetic QQ selection passed 315 cases. Daily had 8,252 passes, four skips and three parent failures.

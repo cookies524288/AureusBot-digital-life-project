@@ -48,7 +48,7 @@
 | DQ23 · Separate private and group response windows | D460 | [R50](tasks/R50.md) |
 | DQ16 · Protect owner input during priority overflow | D453 | [R33](tasks/R33.md) |
 | DQ17 · Budget each complete planning request | D454 | [R41](tasks/R41.md) |
-| QQ merged forwards in bot context | D452 | [R32](tasks/R32.md) |
+| QQ merged forwards in bot context | D452, D496 | [R32](tasks/R32.md) · [Nested reads](tasks/3.271.md) |
 | DQ10 · Keep acquired memory available when producers stop | D445 | [R24](tasks/R24.md) · [R25](tasks/R25.md) |
 | DQ11 · Keep muted experience eligible for reflection | D446 | [R31](tasks/R31.md) |
 | DQ12 · Automatically merge exact duplicates only | D447 | [R27](tasks/R27.md) · [R28](tasks/R28.md) |
@@ -553,3 +553,7 @@ The maintainer approved [R98–R113](tasks/round8.md). Establish the first lost 
 Under D454 and D489 a current-message jargon match can be decision evidence. In the parent, message 105 had two supported meanings before fitting and neither after trimming. The complete request was estimated at 12,406 against a 12,000 target. Try to fit the intact reference with its privacy note and producer identity using existing reductions, including the compact page if necessary. Keep protected recent selections and the summary. Permit ordinary trimming if the complete reference cannot fit. Charge and validate actual dispatched evidence. See [R98](tasks/R98.md).
 
 [Round 8 acceptance](tasks/round8.md#acceptance-review) passed on 2026-12-22. The shared estimate retains the original code point weights and rounding. Keep the D312 defaults with no historical allowances. See [R113](tasks/R113.md) for regression and performance evidence.
+
+### D496 · Read selected QQ forward layers and report failures (2026-12-22)
+
+Extend D452. Keep every nested card folded unless the Planner explicitly selects its one-based child path, up to five levels below the outer card. Preserve validated references and inline layers privately with the original. Recheck the original and permission on use. Only a usable quoted page counts as a successful read. Unknown segments and empty platform results previously collapsed to the same placeholder while tool records claimed success. Keep distinct safe reasons and the existing monitor. See [3.271](tasks/3.271.md).
