@@ -316,3 +316,57 @@ def test_jargon_page_resolves_only_current_visible_source_names(tmp_path: Path) 
             assert [row["chat_name"] for row in response["data"]] == ["", "", "", "网页私聊"]
     finally:
         rig.web.close()
+
+
+@pytest.mark.parametrize("kind", list(LanguageKind))
+def test_list_merges_singular_and_repeated_source_aliases(
+    tmp_path: Path, kind: LanguageKind
+) -> None:
+    client, service, _ = _client(tmp_path)
+    assert service.language is not None
+    sources = ("a", "b", "c", "d", "e", "f")
+    for source in (*sources, "other"):
+        service.language.add_entry(
+            kind,
+            LanguageContent(source, "meaning"),
+            origin_scope=source,
+            recorded_at=service.clock.now(),
+        )
+    with client:
+        response = (
+            client.get(
+                f"/api/webui/{kind}/list",
+                params={
+                    "chat_id": "a",
+                    "session_id": "b",
+                    "chat_ids": ["c", "d", ""],
+                    "session_ids": ["e", "f", "a"],
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+    field = "chat_id" if kind == LanguageKind.EXPRESSION else "session_id"
+    assert response["total"] == len(sources)
+    assert {row[field] for row in response["data"]} == set(sources)
+
+
+@pytest.mark.parametrize("kind", list(LanguageKind))
+def test_list_query_errors_follow_declared_field_order(tmp_path: Path, kind: LanguageKind) -> None:
+    client, _, _ = _client(tmp_path)
+    invalid = {
+        "page": "0",
+        "page_size": "101",
+        "search": "a" * 201,
+        "sort_by": "unknown",
+        "is_jargon": "",
+        "is_global": "invalid",
+        "is_complete": "2",
+        "removed": "null",
+    }
+    with client:
+        response = client.get(f"/api/webui/{kind}/list", params=dict(reversed(invalid.items())))
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [
+        ["query", field] for field in invalid
+    ]
