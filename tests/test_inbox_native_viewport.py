@@ -16,7 +16,7 @@ from aureus.heartbeat import Heartbeat
 from aureus.heartbeat.conversation_round import _Heard
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.heartbeat.navigation_enter import enter
+from aureus.heartbeat.navigation_enter import WEB_KEY, enter
 from aureus.heartbeat.navigation_refresh import refresh_latest_page
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planner_continuation import PlannerContinuation
@@ -27,7 +27,7 @@ from aureus.identity import Identity
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
-from aureus.timeline import TimelineDatabase, VisibilityScope
+from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans
 
 
@@ -108,18 +108,31 @@ async def test_navigation_pages_and_refresh_follow_inbox_sequence(room) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["timeline", "inbox"])
 @pytest.mark.parametrize("change", ["reenter", "clear", "scroll"])
 async def test_late_page_review_cannot_replace_reentered_window(
-    room, monkeypatch: pytest.MonkeyPatch, change: str
+    room, monkeypatch: pytest.MonkeyPatch, change: str, source: str
 ) -> None:
     heart, store, _, entry, organs = room
     navigation = heart._navigation
+    if source == "timeline":
+        heart.attach_channel("web", lambda _: None)
+        entry = PlatformConversationEntry(WEB_KEY, "网页")
+        row = await heart._timeline.async_append(
+            "message", "本轮", ActorType.USER, metadata={"channel": "web"}
+        )
+        if change != "scroll":
+            await heart._timeline.async_append(
+                "message", "留给下轮", ActorType.USER, metadata={"channel": "web"}
+            )
+    else:
+        row = store.add(message(1))
+        assert row is not None
     navigation.current = entry
     generation = navigation.window_generation
     heart.update_available_organs(frozenset({"focus"}))
-    row = store.add(message(1))
-    assert row is not None
-    page = await navigation.pages.conversation_page(entry.key)
+    page = await navigation.pages.conversation_page(entry.key, through_id=row.id)
+    assert [record.id for record in page.messages] == [row.id]
     started, release = asyncio.Event(), asyncio.Event()
     calls = 0
 
@@ -128,7 +141,7 @@ async def test_late_page_review_cannot_replace_reentered_window(
         calls += 1
         started.set()
         await release.wait()
-        item = {"source_kind": "inbox", "id": row.id, "why": "test"}
+        item = {"source_kind": source, "id": row.id, "why": "test"}
         return OrganResponse(request.organ_id, json.dumps({"items": [item]}))
 
     monkeypatch.setattr(organs, "call", select)
@@ -161,7 +174,7 @@ async def test_late_page_review_cannot_replace_reentered_window(
     else:
         publish.assert_not_called()
         assert not heart.focus_memory_store.items()
-        assert heart.focus_memory_store.unseen([("inbox", row.id)]) == [("inbox", row.id)]
+        assert heart.focus_memory_store.unseen([(source, row.id)]) == [(source, row.id)]
 
 
 @pytest.mark.asyncio
