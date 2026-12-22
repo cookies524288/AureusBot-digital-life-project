@@ -92,7 +92,12 @@ from .expression_cluster_api import (
 )
 from .expression_quality_api import register_expression_quality_routes
 from .expression_vector_api import register_expression_vector_routes
-from .inbox_api import register_inbox_routes
+from .inbox_api import (
+    InboxHistorySources,
+    InboxLiveCallbacks,
+    InboxMediaServices,
+    register_inbox_routes,
+)
 from .inbox_operations import register_inbox_operations
 from .inbox_retention_api import register_inbox_retention_routes
 from .language_package_api import register_language_package_routes
@@ -614,15 +619,25 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         inbox_store,
         require_ready,
         allows_inbox_conversation,
-        timeline.platform_history,
-        ImportedPlatformHistory(resource_database) if resource_database is not None else None,
-        inbox_archive_account_id,
-        read_inbox_attachment,
-        resource_emojis,
-        qq_avatars,
-        sessions.is_active,
-        is_replying=is_replying_to if heartbeat is not None else None,
-        vlm_configured=(lambda: "vlm" in model_runtime.available_organs) if model_runtime else None,
+        sources=InboxHistorySources(
+            timeline=timeline.platform_history,
+            imported=ImportedPlatformHistory(resource_database)
+            if resource_database is not None
+            else None,
+            archive_account_id=inbox_archive_account_id,
+        ),
+        media_services=InboxMediaServices(
+            read_attachment=read_inbox_attachment,
+            emojis=resource_emojis,
+            avatars=qq_avatars,
+        ),
+        is_active=sessions.is_active,
+        live=InboxLiveCallbacks(
+            is_replying=is_replying_to if heartbeat is not None else None,
+            vlm_configured=(lambda: "vlm" in model_runtime.available_organs)
+            if model_runtime
+            else None,
+        ),
         clock=clock,
         bridge=bridge,
     )
