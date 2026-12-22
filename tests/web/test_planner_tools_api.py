@@ -8,6 +8,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig, MemoryConfig, RuntimeConfig
 from aureus.heartbeat import Heartbeat
+from aureus.heartbeat.heartbeat_channels import PlannerToolMode
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.planner_tools import PlannerToolOptions, planner_tools
 from aureus.identity import Identity
@@ -152,7 +153,22 @@ def test_planner_tool_catalog_uses_active_binding_and_runtime_capabilities(
         )
         heartbeat.enable_qq_actions(True)
         catalog = rig.client.get(path).json()
+        modes: tuple[PlannerToolMode, ...] = (
+            "lobby",
+            "in_conversation",
+            "qq_group",
+            "qq_private",
+            "subagent",
+        )
+        assert catalog["planner_tool_groups"] == [
+            {
+                "mode": mode,
+                "tools": [asdict(tool) for tool in heartbeat.planner_tool_definitions(mode)],
+            }
+            for mode in modes
+        ]
         groups = {item["mode"]: item["tools"] for item in catalog["planner_tool_groups"]}
+        assert all("motive" not in tool["parameters"]["properties"] for tool in groups["subagent"])
         group_tools = {tool["name"]: tool for tool in groups["qq_group"]}
         assert set(group_tools) == {
             "reply",
