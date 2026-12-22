@@ -7,7 +7,6 @@ from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
-from datetime import date
 from functools import partial
 from typing import Any
 
@@ -15,7 +14,6 @@ from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.judging import planner_judgment
 from aureus.heartbeat.monologue import MonologueAction
-from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.planner_arguments import (
     INVALID_TOOL_CALLS_FEEDBACK,
     MISSING_TOOL_CALLS_FEEDBACK,
@@ -32,14 +30,11 @@ from aureus.heartbeat.planner_navigation import (
     LeaveConversation,
     ListPlatformConversations,
     LobbyAction,
-    NavigationRequest,
     ScrollPage,
 )
 from aureus.heartbeat.planner_slimming import (
     PlannerSlimmingConfig,
-    SearchPlannerTools,
     ToolMicroCompactor,
-    search_tools,
 )
 from aureus.heartbeat.planner_tool_activity import make_record_tool
 from aureus.heartbeat.planner_tool_catalog import (
@@ -50,18 +45,17 @@ from aureus.heartbeat.planner_tool_catalog import (
     PlannerToolLoopConfig,
     PlannerToolOptions,
     PlatformAction,
-    _MemoryQuery,
     _validate_tool_arguments,
     planner_tools,
     result_reader,
 )
+from aureus.heartbeat.planner_tool_queries import PlannerOperations, SubagentDispatch, execute_query
 from aureus.heartbeat.planner_tool_selection import TERMINAL_TOOLS, select_calls
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.heartbeat.round_timing import RoundTiming, RoundToolCall, ToolStatus, timing_now
-from aureus.heartbeat.session_notes import NoteChange
 from aureus.heartbeat.subagent_tools import (
     SubagentFinish,
     SubagentManagement,
@@ -106,36 +100,6 @@ __all__ = [
     "dispatch_planner_tools",
     "planner_tools",
 ]
-
-
-@dataclass(frozen=True)
-class SubagentDispatch[Recall]:
-    """本轮委派与资料读取的回调。"""
-
-    run: Callable[[SubagentRequest], Awaitable[SubagentToolResult[Recall]]] | None = None
-    finish: Callable[[str], None] | None = None
-    web: Callable[[SubagentWebRequest], Awaitable[str]] | None = None
-    history_used: Callable[[], None] | None = None
-    spawn: Callable[[SubagentRequest], str] | None = None
-    manage: Callable[[SubagentManagement], Awaitable[str]] | None = None
-    navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
-    native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
-    manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
-    record_activity: Callable[[str, str, str, str], Awaitable[None]] | None = None
-    continuation: PlannerContinuation | None = None
-    screen: str = ""
-
-
-@dataclass(frozen=True)
-class PlannerOperations[Recall]:
-    """Only the operations granted for this dispatcher. Retrieval must be bound explicitly."""
-
-    retrieve: Callable[[tuple[str, ...], int | None], Awaitable[tuple[str, Recall | None] | None]]
-    read_history: Callable[[HistoryQuery], Awaitable[str]] | None = None
-    chat_lookup: Callable[[ChatRequest], Awaitable[str]] | None = None
-    session_note: Callable[[NoteChange], Awaitable[str]] | None = None
-    preview_cleanup: Callable[[date], Awaitable[str]] | None = None
-    platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -708,121 +672,62 @@ async def dispatch_planner_tools[Recall](
                         record_tool_status(name, finish_tool, "not_run", "本轮已达到查询上限")
                         break
                     try:
-                        if isinstance(result, SubagentRequest):
-                            if subagent_dispatch.spawn is not None:
-                                fetched = (subagent_dispatch.spawn(result), None)
-                            elif subagent_dispatch.run is None:
-                                fetched = None
-                            else:
-                                subagent = await subagent_dispatch.run(result)
-                                authorized = still_authorized is None or still_authorized()
-                                if subagent.used_history:
-                                    summarize_reply = False
-                                    if subagent_dispatch.history_used is not None:
-                                        subagent_dispatch.history_used()
-                                if authorized and subagent.status == "completed":
-                                    recalled_results.extend(subagent.recalled)
-                                status: ToolStatus = (
-                                    "failed" if subagent.status == "timeout" else subagent.status
-                                )
-                                reason = f"子代理状态 {subagent.status}"
-                                finish_tool(status, reason)
-                                evidence.append(
-                                    PlannerAction(
-                                        name,
-                                        status,
-                                        reason,
-                                        duration_ms=tool_entry.duration_ms if tool_entry else None,
-                                    )
-                                )
-                                detail = (
-                                    reason
-                                    if isinstance(subagent.summary, HistoryToolText)
-                                    else f"{reason}：{subagent.summary}"
-                                )
-                                await _record_tool(status, detail)
-                                if not authorized:
-                                    stop_after_queries = True
-                                    break
-                                query_calls.append(call)
-                                query_results.append(
-                                    ToolResult(
-                                        call.call_id,
-                                        json.dumps(
-                                            {
-                                                "status": subagent.status,
-                                                "summary": subagent.summary,
-                                            },
-                                            ensure_ascii=False,
-                                        ),
-                                    )
-                                )
-                                continue
-                        elif isinstance(result, SubagentManagement):
-                            fetched = (
-                                (await subagent_dispatch.manage(result), None)
-                                if subagent_dispatch.manage
-                                else None
+                        fetched = await execute_query(
+                            result,
+                            call.call_id,
+                            operations,
+                            subagent_dispatch,
+                            tools,
+                            visible,
+                            store,
+                            with_monologue=with_monologue,
+                            with_judgment=with_judgment,
+                        )
+                        if isinstance(fetched, SubagentToolResult):
+                            subagent = fetched
+                            authorized = still_authorized is None or still_authorized()
+                            if subagent.used_history:
+                                summarize_reply = False
+                                if subagent_dispatch.history_used is not None:
+                                    subagent_dispatch.history_used()
+                            if authorized and subagent.status == "completed":
+                                recalled_results.extend(subagent.recalled)
+                            status: ToolStatus = (
+                                "failed" if subagent.status == "timeout" else subagent.status
                             )
-                        elif isinstance(result, SubagentWebRequest):
-                            fetched = (
-                                (await subagent_dispatch.web(result), None)
-                                if subagent_dispatch.web
-                                else None
+                            reason = f"子代理状态 {subagent.status}"
+                            finish_tool(status, reason)
+                            evidence.append(
+                                PlannerAction(
+                                    name,
+                                    status,
+                                    reason,
+                                    duration_ms=tool_entry.duration_ms if tool_entry else None,
+                                )
                             )
-                        elif isinstance(result, SearchPlannerTools):
-                            found = search_tools(tools, result)
-                            visible.update(
-                                (
-                                    m.name,
-                                    m.definition(
-                                        with_monologue=with_monologue, with_judgment=with_judgment
+                            detail = (
+                                reason
+                                if isinstance(subagent.summary, HistoryToolText)
+                                else f"{reason}：{subagent.summary}"
+                            )
+                            await _record_tool(status, detail)
+                            if not authorized:
+                                stop_after_queries = True
+                                break
+                            query_calls.append(call)
+                            query_results.append(
+                                ToolResult(
+                                    call.call_id,
+                                    json.dumps(
+                                        {
+                                            "status": subagent.status,
+                                            "summary": subagent.summary,
+                                        },
+                                        ensure_ascii=False,
                                     ),
                                 )
-                                for m in found
-                                if m.name not in visible
                             )
-                            summary = "；".join(f"{m.name}：{m.brief}" for m in found)
-                            fetched = (summary if found else "没有匹配的低频工具。", None)
-                        elif isinstance(result, ReadToolResult):
-                            assert store is not None
-                            fetched = (store.read(result, call_id=call.call_id), None)
-                        elif isinstance(result, OpenLoopOperation):
-                            operate = subagent_dispatch.manage_open_loops
-                            fetched = (await operate(result), None) if operate is not None else None
-                        elif isinstance(result, NoteChange):
-                            fetched = (
-                                (await operations.session_note(result), None)
-                                if operations.session_note
-                                else None
-                            )
-                        elif isinstance(result, PlatformAction):
-                            fetched = (
-                                (await operations.platform_call(result), None)
-                                if operations.platform_call
-                                else None
-                            )
-                        elif isinstance(result, ChatRequest):
-                            fetched = (
-                                (await operations.chat_lookup(result), None)
-                                if operations.chat_lookup
-                                else None
-                            )
-                        elif isinstance(result, HistoryQuery):
-                            fetched = (
-                                (HistoryToolText(await operations.read_history(result)), None)
-                                if operations.read_history
-                                else None
-                            )
-                        elif isinstance(result, date):
-                            fetched = (
-                                (await operations.preview_cleanup(result), None)
-                                if operations.preview_cleanup
-                                else None
-                            )
-                        else:
-                            assert isinstance(result, _MemoryQuery)
-                            fetched = await operations.retrieve(result.keywords, result.limit)
+                            continue
                     except SubagentRejectedError as error:
                         reason = str(error)
                         record_tool_status(name, finish_tool, "rejected", reason)
