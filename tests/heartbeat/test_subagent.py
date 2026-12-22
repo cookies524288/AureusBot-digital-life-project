@@ -40,7 +40,7 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
 
     web = SubagentWeb(PermissionChecker(EmergencyStop(tmp_path / "halt", clock)), Search(), None)
 
-    async def lookup(words: tuple[str, ...], limit: int | None):
+    async def lookup(words: tuple[str, ...], limit: int | None) -> tuple[str, str]:
         assert words == ("草稿",)
         return "只在子代理可见的原始材料" + "x" * 1400, "记忆编号"
 

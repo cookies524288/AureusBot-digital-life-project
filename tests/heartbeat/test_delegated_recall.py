@@ -5,10 +5,12 @@ import json
 
 import pytest
 
-from aureus.common import HeartbeatConfig
+from aureus.common import HeartbeatConfig, MemoryConfig
+from aureus.heartbeat import TrustLevel
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.memory_clear import clear_working_memory
 from aureus.heartbeat.subagent_tools import SubagentToolResult
+from aureus.memory import HistoricalMemory, MemorySource
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_jargon_delivery import _enable
@@ -314,3 +316,77 @@ async def test_delegated_audit_retains_only_independent_results(
         assert audits and all(
             env.timeline.get(row.id) == row and end in row.content for row in audits
         )
+
+
+async def test_background_queries_keep_separate_budgets_and_original_destination(
+    env: MemoryEnv,
+) -> None:
+    terms = ("Parent", "Silver", "Copper")
+    texts = {term: term + " " + "x" * 160 for term in terms}
+    env.index.publish(
+        [
+            HistoricalMemory(MemorySource("fixture", "memory", "paragraphs", (i,)), text)
+            for i, text in enumerate(texts.values())
+        ]
+    )
+    heart = env.build(
+        MemoryConfig(heuristic_recall_enabled=False, max_recall_chars=300),
+        HeartbeatConfig(planner_subagent_async_enabled=True),
+        subagent=True,
+    )
+    release = asyncio.Event()
+    phase = "initial"
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        if request.context["task"] == "reply":
+            return OrganResponse(request.organ_id, "Confirmed")
+        if request.context["task"] == "subagent":
+            await release.wait()
+            term = json.loads(request.prompt)["task"]
+            if request.tool_history:
+                assert texts[term] in _history(request)
+                return OrganResponse(request.organ_id, f"Result for {term}")
+            action = ToolCall("query_memory", "lookup", {"keywords": [term]})
+        elif phase == "initial":
+            if request.tool_history:
+                assert texts["Parent"] in _history(request)
+                children = tuple(ToolCall("subagent", t, {"task": t}) for t in terms[1:])
+                return OrganResponse(request.organ_id, "", tool_calls=(*children, _STOP))
+            action = ToolCall("query_memory", "parent", {"keywords": ["Parent"]})
+        elif phase == "other":
+            env.organs.requests.append(request)
+            action = _STOP
+        else:
+            assert "Result for Copper" in request.prompt
+            assert "Result for Silver" not in request.prompt
+            action = ToolCall("reply", "reply", {"monologue": "Report back"})
+        return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    env.organs.call = call
+    await env.exchange(heart, content="Original conversation")
+    manager = heart._subagent_manager
+    assert manager is not None and len(manager._tasks) == 2
+    phase = "other"
+    await env.exchange(
+        heart,
+        content="Other conversation",
+        trust=TrustLevel.VERIFIED_CONTACT,
+        visibility=VisibilityScope.PRIVATE,
+    )
+    [other] = env.organs.requests
+    assert "Other conversation" in other.prompt
+    release.set()
+    async with asyncio.timeout(3):
+        await asyncio.gather(*manager._tasks.values())
+    assert {item.result_summary for item in heart._subagent_callbacks} == {
+        "Result for Silver",
+        "Result for Copper",
+    }
+    assert env.index.set_resources_removed([("history", 2)], True)
+    phase = "callback"
+    await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
+    assert not heart._subagent_callbacks
+    [message] = env.sent
+    assert (message.recipient_id, message.content) == ("local", "Confirmed")
