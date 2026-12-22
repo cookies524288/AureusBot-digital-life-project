@@ -9,7 +9,7 @@ import pytest
 
 from aureus.common import ManualClock
 from aureus.people import HistoricalKind, HistoricalRecord, PeopleDirectory
-from aureus.people.profile_maintenance import ProfileEdit, ProfileSource
+from aureus.people.profile_maintenance import ProfileChangedError, ProfileEdit, ProfileSource
 from tests.heartbeat.test_people_flow import NOW
 
 
@@ -166,6 +166,45 @@ def test_platform_inference_uses_account_then_original_then_unique_owner_and_kee
         "unique platform": "wechat",
         "unknown two": None,
     }
+
+
+@pytest.mark.parametrize("undo", [False, True])
+def test_profile_preview_cannot_apply_after_binding_change(
+    directory: PeopleDirectory, undo: bool
+) -> None:
+    snapshot = _snapshot("first", "original").model_copy(update={"evidence": ["a", "b"]})
+    directory.publish_history([_info("first", "qq"), snapshot])
+    original = directory.find("qq", "first")
+    assert original is not None
+    source = ProfileSource(snapshot.instance, snapshot.kind, snapshot.source_key)
+    edit = ProfileEdit(summary="manual", aliases=["local"], evidence=[1])
+    preview = directory.preview_profile(source, edit, lambda: True)
+    assert preview is not None
+    plan = preview["plan_id"]
+    assert isinstance(plan, str)
+    if undo:
+        assert directory.change_profile(plan, lambda: True, undo=False)
+
+    # Revoke permission after the tentative writes and verify that the plan stays intact.
+    before = directory.profile_details(source, lambda: True)
+    assert before is not None
+    assert before["effective"] == preview["after" if undo else "before"]
+    permissions = iter([True, False])
+    with pytest.raises(ProfileChangedError, match="权限已变化"):
+        directory.change_profile(plan, lambda: next(permissions), undo=undo)
+    assert directory.profile_details(source, lambda: True) == before
+
+    owner = directory.ensure_user("owner", [("terminal", "local")])
+    directory.bind_verified_account(owner, "qq", "first", original.id)
+    history = directory.history_for(owner.id)
+    rebound = directory.profile_details(source, lambda: True)
+    assert rebound is not None and rebound["effective"] == before["effective"]
+    with pytest.raises(ProfileChangedError, match="版本已变化"):
+        directory.change_profile(plan, lambda: True, undo=undo)
+    assert directory.profile_details(source, lambda: True) == rebound
+    assert directory.history_for(owner.id) == history
+    assert directory.visible_profile_sections(owner.id) == ["manual" if undo else "original"]
+    assert directory.platform_profiles(original.id) == ()
 
 
 def test_group_respects_source_binding_disabled_bundle_and_owner_rebinding(
