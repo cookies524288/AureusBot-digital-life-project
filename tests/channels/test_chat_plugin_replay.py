@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from aureus.channels import qq as qq_module
+from aureus.channels import qq_action_prepare
 from aureus.channels.onebot_transport import OneBotError
 from aureus.common import ManualClock
 from aureus.feedback import Outcome
@@ -381,14 +381,14 @@ async def test_removing_an_asset_after_read_prevents_image_and_file_delivery(
         asset = directory / name
         contents = png("green") if asset.suffix == ".png" else b"fixture"
         asset.write_bytes(contents)
-        classify = qq_module._image_mime
+        classify = qq_action_prepare.image_mime
 
         def revoke_after_read(data: bytes) -> str | None:
             assert data == contents
             asset.unlink()
             return classify(data)
 
-        monkeypatch.setattr(qq_module, "_image_mime", revoke_after_read)
+        monkeypatch.setattr(qq_action_prepare, "image_mime", revoke_after_read)
         await replay.receive(event(5630, 2520, "把素材给我", group=GROUP))
         detail = await native_step(replay, "qq_send_asset", "failed", name=name)
         assert "当前会话已无该素材授权" in detail
