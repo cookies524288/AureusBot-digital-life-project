@@ -13,8 +13,10 @@ from aureus.heartbeat.conversation import _RoundRecall
 from aureus.heartbeat.conversation_context import ConversationRoundMaterial
 from aureus.heartbeat.conversation_round import RoundViewport, _Heard
 from aureus.heartbeat.inbox_media import DeferredImage, StickerReads
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.pseudo_cli import (
     PseudoCliSnapshot,
     ViewportPage,
@@ -86,6 +88,32 @@ def test_lobby_snapshot_renders_existing_tool_categories() -> None:
             "start_exploration — 探索",
         )
     )
+
+
+@pytest.mark.asyncio
+async def test_external_name_stays_in_one_location_layer(tmp_path: Path) -> None:
+    rig = make_rig([], tmp_path, None)
+    navigation = rig.heartbeat._navigation
+    target = Perception(
+        "qq",
+        "speaker",
+        "你好",
+        VisibilityScope.GROUP,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("bot", "group", "123", "message"),
+    )
+    entry = PlatformConversationEntry(ConversationKey.from_perception(target), "甲\\乙\r\n丙")
+    navigation.current = entry
+    try:
+        title = await navigation.title(target)
+        assert title.startswith(
+            r"【当前界面】大厅\QQ\群聊「甲＼乙 丙」(123) ｜ 其他会话未读：共 0 条"
+        )
+        assert navigation.current is entry and entry.display_name == "甲\\乙\r\n丙"
+    finally:
+        await rig.heartbeat.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
 
 
 def test_sync_viewport_page_replaces_only_real_records_and_preserves_page() -> None:

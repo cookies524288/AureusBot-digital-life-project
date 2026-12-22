@@ -89,6 +89,10 @@ Social need, day/night vitality, and current-session boredom were removed in 3.2
 
 ## Planner Tools
 
+[D497](../tasks/3.272.md) puts the current path in the title of the dynamic screen. [PlannerNavigation](../../aureus/heartbeat/heartbeat_navigation.py) builds the lobby, platform directory and chat titles with the [platform label](../../aureus/heartbeat/pseudo_cli.py). The directory remains a lobby view. Its tool result starts with the screen so long lists still show the platform. [Conversation requests](../../aureus/heartbeat/planning_request.py) place the screen late in the user message and retain the title on compact pages. Keep location data out of the stable prefix and tool declarations. Use the latest screen for navigation, even when older receipts show other chats.
+
+The [navigation tools](../../aureus/heartbeat/planner_tool_catalog.py) permit silent browsing. By default, `leave_conversation` closes the window and requests the lobby for another selection. It sends no chat message and leaves group membership unchanged. Set `open_lobby=false` to finish navigation. [Continuation](../../aureus/heartbeat/planner_continuation.py) still requires available rounds and calls. Hop limits and live authorization also apply.
+
 Resolve [conversation permissions](../../aureus/heartbeat/planning_permissions.py) for the current turn. [Request assembly](../../aureus/heartbeat/planning_request.py) prepares the screen, context and available budget. Select evidence from the fitted request. Recheck conversation or lobby authorization after asynchronous source checks and before dispatch. A refused call does not publish an input snapshot or commit memory use.
 
 The [lobby delegate](../../aureus/heartbeat/conversation_planning.py) binds its own `no_memory` callback before invoking [SubagentRunner.run](../../aureus/heartbeat/subagent.py). The child starts with an empty conversation tool set. It can finish with a bounded summary and use only separately authorized web or open-loop tools. A conversation delegate binds its own retrieval callback and query budget. An asynchronous task also carries its own originating sources and authorization checks.

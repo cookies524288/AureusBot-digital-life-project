@@ -319,7 +319,8 @@ def navigation_tools(platforms: tuple[str, ...], *, lobby: bool) -> tuple[Planne
             ),
             PlannerTool(
                 "leave_conversation",
-                "退出当前会话。",
+                "只关闭窗口，不发消息、不退群。默认返回大厅，可另选会话。"
+                "open_lobby=false 结束本轮导航。",
                 LeaveConversation,
                 lambda args: LeaveConversation.model_validate(args),
                 category="navigation",
@@ -338,7 +339,7 @@ def navigation_tools(platforms: tuple[str, ...], *, lobby: bool) -> tuple[Planne
         ),
         PlannerTool(
             "enter_conversation",
-            "打开目录中的一个会话。",
+            "打开目录中的会话，可只看不发言。",
             EnterConversation,
             lambda args: EnterConversation.model_validate(args),
             category="navigation",

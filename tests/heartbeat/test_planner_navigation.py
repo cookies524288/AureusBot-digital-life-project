@@ -1,5 +1,6 @@
 """大厅工具通过实际心跳打开零未读会话并返回。"""
 
+import json
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,105 @@ from aureus.organs import (
 from aureus.safety import CallRejectedError, EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+from tests.heartbeat.test_residence import (
+    Organs,
+    finish_round,
+    immediate_config,
+    running_heart,
+    save,
+)
+
+
+def _assert_dynamic_title(request: OrganRequest, title: str) -> None:
+    """Keep current locations after the dynamic time, outside the cached prefix."""
+    *prefix, user = assemble_messages(request)
+    assert all("【当前界面】" not in message["content"] for message in prefix)
+    assert all("【当前界面】" not in tool.description for tool in request.tools)
+    assert user["role"] == "user"
+    text = user["content"]
+    assert text.index("【当前时间】") < text.index("【当前界面】") == text.index(title)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["group", "private"])
+async def test_browse_another_qq_chat_from_returned_lobby(tmp_path: Path, kind: str) -> None:
+    async def groups() -> list[tuple[str, str]]:
+        return [("1", "甲群"), ("2", "乙群")]
+
+    async def friends() -> list[tuple[str, str]]:
+        return [("2", "乙友")]
+
+    actions = iter(
+        (
+            ToolCall("qq_list_conversations", "list", {}),
+            ToolCall(
+                "enter_conversation",
+                "first",
+                {"platform": "qq", "kind": "group", "recipient_id": "1"},
+            ),
+            ToolCall("leave_conversation", "back", {}),
+            ToolCall(
+                "enter_conversation", "next", {"platform": "qq", "kind": kind, "recipient_id": "2"}
+            ),
+            ToolCall("stop", "done", {}),
+        )
+    )
+
+    class BrowsingOrgans(Organs):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            self.plans.append(request)
+            return OrganResponse(request.organ_id, "", tool_calls=(next(actions),))
+
+    organs = BrowsingOrgans()
+    async with running_heart(tmp_path, immediate_config(), organs) as (heart, _, _, sent):
+        heart._navigation.register_qq("bot", groups, friends)
+        heart._navigation.open_lobby("选择会话")
+        for _ in range(4):
+            await heart.beat()
+            await heart.wait_for_thought()
+        await heart.beat()
+        assert not sent
+
+    lobby, listed, first, returned, second = organs.plans
+    for request in (lobby, returned):
+        _assert_dynamic_title(request, "【当前界面】大厅（会话选择菜单）")
+        tools = {tool.name: tool.description for tool in request.tools}
+        assert "qq_list_conversations" in tools and "leave_conversation" not in tools
+        assert "只看不发言" in tools["enter_conversation"]
+    receipt = listed.tool_history[-1].results[0].content
+    assert receipt.index('"screen"') < receipt.index('"conversations"')
+    directory = json.loads(receipt)
+    assert directory["screen"].splitlines()[0] == r"【当前界面】大厅\QQ"
+    assert returned.tool_history[-1].calls[0].name == "leave_conversation"
+    assert "【当前界面】大厅（会话选择菜单）" in returned.tool_history[-1].results[0].content
+    target = "群聊「乙群」" if kind == "group" else "私聊「乙友」"
+    for request, label in ((first, "群聊「甲群」(1)"), (second, f"{target}(2)")):
+        title = rf"【当前界面】大厅\QQ\{label}"
+        _assert_dynamic_title(request, title)
+        assert title in request.tool_history[-1].results[0].content
+        tools = {tool.name: tool.description for tool in request.tools}
+        assert "enter_conversation" not in tools
+        leave = tools["leave_conversation"]
+        assert "默认返回大厅" in leave and "另选会话" in leave and "open_lobby=false" in leave
+        assert "不发消息" in leave and "不退群" in leave
+    if kind == "group":
+        # D434 keeps the changing contact account in the uncached system suffix.
+        assert first.system_context == second.system_context
+        assert first.tools == second.tools
+
+
+@pytest.mark.asyncio
+async def test_compact_incoming_window_keeps_location(tmp_path: Path) -> None:
+    organs = Organs()
+    organs.reply = False
+    config = immediate_config(planner_context_max_tokens=1)
+    async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
+        heart.on_inbox_message(save(store, "123", "打招呼", mentioned=True))
+        await finish_round(heart)
+        [request] = organs.plans
+        assert "【仅保留本轮或最近消息】" in request.prompt
+        _assert_dynamic_title(request, r"【当前界面】大厅\QQ\群聊「会话 123」(123)")
+        assert not sent
 
 
 @pytest.mark.asyncio
@@ -602,7 +702,9 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
                         "",
                         tool_calls=(ToolCall("scroll_page", "back", {"direction": "older"}),),
                     )
-                assert "旧页样本" in request.tool_history[-1].results[0].content
+                older = request.tool_history[-1].results[0].content
+                assert "旧页样本" in older
+                assert r"【当前界面】大厅\网页\私聊「阿明」(local)" in older
                 rig.timeline.append(
                     "message", "规划途中入箱", ActorType.USER, metadata={"channel": "web"}
                 )

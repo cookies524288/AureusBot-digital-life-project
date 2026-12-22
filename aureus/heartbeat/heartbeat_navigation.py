@@ -52,6 +52,7 @@ from aureus.heartbeat.platform_directory import (
 )
 from aureus.heartbeat.pseudo_cli import (
     PseudoCliSnapshot,
+    platform_layer_label,
     render_lobby_cli,
 )
 from aureus.heartbeat.pseudo_cli_context import DispatchRecorder
@@ -68,6 +69,16 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 LOBBY_TASK = "aureus-lobby"
+_LOBBY_TITLE = "【当前界面】大厅（会话选择菜单）"
+
+
+def _platform_title(platform: str) -> str:
+    return f"【当前界面】大厅\\{platform_layer_label(platform)}"
+
+
+def _display_name(name: str) -> str:
+    """Keep external names on one line without introducing extra path levels."""
+    return " ".join(name.splitlines()).replace("\\", "＼")
 
 
 class PlannerNavigation:
@@ -283,17 +294,22 @@ class PlannerNavigation:
         counts = "；".join(
             f"{row.platform} {row.unread_total} 条、{row.groups + row.private} 个会话"
             f"（群聊 {row.groups}、私聊 {row.private}）"
-            + ("，@你/特别关心：" + "、".join(row.priority) if row.priority else "")
+            + (
+                "，@你/特别关心：" + "、".join(map(_display_name, row.priority))
+                if row.priority
+                else ""
+            )
             for row in rows
         )
-        current = "大厅"
+        current = _LOBBY_TITLE
         if key is not None:
             entry = self.current
             name = entry.display_name if entry and entry.key == key else key.recipient_id
             kind = "群聊" if key.kind == "group" else "私聊"
-            current = f"{key.platform} {kind}「{name}」({key.recipient_id})"
+            platform = _platform_title(key.platform)
+            current = f"{platform}\\{kind}「{_display_name(name)}」({key.recipient_id})"
         total = sum(row.unread_total for row in rows)
-        return f"【当前界面】{current} ｜ 其他会话未读：共 {total} 条 {counts}"
+        return f"{current} ｜ 其他会话未读：共 {total} 条 {counts}"
 
     async def snapshot(
         self, unread_stage: AbstractContextManager[None] | None = None
@@ -348,9 +364,9 @@ class PlannerNavigation:
             return HistoryToolText(
                 json.dumps(
                     {
+                        "screen": snapshot.full_screen_text,
                         "conversations": rows,
                         "notices": directory.notices,
-                        "screen": snapshot.full_screen_text,
                     },
                     ensure_ascii=False,
                 )
@@ -407,8 +423,8 @@ class PlannerNavigation:
             and (not search.only_unread or item.unread_count)
         ][: search.limit]
         rows = [
-            f"{entry['display_name']} [{entry['kind']}] ({entry['recipient_id']}) "
-            f"未读 {entry['unread_count']}"
+            f"{_display_name(str(entry['display_name']))} [{entry['kind']}] "
+            f"({entry['recipient_id']}) 未读 {entry['unread_count']}"
             + (
                 f" · 会话亲和度 {entry['conversation_affinity']}"
                 if "conversation_affinity" in entry
@@ -418,10 +434,9 @@ class PlannerNavigation:
         ]
         rows.extend(directory.notices)
         body = "\n".join(rows) if rows else "当前没有可用会话。"
-        title = f"【当前界面】{platform} 收件箱"
         tools = host._conversation.planning._lobby_tools(self.platforms())
         snapshot = render_lobby_cli(
-            f"{title}\n【{platform} 收件箱 · 会话列表】",
+            f"{_platform_title(platform)}\n【{platform} 收件箱 · 会话列表】",
             body,
             self.pages.group_tools(tools),
             host._clock.now(),
@@ -591,7 +606,7 @@ class PlannerNavigation:
         for platform in platforms if browsing else ():
             row = overview.get(platform)
             count = row.unread_total if row is not None else 0
-            priority = "、".join(row.priority) if row is not None else ""
+            priority = "、".join(map(_display_name, row.priority)) if row is not None else ""
             rows.append(
                 f"{platform} 未读 {count} 条" + (f" · 优先提醒：{priority}" if priority else "")
             )
@@ -602,7 +617,7 @@ class PlannerNavigation:
             )
         tools = host._conversation.planning._lobby_tools(platforms)
         snapshot = render_lobby_cli(
-            "【当前界面】大厅", "\n".join(rows), self.pages.group_tools(tools), host._clock.now()
+            _LOBBY_TITLE, "\n".join(rows), self.pages.group_tools(tools), host._clock.now()
         )
         previous = host.pseudo_cli_snapshot()
         if previous is not None:
