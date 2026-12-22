@@ -52,6 +52,34 @@ DEFAULT_RESTART_BACKOFF_SECONDS = 1.0
 MAX_RESTART_BACKOFF_SECONDS = 30.0
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginTimeouts:
+    """Set lifecycle timeouts in seconds for both local and subprocess runtimes."""
+
+    startup: float = DEFAULT_STARTUP_TIMEOUT_SECONDS
+    callback: float = DEFAULT_CALLBACK_TIMEOUT_SECONDS
+    deactivate: float = DEFAULT_DEACTIVATE_TIMEOUT_SECONDS
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginRestartPolicy:
+    """Bound automatic restarts after consecutive user plugin failures."""
+
+    limit: int = DEFAULT_RESTART_LIMIT
+    backoff_seconds: float = DEFAULT_RESTART_BACKOFF_SECONDS
+    max_backoff_seconds: float = MAX_RESTART_BACKOFF_SECONDS
+
+    def __post_init__(self) -> None:
+        if self.limit < 0:
+            raise ValueError("插件重启次数不能为负数。")
+        if self.backoff_seconds <= 0 or self.max_backoff_seconds <= 0:
+            raise ValueError("插件重启退避必须大于 0。")
+
+    def delay_seconds(self, failures: int) -> float:
+        """Double the initial delay after each additional failure until the cap."""
+        return min(self.backoff_seconds * (2 ** max(0, failures - 1)), self.max_backoff_seconds)
+
+
 @dataclass(frozen=True)
 class PluginBackendStatus:
     """给测试和日志使用的插件后端状态。"""
@@ -110,17 +138,9 @@ class PluginBackendHost:
         plugin_data_dir: Path | None = None,
         model_caller: ModelCaller | None = None,
         http_transport: Any | None = None,
-        startup_timeout: float = DEFAULT_STARTUP_TIMEOUT_SECONDS,
-        callback_timeout: float = DEFAULT_CALLBACK_TIMEOUT_SECONDS,
-        deactivate_timeout: float = DEFAULT_DEACTIVATE_TIMEOUT_SECONDS,
-        restart_limit: int = DEFAULT_RESTART_LIMIT,
-        restart_backoff_seconds: float = DEFAULT_RESTART_BACKOFF_SECONDS,
-        max_restart_backoff_seconds: float = MAX_RESTART_BACKOFF_SECONDS,
+        timeouts: PluginTimeouts = PluginTimeouts(),
+        restart_policy: PluginRestartPolicy = PluginRestartPolicy(),
     ) -> None:
-        if restart_limit < 0:
-            raise ValueError("插件重启次数不能为负数。")
-        if restart_backoff_seconds <= 0 or max_restart_backoff_seconds <= 0:
-            raise ValueError("插件重启退避必须大于 0。")
         self._clock = clock or SystemClock()
         self._builtin_dir = builtin_dir
         self._builtin_ids = builtin_ids
@@ -132,12 +152,8 @@ class PluginBackendHost:
         self._catalog_refresh: Callable[[], object] | None = None
         self._catalog_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="meme-catalog")
         self._catalog_job: Future[object] | None = None
-        self._startup_timeout = startup_timeout
-        self._callback_timeout = callback_timeout
-        self._deactivate_timeout = deactivate_timeout
-        self._restart_limit = restart_limit
-        self._restart_backoff_seconds = restart_backoff_seconds
-        self._max_restart_backoff_seconds = max_restart_backoff_seconds
+        self._timeouts = timeouts
+        self._restart_policy = restart_policy
         self._records: dict[str, _PluginRecord] = {}
         self._lock = threading.RLock()
         self._lifecycle = threading.RLock()
@@ -406,18 +422,18 @@ class PluginBackendHost:
                 runtime: LocalPluginRuntime | SubprocessPluginRuntime = LocalPluginRuntime(
                     spec,
                     caller,
-                    startup_timeout=self._startup_timeout,
-                    callback_timeout=self._callback_timeout,
-                    deactivate_timeout=self._deactivate_timeout,
+                    startup_timeout=self._timeouts.startup,
+                    callback_timeout=self._timeouts.callback,
+                    deactivate_timeout=self._timeouts.deactivate,
                 )
             else:
                 runtime = SubprocessPluginRuntime(
                     spec,
                     caller.call,
                     on_failure=lambda error: self._record_failure(caller, error),
-                    startup_timeout=self._startup_timeout,
-                    callback_timeout=self._callback_timeout,
-                    deactivate_timeout=self._deactivate_timeout,
+                    startup_timeout=self._timeouts.startup,
+                    callback_timeout=self._timeouts.callback,
+                    deactivate_timeout=self._timeouts.deactivate,
                 )
             record = _PluginRecord(
                 spec=spec,
@@ -499,7 +515,7 @@ class PluginBackendHost:
         if record.spec.source != "user":
             return
         record.failures += 1
-        if record.failures > self._restart_limit:
+        if record.failures > self._restart_policy.limit:
             record.state = "failed"
             logger.error(
                 "插件后端连续失败，停止自动重启 plugin_id=%s failures=%s",
@@ -509,10 +525,7 @@ class PluginBackendHost:
             return
         record.state = "restarting"
         record.restarts += 1
-        delay = min(
-            self._restart_backoff_seconds * (2 ** max(0, record.failures - 1)),
-            self._max_restart_backoff_seconds,
-        )
+        delay = self._restart_policy.delay_seconds(record.failures)
         thread = threading.Thread(
             target=self._restart_after,
             args=(record.caller, delay),

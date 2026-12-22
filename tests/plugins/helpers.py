@@ -10,7 +10,7 @@ from typing import Any
 from aureus.common import AureusPaths, ManualClock
 from aureus.common.plugin_state import PluginStateFile
 from aureus.organs import OrganResponse
-from aureus.plugins import PluginBackendHost
+from aureus.plugins import PluginBackendHost, PluginRestartPolicy, PluginTimeouts
 
 CLOCK = ManualClock(datetime(2026, 12, 3, 12, 0, tzinfo=UTC))
 
@@ -67,16 +67,25 @@ def confirm(paths: AureusPaths, plugin_id: str) -> None:
     PluginStateFile(paths.plugins_dir, CLOCK).confirm(plugin_id, "1.0.0")
 
 
-def make_host(paths: AureusPaths, **kwargs: Any) -> PluginBackendHost:
+HOST_TIMEOUTS = PluginTimeouts(startup=3.0, callback=3.0)
+NO_RESTARTS = PluginRestartPolicy(limit=0)
+
+
+def make_host(
+    paths: AureusPaths,
+    *,
+    timeouts: PluginTimeouts = HOST_TIMEOUTS,
+    restart_policy: PluginRestartPolicy = NO_RESTARTS,
+    **kwargs: Any,
+) -> PluginBackendHost:
     """创建测试宿主；默认不自动重启，避免故障插件拖慢测试。"""
     kwargs.setdefault(
         "model_caller",
         lambda request: OrganResponse(request.organ_id, "合成模型回复"),
     )
-    kwargs.setdefault("startup_timeout", 3.0)
-    kwargs.setdefault("callback_timeout", 3.0)
-    kwargs.setdefault("restart_limit", 0)
-    return PluginBackendHost(paths, None, **kwargs)
+    return PluginBackendHost(
+        paths, None, timeouts=timeouts, restart_policy=restart_policy, **kwargs
+    )
 
 
 def storage_path(paths: AureusPaths, plugin_id: str) -> Path:
