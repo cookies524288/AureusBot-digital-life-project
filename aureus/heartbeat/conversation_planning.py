@@ -331,7 +331,7 @@ class ConversationPlanning:
                 task,
                 request,
                 (),
-                dispatch_planner_tools,
+                partial(dispatch_planner_tools, retrieve=no_memory),
                 allowed,
                 open_loop_operation=open_loop_operation if open_loops_enabled else None,
                 check_recall=partial(self._recall.require_continuation, continuation),

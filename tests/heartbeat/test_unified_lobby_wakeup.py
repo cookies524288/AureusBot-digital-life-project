@@ -1,9 +1,11 @@
 """D345 白日空闲自然巡检经过实际心跳调度。"""
 
 import asyncio
+import json
 import os
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from alembic import command
@@ -26,6 +28,74 @@ class LobbyOrgans(ScriptedOrgans):
         self.requests.append(request)
         assert request.context["task"] == "lobby"
         return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "rest", {}),))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["finish", "plain", "disabled"])
+async def test_lobby_subagent_finishes_without_conversation_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    summary = "s" * 200
+    delegate = ToolCall("subagent", "delegate", {"task": "Review the options"})
+
+    class DelegateOrgans(ScriptedOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            self.requests.append(request)
+            if request.context["task"] == "subagent":
+                if mode == "plain":
+                    return OrganResponse("planner", summary + "overflow")
+                action = ToolCall("finish_subagent", "finish", {"summary": summary + "overflow"})
+            elif mode != "disabled" and len(self.requests) == 1:
+                action = delegate
+            else:
+                action = ToolCall("stop", "rest", {})
+            return OrganResponse("planner", "", tool_calls=(action,))
+
+    config = HeartbeatConfig(
+        lobby_idle_wakeup_minutes=1,
+        unified_lobby_wakeup_enabled=True,
+        planner_subagent_enabled=mode != "disabled",
+        planner_subagent_result_max_chars=len(summary),
+        open_loops_enabled=False,
+    )
+    organs = DelegateOrgans(None)
+    rig = make_rig([], tmp_path, None, enabled=False, organs=organs, config=config)
+    heart = rig.heartbeat
+    heart.attach_channel("web", rig.sent.append)
+    lookup, share = AsyncMock(), Mock()
+    monkeypatch.setattr(heart._conversation.planning._recall, "_retrieve", lookup)
+    monkeypatch.setattr("aureus.heartbeat.heartbeat_delivery.note_motive_delivery", share)
+    clock = heart._clock
+    assert isinstance(clock, ManualClock)
+    try:
+        await heart.beat()
+        clock.advance(timedelta(minutes=1))
+        await heart.beat()
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert not rig.sent and not heart._subagent_callbacks
+        lookup.assert_not_called()
+        share.assert_not_called()
+        first = organs.requests[0]
+        assert first.context["task"] == "lobby" and not first.tool_history
+        assert ("subagent" in {t.name for t in first.tools}) == (mode != "disabled")
+        if mode == "disabled":
+            assert len(organs.requests) == 1
+            return
+        _, child, resumed = organs.requests
+        assert child.context["task"] == "subagent" and not child.tool_history
+        assert {t.name for t in child.tools} == {"finish_subagent"}
+        assert resumed.context["task"] == "lobby" and resumed.prompt == first.prompt
+        [exchange] = resumed.tool_history
+        assert exchange.calls == (delegate,)
+        [result] = exchange.results
+        assert result.call_id == delegate.call_id
+        assert json.loads(result.content) == {"status": "completed", "summary": summary}
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
 
 
 @pytest.mark.asyncio
