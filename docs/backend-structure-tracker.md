@@ -184,3 +184,4 @@ Parent `3d61fdf69` produced the 23 keys above with the original guardrails. The 
 | Batch | Reviewed scope | Remaining original blockers |
 |---|---|---:|
 | 0 | R80. The real lobby failed on missing `retrieve` before dispatch. Disabled delegation passed. With the explicit binding, a bounded summary returns to the same Planner and no conversation tool is granted. | 23 |
+| 1 | R81–R83 at `60155f168`. Removed S18, S10 and S15. The summary index has 39 direct methods. Transport and resource routes now have 855 and 776 lines. | 20 |
