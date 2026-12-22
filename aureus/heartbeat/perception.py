@@ -10,11 +10,16 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from aureus.timeline import VisibilityScope
 
 __all__ = [
+    "FORWARD_PENDING",
+    "FORWARD_UNAVAILABLE",
+    "FORWARD_UNSUPPORTED",
+    "MAX_FORWARD_DEPTH",
+    "ForwardLayer",
     "InboundQueueFullError",
     "MediaReference",
     "MessageComponent",
@@ -29,6 +34,7 @@ __all__ = [
     "mentions_bot",
     "qq_message_text",
     "same_image_source",
+    "select_forward_layer",
 ]
 
 
@@ -70,6 +76,29 @@ class MediaReference:
     forward_sender: str = ""
 
 
+MAX_FORWARD_DEPTH = 5
+FORWARD_UNAVAILABLE = "[合并转发] …"
+FORWARD_PENDING = (FORWARD_UNAVAILABLE, "[合并转发：未取得转发内容]", None, "")
+FORWARD_UNSUPPORTED = "[合并转发：不支持的内容]"
+
+
+@dataclass(frozen=True)
+class ForwardLayer:
+    """Private quotation with child cards in encounter order (D496)."""
+
+    text: str
+    forward_id: str | None = None
+    children: tuple["ForwardLayer", ...] = ()
+
+    @classmethod
+    def from_children(cls, values: list[dict[str, Any]]) -> tuple["ForwardLayer", ...]:
+        """Restore nested immutable tuples from the inbox JSON representation."""
+        return tuple(
+            cls(item["text"], item.get("forward_id"), cls.from_children(item.get("children", [])))
+            for item in values
+        )
+
+
 @dataclass(frozen=True)
 class MessageComponent:
     """有序的平台消息事实；来源账号、会话、参与者和消息键沿用所在的原件。"""
@@ -105,6 +134,33 @@ class MessageComponent:
     forward_id: str | None = None
     attachment_indices: tuple[int, ...] | None = None
     forward_preview: str | None = None
+    forward_children: tuple[ForwardLayer, ...] | None = None
+
+
+def _root_layer(card: MessageComponent) -> ForwardLayer:
+    return ForwardLayer(
+        card.text or FORWARD_UNAVAILABLE, card.forward_id, card.forward_children or ()
+    )
+
+
+def select_forward_layer(card: MessageComponent, path: tuple[int, ...]) -> ForwardLayer | str:
+    """Walk only known originals. The channel resolves the selected layer separately."""
+    if len(path) > MAX_FORWARD_DEPTH:
+        return f"合并转发最多可向下展开 {MAX_FORWARD_DEPTH} 层。"
+    if card.kind != "forward" or any(type(index) is not int or index < 1 for index in path):
+        return "合并转发路径无效，请使用从 1 开始的子卡编号。"
+    layer = _root_layer(card)
+    seen = {card.forward_id}
+    for index in path:
+        if layer.text in FORWARD_PENDING:
+            return "请先读取上一级合并转发。"
+        if index > len(layer.children):
+            return "该层没有这个编号的子卡，请核对合并转发路径。"
+        layer = layer.children[index - 1]
+        if layer.forward_id and layer.forward_id in seen:
+            return "合并转发存在循环引用，无法继续展开。"
+        seen.add(layer.forward_id)
+    return layer
 
 
 @dataclass(frozen=True)
@@ -150,10 +206,49 @@ def qq_message_text(components: tuple[MessageComponent, ...]) -> str:
             elif item.target_account_id is not None:
                 parts.append(f"@{item.target_account_id} ")
         elif item.kind == "forward":
-            parts.append(item.forward_preview or "[合并转发] …")
+            parts.append(item.forward_preview or FORWARD_UNAVAILABLE)
         elif item.kind in ("text", "face", "card") and item.text:
             parts.append(item.text)
     return "".join(parts).strip()
+
+
+def _resolved_layer(before: ForwardLayer, after: ForwardLayer) -> bool:
+    if before.forward_id != after.forward_id:
+        return False
+    if before.text in FORWARD_PENDING:
+        return bool(before.forward_id and not before.children and after.text not in FORWARD_PENDING)
+    return (
+        before.text == after.text
+        and len(before.children) == len(after.children)
+        and all(
+            left == right or _resolved_layer(left, right)
+            for left, right in zip(before.children, after.children, strict=True)
+        )
+    )
+
+
+def _resolved_card(before: MessageComponent, after: MessageComponent) -> bool:
+    if before.kind != "forward" or after.kind != "forward":
+        return False
+    original = _root_layer(before)
+    current = _root_layer(after)
+    if original == current:
+        return False
+    prior = before.attachment_indices or ()
+    return (
+        _resolved_layer(original, current)
+        and (after.attachment_indices or ())[: len(prior)] == prior
+        and after
+        == replace(
+            before,
+            text=after.text,
+            forward_preview=after.forward_preview
+            if before.text in FORWARD_PENDING
+            else before.forward_preview,
+            forward_children=after.forward_children,
+            attachment_indices=after.attachment_indices,
+        )
+    )
 
 
 def same_image_source(
@@ -186,21 +281,17 @@ def same_image_source(
     ):
         return False
     resolved = False
+    appended: list[int] = []
     for before, after in zip(expected.components, stored.components, strict=True):
         if before == after:
             continue
-        if before.kind != "forward" or before.text != "[合并转发] …" or not before.forward_id:
+        if not _resolved_card(before, after):
             return False
-        if after != replace(
-            before,
-            text=after.text,
-            forward_preview=after.forward_preview,
-            attachment_indices=after.attachment_indices,
-        ):
-            return False
+        appended.extend((after.attachment_indices or ())[len(before.attachment_indices or ()) :])
         resolved = True
     return (
         resolved
+        and sorted(appended) == list(range(count, len(stored.attachments)))
         and expected.content == qq_message_text(expected.components)
         and stored.content == qq_message_text(stored.components)
     )

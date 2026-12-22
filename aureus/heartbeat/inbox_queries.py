@@ -18,6 +18,7 @@ from aureus.common.qq_names import normalize_qq_name
 from aureus.common.sqlite import read_only_connection
 
 from .perception import (
+    ForwardLayer,
     MediaReference,
     MessageComponent,
     MessageRoute,
@@ -379,6 +380,10 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
                 content = content.replace(body.rstrip(), f"[合并转发] {preview}…", 1)
             elif body == "[合并转发：未取得转发内容]":
                 content = content.replace(body, "[合并转发] …", 1)
+        if component.get("forward_children") is not None:
+            component["forward_children"] = ForwardLayer.from_children(
+                component["forward_children"]
+            )
         if component.get("attachment_indices") is not None:
             component["attachment_indices"] = tuple(component["attachment_indices"])
     perception = Perception(

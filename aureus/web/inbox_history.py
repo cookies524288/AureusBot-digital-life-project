@@ -37,7 +37,10 @@ def inbox_message(message: InboxMessage, *, include_attachment_ids: bool = True)
         "visibility": perception.visibility,
         "quoted_message_id": perception.quoted_message_id,
         "mentioned": perception.mentioned,
-        "components": [asdict(item) for item in perception.components],
+        "components": [
+            {key: value for key, value in vars(item).items() if key != "forward_children"}
+            for item in perception.components
+        ],
         "attachments": [
             asdict(item)
             if include_attachment_ids

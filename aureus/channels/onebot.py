@@ -25,17 +25,16 @@ from .qq_rich import (
     emoji_id,
     face_label,
     file_name,
-    forward_card,
     forward_preview,
-    forward_summary,
+    forward_source,
     image_reference,
+    inline_forward,
 )
 from .qq_rich import media_file_id as media_file_id
 
 QQ_CHANNEL_NAME = "qq"
 _ACCOUNT_ID = re.compile(r"[1-9][0-9]{0,19}")
 _MESSAGE_ID = re.compile(r"-?[1-9][0-9]{0,19}")
-_FORWARD_BASE64 = re.compile(r"[A-Za-z0-9+][A-Za-z0-9+/]*={0,2}")
 
 
 def account_id(value: object) -> str | None:
@@ -53,23 +52,6 @@ def _read_id(value: object, pattern: re.Pattern[str]) -> str | None:
         return None
     result = str(value)
     return result if pattern.fullmatch(result) else None
-
-
-def _forward_id(data: dict[str, Any], *, json_card: bool) -> str | None:
-    """Only get_forward_msg accepts opaque Base64 IDs containing slashes."""
-    primary = ("resid", "id") if json_card else ("id", "resid")
-    for key in (*primary, "res_id", "forward_id"):
-        value = data.get(key)
-        if identifier := media_file_id(value):
-            return identifier
-        if (
-            isinstance(value, str)
-            and len(value) <= 256
-            and len(value) % 4 == 0
-            and _FORWARD_BASE64.fullmatch(value)
-        ):
-            return value
-    return None
 
 
 def decode_message(payload: dict[str, Any], receiving_account: str) -> Perception | None:
@@ -307,8 +289,9 @@ def read_message_segments(
             components.append(MessageComponent("unknown", position))
             continue
         segment_kind = segment.get("type")
-        if segment_kind == "json" and (card := forward_card(data)) is not None:
-            segment_kind, data = "forward", card
+        source = forward_source(segment_kind, data)
+        if source is not None:
+            segment_kind = "forward"
         match segment_kind:
             case "text" if isinstance(text := data.get("text"), str):
                 components.append(MessageComponent("text", position, text=text))
@@ -366,19 +349,17 @@ def read_message_segments(
                         emoji_id=identifier,
                     )
                 )
-            case "forward":
+            case "forward" if source is not None:
                 start = len(attachments)
-                # Only native forwards carry original nodes. A JSON card is a reference.
-                json_card = segment["type"] == "json"
-                nodes = None if json_card else data.get("content", data.get("messages"))
-                summary = forward_summary(nodes, attachments)
+                layer = inline_forward(source, attachments)
                 components.append(
                     MessageComponent(
                         "forward",
                         position,
-                        text=summary,
-                        forward_id=_forward_id(data, json_card=json_card),
-                        forward_preview=forward_preview(nodes),
+                        text=layer.text,
+                        forward_id=layer.forward_id,
+                        forward_children=layer.children or None,
+                        forward_preview=forward_preview(source[1]),
                         attachment_indices=tuple(range(start, len(attachments))),
                     )
                 )

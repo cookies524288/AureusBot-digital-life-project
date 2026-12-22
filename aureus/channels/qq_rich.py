@@ -4,11 +4,20 @@ import json
 import re
 from typing import Any
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 from aureus.common.chat_documents import document_mime
 from aureus.common.image_signatures import image_mime
 from aureus.common.qq_names import qq_sender_label
-from aureus.heartbeat import MediaReference
+from aureus.heartbeat.perception import (
+    FORWARD_UNAVAILABLE as FORWARD_UNAVAILABLE,
+)
+from aureus.heartbeat.perception import (
+    FORWARD_UNSUPPORTED,
+    MAX_FORWARD_DEPTH,
+    ForwardLayer,
+    MediaReference,
+)
 
 _FACE_NAMES = {
     "0": "惊讶",
@@ -35,7 +44,7 @@ _FACE_NAMES = {
 }
 _EMOJI_ID = re.compile(r"0|[1-9][0-9]{0,9}")
 _MAX_CARD = 32_768
-FORWARD_UNAVAILABLE = "[合并转发] …"
+_FORWARD_BASE64 = re.compile(r"[A-Za-z0-9+][A-Za-z0-9+/]*={0,2}")
 # OneBot 的媒体动作也接受 URL 和路径；入站只登记缓存标识。
 _MEDIA_ID = re.compile(r"[A-Za-z0-9_{}@+=-][A-Za-z0-9_{}@.+=-]{0,255}")
 _IMAGE_FILENAME = re.compile(r"[\w{}@+=()（）-][\w{}@.+=()（） -]*\.(?:png|jpe?g|gif|webp)", re.I)
@@ -169,6 +178,46 @@ def forward_card(data: dict[str, Any]) -> dict[str, Any] | None:
     return detail if isinstance(detail, dict) else {}
 
 
+def _forward_id(data: dict[str, Any], *, json_card: bool) -> str | None:
+    """Only get_forward_msg accepts opaque Base64 IDs containing slashes."""
+    primary = ("resid", "id") if json_card else ("id", "resid")
+    for key in (*primary, "res_id", "forward_id"):
+        value = data.get(key)
+        if identifier := media_file_id(value):
+            return identifier
+        if (
+            isinstance(value, str)
+            and len(value) <= 256
+            and len(value) % 4 == 0
+            and _FORWARD_BASE64.fullmatch(value)
+        ):
+            return value
+    return None
+
+
+def forward_source(kind: object, data: dict[str, Any]) -> tuple[str | None, object] | None:
+    """Only native segments can supply originals. Card details are references."""
+    if kind == "forward":
+        return _forward_id(data, json_card=False), data.get("content", data.get("messages"))
+    if kind == "node":
+        # A node's id references an individual message, never a merged resource.
+        return None, [data]
+    if kind == "json" and (card := forward_card(data)) is not None:
+        return _forward_id(card, json_card=True), None
+    if kind == "xml":
+        raw = data.get("data")
+        # No DTD or alternate encoding can introduce entities during parsing.
+        if not isinstance(raw, str) or len(raw) > _MAX_CARD or "<!DOCTYPE" in raw or "\x00" in raw:
+            return None
+        try:
+            root = ElementTree.fromstring(raw)
+        except (ElementTree.ParseError, UnicodeError):
+            return None
+        if root.tag == "msg" and root.get("serviceID") == "35":
+            return _forward_id({"resid": root.get("m_resid")}, json_card=True), None
+    return None
+
+
 def card_summary(data: dict[str, Any]) -> str:
     """仅提取固定的展示字段，不把原始 JSON、凭证或跟踪参数交给对话。"""
     raw = _card_payload(data)
@@ -227,6 +276,8 @@ def forward_preview(nodes: object) -> str:
             if not isinstance(part, dict) or not isinstance(data := part.get("data"), dict):
                 continue
             kind = part.get("type")
+            if kind in ("json", "xml") and forward_source(kind, data) is not None:
+                kind = "forward"
             if kind != "text":
                 text = text or {
                     "image": "[图片]",
@@ -244,54 +295,97 @@ def forward_preview(nodes: object) -> str:
     return f"[合并转发] {text[:5]}…"
 
 
-def forward_summary(nodes: object, attachments: list[MediaReference]) -> str:
-    """Keep attributed text in the private component for deliberate paged reads."""
+def _author(item: dict[str, Any]) -> str:
+    sender = item.get("sender", {})
+    if not isinstance(sender, dict):
+        sender = {}
+    nickname = (
+        short_text(sender.get("nickname"), 40)
+        or short_text(item.get("nickname"), 40)
+        or short_text(item.get("name"), 40)
+    )
+    card = None if item.get("message_type") == "private" else short_text(sender.get("card"), 40)
+    return qq_sender_label(nickname, card, name_limit=40) or "未提供姓名"
+
+
+def inline_forward(
+    source: tuple[str | None, object], attachments: list[MediaReference], *, depth: int = 0
+) -> ForwardLayer:
+    """A native preview may be unusable even when the original is retrievable."""
+    ticket, nodes = source
+    layer = forward_layer(nodes, attachments, depth=depth)
+    if ticket and layer.text == FORWARD_UNSUPPORTED:
+        return ForwardLayer(FORWARD_UNAVAILABLE, ticket)
+    return ForwardLayer(layer.text, ticket, layer.children)
+
+
+def _quoted_part(
+    part: object,
+    label: str,
+    attachments: list[MediaReference],
+    children: list[ForwardLayer],
+    depth: int,
+) -> str | None:
+    if not isinstance(part, dict) or not isinstance(body := part.get("data"), dict):
+        return None
+    kind = part.get("type")
+    if (source := forward_source(kind, body)) is not None:
+        if depth >= MAX_FORWARD_DEPTH:
+            return "[嵌套合并转发：已达层数上限]"
+        layer = inline_forward(source, attachments, depth=depth + 1)
+        children.append(layer)
+        ordinal = len(children)
+        if layer.text == FORWARD_UNSUPPORTED or (
+            not layer.forward_id and layer.text == FORWARD_UNAVAILABLE
+        ):
+            return f"[嵌套合并转发 {ordinal}：无可读内容]"
+        return f"[嵌套合并转发 {ordinal}，向 path 末尾追加 {ordinal} 查看]"
+    if kind == "text" and isinstance(value := body.get("text"), str):
+        return value
+    if kind == "face" and (identifier := emoji_id(body.get("id"))) is not None:
+        return face_label(identifier)
+    if kind == "image":
+        image = image_reference(body, label)
+        if image is None:
+            return "[图片·原件不可用]"
+        attachments.append(image)
+        return f"[图片·附件 {len(attachments)}]"
+    if kind == "at" and body.get("qq"):
+        return "[提及全体成员]" if body["qq"] == "all" else "[提及他人]"
+    if kind == "reply" and body.get("id"):
+        return "[回复消息]"
+    return {"video": "[视频]", "file": "[文件]", "record": "[语音]"}.get(str(kind))
+
+
+def forward_layer(
+    nodes: object, attachments: list[MediaReference], *, depth: int = 0
+) -> ForwardLayer:
+    """Keep nested originals private and number each parent's cards independently."""
+    if nodes is None or nodes == []:
+        return ForwardLayer(FORWARD_UNAVAILABLE)
     if not isinstance(nodes, list):
-        return FORWARD_UNAVAILABLE
+        return ForwardLayer(FORWARD_UNSUPPORTED)
     lines: list[str] = []
+    children: list[ForwardLayer] = []
+    supported = False
     for node in nodes:
         item = _node(node)
-        sender = item.get("sender", {})
-        if not isinstance(sender, dict):
-            sender = {}
-        nickname = (
-            short_text(sender.get("nickname"), 40)
-            or short_text(item.get("nickname"), 40)
-            or short_text(item.get("name"), 40)
-        )
-        card = None if item.get("message_type") == "private" else short_text(sender.get("card"), 40)
-        label = qq_sender_label(nickname, card, name_limit=40)
+        label = _author(item)
         content = item.get("message", item.get("content"))
-        text = content if isinstance(content, str) else ""
         if isinstance(content, list):
-            parts = []
-            for part in content:
-                if not isinstance(part, dict) or not isinstance(body := part.get("data"), dict):
-                    continue
-                kind = part.get("type")
-                if kind == "text":
-                    if isinstance(value := body.get("text"), str):
-                        parts.append(value)
-                elif kind == "face" and (identifier := emoji_id(body.get("id"))) is not None:
-                    parts.append(face_label(identifier))
-                elif kind in ("forward", "node"):
-                    parts.append("[嵌套合并转发]")
-                elif kind == "image":
-                    image = image_reference(body, label or "未提供姓名")
-                    if image is None:
-                        parts.append("[图片·原件不可用]")
-                    else:
-                        attachments.append(image)
-                        parts.append(f"[图片·附件 {len(attachments)}]")
-                elif kind in {"video", "file", "record"}:
-                    parts.append(
-                        {
-                            "video": "[视频]",
-                            "file": "[文件]",
-                            "record": "[语音]",
-                        }[kind]
-                    )
-            text = "".join(parts)
-        if text:
-            lines.append(f"{label or '未提供姓名'}：{text}")
-    return "\n".join(lines) or FORWARD_UNAVAILABLE
+            parts = [_quoted_part(part, label, attachments, children, depth) for part in content]
+            supported |= any(part and part.strip() for part in parts)
+            text = "".join(part if part is not None else "[不支持的内容]" for part in parts)
+        else:
+            text = content if isinstance(content, str) else ""
+            supported |= bool(text.strip())
+        if text.strip():
+            lines.append(f"{label}：{text}")
+    return ForwardLayer(
+        "\n".join(lines) if supported else FORWARD_UNSUPPORTED, children=tuple(children)
+    )
+
+
+def forward_summary(nodes: object, attachments: list[MediaReference]) -> str:
+    """Keep the existing text-only projection for callers that do not navigate."""
+    return forward_layer(nodes, attachments).text
