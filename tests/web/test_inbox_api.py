@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -314,7 +315,7 @@ class _CappedHistory:
         ]
 
 
-class _CanonicalStore:
+class _CanonicalQueries:
     """把所有旧记录都当作已有规范原件，逼 timeline_page 扫到上限。"""
 
     def existing_message_ids(self, _key: object, ids: Iterable[str]) -> set[str]:
@@ -327,7 +328,7 @@ class _CanonicalStore:
 def test_timeline_page_caps_scan_batches_and_returns_cursor() -> None:
     key = ConversationKey(**GROUP)
     history = _CappedHistory(highest=10_000)
-    store = cast(InboxStore, _CanonicalStore())
+    store = cast(InboxStore, SimpleNamespace(summary_queries=_CanonicalQueries()))
     rows, cursor = timeline_page(
         store, cast(LegacyPlatformHistory, history), key, before_id=None, limit=LEGACY_SCAN_SIZE
     )
@@ -386,7 +387,7 @@ def test_first_inbox_page_returns_cursor_when_legacy_scan_is_capped(
         def all_canonical(_key: ConversationKey, ids: Iterable[str]) -> set[str]:
             return set(ids)
 
-        monkeypatch.setattr(store, "existing_message_ids", all_canonical)
+        monkeypatch.setattr(store.summary_queries, "existing_message_ids", all_canonical)
         first = rig.client.get(MESSAGES, params={**GROUP, "limit": 50}).json()
         assert first["messages"] == []
         assert first["next_before_source"] == "timeline"

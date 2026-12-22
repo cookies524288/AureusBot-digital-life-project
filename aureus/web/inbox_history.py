@@ -110,10 +110,10 @@ def timeline_page(
         batch_size = max(remaining, min(skip + remaining, LEGACY_SCAN_SIZE))
         page = history.page(scope, before_id=before_id, limit=batch_size, received_only=True)
         identifiers = [row.metadata.get("message_id") for row in page]
-        canonical = store.existing_message_ids(
+        canonical = store.summary_queries.existing_message_ids(
             key, (value for value in identifiers if isinstance(value, str) and value)
         )
-        excluded = store.excluded_timeline_ids(key, (row.id for row in page))
+        excluded = store.summary_queries.excluded_timeline_ids(key, (row.id for row in page))
         unique = [
             row
             for row, value in zip(page, identifiers, strict=True)

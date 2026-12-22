@@ -247,8 +247,10 @@ def test_priority_confirmation_keeps_older_unread_and_other_conversations(tmp_pa
         first.conversation,
         other.conversation,
     ]
-    assert store.list_priority_unread(first.conversation, ("sender",), limit=1) == [priority]
-    assert store.list_priority_unread(
+    assert store.attention_queries.list_priority_unread(
+        first.conversation, ("sender",), limit=1
+    ) == [priority]
+    assert store.attention_queries.list_priority_unread(
         first.conversation, ("sender",), after_id=priority.id, limit=1
     ) == [newest]
     store.mark_read([priority.id, newest.id])
@@ -275,11 +277,13 @@ def test_list_mentioned_unread_filters_verified_unread_and_paginates(tmp_path: P
     assert first and unmentioned and unverified and later and other_group
 
     conversation = first.conversation
-    assert store.list_mentioned_unread(conversation, limit=1) == [first]
-    assert store.list_mentioned_unread(conversation, after_id=first.id, limit=1) == [later]
-    assert store.list_mentioned_unread(conversation, after_id=later.id) == []
+    assert store.attention_queries.list_mentioned_unread(conversation, limit=1) == [first]
+    assert store.attention_queries.list_mentioned_unread(
+        conversation, after_id=first.id, limit=1
+    ) == [later]
+    assert store.attention_queries.list_mentioned_unread(conversation, after_id=later.id) == []
     store.mark_read([first.id])
-    assert store.list_mentioned_unread(conversation) == [later]
+    assert store.attention_queries.list_mentioned_unread(conversation) == [later]
 
 
 def test_list_attention_unread_combines_senders_mentions_and_paginates(tmp_path: Path) -> None:
@@ -314,24 +318,27 @@ def test_list_attention_unread_combines_senders_mentions_and_paginates(tmp_path:
     special = save(8, sender="friend")
     special_mentioned = save(9, sender="friend", mentioned=True)
     conversation = owner.conversation
+    attention = store.attention_queries
 
-    assert store.list_attention_unread(conversation, ["owner"]) == [
+    assert attention.list_attention_unread(conversation, ["owner"]) == [
         owner,
         owner_mentioned,
         mention_old,
         mention_later,
         special_mentioned,
     ]
-    first = store.list_attention_unread(conversation, ["owner"], limit=2)
+    first = attention.list_attention_unread(conversation, ["owner"], limit=2)
     assert first == [owner, owner_mentioned]
-    assert store.list_attention_unread(
+    assert attention.list_attention_unread(
         conversation, ["owner"], after=(0, owner_mentioned.id), limit=2
     ) == [mention_old, mention_later]
-    assert store.list_attention_unread(conversation, ["owner"], after=(0, owner.id), limit=2) == [
+    assert attention.list_attention_unread(
+        conversation, ["owner"], after=(0, owner.id), limit=2
+    ) == [
         owner_mentioned,
         mention_old,
     ]
-    assert store.list_attention_unread(conversation, []) == [
+    assert attention.list_attention_unread(conversation, []) == [
         mention_old,
         mention_later,
         owner_mentioned,
@@ -340,7 +347,7 @@ def test_list_attention_unread_combines_senders_mentions_and_paginates(tmp_path:
     assert unverified.id not in {row.id for row in first}
     assert ordinary.id not in {row.id for row in first}
     assert other_group.id not in {row.id for row in first}
-    assert store.list_attention_unread(conversation, ["owner"], special_senders=["friend"]) == [
+    assert attention.list_attention_unread(conversation, ["owner"], special_senders=["friend"]) == [
         owner,
         owner_mentioned,
         mention_old,
@@ -348,9 +355,52 @@ def test_list_attention_unread_combines_senders_mentions_and_paginates(tmp_path:
         special,
         special_mentioned,
     ]
-    assert store.list_attention_unread(
+    assert attention.list_attention_unread(
         conversation, ["owner"], special_senders=["friend"], after=(1, mention_later.id), limit=2
     ) == [special, special_mentioned]
+
+
+def test_query_split_observes_transaction_and_keeps_cursors(tmp_path: Path) -> None:
+    clock, path = _clock(), tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    older = store.add(replace(_message(41), sender_id="friend"))
+    owner = store.add(replace(_message(42), sender_id="owner", trust=TrustLevel.VERIFIED_USER))
+    overlap = store.add(replace(_message(43), sender_id="friend", mentioned=True))
+    assert older and owner and overlap
+    key, visibility = owner.conversation, VisibilityScope.PUBLIC
+    attention, summary = store.attention_queries, store.summary_queries
+    unread = store.list_unread(key)
+    assert unread == [older, owner, overlap]
+
+    def check_attention() -> None:
+        assert attention.list_mention_conversations(
+            special_accounts=[("qq", "friend")], pending_ids=[overlap.id]
+        ) == [(key, overlap.conversation_name, 1, 1)]
+        first = attention.list_attention_unread(
+            key, ["owner"], special_senders=["friend"], newest_contacts=True, limit=2
+        )
+        assert first == [owner, overlap]
+        assert attention.list_attention_unread(
+            key, ["owner"], special_senders=["friend"], newest_contacts=True, after=(1, overlap.id)
+        ) == [older]
+
+    check_attention()
+    with closing(open_connection(path)) as conn:
+        assert summary.summary_evidence(conn, key, visibility, overlap.id, "43") == overlap
+        assert summary.summary_evidence(conn, key, visibility, owner.id, "43") is None
+        conn.execute("BEGIN IMMEDIATE")
+        assert store.archive_chat_window(conn, key, overlap.id + 1, 1) == {overlap.id}
+        assert summary.summary_evidence(conn, key, visibility, overlap.id, "43") is None
+        assert summary.summary_window(key, visibility, 0, 3, connection=conn) == (
+            older,
+            owner,
+        )
+        conn.rollback()
+        assert summary.summary_evidence(conn, key, visibility, overlap.id, "43") == overlap
+    assert summary.summary_window(key, visibility, 0, 3) == tuple(unread)
+    check_attention()
+    assert store.list_unread(key) == unread
+    assert store.heard_messages(clock.now(), clock.now(), 3) == []
 
 
 def test_message_time_windows_keep_fractional_second_boundaries(tmp_path: Path) -> None:
@@ -371,7 +421,7 @@ def test_message_time_windows_keep_fractional_second_boundaries(tmp_path: Path) 
 
     conversation = at_start.conversation
     lower = base + timedelta(milliseconds=800)
-    unread = store.list_attention_unread(conversation, (), min_timestamp=lower)
+    unread = store.attention_queries.list_attention_unread(conversation, (), min_timestamp=lower)
     assert [row.id for row in unread] == [at_start.id, inside.id, at_end.id, outside.id]
     assert at_end.received_at is not None and outside.received_at is not None
     assert store.count_recent_messages(conversation, since=lower, now=at_end.received_at) == 3

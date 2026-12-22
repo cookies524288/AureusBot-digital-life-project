@@ -371,7 +371,9 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
     assert [row.id for row in reopened.list_unread(source.conversation)] == [source.id, mixed.id]
     assert [
         row.direction
-        for row in reopened.summary_window(source.conversation, VisibilityScope.GROUP, 0, 50)
+        for row in reopened.summary_queries.summary_window(
+            source.conversation, VisibilityScope.GROUP, 0, 50
+        )
     ] == ["incoming", "incoming", "outgoing"]
     components = group_rows[1].perception.components
     assert [part.position for part in components] == list(range(7))
