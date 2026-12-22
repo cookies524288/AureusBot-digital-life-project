@@ -6,7 +6,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 - **Planning, design, and acceptance**: The main session writes decisions and task documents, reviews code quality, and merges changes serially to avoid conflicts. The main session assigns work to subagents.
 - **Code implementation**: A subagent, usually using the same model as the main session. Set reasoning level according to task difficulty, and default to Medium. Implement, revise, and self-check against the task document. The main session does not write implementation code directly. After two failed attempts, switch to a stronger model (usually the same model as the main session) as a repair subagent.
-- **Document reading**: GPT 6.1 Terra or DeepSeek V4.1 Flash, medium or high reasoning; read-only.
+- **Document reading**: DeepSeek V4.1 Flash, medium or high reasoning; read-only.
 - **Document writing**: The main session writes directly or uses the same model as the main session.
 - Use a stronger model such as 6.3 Astra only when work is blocked.
 - The user's instructions take precedence for each specific assignment.
