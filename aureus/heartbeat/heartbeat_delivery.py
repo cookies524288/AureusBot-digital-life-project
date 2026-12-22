@@ -58,6 +58,7 @@ from aureus.heartbeat.reply_outbox import (
     PlatformPartReceipt,
     ReceiptTail,
     ReplyQuote,
+    ReplyReceipts,
 )
 from aureus.heartbeat.reply_records import (
     DeliveryStamp,
@@ -572,10 +573,12 @@ def _deliver_reply(
             inbox_message_id=options.inbox_message_id,
         ),
         can_deliver=options.can_deliver,
-        on_receipt=options.on_receipt,
-        on_platform_receipt=options.on_platform_receipt,
-        track_receipts=target.channel in self._receipt_channels,
-        await_platform_receipt=target.channel in ("qq", "web"),
+        receipts=ReplyReceipts(
+            on_receipt=options.on_receipt,
+            on_platform_receipt=options.on_platform_receipt,
+            track_receipts=target.channel in self._receipt_channels,
+            await_platform_receipt=target.channel in ("qq", "web"),
+        ),
         on_activity=renew_residence if residence is not None else None,
         timing=options.timing,
     )
