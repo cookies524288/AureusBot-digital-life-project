@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, field_validator, model_validator
 
 from aureus.common.limits import MAX_INTEREST_CHARS
+from aureus.heartbeat.perception import MAX_FORWARD_DEPTH
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS
 from aureus.heartbeat.subagent_tools import _Arguments, _ToolArguments
 from aureus.heartbeat.tool_result_store import READ_DEFAULT_CHARS, READ_MAX_CHARS
@@ -155,6 +156,12 @@ class _ForwardArguments(_ToolArguments):
     inbox_id: int = Field(ge=1, le=2**63 - 1, description="合并转发的收件箱编号或历史原件 id。")
     card: int = Field(default=1, ge=1, description="同一条消息中的第几张合并转发，从 1 开始。")
     offset: int = Field(default=0, ge=0, description="继续时沿用上一页返回的 offset。")
+    path: list[Annotated[int, Field(ge=1)]] = Field(
+        default_factory=list,
+        max_length=MAX_FORWARD_DEPTH,
+        description="逐层追加从 1 开始的子卡序号。[] 读外层，[2,1] 读第二张子卡的第一张子卡。"
+        "翻页保持路径不变。",
+    )
 
 
 class _HistoryArguments(_ToolArguments):

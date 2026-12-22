@@ -100,7 +100,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "scroll_page": frozenset({"direction", "monologue"}),
     "start_exploration": frozenset({"topic", "open_loop_id", "monologue"}),
     "visit_qzone": frozenset({"monologue"}),
-    "read_merged_forward": frozenset({"inbox_id", "card", "offset", "monologue"}),
+    "read_merged_forward": frozenset({"inbox_id", "card", "offset", "path", "monologue"}),
     "read_platform_history": frozenset({"limit", "keyword", "before", "days", "monologue"}),
     "propose_platform_history_cleanup": frozenset({"before_date", "monologue"}),
     "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id", "monologue"}),

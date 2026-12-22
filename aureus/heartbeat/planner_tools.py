@@ -52,7 +52,7 @@ from aureus.heartbeat.planner_tool_catalog import (
 from aureus.heartbeat.planner_tool_queries import PlannerOperations, SubagentDispatch, execute_query
 from aureus.heartbeat.planner_tool_selection import TERMINAL_TOOLS, select_calls
 from aureus.heartbeat.planning import Plan
-from aureus.heartbeat.platform_history import HistoryQuery
+from aureus.heartbeat.platform_history import ForwardFailure, HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.heartbeat.round_timing import RoundTiming, RoundToolCall, ToolStatus, timing_now
@@ -580,11 +580,16 @@ class _ToolLoop[Recall]:
             await prepared.record("rejected", reason)
             batch.stop = True
             return
+        content, recall = fetched
+        if isinstance(content, ForwardFailure):
+            self._finish(attempt, "failed", content, duration=True)
+            await prepared.record("failed", content)
+            batch.add(attempt.call, content)
+            return
         outcome = "已查询，结果已交给规划器"
         self._finish(attempt, "completed", outcome, duration=True, timing_reason="")
         if isinstance(prepared.result, (HistoryQuery, ChatRequest)):
             self._history_used()
-        content, recall = fetched
         # Never persist revocable text as a tool activity (D99, D433).
         detail = outcome if isinstance(content, (HistoryToolText, MemoryToolText)) else content
         await prepared.record("completed", detail)

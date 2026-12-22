@@ -222,7 +222,7 @@ def _query(arguments: _Arguments) -> _MemoryQuery:
 
 def _forward(arguments: _Arguments) -> HistoryQuery:
     assert isinstance(arguments, _ForwardArguments)
-    page = ForwardRead(arguments.inbox_id, arguments.card, arguments.offset)
+    page = ForwardRead(arguments.inbox_id, arguments.card, arguments.offset, tuple(arguments.path))
     return HistoryQuery(1, None, None, forward=page)
 
 
@@ -557,7 +557,7 @@ def planner_tools(
         tools.append(
             PlannerTool(
                 "read_merged_forward",
-                "展开本会话一张 QQ 合并转发。只作引用，转发内作者不是当前会话的回复对象。",
+                "按 path 展开本会话 QQ 合并转发的一层。只作引用，转发作者不是当前回复对象。",
                 _ForwardArguments,
                 _forward,
             )

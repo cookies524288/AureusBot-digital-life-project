@@ -16,7 +16,7 @@ from aureus.heartbeat.planner_tool_catalog import (
     _MemoryQuery,
 )
 from aureus.heartbeat.planning import Plan
-from aureus.heartbeat.platform_history import HistoryQuery
+from aureus.heartbeat.platform_history import ForwardFailure, HistoryQuery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qq_native_tools import QQNativeRequest
 from aureus.heartbeat.session_notes import NoteChange
@@ -103,11 +103,10 @@ async def execute_query[Recall](
     if isinstance(result, ChatRequest):
         return (await operations.chat_lookup(result), None) if operations.chat_lookup else None
     if isinstance(result, HistoryQuery):
-        return (
-            (HistoryToolText(await operations.read_history(result)), None)
-            if operations.read_history
-            else None
-        )
+        if operations.read_history is None:
+            return None
+        page = await operations.read_history(result)
+        return (page if isinstance(page, ForwardFailure) else HistoryToolText(page)), None
     if isinstance(result, date):
         return (
             (await operations.preview_cleanup(result), None) if operations.preview_cleanup else None

@@ -1023,6 +1023,9 @@ async def test_inspection_matches_authorized_direct_or_child_tools(
             else:
                 assert ("manage_session_notes" in names) == notes
                 assert "read_merged_forward" in names
+                forward = names["read_merged_forward"].parameters["properties"]["path"]
+                assert forward == directory["read_merged_forward"].parameters["properties"]["path"]
+                assert forward["maxItems"] == 5 and forward["items"]["minimum"] == 1
                 actions = names["chat_lookup"].parameters["properties"]["operation"]["enum"]
                 advertised = directory["chat_lookup"].parameters["properties"]["operation"]["enum"]
                 assert "meme" in actions and set(actions) <= set(advertised)
