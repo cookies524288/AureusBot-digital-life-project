@@ -775,7 +775,7 @@ async def test_priority_read_keeps_messages_beyond_the_snapshot(
         loop = asyncio.get_running_loop()
         started = asyncio.Event()
         release = Event()
-        original_list = store.list_attention_unread
+        original_list = store.attention_queries.list_attention_unread
 
         def slow_read(*args: Any, **kwargs: Any) -> list[InboxMessage]:
             rows = original_list(*args, **kwargs)
@@ -783,7 +783,7 @@ async def test_priority_read_keeps_messages_beyond_the_snapshot(
             assert release.wait(timeout=5)
             return rows
 
-        monkeypatch.setattr(store, "list_attention_unread", slow_read)
+        monkeypatch.setattr(store.attention_queries, "list_attention_unread", slow_read)
         reading = asyncio.create_task(heart.beat())
         try:
             await asyncio.wait_for(started.wait(), timeout=2)

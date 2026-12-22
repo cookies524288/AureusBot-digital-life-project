@@ -220,7 +220,7 @@ class InboxAttention:
         if not self._mention_pull_enabled:
             return ()
         candidates = await asyncio.to_thread(
-            self.store.list_mention_conversations,
+            self.store.attention_queries.list_mention_conversations,
             limit=-1,
             pending_ids=pending_ids,
             special_accounts=self._special_accounts(),
@@ -417,7 +417,7 @@ class InboxAttention:
         after: tuple[int, int] | None = None
         while len(messages) < _PRIORITY_LIMIT + 1:
             remaining = _PRIORITY_LIMIT + 1 - len(messages)
-            rows = self.store.list_attention_unread(
+            rows = self.store.attention_queries.list_attention_unread(
                 key,
                 owners,
                 special_senders=special,
@@ -484,7 +484,7 @@ class InboxAttention:
         }
         cutoff = self._clock.now() - self._stale_after if self._stale_after else None
         priority = await asyncio.to_thread(
-            self.store.list_attention_unread,
+            self.store.attention_queries.list_attention_unread,
             key,
             owners,
             special_senders=special,

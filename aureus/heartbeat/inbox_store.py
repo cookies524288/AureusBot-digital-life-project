@@ -16,6 +16,7 @@ from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 
+from .inbox_attention_queries import InboxAttentionQueries
 from .inbox_queries import (
     _KEY,
     _MESSAGES,
@@ -107,6 +108,7 @@ class InboxStore(InboxQueries):
         self._clock = clock
         self._write_queue = write_queue
         self.summary_queries = InboxSummaryQueries(path)
+        self.attention_queries = InboxAttentionQueries(path)
         with write_transaction(path, operation="inbox.schema") as database:
             initialize_inbox_schema(database)
             self.exclusions = ExclusionWatermark(database)
@@ -733,152 +735,6 @@ class InboxStore(InboxQueries):
     def database_path(self) -> Path:
         """平台保留策略需要与原件、旧时间线及关联缓存使用同一事务。"""
         return self._path
-
-    def list_priority_unread(
-        self,
-        conversation: ConversationKey,
-        sender_ids: Iterable[str],
-        *,
-        after_id: int | None = None,
-        limit: int = 50,
-    ) -> list[InboxMessage]:
-        """按入箱顺序分页读取指定会话内已验证发件人的优先未读。"""
-        senders = tuple(sender_ids)
-        if not senders:
-            return []
-        placeholders = ", ".join("?" for _ in senders)
-        with closing(open_connection(self._path)) as database:
-            rows = database.execute(
-                f"{_MESSAGES} WHERE {_KEY} AND {_UNREAD} AND m.id > ? "
-                f"AND m.trust != ? AND m.sender_id IN ({placeholders}) ORDER BY m.id LIMIT ?",
-                (*conversation.parameters(), after_id or 0, TrustLevel.UNVERIFIED, *senders, limit),
-            ).fetchall()
-        return [_message(row) for row in rows]
-
-    def list_mentioned_unread(
-        self,
-        conversation: ConversationKey,
-        *,
-        after_id: int | None = None,
-        limit: int = 50,
-    ) -> list[InboxMessage]:
-        """按入箱顺序分页读取指定会话内已验证发件人的被点名未读（D137）。"""
-        with closing(open_connection(self._path)) as database:
-            rows = database.execute(
-                f"{_MESSAGES} WHERE {_KEY} AND {_UNREAD} AND m.id > ? "
-                "AND m.trust != ? AND m.mentioned = 1 ORDER BY m.id LIMIT ?",
-                (*conversation.parameters(), after_id or 0, TrustLevel.UNVERIFIED, limit),
-            ).fetchall()
-        return [_message(row) for row in rows]
-
-    def list_mention_conversations(
-        self,
-        limit: int = 5,
-        *,
-        pending_ids: Iterable[int] = (),
-        special_accounts: Iterable[tuple[str, str]] = (),
-    ) -> list[tuple[ConversationKey, str, int, int]]:
-        """分开统计提及和仅特别关心；同条来信不因已入队或同时满足两者而多计。"""
-        with read_only_connection(self._path) as database:
-            rows = database.execute(
-                """SELECT c.*, SUM(m.mentioned) AS mention_count,
-                          COUNT(*) - SUM(m.mentioned) AS special_count
-                   FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
-                   WHERE m.direction = 'incoming' AND m.trust != ?
-                     AND (m.mentioned = 1 OR EXISTS (
-                         SELECT 1 FROM json_each(?) AS account
-                         WHERE json_extract(account.value, '$[0]') = c.platform
-                           AND json_extract(account.value, '$[1]') = m.sender_id))
-                     AND (m.id > COALESCE(c.last_read_id, 0)
-                          OR m.id IN (SELECT value FROM json_each(?)))
-                   GROUP BY c.id ORDER BY COUNT(*) DESC, MIN(m.id) LIMIT ?""",
-                (
-                    TrustLevel.UNVERIFIED,
-                    json.dumps(tuple(special_accounts)),
-                    json.dumps(tuple(pending_ids)),
-                    limit,
-                ),
-            )
-            return [
-                (_conversation(row), row["name"], row["mention_count"], row["special_count"])
-                for row in rows
-            ]
-
-    def list_attention_unread(
-        self,
-        conversation: ConversationKey,
-        bound_senders: Iterable[str],
-        *,
-        special_senders: Iterable[str] = (),
-        after: tuple[int, int] | None = None,
-        limit: int = 50,
-        through: int | None = None,
-        min_timestamp: datetime | None = None,
-        newest_contacts: bool = False,
-    ) -> list[InboxMessage]:
-        """绑定用户优先，特别关心、提及与引用的来信按入箱顺序（D149）。
-
-        Args:
-            conversation: 完整会话路由。
-            bound_senders: 该平台上绑定用户的账号。
-            special_senders: 该平台上特别关心的账号。
-            after: 上一页最后一行的（优先档，入箱序号）；0 是绑定用户，1 是其余优先来信。
-            limit: 本页最多几行。
-            through: 可选的查询快照上界。
-            min_timestamp: 可选的真实消息时间下界，用于排除过期未读。
-            newest_contacts: Order non-owner priority rows by descending arrival ID (D453).
-
-        Returns:
-            Owner rows in ascending order followed by the selected priority order.
-        """
-        owners = tuple(bound_senders)
-        senders = {*owners, *special_senders}
-        after_rank, after_id = after if after is not None else (None, None)
-        sort_id = "CASE WHEN identity_rank = 1 THEN -id ELSE id END" if newest_contacts else "id"
-        if newest_contacts and after_rank == 1 and after_id is not None:
-            after_id = -after_id
-        with closing(open_connection(self._path)) as database:
-            rows = database.execute(
-                f"""WITH candidates AS (
-                    SELECT m.*, c.platform, c.account_id, c.kind, c.recipient_id,
-                           c.temporary_group_id, c.name, NOT ({_UNREAD}) AS is_read,
-                           CASE WHEN m.sender_id IN (SELECT value FROM json_each(?))
-                                THEN 0 ELSE 1 END AS identity_rank
-                    FROM inbox_messages m JOIN inbox_conversations c ON c.id = m.conversation_id
-                    WHERE {_KEY} AND {_UNREAD} AND m.trust != ?
-                      AND (? IS NULL OR m.id <= ?)
-                      AND (? IS NULL OR CASE WHEN m.source_timestamp IS NULL
-                           THEN COALESCE(m.received_at, m.timestamp) >= ?
-                           ELSE m.source_timestamp >= ? END)
-                      AND (m.sender_id IN (SELECT value FROM json_each(?)) OR m.mentioned = 1
-                           OR (m.quoted_message_id IS NOT NULL AND EXISTS (
-                               SELECT 1 FROM inbox_messages own
-                               WHERE own.conversation_id = m.conversation_id
-                               AND own.message_id = m.quoted_message_id
-                               AND own.direction = 'outgoing'
-                               AND own.sender_id = c.account_id AND own.visibility = m.visibility)))
-                )
-                SELECT * FROM candidates
-                WHERE ? IS NULL OR identity_rank > ? OR (identity_rank = ? AND {sort_id} > ?)
-                ORDER BY identity_rank, {sort_id} LIMIT ?""",
-                (
-                    json.dumps(owners),
-                    *conversation.parameters(),
-                    TrustLevel.UNVERIFIED,
-                    through,
-                    through,
-                    min_timestamp,
-                    min_timestamp.astimezone(UTC).isoformat() if min_timestamp else None,
-                    min_timestamp.timestamp() if min_timestamp else None,
-                    json.dumps(tuple(senders)),
-                    after_rank,
-                    after_rank,
-                    after_rank,
-                    after_id,
-                    limit,
-                ),
-            ).fetchall()
-        return [_message(row) for row in rows]
 
     def mark_read(self, ids: Iterable[int]) -> None:
         """把已确认且相邻的消息计入连续已读范围，保留中间的未读。"""

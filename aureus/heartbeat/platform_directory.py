@@ -117,7 +117,7 @@ class PlatformDirectory:
         )
         priority = {
             key
-            for key, *_ in self._inbox.list_mention_conversations(
+            for key, *_ in self._inbox.attention_queries.list_mention_conversations(
                 limit=-1, special_accounts=special_accounts
             )
         }

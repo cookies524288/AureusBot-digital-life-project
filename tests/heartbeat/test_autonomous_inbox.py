@@ -406,13 +406,13 @@ async def test_unchanged_busy_group_does_not_rebuild_directory(
         expected = ["lobby"] if size else []
         assert tasks == expected
         counts = []
-        for name in (
-            "list_conversations",
-            "list_mention_conversations",
-            "list_unread_conversations",
+        for reader, name in (
+            (store, "list_conversations"),
+            (store.attention_queries, "list_mention_conversations"),
+            (store, "list_unread_conversations"),
         ):
-            probe = Mock(wraps=getattr(store, name))
-            monkeypatch.setattr(store, name, probe)
+            probe = Mock(wraps=getattr(reader, name))
+            monkeypatch.setattr(reader, name, probe)
             counts.append(probe)
         for _ in range(10):
             clock.advance(timedelta(seconds=6))
