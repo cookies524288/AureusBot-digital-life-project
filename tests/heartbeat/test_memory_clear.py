@@ -188,7 +188,9 @@ async def test_clear_reprojects_active_view_and_keeps_other_session_drafts(host:
     )
     navigation = host._navigation
     navigation.current = PlatformConversationEntry(WEB_KEY, "web")
-    snapshot = navigation.render_page(await navigation.conversation_page(WEB_KEY), "web", ())
+    snapshot = navigation.pages.render_page(
+        await navigation.pages.conversation_page(WEB_KEY), "web", ()
+    )
     assert "original" in snapshot.body_text
     host.set_pseudo_cli_snapshot(replace(snapshot, model_context_text="cached prompt"))
     navigation.page_index, navigation.page_anchor = 2, row.id
@@ -245,9 +247,9 @@ async def test_failed_view_refresh_keeps_committed_clear_ids(
     )
     navigation = host._navigation
     navigation.current = PlatformConversationEntry(WEB_KEY, "web")
-    navigation.render_page(await navigation.conversation_page(WEB_KEY), "web", ())
+    navigation.pages.render_page(await navigation.pages.conversation_page(WEB_KEY), "web", ())
     monkeypatch.setattr(
-        navigation,
+        navigation.pages,
         "conversation_page",
         AsyncMock(side_effect=sqlite3.OperationalError("read failed")),
     )

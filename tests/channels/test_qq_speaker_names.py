@@ -93,7 +93,7 @@ async def test_primary_name_on_both_qq_intake_paths(tmp_path: Path, persisted: b
                 if number in (2, 3, 6):
                     navigation = heart._navigation
                     navigation.observe(row.perception, record)
-                    page = await navigation.conversation_page(row.conversation)
+                    page = await navigation.pages.conversation_page(row.conversation)
                     expected = {2: f"群 {GROUP + 1}", 3: "测试群", 6: "私聊昵称"}
                     assert page.scope_label == expected[number]
                     title = await navigation.title(row.perception)

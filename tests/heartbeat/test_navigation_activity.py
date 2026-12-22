@@ -289,7 +289,7 @@ async def test_cl05_lifecycle(
         nav.register_qq("bot", _no_names, _no_names)
         old = save(store, "room", _MARKER)
         store.mark_read([old.id])
-        read = nav.conversation_page
+        read = nav.pages.conversation_page
         captured = False
 
         async def page(key: ConversationKey) -> ViewportPage:
@@ -301,7 +301,7 @@ async def test_cl05_lifecycle(
                     await asyncio.to_thread(store.mark_recalled, key, _MARKER)
             return result
 
-        monkeypatch.setattr(nav, "conversation_page", page)
+        monkeypatch.setattr(nav.pages, "conversation_page", page)
         if stage == "entered":
             await navigation_enter.enter(nav, _enter_entry(old.conversation))
         else:

@@ -585,21 +585,23 @@ async def _reply_job(
         if self._navigation.current is None or self._navigation.current.key != viewport_key:
             self._navigation.page_hops = 0
         page = (
-            await self._navigation.conversation_page(viewport_key, through_id=batch[-1].record.id)
+            await self._navigation.pages.conversation_page(
+                viewport_key, through_id=batch[-1].record.id
+            )
             if viewport_key.kind == "local"
-            else await self._navigation.conversation_page(viewport_key)
+            else await self._navigation.pages.conversation_page(viewport_key)
         )
         job = replace(
             job,
             viewport_page=page,
             viewport=RoundViewport(
-                self._navigation.render_page(
+                self._navigation.pages.render_page(
                     page,
                     job.navigation_title,
                     self._conversation.planning.current_tools(job, lobby=False),
                 )
             ),
-            viewport_render=self._navigation.render_page,
+            viewport_render=self._navigation.pages.render_page,
             viewport_navigate=self._navigation.navigate_page,
             viewport_record_context=partial(self._navigation.dispatch.prepare, private_offer=True)
             if initiative_note
@@ -701,7 +703,7 @@ async def _conversation_job(
     viewport_page = None
     viewport_key = social_scope(target)
     if self._navigation.current is not None and self._navigation.current.key == viewport_key:
-        viewport_page = await self._navigation.conversation_page(viewport_key)
+        viewport_page = await self._navigation.pages.conversation_page(viewport_key)
     job = await self._conversation._conversation_job(
         target,
         messages,

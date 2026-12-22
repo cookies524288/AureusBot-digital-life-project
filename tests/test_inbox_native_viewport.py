@@ -85,7 +85,7 @@ async def test_navigation_pages_and_refresh_follow_inbox_sequence(room) -> None:
     rows = [store.add(message(i)) for i in range(14)]
     outgoing = store.add_delivered(message(14), sender_name="助手")
     store.mark_recalled(entry.key, "id-12")
-    page = await navigation.conversation_page(entry.key)
+    page = await navigation.pages.conversation_page(entry.key)
     assert [r.id for r in page.messages] == [r.id for r in (*rows[4:12], rows[13], outgoing)]
     assert page.has_older and all(r.id > 0 for r in page.messages)
     older, _ = await navigation.navigate_page("older")
@@ -135,7 +135,7 @@ async def test_group_window_resolves_only_visible_speakers(room) -> None:
         assert store.add(replace(message(number), sender_id=sender))
     navigation = heart._navigation
     navigation.current = entry
-    page = await navigation.conversation_page(entry.key)
+    page = await navigation.pages.conversation_page(entry.key)
     assert {row.metadata["person_name"] for row in page.messages} == {"小艾", "小博"}
     new = store.add(replace(message(21), sender_id="bob"))
     record = inbox_message_to_record(new, person=bob)

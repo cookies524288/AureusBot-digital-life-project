@@ -16,7 +16,6 @@ from aureus.common.prompt_text import join_prompt
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import thought_slot
-from aureus.heartbeat.chat_history import CHAT_EVENTS, record_route
 from aureus.heartbeat.conversation_round import _RoundTrace
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
@@ -25,6 +24,7 @@ from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.navigation_enter import ENTERED_TASK as ENTERED_TASK
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
 from aureus.heartbeat.navigation_enter import destination, enter
+from aureus.heartbeat.navigation_pages import NavigationPages
 from aureus.heartbeat.navigation_refresh import (
     natural_lobby_wakeup,
     note_new_messages,
@@ -43,7 +43,6 @@ from aureus.heartbeat.planner_navigation import (
     PlannerUiSnapshot,
     ScrollPage,
 )
-from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_directory import (
     ConversationDirectory,
@@ -54,7 +53,6 @@ from aureus.heartbeat.platform_directory import (
 from aureus.heartbeat.pseudo_cli import (
     PseudoCliSnapshot,
     ViewportPage,
-    render_conversation_cli,
     render_lobby_cli,
 )
 from aureus.heartbeat.pseudo_cli_context import DispatchRecorder
@@ -103,8 +101,7 @@ class PlannerNavigation:
         self.conversation_wait: tuple[datetime, EnterPlatformConversation] | None = None
         self.page_anchor: int | None = None
         self._platform_anchors: list[int] = []
-        self._page_title = ""
-        self._page_tools: tuple[PlannerTool, ...] = ()
+        self.pages = NavigationPages(self)
         self.page_index = 0
         self.page_hops = 0
         self.pending_newer_count = 0
@@ -150,13 +147,13 @@ class PlannerNavigation:
             self._reset_page()
             self._platform_anchors.clear()
             try:
-                page = await self.conversation_page(key)
+                page = await self.pages.conversation_page(key)
             except sqlite3.Error:
                 # The reset already committed. Intake still needs its IDs to retire queued rows.
                 logger.exception("工作记忆已清除，刷新当前会话视野失败")
                 self.host.set_pseudo_cli_snapshot(None)
                 return
-            self.render_page(page, self._page_title, self._page_tools, reset_context=True)
+            self.pages.render_page(page, self.pages.title, self.pages.tools, reset_context=True)
             return
         if snapshot is not None:
             snapshot = (
@@ -437,7 +434,7 @@ class PlannerNavigation:
         snapshot = render_lobby_cli(
             f"{title}\n【{platform} 收件箱 · 会话列表】",
             body,
-            self.group_tools(tools),
+            self.pages.group_tools(tools),
             host._clock.now(),
             platform=platform,
         )
@@ -471,7 +468,7 @@ class PlannerNavigation:
         if self.page_hops >= self.host._config.viewport_max_page_hops:
             return "本轮翻页次数已到上限。"
         key = self.current.key
-        old = await self.conversation_page(key) if direction == "older" else None
+        old = await self.pages.conversation_page(key) if direction == "older" else None
         self.page_hops += 1
         if old is not None and old.has_older:
             if key.kind != "local":
@@ -491,106 +488,9 @@ class PlannerNavigation:
             elif key.kind != "local":
                 self.page_anchor = self._platform_anchors[self.page_index - 1]
             self.last_scroll_note = "已回到最新页" if not self.page_index else "已翻到较新一页"
-        page = await self.conversation_page(key)
+        page = await self.pages.conversation_page(key)
         self.review_page(page)
-        return page, self.render_page(page, self._page_title, self._page_tools)
-
-    async def conversation_page(
-        self, key: ConversationKey, *, through_id: int | None = None
-    ) -> ViewportPage:
-        """沿用聊天原件投影，旧页的锚点固定在离开最新页时。"""
-        count = self.host._config.viewport_page_size
-        if key.kind != "local":
-            rows, older = await asyncio.to_thread(
-                self.host._conversation.chat_history.inbox_page, key, self.page_anchor, count
-            )
-            return ViewportPage(
-                self.current.display_name if self.current else key.recipient_id,
-                self.page_index,
-                None,
-                older,
-                self.page_index > 0,
-                self.pending_newer_count,
-                self.last_scroll_note,
-                tuple(rows),
-            )
-        limit = (self.page_index + 1) * count
-        # D453 keeps queued owner overflow out of this batch's local viewport.
-        before = self.page_anchor
-        if not self.page_index and through_id is not None:
-            before = through_id + 1
-        newest: list[TimelineRecord] = []
-        while len(newest) <= limit:
-            records = await self.host._timeline.async_query(
-                TimelineQuery(
-                    event_types=CHAT_EVENTS,
-                    metadata={"channel": key.platform},
-                    latest=True,
-                    limit=limit + 1,
-                    before_id=before,
-                )
-            )
-            page = await self.host._conversation.chat_history.project_many(
-                [row for row in records if record_route(row) is None]
-            )
-            for projected in reversed(page):
-                if projected.event_type == EVENT_MESSAGE:
-                    newest.append(projected)
-                    if len(newest) > limit:
-                        break
-            if len(records) <= limit:
-                break
-            before = records[0].id
-        rows = list(reversed(newest))
-        end = max(0, len(rows) - count * self.page_index)
-        start = max(0, end - count)
-        scope = self.current.display_name if self.current else key.recipient_id
-        return ViewportPage(
-            scope,
-            self.page_index,
-            None,
-            start > 0,
-            self.page_index > 0,
-            self.pending_newer_count,
-            self.last_scroll_note,
-            tuple(rows[start:end]),
-        )
-
-    def render_page(
-        self,
-        page: ViewportPage,
-        title: str,
-        tools: tuple[PlannerTool, ...],
-        *,
-        reset_context: bool = False,
-    ) -> PseudoCliSnapshot:
-        """使用本次真实工具目录发布模型窗口。"""
-        self._page_title = title
-        self._page_tools = tools
-        snapshot = render_conversation_cli(
-            title,
-            page,
-            self.group_tools(tools),
-            self.host._clock.now(),
-            platform=self.current.key.platform if self.current is not None else None,
-            user_name=self.host._identity.user.name,
-            timezone=self.host._timezone,
-        )
-        previous = self.host.pseudo_cli_snapshot()
-        if not reset_context and previous is not None:
-            snapshot = snapshot.with_request_from(previous)
-        self.host.set_pseudo_cli_snapshot(snapshot)
-        return snapshot
-
-    @staticmethod
-    def group_tools(tools: tuple[PlannerTool, ...]) -> dict[str, list[dict[str, str]]]:
-        """复用工具定义上的名称、说明与分类。"""
-        groups: dict[str, list[dict[str, str]]] = {}
-        for tool in tools:
-            groups.setdefault(tool.category, []).append(
-                {"name": tool.name, "description": tool.brief or tool.description}
-            )
-        return groups
+        return page, self.pages.render_page(page, self.pages.title, self.pages.tools)
 
     def review_page(self, page: ViewportPage) -> None:
         """后台筛选不占用主思考槽。"""
@@ -800,7 +700,7 @@ class PlannerNavigation:
             )
         tools = host._conversation.planning._lobby_tools(platforms)
         snapshot = render_lobby_cli(
-            "【当前界面】大厅", "\n".join(rows), self.group_tools(tools), host._clock.now()
+            "【当前界面】大厅", "\n".join(rows), self.pages.group_tools(tools), host._clock.now()
         )
         previous = host.pseudo_cli_snapshot()
         if previous is not None:

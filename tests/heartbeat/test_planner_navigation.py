@@ -528,7 +528,7 @@ async def test_j12_dispatched_request_survives_denial_until_clear_or_revocation(
     assert isinstance(clock, ManualClock)
     navigation.current = PlatformConversationEntry(WEB_KEY, "web")
     first_page = ViewportPage("room A", 0, 2, False, True, 0, None, ())
-    navigation.render_page(first_page, "A", ())
+    navigation.pages.render_page(first_page, "A", ())
 
     async def run(prompt: str, failure: BaseException | None = None) -> None:
         async def call(_request: OrganRequest) -> OrganResponse:
@@ -550,7 +550,9 @@ async def test_j12_dispatched_request_survives_denial_until_clear_or_revocation(
         assert original and original.request and original.request.status == "completed"
         assert "room A" in original.request.source
         clock.advance(timedelta(minutes=2))
-        navigation.render_page(replace(first_page, scope_label="room B", page_index=1), "B", ())
+        navigation.pages.render_page(
+            replace(first_page, scope_label="room B", page_index=1), "B", ()
+        )
         with pytest.raises(CallRejectedError):
             await run("denied", CallRejectedError("planner", "denied"))
         with pytest.raises(OrganCallCancelled):

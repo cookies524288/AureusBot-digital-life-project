@@ -148,7 +148,7 @@ async def enter(
         planner_continuation=navigation.take_continuation(),
     )
     if key != WEB_KEY:
-        page = await navigation.conversation_page(key)
+        page = await navigation.pages.conversation_page(key)
         job = replace(
             job,
             history=page.messages,

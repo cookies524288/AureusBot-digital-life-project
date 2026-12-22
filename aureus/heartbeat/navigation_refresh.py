@@ -83,7 +83,7 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
     if inbox is None or not navigation.allows(key):
         return
     navigation.pending_newer_count = 0
-    page = await navigation.conversation_page(key)
+    page = await navigation.pages.conversation_page(key)
     current = host.pseudo_cli_snapshot()
     if (
         navigation.current is None
