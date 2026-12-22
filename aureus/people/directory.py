@@ -15,7 +15,15 @@ from typing import Literal
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
-from aureus.people import bundle_profiles, history, history_keys, overview_queries, profile_aliases
+from aureus.people import (
+    bundle_profiles,
+    history,
+    history_keys,
+    overview_queries,
+    profile_aliases,
+    profile_reading,
+    profile_refresh,
+)
 from aureus.people.account_ownership import AccountOwnership
 from aureus.people.affinity import AffinityBook
 from aureus.people.history import (
@@ -725,7 +733,7 @@ class PeopleDirectory(AccountOwnership):
         self._require_open()
         with read_only_connection(self._db_path, opener=open_connection) as conn:
             conn.execute("BEGIN")
-            return history.platform_profiles(
+            return profile_reading.platform_profiles(
                 conn,
                 self.linked_person_ids(person_id, connection=conn),
                 self._clock.now().timestamp(),
@@ -757,10 +765,10 @@ class PeopleDirectory(AccountOwnership):
             refresh_visible = refresh_visible or self.profile_refresh_visible
             if len(person_ids) > 1 or (
                 refresh_visible is not None
-                and history.profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
+                and profile_refresh.active_profile(conn, person_id, visible=refresh_visible)
                 is not None
             ):
-                return history.recall_group(
+                return profile_reading.recall_group(
                     conn,
                     person_id,
                     person_ids,
@@ -807,7 +815,7 @@ class PeopleDirectory(AccountOwnership):
                 if include_linked
                 else (person.id,)
             )
-            return person, history.recall_group(
+            return person, profile_reading.recall_group(
                 conn,
                 person.id,
                 person_ids,
