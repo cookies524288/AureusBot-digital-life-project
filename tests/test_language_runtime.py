@@ -1238,6 +1238,10 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
         assert entries[0].count >= language_runner.MIN_LEARNING_MESSAGES
         jargon = store.entries(LanguageKind.JARGON)
         assert {entry.detail for entry in jargon} == {"抵达终点", "等候开局"}
+        [finish] = [entry for entry in jargon if entry.detail == "抵达终点"]
+        [waiting] = [entry for entry in jargon if entry.detail == "等候开局"]
+        assert finish.entry_key != waiting.entry_key
+        assert set(finish.evidence_ids).isdisjoint(waiting.evidence_ids)
         assert all(entry.count >= language_runner.MIN_LEARNING_MESSAGES for entry in jargon)
         await heart.shut_down()
 
@@ -1265,7 +1269,7 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
         assert not requests
         assert store.entries(LanguageKind.EXPRESSION) == entries
         assert store.entries(LanguageKind.JARGON) == jargon
-        mentioned = set(jargon[0].evidence_ids + jargon[1].evidence_ids)
+        mentioned = set(finish.evidence_ids + waiting.evidence_ids)
         evidence_sources = set()
         for sample in stored_samples:
             if sample is not None and sample.id in mentioned:
@@ -1322,7 +1326,7 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
                 lambda route, allowed=allowed: allowed or route.recipient_id != "10"
             )
             assert store.set_removed(LanguageKind.EXPRESSION, [entries[0].entry_key], removed)
-            assert store.set_removed(LanguageKind.JARGON, [jargon[0].entry_key], removed)
+            assert store.set_removed(LanguageKind.JARGON, [finish.entry_key], removed)
             requests.clear()
             submit("group", "20", "gg，来聊跑步。", number)
             for _ in range(3):
@@ -1333,6 +1337,8 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
             expected = recall and not removed
             assert ("GG：抵达终点" in plan.prompt) is expected
             assert ("GG：抵达终点" in dialogue_text(reply)) is expected
+            assert ("GG：等候开局" in plan.prompt) is recall
+            assert ("GG：等候开局" in dialogue_text(reply)) is recall
             assert ("月兔冲线" in dialogue_text(reply)) is expected
         submit("group", "10", "陌生主题。", "104")
         requests.clear()
@@ -1343,6 +1349,10 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
         await heart.beat()
         assert not any("习得表达（" in dialogue_text(request) for request in requests)
         if recall:
+            # ID 104 has only historical matches. It keeps the ordinary background priority.
+            plan = next(request for request in requests if request.context["task"] == "plan")
+            reply = next(request for request in requests if request.context["task"] == "reply")
+            assert "GG：抵达终点" not in plan.prompt and "GG：抵达终点" in dialogue_text(reply)
             assert core.language is not None
             password = f"synthetic-{paths.home.name}-password"
             PasswordStore(paths.web_password_file).set_password(password)
@@ -1372,6 +1382,7 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
                 reply = next(item for item in requests if item.context["task"] == "reply")
                 assert ("GG：抵达终点" in plan.prompt) is available
                 assert ("GG：抵达终点" in dialogue_text(reply)) is available
+                assert "GG：等候开局" in plan.prompt and "GG：等候开局" in dialogue_text(reply)
                 assert ("月兔庆功" in dialogue_text(reply)) is available
 
             await assert_reply("108", available=True)
@@ -1392,3 +1403,4 @@ async def test_language_normal_inbound_across_group_and_private_after_restart(
             assert reopened.language is not None
             assert not reopened.language.entries(LanguageKind.EXPRESSION)
             assert "抵达终点" not in reopened.language.jargon_reference(["GG"])
+            assert "GG：等候开局" in reopened.language.jargon_reference(["GG"])
