@@ -2,6 +2,8 @@
 
 ## Current baseline
 
+- [Round 8 · D495](tasks/round8.md) starts at 0aa91fb46. R98–R113 cover jargon, Web thread ownership, thirteen overages and style. Confirm the three baseline failures first.
+
 - [Round 7 · D494](backend-structure-tracker.md#joint-results) passed D77 within scope. Runtime `23b4b927a`, QQ test correction `05cbb0531`, tighter baseline `87226c621`. All 23 keys meet defaults. Lobby delegation, late window ownership and last-moment Planner authorization have regression coverage. The synthetic QQ selection passed 315 cases. Daily had 8,252 passes, four skips and three parent failures.
 - [D492](tasks/sticker-completion.md) and [D493](tasks/expression-cluster-console.md) passed D77 and targeted offline acceptance. Both maintenance paths preserve populated fields and recognize D483 placeholders. Keep D471 manual registration. The signed-in workbench shows all usable groups by default. Resource grants and source labels stay separate. Keep the D451 threshold at 0.92. Sticker runtime `d8d9b14ed`, cluster backend `851f47246`, UI `5d35660d5` and console package `2bfe60aef` passed review. The independent rebuild matched 154 files.
 
@@ -22,6 +24,8 @@
 - [3.270](08-roadmap.md#L351) passed maintainer acceptance. Keep the approved desktop palettes, borderless startup and `scripts/webview2/` beside the root launcher. The profile lives under the data root in `cache/webview2/`. Keep the shared monitor shell and independent status and log tabs. [3.269](08-roadmap.md#L352) passed authorized automated acceptance at `e6ab6c70`. Keep per-speaker suffixes, static judgment templates and original activity snapshots. 3.257 and 3.259–3.268 passed maintainer acceptance. 3.258 passed authorized automated acceptance.
 
 ## Next steps
+
+- Follow [the batch order](tasks/round8.md#integration-order), record D77 per task and run all thirty joint checks before the authorized main push.
 
 - After the maintainer restarts the root launcher, observe lobby delegation, reentry into the same QQ chat during refresh, interruptions while planning, first-text quotes and delayed corrections. Check that a route-limit change reaches conversation, proactive contact, idle visits and focus without a restart.
 - Check an unresolved QQ sticker before recognition finishes on a visual Replyer and with a text Replyer following a visual Planner. Verify reuse of a later scene, including old label-only matches. Compare a compact 4K image with a file over 1.5 MB and check both settings when direct vision is off. Keep route order. D492 uses the existing bounded maintenance schedule.

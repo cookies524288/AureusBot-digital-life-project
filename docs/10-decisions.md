@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Round 8 backend completion | D495 | [Implementation plan](tasks/round8.md) |
 | Round 7 backend structure and lobby delegation | D494 | [Repair and split plan](backend-structure-tracker.md) |
 | Default console expression clusters | D493 | [Cluster console](tasks/expression-cluster-console.md) |
 | Bounded completion of missing sticker fields | D492 | [Sticker maintenance](tasks/sticker-completion.md) |
@@ -544,3 +545,7 @@ The maintainer chose default visibility. Supersede R28 and R66 per-entry display
 ### D494 · Repair lobby delegation and split backend responsibilities in dependency order (2026-12-21)
 
 The maintainer chose Option B for [Round 7](backend-structure-tracker.md). Isolate the F01 lobby executor repair first. Bind the existing no-retrieval callback explicitly for the lobby child and retain scoped retrieval in both conversation paths. Then address S01–S23 by moving cohesive responsibilities to their owners and grouping related inputs. The six batches protect shared interfaces, receipt ordering, operational budgets and source validation. Prove zero violations against the existing D312 caps before tightening any touched exception. Aim for 900 lines, 40 methods and 12 arguments. Leave unrelated historical exceptions outside this round. Minimal line cuts would leave oversized orchestration in place, while a full migration of unrelated compatibility interfaces would broaden the regression surface. [R80–R97](backend-structure-tracker.md#task-register) passed D77 within scope. See [joint results](backend-structure-tracker.md#joint-results) for acceptance evidence and baseline failures.
+
+### D495 · Resolve the remaining regressions and retire structural allowances (2026-12-21)
+
+The maintainer approved [R98–R113](tasks/round8.md). Establish the first lost vocabulary stage and restore D203 core ownership before migrating Web callers and person responsibilities. Preserve the typed legacy Web surface and the grouped runtime factory. Finish route and delivery changes in dependency order. Require all production code to meet D312 defaults before removing all fourteen historical entries, including the obsolete directory file entry. The three historical daily failures and repository style findings now belong to acceptance. Verify thirty joint behaviors before release.
