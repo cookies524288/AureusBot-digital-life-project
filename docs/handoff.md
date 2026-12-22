@@ -2,6 +2,8 @@
 
 ## Current baseline
 
+- [3.272](tasks/3.272.md) D497 is ready for implementation. Use the current screen and navigation tool descriptions to show the Planner its location and the way back to conversation selection. Keep the existing permissions, hop limits and continuation budget.
+
 - [3.271](tasks/3.271.md) D496 passed D77 at 2837e0e06 and received maintainer acceptance. Focused checks passed 342 cases. All 333 synthetic QQ cases passed across the integration and final focused runs. Keep the default D452 preview. Explicit reads use one-based child paths up to five steps below the chosen outer card. Preserve the private child tree, current source checks, attributed media and failed tool reasons. The reported resource was requested at admission and twice afterwards. The historical response shape is unknown. Previously flattened child references cannot be inferred from text.
 
 - [Round 8](tasks/round8.md) R98–R113 passed D77 and all 30 joint checks. Runtime ca0c2cd81, clean daily b8ed5c5c0. The three previous failures now pass. Daily 8,313 passed with four unchanged skips, synthetic QQ 315 passed and the selected browser modules passed 63 in isolation. Preserve D495 direct jargon evidence, D203 thread ownership and empty D312 allowances.

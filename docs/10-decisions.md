@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Planner location and conversation switching | D497 | [3.272](tasks/3.272.md) |
 | Round 8 backend completion | D495 | [Implementation plan](tasks/round8.md) |
 | Round 7 backend structure and lobby delegation | D494 | [Repair and split plan](backend-structure-tracker.md) |
 | Default console expression clusters | D493 | [Cluster console](tasks/expression-cluster-console.md) |
@@ -557,3 +558,7 @@ Under D454 and D489 a current-message jargon match can be decision evidence. In 
 ### D496 · Read selected QQ forward layers and report failures (2026-12-22)
 
 Extend D452. Keep every nested card folded unless the Planner explicitly selects its one-based child path, up to five levels below the outer card. Preserve validated references and inline layers privately with the original. Recheck the original and permission on use. Only a usable quoted page counts as a successful read. Unknown segments and empty platform results previously collapsed to the same placeholder while tool records claimed success. Keep distinct safe reasons and the existing monitor. See [3.271](tasks/3.271.md).
+
+### D497 · Show the current path and explain how to switch conversations (2026-12-22)
+
+Extend D340 and D345. The monitor stores the location in layers while the Planner sees only the current title. The exit declaration leaves the default return to selection implicit. Put a readable path in the dynamic title and describe the default return, optional end and silent browsing in the available navigation tools. Reuse the existing limits and authorization checks. See [3.272](tasks/3.272.md).
