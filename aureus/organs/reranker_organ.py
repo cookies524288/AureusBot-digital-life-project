@@ -10,6 +10,7 @@ import httpx
 
 from aureus.common.clock import Clock, SystemClock
 from aureus.organs.api_keys import KeyResolver
+from aureus.organs.chat_response import _usage_object
 from aureus.organs.http_transport import (
     CALL_CANCELLED_REASON,
     _chat_headers,
@@ -20,7 +21,6 @@ from aureus.organs.http_transport import (
     _request_time,
     _RouteFailureError,
     _shared_client,
-    _usage_object,
     order_routes,
 )
 from aureus.organs.interface import (

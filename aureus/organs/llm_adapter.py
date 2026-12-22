@@ -1,5 +1,20 @@
 """兼容原有大模型适配器导入路径。"""
 
+from aureus.organs.chat_response import (
+    _chat_message as _chat_message,
+)
+from aureus.organs.chat_response import (
+    _chat_response as _chat_response,
+)
+from aureus.organs.chat_response import (
+    _stream_chunk as _stream_chunk,
+)
+from aureus.organs.chat_response import (
+    _tool_call_object as _tool_call_object,
+)
+from aureus.organs.chat_response import (
+    _usage_object as _usage_object,
+)
 from aureus.organs.embedding_organ import (
     EmbeddingOrgan as EmbeddingOrgan,
 )
@@ -79,12 +94,6 @@ from aureus.organs.http_transport import (
     _chat_kwargs as _chat_kwargs,
 )
 from aureus.organs.http_transport import (
-    _chat_message as _chat_message,
-)
-from aureus.organs.http_transport import (
-    _chat_response as _chat_response,
-)
-from aureus.organs.http_transport import (
     _close_shared_clients_at_exit as _close_shared_clients_at_exit,
 )
 from aureus.organs.http_transport import (
@@ -160,16 +169,7 @@ from aureus.organs.http_transport import (
     _SharedClientEntry as _SharedClientEntry,
 )
 from aureus.organs.http_transport import (
-    _stream_chunk as _stream_chunk,
-)
-from aureus.organs.http_transport import (
     _StreamProgress as _StreamProgress,
-)
-from aureus.organs.http_transport import (
-    _tool_call_object as _tool_call_object,
-)
-from aureus.organs.http_transport import (
-    _usage_object as _usage_object,
 )
 from aureus.organs.http_transport import (
     _warn_web_search_ignored as _warn_web_search_ignored,
