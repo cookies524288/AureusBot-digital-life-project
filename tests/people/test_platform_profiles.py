@@ -73,7 +73,7 @@ def test_group_keeps_persisted_versions_past_expiration_and_does_not_modify_orig
     assert directory.link_person_account(second.id, "wechat", "third")
 
     for person in (first, second):
-        profiles = directory.platform_profiles(person.id)
+        profiles = directory.profile_recall.platform_profiles(person.id)
         assert {item.platform: item.summary for item in profiles} == {
             "qq": "expired",
             "wechat": "wechat profile",
@@ -83,7 +83,7 @@ def test_group_keeps_persisted_versions_past_expiration_and_does_not_modify_orig
         assert stored is not None and stored.record == snapshot
 
     assert directory.unlink_person_account(first.id, "qq", "second")
-    assert [item.summary for item in directory.platform_profiles(second.id)] == [
+    assert [item.summary for item in directory.profile_recall.platform_profiles(second.id)] == [
         "expired",
         "wechat profile",
     ]
@@ -111,19 +111,19 @@ def test_group_preserves_source_and_local_overrides_including_empty_aliases(
     first = directory.find("qq", "first")
     assert first is not None
     assert directory.link_person_account(first.id, "qq", "second")
-    [profile] = directory.platform_profiles(first.id)
+    [profile] = directory.profile_recall.platform_profiles(first.id)
     assert profile.summary == "manual summary"
     assert profile.aliases == ("new body alias",)
 
     source = ProfileSource(manual.instance, manual.kind, manual.source_key)
-    planned = directory.preview_profile(
+    planned = directory.profiles.preview_profile(
         source, ProfileEdit(summary="local summary", aliases=["清空前别名"]), lambda: True
     )
     assert planned is not None and isinstance(plan := planned["plan_id"], str)
-    assert directory.change_profile(plan, lambda: True, undo=False)
-    [profile] = directory.platform_profiles(first.id)
+    assert directory.profiles.change_profile(plan, lambda: True, undo=False)
+    [profile] = directory.profile_recall.platform_profiles(first.id)
     assert (profile.summary, profile.aliases) == ("local summary", ("清空前别名",))
-    [profile] = directory.platform_profiles(
+    [profile] = directory.profile_recall.platform_profiles(
         first.id, use_local_aliases=False, use_local_content=False
     )
     assert (profile.summary, profile.aliases) == ("manual summary", ("new body alias",))
@@ -159,7 +159,7 @@ def test_platform_inference_uses_account_then_original_then_unique_owner_and_kee
     with closing(sqlite3.connect(tmp_path / "aureus.db")) as conn, conn:
         conn.execute("INSERT INTO accounts VALUES (?, ?, ?)", ("other", "first", first.id))
     assert directory.link_person_account(first.id, "wechat", "second")
-    profiles = directory.platform_profiles(first.id)
+    profiles = directory.profile_recall.platform_profiles(first.id)
     assert {item.summary: item.platform for item in profiles} == {
         "account platform": "forum",
         "migration platform": "migration",
@@ -178,33 +178,35 @@ def test_profile_preview_cannot_apply_after_binding_change(
     assert original is not None
     source = ProfileSource(snapshot.instance, snapshot.kind, snapshot.source_key)
     edit = ProfileEdit(summary="manual", aliases=["local"], evidence=[1])
-    preview = directory.preview_profile(source, edit, lambda: True)
+    preview = directory.profiles.preview_profile(source, edit, lambda: True)
     assert preview is not None
     plan = preview["plan_id"]
     assert isinstance(plan, str)
     if undo:
-        assert directory.change_profile(plan, lambda: True, undo=False)
+        assert directory.profiles.change_profile(plan, lambda: True, undo=False)
 
     # Revoke permission after the tentative writes and verify that the plan stays intact.
-    before = directory.profile_details(source, lambda: True)
+    before = directory.profiles.profile_details(source, lambda: True)
     assert before is not None
     assert before["effective"] == preview["after" if undo else "before"]
     permissions = iter([True, False])
     with pytest.raises(ProfileChangedError, match="权限已变化"):
-        directory.change_profile(plan, lambda: next(permissions), undo=undo)
-    assert directory.profile_details(source, lambda: True) == before
+        directory.profiles.change_profile(plan, lambda: next(permissions), undo=undo)
+    assert directory.profiles.profile_details(source, lambda: True) == before
 
     owner = directory.ensure_user("owner", [("terminal", "local")])
     directory.bind_verified_account(owner, "qq", "first", original.id)
     history = directory.history_for(owner.id)
-    rebound = directory.profile_details(source, lambda: True)
+    rebound = directory.profiles.profile_details(source, lambda: True)
     assert rebound is not None and rebound["effective"] == before["effective"]
     with pytest.raises(ProfileChangedError, match="版本已变化"):
-        directory.change_profile(plan, lambda: True, undo=undo)
-    assert directory.profile_details(source, lambda: True) == rebound
+        directory.profiles.change_profile(plan, lambda: True, undo=undo)
+    assert directory.profiles.profile_details(source, lambda: True) == rebound
     assert directory.history_for(owner.id) == history
-    assert directory.visible_profile_sections(owner.id) == ["manual" if undo else "original"]
-    assert directory.platform_profiles(original.id) == ()
+    assert directory.profile_recall.visible_profile_sections(owner.id) == [
+        "manual" if undo else "original"
+    ]
+    assert directory.profile_recall.platform_profiles(original.id) == ()
 
 
 def test_group_respects_source_binding_disabled_bundle_and_owner_rebinding(
@@ -226,7 +228,7 @@ def test_group_respects_source_binding_disabled_bundle_and_owner_rebinding(
     second = directory.find("wechat", "second")
     assert first is not None and second is not None
     assert directory.link_person_account(first.id, "wechat", "second")
-    assert {item.summary for item in directory.platform_profiles(first.id)} == {
+    assert {item.summary for item in directory.profile_recall.platform_profiles(first.id)} == {
         "revoked source",
         "rebound profile",
     }
@@ -239,5 +241,9 @@ def test_group_respects_source_binding_disabled_bundle_and_owner_rebinding(
     user = directory.ensure_user("主人", [("terminal", "local")])
     directory.bind_verified_account(user, "wechat", "second", second.id)
 
-    assert [item.summary for item in directory.platform_profiles(first.id)] == ["still authorized"]
-    assert [item.summary for item in directory.platform_profiles(user.id)] == ["rebound profile"]
+    assert [item.summary for item in directory.profile_recall.platform_profiles(first.id)] == [
+        "still authorized"
+    ]
+    assert [item.summary for item in directory.profile_recall.platform_profiles(user.id)] == [
+        "rebound profile"
+    ]

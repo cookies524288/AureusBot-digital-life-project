@@ -396,7 +396,7 @@ def test_bound_bundle_profile_can_be_recalled(tmp_path: Path) -> None:
                 == person.id
             )
         assert people.overview()[0].profile_summary == record.summary
-        group = people.recall_group_for_account("qq", "100")
+        group = people.profile_recall.recall_group_for_account("qq", "100")
         assert group is not None and group[1].platforms[0].summary == record.summary
     finally:
         people.close()

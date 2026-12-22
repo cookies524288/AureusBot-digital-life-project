@@ -335,9 +335,12 @@ def test_memory_and_people_and_recall_tuning_callbacks() -> None:
         def set_bundle_installed(self, installation_id: str, installed: bool, people: Any) -> bool:
             return True
 
-    class _FakePeople:
+    class _FakeProfiles:
         def change_profile(self, plan: str, active: Any, *, undo: bool = False) -> bool:
             return True
+
+    class _FakePeople:
+        profiles = _FakeProfiles()
 
     class _FakeDisplay:
         def set_categories(self, batch_id: str, categories: tuple[str, ...]) -> bool:

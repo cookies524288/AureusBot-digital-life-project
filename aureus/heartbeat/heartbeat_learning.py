@@ -58,7 +58,7 @@ def _collect_trimmed_learning(self: Heartbeat, records: Sequence[TimelineRecord]
         return
     for record in records:
         item = language_runner.trimmed_learning_sample(
-            record, self._people.is_robot_account if self._people is not None else None
+            record, self._people.robots.is_robot_account if self._people is not None else None
         )
         if item is None or item.conversation is None:
             continue

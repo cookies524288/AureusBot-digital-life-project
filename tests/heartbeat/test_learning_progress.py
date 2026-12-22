@@ -312,7 +312,7 @@ async def test_robot_mark_rechecked_before_model_and_at_commit(
     tasks = []
 
     def mark() -> None:
-        assert core.people.mark_robot(sender.id, by="planner", verified=False, reason="test")
+        assert core.people.robots.mark_robot(sender.id, by="planner", verified=False, reason="test")
 
     async def extract(request: OrganRequest) -> OrganResponse:
         task = request.context["task"]
@@ -646,7 +646,7 @@ async def test_curation_commit_eligibility(rig: tuple[Core, ManualClock], change
         if change == "optout":
             store.set_learning_source_filter(lambda _: False)
         if change == "robot":
-            assert core.people.mark_robot(
+            assert core.people.robots.mark_robot(
                 person.id, by="maintainer", verified=True, reason="synthetic"
             )
         if change == "withdraw":
@@ -675,7 +675,9 @@ async def test_curation_rechecks_merge_survivor(rig: tuple[Core, ManualClock]) -
     )
     source, keep = sorted(curator._entries(), key=lambda entry: entry.detail)
     assert curator._current([source, keep])
-    assert core.people.mark_robot(person.id, by="maintainer", verified=True, reason="synthetic")
+    assert core.people.robots.mark_robot(
+        person.id, by="maintainer", verified=True, reason="synthetic"
+    )
     assert curator._current([source])
     assert not store.curate_expression(source, keep, current=curator._current)
     assert sorted(store.expression_pool(), key=lambda entry: entry.detail) == [source, keep]

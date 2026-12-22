@@ -118,7 +118,7 @@ def build_language(
         persona_lock=persona_lock,
         timeline=core.timeline,
         inbox=channels.inbox_store,
-        robot=social.people.is_robot_account if social.people is not None else None,
+        robot=social.people.robots.is_robot_account if social.people is not None else None,
         emoji=memory.emoji_store,
     )
     maintenance = LanguageMaintenance(

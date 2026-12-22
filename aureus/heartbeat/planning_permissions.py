@@ -156,7 +156,7 @@ async def resolve_planning_permissions(
             known_sender
             and sender
             and planning._people
-            and not planning._people.is_robot(sender.id)
+            and not planning._people.robots.is_robot(sender.id)
         ),
         stay_in_conversation=job.navigation_opened
         or any("inbox_message_id" in record.metadata for record in job.messages),

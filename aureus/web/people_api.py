@@ -19,7 +19,7 @@ from aureus.heartbeat.social_observer import verified_social_speaker
 from aureus.memory import MemoryIndex, SummaryScope
 from aureus.memory.resources import PERSON_CLUE_LIMIT
 from aureus.people import AffinityBook, PeopleDirectory, PeopleError, Person, describe_affinity
-from aureus.people.directory import RobotMark
+from aureus.people.person import RobotMark
 from aureus.people.social_ledger import THREAD_TOPIC_MAX, SocialLedger
 from aureus.timeline import ActorType, TimelineDatabase
 
@@ -159,7 +159,9 @@ def register_people_routes(
         include_profile_details: bool = False,
     ) -> dict[str, Any]:
         value = affinity.current(person.id) if affinity else None
-        profiles = directory.platform_profiles(person.id, refresh_visible=refresh_visible)
+        profiles = directory.profile_recall.platform_profiles(
+            person.id, refresh_visible=refresh_visible
+        )
         sections = [profile.summary for profile in profiles if profile.summary]
         item = card_fields(
             person,
@@ -236,7 +238,7 @@ def register_people_routes(
             person,
             people.accounts_of(person_id),
             special=person.is_user or person_id in special_ids,
-            robots=people.robot_marks(),
+            robots=people.robots.robot_marks(),
             include_profile_details=True,
         )
         item["linked_persons"] = linked_contacts(people, person_id)

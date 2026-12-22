@@ -427,7 +427,7 @@ def register_resource_routes(
             if people is None:
                 return [], 0
             with request_stage(request.scope, "profile_query"):
-                return people.browse_profile_resources(
+                return people.profiles.browse_profile_resources(
                     q.strip(),
                     offset,
                     limit,
@@ -456,7 +456,7 @@ def register_resource_routes(
     ) -> dict[str, list[str] | None]:
         if people is None:
             raise HTTPException(409, "人物资料当前关闭。")
-        details = await asyncio.to_thread(people.profile_alias_details, profile_id)
+        details = await asyncio.to_thread(people.profiles.profile_alias_details, profile_id)
         if details is None:
             raise HTTPException(404, "找不到已关联账号的画像来源。")
         return {**asdict(details), "effective_aliases": details.effective_aliases}
@@ -473,7 +473,9 @@ def register_resource_routes(
         if people is None:
             raise HTTPException(409, "人物资料当前关闭。")
         try:
-            details = await asyncio.to_thread(people.set_profile_aliases, profile_id, body.aliases)
+            details = await asyncio.to_thread(
+                people.profiles.set_profile_aliases, profile_id, body.aliases
+            )
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         if details is None:

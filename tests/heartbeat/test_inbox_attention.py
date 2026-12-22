@@ -2300,23 +2300,23 @@ async def test_known_group_member_can_queue_but_never_preempt(tmp_path: Path) ->
             change.metadata["by"] == "planner" and change.metadata["source_record_id"] == source.id
         )
         assert await attention.set_special(person.id, False, by="maintainer", reason="取消")
-        assert people.mark_robot(person.id, by="maintainer", verified=True, reason="机器人")
+        assert people.robots.mark_robot(person.id, by="maintainer", verified=True, reason="机器人")
         await attention.apply_plan(plan, private, source, now=clock.now())
         assert not attention.special_ids()
         cancel = replace(
             plan, robot=False, special_contact=None, reason="否认机器人身份，隐私原文不应出现"
         )
         await attention.apply_plan(cancel, group, source, now=clock.now())
-        assert people.is_robot(person.id)
+        assert people.robots.is_robot(person.id)
         [rejected] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
         assert rejected.metadata["changed"] is False and "隐私原文" not in str(rejected.metadata)
         assert await attention.set_robot(
             person.id, False, by="maintainer", verified=False, reason="核实"
         )
         await attention.apply_plan(replace(cancel, robot=True), group, source, now=clock.now())
-        assert people.is_robot(person.id)
+        assert people.robots.is_robot(person.id)
         await attention.apply_plan(cancel, group, source, now=clock.now())
-        assert not people.is_robot(person.id)
+        assert not people.robots.is_robot(person.id)
         attention.restore()
         assert not attention.special_ids()
     finally:
@@ -2359,7 +2359,7 @@ async def test_planner_can_mark_explicit_account_without_inbox_attention(tmp_pat
         )
         await attention.apply_plan(plan, target, source, now=clock.now())
         marked = people.find("qq", "other-bot")
-        assert marked is not None and people.is_robot(marked.id)
+        assert marked is not None and people.robots.is_robot(marked.id)
         [event] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
         assert event.metadata["by"] == "planner"
         assert event.metadata["source_record_id"] == source.id
@@ -2367,7 +2367,7 @@ async def test_planner_can_mark_explicit_account_without_inbox_attention(tmp_pat
         await attention.apply_plan(plan, target, source, now=clock.now())
         assert len(timeline.query(TimelineQuery(event_type="robot_mark_changed"))) == 1
         await attention.apply_plan(replace(plan, robot=False), target, source, now=clock.now())
-        assert not people.is_robot(marked.id)
+        assert not people.robots.is_robot(marked.id)
     finally:
         people.close()
         timeline.close()
@@ -2403,7 +2403,7 @@ async def test_planner_explicit_account_cannot_mark_user(tmp_path: Path) -> None
             source,
             now=clock.now(),
         )
-        assert not people.is_robot(user.id)
+        assert not people.robots.is_robot(user.id)
         [event] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
         assert event.metadata["changed"] is False
         assert "主人" in event.content

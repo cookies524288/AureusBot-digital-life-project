@@ -61,11 +61,13 @@ async def test_profile_lookup_and_vectors_follow_reply_preferences(
             ]
         )
         source = ProfileSource("example", HistoricalKind.PROFILE_SNAPSHOT, "snapshot")
-        plan = people.preview_profile(source, ProfileEdit(summary="本地修订"), lambda: True)
+        plan = people.profiles.preview_profile(
+            source, ProfileEdit(summary="本地修订"), lambda: True
+        )
         assert plan is not None and isinstance(plan_id := plan["plan_id"], str)
-        assert people.change_profile(plan_id, lambda: True, undo=False)
-        assert people.visible_profile_sections(person.id) == ["本地修订"]
-        names = people.unique_profile_names(("小林",))
+        assert people.profiles.change_profile(plan_id, lambda: True, undo=False)
+        assert people.profile_recall.visible_profile_sections(person.id) == ["本地修订"]
+        names = people.profile_recall.unique_profile_names(("小林",))
         assert [hit.text for hit in index.search_named_profiles(names)] == expected
         profiles = [item for item in index.knowledge_missing("offline") if item.kind == "profile"]
         assert [item.memory.text for item in profiles] == expected

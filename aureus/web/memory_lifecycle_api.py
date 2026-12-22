@@ -254,7 +254,7 @@ def register_profile_lifecycle_routes(
         try:
             result = (
                 await asyncio.to_thread(
-                    people.profile_details,
+                    people.profiles.profile_details,
                     location(source),
                     lambda: active_session(token),
                 )
@@ -278,7 +278,7 @@ def register_profile_lifecycle_routes(
         directory = ready(request)
         try:
             result = await asyncio.to_thread(
-                directory.preview_profile,
+                directory.profiles.preview_profile,
                 location(body.source),
                 body.edit,
                 lambda: active_session(token),
@@ -307,7 +307,7 @@ def register_profile_lifecycle_routes(
             raise HTTPException(404, "未找到画像计划。")
         try:
             result = await asyncio.to_thread(
-                directory.change_profile,
+                directory.profiles.change_profile,
                 plan,
                 lambda: active_session(token),
                 undo=operation == "undo",

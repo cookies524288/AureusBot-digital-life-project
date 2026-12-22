@@ -220,16 +220,20 @@ async def test_robot_mark_filters_learning_and_collection_until_removed(tmp_path
         async def no_model(_request: OrganRequest) -> OrganResponse:
             pytest.fail("没有启用器官")
 
-        flow = InboxMedia(no_model, store, robot_sender=people.is_robot_account)
+        flow = InboxMedia(no_model, store, robot_sender=people.robots.is_robot_account)
         flow.read = read
-        assert people.mark_robot(sender.id, by="planner", verified=False, reason="自称机器人")
+        assert people.robots.mark_robot(
+            sender.id, by="planner", verified=False, reason="自称机器人"
+        )
         for marked in (True, False):
             if not marked:
-                assert people.unmark_robot(sender.id, by="planner")
-            [prompt] = prompt_speakers([record], people.is_robot_account)
+                assert people.robots.unmark_robot(sender.id, by="planner")
+            [prompt] = prompt_speakers([record], people.robots.is_robot_account)
             rendered = _dialogue_line(prompt, "主人", None)
             assert rendered.count("该用户为机器人，无需回复该消息") == int(marked)
-            assert (trimmed_learning_sample(record, people.is_robot_account) is None) == marked
+            assert (
+                trimmed_learning_sample(record, people.robots.is_robot_account) is None
+            ) == marked
             await flow.enrich([record], [source], ModelPreference.PREFERRED)
             assert len(store.browse("", 0, 10)) == int(not marked)
             assert record.content == "请看图" and "robot_sender" not in record.metadata

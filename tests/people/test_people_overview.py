@@ -84,7 +84,7 @@ def test_overview_limits_regular_contacts_before_robots_and_extras(
     robot = directory.meet("qq", "robot")
     omitted = directory.meet("qq", "omitted")
     newest = directory.meet("qq", "newest")
-    directory.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
+    directory.robots.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
 
     rows = directory.overview(limit=1, extra_ids=iter([extra.id, robot.id, newest.id, extra.id]))
     assert [row.person for row in rows] == [newest, robot, extra]
@@ -159,15 +159,17 @@ def test_overview_profile_summary_applies_local_override(
     first = directory.find("qq", "first")
     assert first is not None
     source = ProfileSource("synthetic", HistoricalKind.PROFILE_SNAPSHOT.value, "source")
-    planned = directory.preview_profile(source, ProfileEdit(summary="本机摘要"), lambda: True)
+    planned = directory.profiles.preview_profile(
+        source, ProfileEdit(summary="本机摘要"), lambda: True
+    )
     assert planned is not None
     plan_id = planned["plan_id"]
     assert isinstance(plan_id, str)
-    assert directory.change_profile(plan_id, lambda: True, undo=False)
+    assert directory.profiles.change_profile(plan_id, lambda: True, undo=False)
     with closing(open_connection(tmp_path / "aureus.db", read_only=True)) as conn:
         assert latest_profile_summaries(conn, [first.id], NOW.timestamp()) == {first.id: "本机摘要"}
     # 详情页走完整分平台合并，概览与它对同一条记录取同一个本机摘要。
-    assert directory.platform_profiles(first.id)[0].summary == "本机摘要"
+    assert directory.profile_recall.platform_profiles(first.id)[0].summary == "本机摘要"
 
 
 def test_overview_profile_summary_ignores_mismatched_anchor(
@@ -276,7 +278,7 @@ def overview_env(tmp_path: Path) -> Iterator[OverviewEnv]:
 def _legacy_overview(environment: OverviewEnv, special: frozenset[int]) -> dict:
     """按改动前的逐人实现重算概览，用来做字段对比。"""
     people, book = environment.people, environment.book
-    robots = people.robot_marks()
+    robots = people.robots.robot_marks()
     groups: dict[str, list[dict]] = {"special": [], "robots": [], "others": []}
     candidates = {person.id: (person, accounts) for person, accounts in people.browse_people()}
     for person_id in (special | robots.keys()) - candidates.keys():
@@ -291,7 +293,7 @@ def _legacy_overview(environment: OverviewEnv, special: frozenset[int]) -> dict:
             group = "others"
         value = book.current(person.id) if book is not None else None
         mark = robots.get(person.id)
-        profiles = people.platform_profiles(person.id)
+        profiles = people.profile_recall.platform_profiles(person.id)
         sections = [profile.summary for profile in profiles if profile.summary]
         item = {
             "person_id": person.id,
@@ -331,7 +333,7 @@ def test_people_overview_matches_previous_cards(overview_env: OverviewEnv) -> No
     assert book is not None
     people.ensure_user("主人", [("qq", "owner")])
     robot = people.meet("qq", "bot")
-    people.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
+    people.robots.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
     special = people.meet("qq", "special")
     profiled = people.meet("qq", "profiled")
     people.meet("wechat", "linked")
@@ -377,7 +379,7 @@ def test_overview_linked_groups_match_recursive_query(
     second = directory.meet("qq", "second")
     third = directory.meet("qq", "third")
     robot = directory.meet("qq", "robot")
-    directory.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
+    directory.robots.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
     with write_transaction(tmp_path / "aureus.db", operation="test.second_account") as conn:
         conn.execute("INSERT INTO accounts VALUES ('wechat', 'second-extra', ?)", (second.id,))
     assert directory.link_person_account(first.id, "qq", "second")

@@ -5,7 +5,8 @@ import sqlite3
 from collections.abc import Callable
 
 from aureus.common.async_cleanup import wait_for_cleanup
-from aureus.people.directory import MarkSource, PeopleDirectory
+from aureus.people.directory import PeopleDirectory
+from aureus.people.robot_marks import MarkSource
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 from aureus.timeline.database import PrivateEvent
 
@@ -81,10 +82,14 @@ class PeopleAttention:
                     person = people.get(person_id, connection=conn)
                 if person is not None and person.is_user:
                     changed, rejection = False, "不能调整主人的机器人标记。"
-                elif not robot and by == "planner" and people.robot_is_verified(conn, person_id):
+                elif (
+                    not robot
+                    and by == "planner"
+                    and people.robots.robot_is_verified(conn, person_id)
+                ):
                     changed, rejection = False, "已验证机器人仅维护者可取消。"
                 else:
-                    changed = people.change_robot(
+                    changed = people.robots.change_robot(
                         conn, person_id, robot=robot, by=by, verified=verified, reason=summary
                     )
                     rejection = ""
@@ -174,7 +179,7 @@ class PeopleAttention:
                     not active()
                     or person is None
                     or person.is_user
-                    or (special and self.people.is_robot(person_id, connection=conn))
+                    or (special and self.people.robots.is_robot(person_id, connection=conn))
                 ):
                     return False, []
                 return True, [event]

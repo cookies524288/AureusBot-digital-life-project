@@ -163,7 +163,7 @@ class ConversationFlow:
             call,
             emoji_store,
             inbox_store,
-            robot_sender=people.is_robot_account if people else None,
+            robot_sender=people.robots.is_robot_account if people else None,
             image_matcher=(
                 EmojiImageMatcher(emoji_store, call, config, lambda: ())
                 if emoji_store is not None and config.qq_emoji_inbound_match_enabled
