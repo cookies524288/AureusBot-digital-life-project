@@ -82,6 +82,28 @@ Close the two defects before structural changes. Require zero failing daily and 
 - Require `uv run --offline --no-sync python scripts/check.py --daily` including docs, backend, OpenAPI, handbook, Ruff format and lint, Pyright and import contracts. Run `uv run --offline --no-sync python -m pytest -q -m qq_integration` and check the parent ID set. Check the complete diff, explicit residuals, clean status and remote revision.
 - Document decisions and reviews in English. Use Chinese for maintainer communication and commits. The main reviewer owns final handoff, roadmap, progress and links. The maintainer performs live launcher observation after delivery.
 
+## Final structure
+
+The unchanged D312 checker measures lines, direct methods and declared parameters excluding instance and class receivers. Measurements use 0aa91fb46 and ca0c2cd81. The last column identifies the retained responsibility or the new owner.
+
+| ID | Measurement | Before | After | Responsibility |
+|---|---|---:|---:|---|
+| S24 | create_app parameters | 64 | 5 | Typed compatibility adapter with 59 optional fields. Internal callers use grouped context. |
+| S25 | PeopleDirectory methods | 51 | 29 | Identity and coordination. Profiles, robot marks and recall have separate owners. |
+| S26 | Inbox route parameters | 15 | 10 | Inbox dependencies and media access |
+| S27 | People route parameters | 14 | 9 | Profile source and service dependencies |
+| S28 | Resource route parameters | 17 | 7 | Store and service groups |
+| S29 | learning_workbench_api.py lines | 984 | 572 | Emoji routes and shared models extracted |
+| S30 | Language listing parameters | 13 | 1 | Validated filter model |
+| S31 | server.py lines | 1,089 | 740 | Session routes, scope handling and assets separated |
+| S32 | ReplyOutbox.enqueue parameters | 15 | 12 | Explicit delivery and receipt options |
+| S33 | QzonePlatform constructor parameters | 13 | 10 | QQ space operations |
+| S34 | PluginBackendHost constructor parameters | 15 | 11 | Host lifecycle policy |
+| S35 | debug_restart.py lines | 1,135 | 277 | Launch chain, process identity and pipe control separated |
+| S36 | migration_schema.py lines | 1,088 | 435 | Ordered definitions in baseline_schema.py |
+
+The extra directory.py file allowance was already obsolete (829 lines before, 494 after). [R112](R112.md) verified the empty production scan before removing all 14 allowances. The final baseline keeps three empty sections and limits of 900, 40 and 12. At the exact boundaries all synthetic controls passed. One unit above each boundary produced three independent rejections.
+
 ## Integrated evidence
 
 Focused selections overlap. Use the final daily and QQ counts for comparison across releases.
