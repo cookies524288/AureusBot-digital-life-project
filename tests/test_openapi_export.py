@@ -149,6 +149,23 @@ def test_inbox_image_exports_bytes_and_description_for_the_same_success() -> Non
     assert f"responseContent: {media_types};" in endpoint
 
 
+def test_memory_downloads_and_retired_export_use_distinct_responses() -> None:
+    artifacts = build_artifacts()
+    paths = json.loads(artifacts["openapi.json"])["paths"]
+    base = "/api/resources/memory"
+    export = base + "/bundles/export"
+    assert set(paths[export]["get"]["responses"]) == {"409"}
+    assert f'"GET {export}": {{\n    response: never;' in artifacts["api-types.ts"]
+    for path, method, media_type in (
+        (export, "post", "application/zip"),
+        (base + "/bundles/{installation_id}/download", "get", "application/zip"),
+        (base + "/transfer", "get", "application/x-ndjson"),
+    ):
+        assert paths[path][method]["responses"]["200"]["content"] == {
+            media_type: {"schema": {"type": "string", "format": "binary"}}
+        }
+
+
 def test_generated_types_map_composed_models_and_path_and_query_parameters() -> None:
     openapi = {
         "components": {
@@ -207,6 +224,62 @@ def test_generated_types_map_composed_models_and_path_and_query_parameters() -> 
     assert 'path: {\n      "id": string;' in types
     assert 'query?: {\n      "limit"?: number;' in types
     assert 'response: (components["schemas"]["Combined"]) | (void);' in types
+
+
+@pytest.mark.parametrize(
+    ("responses", "response_type", "response_content"),
+    [
+        ({"409": {"description": "Conflict"}}, "never", None),
+        (
+            {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {"type": "array", "minItems": 0, "maxItems": 0}
+                        }
+                    }
+                }
+            },
+            "[]",
+            '"application/json"',
+        ),
+        ({"200": {}}, "unknown", None),
+        ({"202": {}}, "unknown", None),
+        ({"202": {"content": {}}}, "void", "null"),
+        (
+            {"200": {"content": {"image/webp": {}}}, "202": {"content": {}}},
+            "(Blob) | (void)",
+            '"image/webp" | null',
+        ),
+        (
+            {"202": {"content": {"application/json": {"schema": {"type": "boolean"}}}}},
+            "boolean",
+            '"application/json"',
+        ),
+        (
+            {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {"type": "object", "additionalProperties": False}
+                        }
+                    }
+                }
+            },
+            "Record<string, never>",
+            '"application/json"',
+        ),
+    ],
+)
+def test_generated_types_distinguish_empty_missing_and_rejected_responses(
+    responses: dict[str, Any], response_type: str, response_content: str | None
+) -> None:
+    types = generate_types({"paths": {"/api/example": {"get": {"responses": responses}}}})
+    assert f"response: {response_type};" in types
+    if response_content is None:
+        assert "responseContent:" not in types
+    else:
+        assert f"responseContent: {response_content};" in types
 
 
 def test_daily_gate_checks_contract_before_heavier_checks() -> None:

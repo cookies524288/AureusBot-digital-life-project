@@ -89,6 +89,87 @@
         "title": "ActiveThemePackResponse",
         "type": "object"
       },
+      "ArchiveCounts": {
+        "description": "The JSONL preview always includes all six category counts.",
+        "properties": {
+          "episodes": {
+            "title": "Episodes",
+            "type": "integer"
+          },
+          "fact_claims": {
+            "title": "Fact Claims",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "other": {
+            "title": "Other",
+            "type": "integer"
+          },
+          "paragraphs": {
+            "title": "Paragraphs",
+            "type": "integer"
+          },
+          "relations": {
+            "title": "Relations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messages",
+          "paragraphs",
+          "relations",
+          "fact_claims",
+          "episodes",
+          "other"
+        ],
+        "title": "ArchiveCounts",
+        "type": "object"
+      },
+      "ArchiveImportResponse": {
+        "description": "Counts from the committed archive import.",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "skipped"
+        ],
+        "title": "ArchiveImportResponse",
+        "type": "object"
+      },
+      "ArchivePreviewResponse": {
+        "description": "Local archive validation before import.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ArchiveCounts"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "total",
+          "counts"
+        ],
+        "title": "ArchivePreviewResponse",
+        "type": "object"
+      },
       "Body_import_pack_api_theme_packs_import_post": {
         "properties": {
           "file": {
@@ -141,6 +222,107 @@
         "title": "Body_upload_emoji_api_webui_emoji_upload_post",
         "type": "object"
       },
+      "BundleComponent": {
+        "description": "Action on a bundle member, with an optional explanation.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "install",
+              "skip"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "title": "BundleComponent",
+        "type": "object"
+      },
+      "BundleExportPreviewResponse": {
+        "description": "A review of the selected closure and its confirmation digest.",
+        "properties": {
+          "can_export": {
+            "title": "Can Export",
+            "type": "boolean"
+          },
+          "components": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "content_digest": {
+            "title": "Content Digest",
+            "type": "string"
+          },
+          "content_level": {
+            "$ref": "#/components/schemas/ContentLevel"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "excluded": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Excluded",
+            "type": "object"
+          },
+          "format_version": {
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "installation_id": {
+            "title": "Installation Id",
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "preview_digest": {
+            "title": "Preview Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_level",
+          "format_version",
+          "counts",
+          "can_export",
+          "excluded",
+          "limitations",
+          "content_digest",
+          "preview_digest",
+          "components",
+          "installation_id"
+        ],
+        "title": "BundleExportPreviewResponse",
+        "type": "object"
+      },
       "BundleExportSelection": {
         "additionalProperties": false,
         "description": "只接受服务端登记的来源编号和规范内容层级。",
@@ -181,6 +363,293 @@
           "source_ids"
         ],
         "title": "BundleExportSelection",
+        "type": "object"
+      },
+      "BundleInstallResponse": {
+        "description": "A new or repeated installation with the original inspection report.",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "already_installed": {
+            "title": "Already Installed",
+            "type": "boolean"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/BundleComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "content_level": {
+            "$ref": "#/components/schemas/ContentLevel"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "format_version": {
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "installation_id": {
+            "title": "Installation Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "package_id": {
+            "title": "Package Id",
+            "type": "string"
+          },
+          "restore_blocked": {
+            "title": "Restore Blocked",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "installed",
+              "uninstalled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "package_id",
+          "name",
+          "version",
+          "format_version",
+          "content_level",
+          "counts",
+          "status",
+          "restore_blocked",
+          "components",
+          "added",
+          "already_installed"
+        ],
+        "title": "BundleInstallResponse",
+        "type": "object"
+      },
+      "BundleInstallation": {
+        "description": "Stored bundle record with the integer installation flag returned by SQLite.",
+        "properties": {
+          "changed_at": {
+            "title": "Changed At",
+            "type": "string"
+          },
+          "content_level": {
+            "$ref": "#/components/schemas/ContentLevel"
+          },
+          "installation_id": {
+            "title": "Installation Id",
+            "type": "string"
+          },
+          "installed": {
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Installed",
+            "type": "integer"
+          },
+          "installed_at": {
+            "title": "Installed At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "package_id": {
+            "title": "Package Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "package_id",
+          "version",
+          "name",
+          "content_level",
+          "installed_at",
+          "changed_at",
+          "installed"
+        ],
+        "title": "BundleInstallation",
+        "type": "object"
+      },
+      "BundleListResponse": {
+        "description": "Installations ordered by installation time.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BundleInstallation"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "BundleListResponse",
+        "type": "object"
+      },
+      "BundlePreviewResponse": {
+        "description": "Validated bundle metadata and projections before installation.",
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/BundleComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "content_level": {
+            "$ref": "#/components/schemas/ContentLevel"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "format_version": {
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "installation_id": {
+            "title": "Installation Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "package_id": {
+            "title": "Package Id",
+            "type": "string"
+          },
+          "restore_blocked": {
+            "title": "Restore Blocked",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "installed",
+              "uninstalled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "package_id",
+          "name",
+          "version",
+          "format_version",
+          "content_level",
+          "counts",
+          "status",
+          "restore_blocked",
+          "components"
+        ],
+        "title": "BundlePreviewResponse",
+        "type": "object"
+      },
+      "BundleSource": {
+        "description": "可以明确选择的迁入来源标识，不公开未选择资料的名称与正文。",
+        "properties": {
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "instance"
+        ],
+        "title": "BundleSource",
+        "type": "object"
+      },
+      "BundleSourcesResponse": {
+        "description": "Registered sources available for selection.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BundleSource"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BundleSourcesResponse",
+        "type": "object"
+      },
+      "BundleStateResponse": {
+        "description": "Boolean acknowledgement of a restore or uninstall request.",
+        "properties": {
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "installed"
+        ],
+        "title": "BundleStateResponse",
         "type": "object"
       },
       "CallStatus": {
@@ -1955,6 +2424,20 @@
         "title": "LearningUpdate",
         "type": "object"
       },
+      "LegacyBundleExportConflict": {
+        "description": "The retired GET request always requires the user to preview a selection.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "LegacyBundleExportConflict",
+        "type": "object"
+      },
       "LegacyConfirmation": {
         "additionalProperties": false,
         "description": "指定预览批次及确认导入的映射。",
@@ -2606,12 +3089,167 @@
         ],
         "type": "string"
       },
+      "MemoryFlowItem": {
+        "description": "The serialized event includes both defaulted fields even when empty.",
+        "properties": {
+          "conversations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/MemoryEventType"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemorySource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_type",
+          "recorded_at",
+          "summary",
+          "conversations",
+          "source"
+        ],
+        "title": "MemoryFlowItem",
+        "type": "object"
+      },
+      "MemoryFlowResponse": {
+        "description": "Events in a filtered time range and the available conversation filters.",
+        "properties": {
+          "conversations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryFlowItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset",
+          "conversations",
+          "start",
+          "end"
+        ],
+        "title": "MemoryFlowResponse",
+        "type": "object"
+      },
       "MemoryKind": {
         "enum": [
           "history",
           "live"
         ],
         "type": "string"
+      },
+      "MemorySource": {
+        "description": "3.2 的实例、库角色、表及有序原主键。",
+        "properties": {
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          },
+          "key": {
+            "items": {
+              "$ref": "#/components/schemas/SourceValue"
+            },
+            "title": "Key",
+            "type": "array"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance",
+          "role",
+          "table",
+          "key"
+        ],
+        "title": "MemorySource",
+        "type": "object"
       },
       "MemoryTarget": {
         "description": "文字记忆在统一目录中的稳定定位。",
@@ -4766,6 +5404,25 @@
         ],
         "title": "ShortTermResponse",
         "type": "object"
+      },
+      "SourceValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        ]
       },
       "SpecialChange": {
         "additionalProperties": false,
@@ -11504,7 +12161,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BundleListResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11544,7 +12203,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BundleInstallResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11567,10 +12228,12 @@
       "get": {
         "operationId": "legacy_export_api_resources_memory_bundles_export_get",
         "responses": {
-          "200": {
+          "409": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyBundleExportConflict"
+                }
               }
             },
             "description": "Successful Response"
@@ -11593,8 +12256,11 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -11630,7 +12296,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BundleExportPreviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11656,7 +12324,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BundlePreviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11672,7 +12342,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BundleSourcesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11698,8 +12370,11 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -11750,11 +12425,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Set Installed Api Resources Memory Bundles  Installation Id   Action  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BundleStateResponse"
                 }
               }
             },
@@ -12083,9 +12754,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Memory Flow Api Resources Memory Flow Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryFlowResponse"
                 }
               }
             },
@@ -12712,8 +13381,11 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/x-ndjson": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -12728,11 +13400,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Import Memory Api Resources Memory Transfer Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ArchiveImportResponse"
                 }
               }
             },
@@ -12749,7 +13417,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivePreviewResponse"
+                }
               }
             },
             "description": "Successful Response"

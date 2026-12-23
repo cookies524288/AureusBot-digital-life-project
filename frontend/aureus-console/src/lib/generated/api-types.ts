@@ -16,6 +16,23 @@ export interface components {
       "pack": components["schemas"]["ThemePackMetadata"];
       "revision": string;
     };
+    "ArchiveCounts": {
+      "episodes": number;
+      "fact_claims": number;
+      "messages": number;
+      "other": number;
+      "paragraphs": number;
+      "relations": number;
+    };
+    "ArchiveImportResponse": {
+      "added": number;
+      "skipped": number;
+    };
+    "ArchivePreviewResponse": {
+      "counts": components["schemas"]["ArchiveCounts"];
+      "total": number;
+      "version": number;
+    };
     "Body_import_pack_api_theme_packs_import_post": {
       "file": Blob;
       "overwrite"?: boolean;
@@ -27,11 +44,78 @@ export interface components {
       "description": string;
       "file": Blob;
     };
+    "BundleComponent": {
+      "name": string;
+      "reason"?: string;
+      "status": "install" | "skip";
+    };
+    "BundleExportPreviewResponse": {
+      "can_export": boolean;
+      "components": Array<string>;
+      "content_digest": string;
+      "content_level": components["schemas"]["ContentLevel"];
+      "counts": Record<string, number>;
+      "excluded": Record<string, number>;
+      "format_version": 1 | 2;
+      "installation_id": string;
+      "limitations": Array<string>;
+      "preview_digest": string;
+    };
     "BundleExportSelection": {
       "content_level"?: components["schemas"]["ContentLevel"];
       "include_images"?: boolean;
       "preview_digest"?: (string) | (null);
       "source_ids": Array<string>;
+    };
+    "BundleInstallResponse": {
+      "added": number;
+      "already_installed": boolean;
+      "components": Array<components["schemas"]["BundleComponent"]>;
+      "content_level": components["schemas"]["ContentLevel"];
+      "counts": Record<string, number>;
+      "format_version": 1 | 2;
+      "installation_id": string;
+      "name": string;
+      "package_id": string;
+      "restore_blocked": string;
+      "status": "new" | "installed" | "uninstalled";
+      "version": string;
+    };
+    "BundleInstallation": {
+      "changed_at": string;
+      "content_level": components["schemas"]["ContentLevel"];
+      "installation_id": string;
+      "installed": 0 | 1;
+      "installed_at": string;
+      "name": string;
+      "package_id": string;
+      "version": string;
+    };
+    "BundleListResponse": {
+      "items": Array<components["schemas"]["BundleInstallation"]>;
+      "next_offset": (number) | (null);
+    };
+    "BundlePreviewResponse": {
+      "components": Array<components["schemas"]["BundleComponent"]>;
+      "content_level": components["schemas"]["ContentLevel"];
+      "counts": Record<string, number>;
+      "format_version": 1 | 2;
+      "installation_id": string;
+      "name": string;
+      "package_id": string;
+      "restore_blocked": string;
+      "status": "new" | "installed" | "uninstalled";
+      "version": string;
+    };
+    "BundleSource": {
+      "instance": string;
+      "source_id": string;
+    };
+    "BundleSourcesResponse": {
+      "items": Array<components["schemas"]["BundleSource"]>;
+    };
+    "BundleStateResponse": {
+      "installed": boolean;
     };
     "CallStatus": "running" | "completed" | "failed" | "rejected" | "cancelled";
     "CatalogSettings": {
@@ -291,6 +375,9 @@ export interface components {
       "is_enabled"?: (boolean) | (null);
       "kind": components["schemas"]["LanguageKind"];
     };
+    "LegacyBundleExportConflict": {
+      "detail": string;
+    };
     "LegacyConfirmation": {
       "db_path": string;
       "mappings": Array<components["schemas"]["LegacyMapping"]>;
@@ -401,7 +488,29 @@ export interface components {
       "targets": Array<components["schemas"]["MemoryTarget"]>;
     };
     "MemoryEventType": "profile_created" | "profile_updated" | "profile_snapshot" | "profile_override_set" | "person_merged" | "relation_frozen" | "delete_executed" | "delete_restored";
+    "MemoryFlowItem": {
+      "conversations": Array<string>;
+      "event_type": components["schemas"]["MemoryEventType"];
+      "recorded_at": (string) | (null);
+      "source": (components["schemas"]["MemorySource"]) | (null);
+      "summary": string;
+    };
+    "MemoryFlowResponse": {
+      "conversations": Array<string>;
+      "enabled": boolean;
+      "end": (string) | (null);
+      "items": Array<components["schemas"]["MemoryFlowItem"]>;
+      "next_offset": (number) | (null);
+      "start": (string) | (null);
+      "total": number;
+    };
     "MemoryKind": "history" | "live";
+    "MemorySource": {
+      "instance": string;
+      "key": Array<components["schemas"]["SourceValue"]>;
+      "role": string;
+      "table": string;
+    };
     "MemoryTarget": {
       "entry_id": number;
       "kind": components["schemas"]["MemoryKind"];
@@ -746,6 +855,7 @@ export interface components {
       "source_count": number;
       "visible_groups": number;
     };
+    "SourceValue": (string) | (number) | (number) | (Record<string, string>);
     "SpecialChange": {
       "special": boolean;
     };
@@ -1762,53 +1872,52 @@ export interface ApiEndpoints {
       "limit"?: number;
       "offset"?: number;
     };
-    response: unknown;
+    response: components["schemas"]["BundleListResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/bundles": {
     query?: {
       "mode"?: "merge" | "restore";
     };
-    response: unknown;
+    response: components["schemas"]["BundleInstallResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/bundles/export": {
-    response: unknown;
-    responseContent: "application/json";
+    response: never;
   };
   "POST /api/resources/memory/bundles/export": {
     body: components["schemas"]["BundleExportSelection"];
     bodyContent: "application/json";
-    response: unknown;
-    responseContent: "application/json";
+    response: Blob;
+    responseContent: "application/zip";
   };
   "POST /api/resources/memory/bundles/export-preview": {
     body: components["schemas"]["BundleExportSelection"];
     bodyContent: "application/json";
-    response: unknown;
+    response: components["schemas"]["BundleExportPreviewResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/bundles/preview": {
-    response: unknown;
+    response: components["schemas"]["BundlePreviewResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/bundles/sources": {
-    response: unknown;
+    response: components["schemas"]["BundleSourcesResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/bundles/{installation_id}/download": {
     path: {
       "installation_id": string;
     };
-    response: unknown;
-    responseContent: "application/json";
+    response: Blob;
+    responseContent: "application/zip";
   };
   "POST /api/resources/memory/bundles/{installation_id}/{action}": {
     path: {
       "action": "uninstall" | "restore";
       "installation_id": string;
     };
-    response: Record<string, boolean>;
+    response: components["schemas"]["BundleStateResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/corrections": {
@@ -1851,7 +1960,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "start"?: (string) | (null);
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["MemoryFlowResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/graph": {
@@ -1949,15 +2058,15 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/resources/memory/transfer": {
-    response: unknown;
-    responseContent: "application/json";
+    response: Blob;
+    responseContent: "application/x-ndjson";
   };
   "POST /api/resources/memory/transfer": {
-    response: Record<string, number>;
+    response: components["schemas"]["ArchiveImportResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/transfer/preview": {
-    response: unknown;
+    response: components["schemas"]["ArchivePreviewResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/pictures": {

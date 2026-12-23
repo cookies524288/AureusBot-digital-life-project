@@ -259,20 +259,20 @@ A response shown as “unspecified” means the contract does not describe its s
 | `GET /api/resources/memory` | `browse_memory_api_resources_memory_get` | query `kind`? `all / history / live`, query `category`? ` / messages / experiences / paragraphs / relations / fact_claims / episodes`, query `recall`? ` / enabled / disabled`, query `removed`? `boolean`, query `recoverable_only`? `boolean`, query `source_table`? `string`, query `q`? `string`, query `status`? ` / active / inactive / conflicted / superseded / retracted / deleted / missing`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
 | `PATCH /api/resources/memory` | `update_memory_api_resources_memory_patch` | — | `application/json` `MemoryUpdate` | 200 `application/json` `map<string, boolean>` |
 | `PATCH /api/resources/memory/batch` | `update_memory_batch_api_resources_memory_batch_patch` | — | `application/json` `MemoryBatch` | 200 `application/json` `map<string, integer>` |
-| `GET /api/resources/memory/bundles` | `installations_api_resources_memory_bundles_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/bundles` | `install_api_resources_memory_bundles_post` | query `mode`? `merge / restore` | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/bundles/export` | `legacy_export_api_resources_memory_bundles_export_get` | — | — | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/bundles/export` | `generate_export_api_resources_memory_bundles_export_post` | — | `application/json` `BundleExportSelection` | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/bundles/export-preview` | `preview_export_api_resources_memory_bundles_export_preview_post` | — | `application/json` `BundleExportSelection` | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/bundles/preview` | `preview_api_resources_memory_bundles_preview_post` | — | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/bundles/sources` | `export_sources_api_resources_memory_bundles_sources_get` | — | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/bundles/{installation_id}/download` | `download_api_resources_memory_bundles__installation_id__download_get` | path `installation_id` `string` | — | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/bundles/{installation_id}/{action}` | `set_installed_api_resources_memory_bundles__installation_id___action__post` | path `installation_id` `string`, path `action` `uninstall / restore` | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/memory/bundles` | `installations_api_resources_memory_bundles_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `BundleListResponse` |
+| `POST /api/resources/memory/bundles` | `install_api_resources_memory_bundles_post` | query `mode`? `merge / restore` | — | 200 `application/json` `BundleInstallResponse` |
+| `GET /api/resources/memory/bundles/export` | `legacy_export_api_resources_memory_bundles_export_get` | — | — | — |
+| `POST /api/resources/memory/bundles/export` | `generate_export_api_resources_memory_bundles_export_post` | — | `application/json` `BundleExportSelection` | 200 `application/zip` `binary` |
+| `POST /api/resources/memory/bundles/export-preview` | `preview_export_api_resources_memory_bundles_export_preview_post` | — | `application/json` `BundleExportSelection` | 200 `application/json` `BundleExportPreviewResponse` |
+| `POST /api/resources/memory/bundles/preview` | `preview_api_resources_memory_bundles_preview_post` | — | — | 200 `application/json` `BundlePreviewResponse` |
+| `GET /api/resources/memory/bundles/sources` | `export_sources_api_resources_memory_bundles_sources_get` | — | — | 200 `application/json` `BundleSourcesResponse` |
+| `GET /api/resources/memory/bundles/{installation_id}/download` | `download_api_resources_memory_bundles__installation_id__download_get` | path `installation_id` `string` | — | 200 `application/zip` `binary` |
+| `POST /api/resources/memory/bundles/{installation_id}/{action}` | `set_installed_api_resources_memory_bundles__installation_id___action__post` | path `installation_id` `string`, path `action` `uninstall / restore` | — | 200 `application/json` `BundleStateResponse` |
 | `GET /api/resources/memory/corrections` | `corrections_api_resources_memory_corrections_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
 | `POST /api/resources/memory/corrections/{operation_id}/rollback` | `rollback_api_resources_memory_corrections__operation_id__rollback_post` | path `operation_id` `string` | — | 200 `application/json` `map<string, boolean>` |
 | `GET /api/resources/memory/curation-reports` | `reports_api_resources_memory_curation_reports_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
 | `GET /api/resources/memory/facts/detail` | `browse_summary_fact_api_resources_memory_facts_detail_get` | query `source` `string` | — | 200 `application/json` `object` |
-| `GET /api/resources/memory/flow` | `memory_flow_api_resources_memory_flow_get` | query `offset`? `integer`, query `limit`? `integer`, query `event_type`? `MemoryEventType / null`, query `conversation`? `string`, query `start`? `date-time / null`, query `end`? `date-time / null`, query `hours`? `integer / null` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/flow` | `memory_flow_api_resources_memory_flow_get` | query `offset`? `integer`, query `limit`? `integer`, query `event_type`? `MemoryEventType / null`, query `conversation`? `string`, query `start`? `date-time / null`, query `end`? `date-time / null`, query `hours`? `integer / null` | — | 200 `application/json` `MemoryFlowResponse` |
 | `GET /api/resources/memory/graph` | `read_graph_api_resources_memory_graph_get` | query `q`? `string`, query `neighbor_of`? `string / null`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `unspecified` |
 | `GET /api/resources/memory/graph/access` | `graph_access_api_resources_memory_graph_access_get` | — | — | 200 `application/json` `unspecified` |
 | `GET /api/resources/memory/graph/detail` | `read_detail_api_resources_memory_graph_detail_get` | query `source`? `string` | — | 200 `application/json` `unspecified` |
@@ -287,9 +287,9 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/resources/memory/recall-tuning/apply` | `apply_candidate_api_resources_memory_recall_tuning_apply_post` | — | `application/json` `TuningApply` | 200 `application/json` `object` |
 | `POST /api/resources/memory/recall-tuning/compare` | `compare_candidates_api_resources_memory_recall_tuning_compare_post` | — | `application/json` `TuningSample` | 200 `application/json` `object` |
 | `GET /api/resources/memory/recall-tuning/samples` | `browse_samples_api_resources_memory_recall_tuning_samples_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
-| `GET /api/resources/memory/transfer` | `export_memory_api_resources_memory_transfer_get` | — | — | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/transfer` | `import_memory_api_resources_memory_transfer_post` | — | — | 200 `application/json` `map<string, integer>` |
-| `POST /api/resources/memory/transfer/preview` | `preview_memory_api_resources_memory_transfer_preview_post` | — | — | 200 `application/json` `unspecified` |
+| `GET /api/resources/memory/transfer` | `export_memory_api_resources_memory_transfer_get` | — | — | 200 `application/x-ndjson` `binary` |
+| `POST /api/resources/memory/transfer` | `import_memory_api_resources_memory_transfer_post` | — | — | 200 `application/json` `ArchiveImportResponse` |
+| `POST /api/resources/memory/transfer/preview` | `preview_memory_api_resources_memory_transfer_preview_post` | — | — | 200 `application/json` `ArchivePreviewResponse` |
 | `GET /api/resources/pictures` | `list_pictures_api_resources_pictures_get` | query `q`? `string`, query `availability`? ` / archived / reference`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
 | `GET /api/resources/profiles` | `browse_profiles_api_resources_profiles_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer`, query `include_versions`? `boolean` | — | 200 `application/json` `object` |
 | `GET /api/resources/profiles/maintenance` | `details_api_resources_profiles_maintenance_get` | query `source` `string` | — | 200 `application/json` `object` |

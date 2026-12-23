@@ -65,12 +65,16 @@ def _schema_type(schema: dict[str, Any] | bool, indent: str = "") -> str:
     if kind in PRIMITIVES:
         return PRIMITIVES[kind]
     if kind == "array":
+        if schema.get("maxItems") == 0:
+            return "[]"
         if "prefixItems" in schema:
             items = ", ".join(_schema_type(item, indent) for item in schema["prefixItems"])
             return f"[{items}]"
         return f"Array<{_schema_type(schema.get('items', {}), indent)}>"
     if kind == "object" or "properties" in schema or "additionalProperties" in schema:
         properties = schema.get("properties", {})
+        if not properties and schema.get("additionalProperties") is False:
+            return "Record<string, never>"
         fields = _object_type(properties, set(schema.get("required", [])), indent)
         additional = schema.get("additionalProperties", False)
         if additional is not False:
@@ -108,23 +112,29 @@ def _content_type(content: dict[str, Any], indent: str) -> str:
     )
 
 
-def _successful_response(responses: dict[str, Any], indent: str) -> tuple[str, set[str]]:
+def _successful_response(responses: dict[str, Any], indent: str) -> tuple[str, str]:
     types: list[str] = []
     media_types: set[str] = set()
+    pending = responses.get("202", {}).get("content") == {}
     for status, response in sorted(responses.items()):
         if not status.startswith("2"):
             continue
         content = response.get("content", {})
         media_types.update(content)
-        value = "void" if status in {"204", "205"} else _content_type(content, indent)
+        empty = status in {"204", "205"} or (status == "202" and pending)
+        value = "void" if empty else _content_type(content, indent)
         if value not in types:
             types.append(value)
     response_type = (
         " | ".join(f"({value})" for value in types)
         if len(types) > 1
-        else next(iter(types), "unknown")
+        else next(iter(types), "never")
     )
-    return response_type, media_types
+    representations = [_literal(media_type) for media_type in sorted(media_types)]
+    if pending:
+        # An empty 202 has no media type and must bypass the JSON decoder.
+        representations.append("null")
+    return response_type, " | ".join(representations)
 
 
 def _media_type_union(media_types: set[str]) -> str:
@@ -164,10 +174,10 @@ def _operation_fields(path_item: dict[str, Any], operation: dict[str, Any]) -> l
         lines.append(f"{indent}body{optional}: {_content_type(content, indent)};")
         if content:
             lines.append(f"{indent}bodyContent: {_media_type_union(set(content))};")
-    response_type, media_types = _successful_response(operation["responses"], indent)
+    response_type, response_content = _successful_response(operation["responses"], indent)
     lines.append(f"{indent}response: {response_type};")
-    if media_types:
-        lines.append(f"{indent}responseContent: {_media_type_union(media_types)};")
+    if response_content:
+        lines.append(f"{indent}responseContent: {response_content};")
     return lines
 
 

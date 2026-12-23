@@ -62,6 +62,15 @@ function checkContract() {
   void typedGet('/api/overview', unsupported)
   // @ts-expect-error ZIP 下载应使用浏览器下载链接或二进制客户端。
   void typedGet('/api/theme-packs/template.zip')
+  // @ts-expect-error The legacy GET only reports a conflict. The export uses POST.
+  void typedGet('/api/resources/memory/bundles/export')
+  // @ts-expect-error A pending thumbnail or its image bytes cannot use the JSON decoder.
+  void typedGet('/api/webui/emoji/{identifier}/thumbnail', { path: { identifier: 1 } })
+  // @ts-expect-error The Inbox route can return either bytes or a caption.
+  void typedGet('/api/inbox/messages/{identifier}/images/{position}', {
+    path: { identifier: 1, position: 0 },
+    query: { platform: 'qq', account_id: 'a', kind: 'private', recipient_id: 'b' },
+  })
   // @ts-expect-error 材质导入使用表单上传。
   void typedPost('/api/theme-packs/import', { file: new Blob() })
   void typedGet('/api/status').then(status => {

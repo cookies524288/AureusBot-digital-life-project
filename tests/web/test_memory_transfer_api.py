@@ -232,6 +232,8 @@ def test_maibot_bundle_installs_in_recall_and_uninstalls_only_exclusive_material
             response = client.post(BUNDLES, content=first, headers=BUNDLE_HEADERS)
             assert response.status_code == 200, response.text
             first_id = response.json()["installation_id"]
+            [installed] = client.get(BUNDLES).json()["items"]
+            assert type(installed["installed"]) is int and installed["installed"] == 1
             repeated = client.post(BUNDLES, content=first, headers=BUNDLE_HEADERS)
             assert repeated.json()["already_installed"]
             second = client.post(BUNDLES, content=_maibot_bundle("second"), headers=BUNDLE_HEADERS)
@@ -251,6 +253,7 @@ def test_maibot_bundle_installs_in_recall_and_uninstalls_only_exclusive_material
                     f"{BUNDLES}/{installation_id}/{action}", headers=BUNDLE_HEADERS
                 )
                 assert result.status_code == 200, result.text
+                assert result.json()["installed"] is (action == "restore")
 
             change(first_id, "uninstall")
             assert len(memory.search(["旅行日记"], set(), 10)) == 2
@@ -260,6 +263,8 @@ def test_maibot_bundle_installs_in_recall_and_uninstalls_only_exclusive_material
             assert not any(item["installed"] for item in client.get(BUNDLES).json()["items"])
             downloaded = client.get(f"{BUNDLES}/{first_id}/download")
             assert downloaded.status_code == 200
+            assert downloaded.headers["content-type"] == "application/zip"
+            assert downloaded.headers["cache-control"] == "no-store"
             assert (
                 client.post(
                     BUNDLES + "/preview", content=downloaded.content, headers=BUNDLE_HEADERS
@@ -454,7 +459,9 @@ def test_generated_bundle_requires_authenticated_same_origin_preview(tmp_path: P
         with _client(memory) as client:
             assert client.get(BUNDLES + "/sources").status_code == 401
             client.cookies.set("session", "test")
-            assert client.get(BUNDLES + "/export").status_code == 409
+            rejected = client.get(BUNDLES + "/export")
+            assert rejected.status_code == 409
+            assert rejected.json() == {"detail": "本库生成需要先选择可信来源并预检。"}
             [scope] = client.get(BUNDLES + "/sources").json()["items"]
             assert set(scope) == {"source_id", "instance"}
             payload = {"source_ids": [scope["source_id"]], "content_level": "full"}
@@ -467,6 +474,9 @@ def test_generated_bundle_requires_authenticated_same_origin_preview(tmp_path: P
             confirmed = payload | {"preview_digest": preview.json()["preview_digest"]}
             result = client.post(BUNDLES + "/export", json=confirmed, headers=origin)
             assert result.status_code == 200 and result.content.startswith(b"PK")
+            assert result.headers["content-type"] == "application/zip"
+            assert result.headers["cache-control"] == "no-store"
+            assert result.headers["content-disposition"].endswith('"aureus-memory.amembundle"')
             memory.publish([HistoricalMemory(paragraph, "旧预检后变化")])
             assert (
                 client.post(BUNDLES + "/export", json=confirmed, headers=origin).status_code == 409
@@ -781,6 +791,8 @@ def test_memory_file_roundtrip_and_conflicts_are_atomic(tmp_path: Path) -> None:
             response = client.get(TRANSFER)
             assert response.status_code == 200
             assert response.headers["content-disposition"].endswith('"aureus-memory.jsonl"')
+            assert response.headers["content-type"] == "application/x-ndjson"
+            assert response.headers["cache-control"] == "no-store"
         with _client(target) as client:
             assert (
                 client.post(TRANSFER, content=response.content, headers=HEADERS).status_code == 401

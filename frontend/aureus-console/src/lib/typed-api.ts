@@ -9,7 +9,8 @@ export type EndpointBody<Key extends EndpointKey> = ApiEndpoints[Key] extends { 
 type EndpointPath<Verb extends Method, Content extends string = 'application/json'> = {
   [Key in EndpointKey]: Key extends `${Verb} ${infer Path}`
     ? unknown extends EndpointResponse<Key> ? never
-      : ApiEndpoints[Key] extends { responseContent: 'application/json' } | { response: void }
+      : [EndpointResponse<Key>] extends [never] ? never
+      : ApiEndpoints[Key] extends { responseContent: 'application/json' } | { response: void; responseContent?: never }
         ? ApiEndpoints[Key] extends { bodyContent: infer BodyContent }
           ? BodyContent extends Content ? Path : never
           : Content extends 'application/json' ? Path : never

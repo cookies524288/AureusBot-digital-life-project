@@ -30,6 +30,7 @@ from aureus.memory.transfer import (
 )
 from aureus.people import PeopleDirectory
 
+from . import memory_transfer_contracts as contracts
 from .resource_api import DEFAULT_SIZE, MAX_SIZE
 
 _CHUNK_SIZE = 1024 * 1024
@@ -38,6 +39,13 @@ _FLOW_PATH = "/api/resources/memory/flow"
 _TRANSFER_PATH = "/api/resources/memory/transfer"
 _BUNDLE_PATH = "/api/resources/memory/bundles"
 _BUNDLE_MEDIA_TYPE = "application/zip"
+_DOWNLOAD_SCHEMA = {"schema": {"type": "string", "format": "binary"}}
+_ARCHIVE_DOWNLOAD: dict[int | str, dict[str, Any]] = {
+    200: {"content": {ARCHIVE_MEDIA_TYPE: _DOWNLOAD_SCHEMA}}
+}
+_BUNDLE_DOWNLOAD: dict[int | str, dict[str, Any]] = {
+    200: {"content": {_BUNDLE_MEDIA_TYPE: _DOWNLOAD_SCHEMA}}
+}
 
 
 class BundleExportSelection(BaseModel):
@@ -101,7 +109,7 @@ def register_memory_transfer_routes(
         app, require_ready, same_origin, memory, require_preview_access, people, on_change
     )
 
-    @app.get(_FLOW_PATH)
+    @app.get(_FLOW_PATH, response_model=contracts.MemoryFlowResponse)
     async def memory_flow(
         _token: Annotated[str, Depends(require_ready)],
         offset: Annotated[int, Query(ge=0)] = 0,
@@ -142,7 +150,7 @@ def register_memory_transfer_routes(
             "end": end,
         }
 
-    @app.get(_TRANSFER_PATH)
+    @app.get(_TRANSFER_PATH, response_class=StreamingResponse, responses=_ARCHIVE_DOWNLOAD)
     async def export_memory(_token: Annotated[str, Depends(require_ready)]) -> StreamingResponse:
         if memory is None:
             raise HTTPException(409, "长期记忆功能当前关闭。")
@@ -168,7 +176,7 @@ def register_memory_transfer_routes(
             },
         )
 
-    @app.post(_TRANSFER_PATH + "/preview")
+    @app.post(_TRANSFER_PATH + "/preview", response_model=contracts.ArchivePreviewResponse)
     async def preview_memory(
         request: Request, _token: Annotated[str, Depends(require_preview_access)]
     ) -> JSONResponse:
@@ -180,7 +188,7 @@ def register_memory_transfer_routes(
             report = await asyncio.to_thread(inspect_archive, file)
         return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
-    @app.post(_TRANSFER_PATH)
+    @app.post(_TRANSFER_PATH, response_model=contracts.ArchiveImportResponse)
     async def import_memory(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, int]:
@@ -211,7 +219,7 @@ def _register_bundle_routes(
             raise HTTPException(409, "长期记忆功能当前关闭。")
         return memory
 
-    @app.post(_BUNDLE_PATH + "/preview")
+    @app.post(_BUNDLE_PATH + "/preview", response_model=contracts.BundlePreviewResponse)
     async def preview(
         request: Request, _token: Annotated[str, Depends(require_preview_access)]
     ) -> JSONResponse:
@@ -220,7 +228,7 @@ def _register_bundle_routes(
             report = await asyncio.to_thread(current.preview_bundle, file, people)
         return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
-    @app.post(_BUNDLE_PATH)
+    @app.post(_BUNDLE_PATH, response_model=contracts.BundleInstallResponse)
     async def install(
         request: Request, _token: Annotated[str, Depends(require_ready)], mode: BundleMode = "merge"
     ) -> JSONResponse:
@@ -231,7 +239,7 @@ def _register_bundle_routes(
             on_change("memory")
         return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
-    @app.get(_BUNDLE_PATH)
+    @app.get(_BUNDLE_PATH, response_model=contracts.BundleListResponse)
     async def installations(
         _token: Annotated[str, Depends(require_ready)],
         offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
@@ -246,7 +254,9 @@ def _register_bundle_routes(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.post(_BUNDLE_PATH + "/{installation_id}/{action}")
+    @app.post(
+        _BUNDLE_PATH + "/{installation_id}/{action}", response_model=contracts.BundleStateResponse
+    )
     async def set_installed(
         request: Request,
         _token: Annotated[str, Depends(require_ready)],
@@ -262,14 +272,16 @@ def _register_bundle_routes(
             on_change("memory")
         return {"installed": installed}
 
-    @app.get(_BUNDLE_PATH + "/sources")
+    @app.get(_BUNDLE_PATH + "/sources", response_model=contracts.BundleSourcesResponse)
     async def export_sources(_token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         sources = await asyncio.to_thread(index().list_bundle_sources)
         return JSONResponse(
             {"items": [asdict(source) for source in sources]}, headers={"Cache-Control": "no-store"}
         )
 
-    @app.post(_BUNDLE_PATH + "/export-preview")
+    @app.post(
+        _BUNDLE_PATH + "/export-preview", response_model=contracts.BundleExportPreviewResponse
+    )
     async def preview_export(
         request: Request,
         selection: BundleExportSelection,
@@ -287,11 +299,17 @@ def _register_bundle_routes(
             raise HTTPException(409, str(error)) from error
         return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
-    @app.get(_BUNDLE_PATH + "/export")
+    @app.get(
+        _BUNDLE_PATH + "/export",
+        status_code=409,
+        response_model=contracts.LegacyBundleExportConflict,
+    )
     async def legacy_export(_token: Annotated[str, Depends(require_ready)]) -> None:
         raise HTTPException(409, "本库生成需要先选择可信来源并预检。")
 
-    @app.post(_BUNDLE_PATH + "/export")
+    @app.post(
+        _BUNDLE_PATH + "/export", response_class=StreamingResponse, responses=_BUNDLE_DOWNLOAD
+    )
     async def generate_export(
         request: Request,
         selection: BundleExportSelection,
@@ -311,7 +329,11 @@ def _register_bundle_routes(
 
         return await _stream_bundle(build, "aureus-memory.amembundle")
 
-    @app.get(_BUNDLE_PATH + "/{installation_id}/download")
+    @app.get(
+        _BUNDLE_PATH + "/{installation_id}/download",
+        response_class=StreamingResponse,
+        responses=_BUNDLE_DOWNLOAD,
+    )
     async def download(
         _token: Annotated[str, Depends(require_ready)], installation_id: str
     ) -> StreamingResponse:

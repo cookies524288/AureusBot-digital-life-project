@@ -48,6 +48,8 @@ When adding a static page, register its lazy component in the route tree, add it
 
 ## Requests and Caching
 
+The [contract exporter](../../scripts/export_openapi.py) generates `never` when no successful status exists. An explicit empty 202 uses `void` and a null content marker. Keep it out of the JSON decoder. A 202 with JSON keeps its model. Empty 204 and 205 responses use `void`. A successful response missing a body declaration remains `unknown`. Download ZIP and JSONL through the [transfer reader](../../frontend/aureus-console/src/routes/memory/transfer-data.ts).
+
 [RoundFlow](../../frontend/aureus-console/src/routes/round-flow.tsx) loads the shared style and uses the [generated live reader](../../frontend/aureus-console/src/routes/live-round-data.ts). [Overview](../../frontend/aureus-console/src/routes/overview.tsx) uses a global query key. After a successful read three failures display a warning. A retry before the first successful read can reset the count. [Inbox activity](../../frontend/aureus-console/src/routes/inbox/inbox-activity.tsx) uses the conversation key, cancels stale samples, and refreshes the current scope on resync. Both routes give each active round read five seconds and sample at one-second intervals while eligible.
 
 [Delivery summaries](../../frontend/aureus-console/src/routes/delivery-summary.ts) group visible receipts by reply ID, count numbered segments once and retain separate non-text actions. A `planned_emoji` receipt also requires the emoji outcome. Older numbered receipts describe only the text segments. Missing identity, conflicting receipts and gaps are inconclusive. Restart reconciliation marks outstanding parts as failed. The original receipts stay on the timeline.

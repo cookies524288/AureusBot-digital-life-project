@@ -118,3 +118,5 @@ Legacy, context and schema assemblies registered the five GET operations once ea
 ### R128 · Response families
 
 **Language regression.** Parent `6e023e41c`. `tests/test_language_runtime.py` reproduced two older failures with expression clustering enabled and disabled. A D500 self-activity entry includes the verified source of the preceding reply attempt. Check every occurrence against the ordered source, timestamp, action and tentative status. The three turns have 0, 1 and 2 such entries respectively. The language inputs still exclude source labels. The complete file passed 26 twice (independent run 152 warnings, zero skips, exit 0). D77 passed.
+
+**Memory transfer and generation.** Parent `8f2dd8b87`. Checked 13 changed responses against the previous schema. Request parameters, bodies and operation IDs matched. All 29 tests in `test_openapi_export`, `test_export_handbook` and `test_memory_transfer_api` passed. The typed client and transfer tests passed 7. A console rebuild matched 158 files after 515 tests. Both exporters, Ruff, Pyright and D312 passed. Zero skips, exit 0. D77 passed.
