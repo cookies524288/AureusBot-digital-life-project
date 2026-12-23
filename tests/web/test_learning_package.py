@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from aureus.common import ManualClock
 from aureus.memory.language import LanguageContent, LanguageKind, LanguagePackageRow, LanguageStore
 from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus
-from aureus.memory.language_package import read_package
+from aureus.memory.language_package import ExpressionPackage, JargonPackage, read_package
 from aureus.web.language_package_api import register_language_package_routes
 from aureus.web.resource_api import ResourceStores, register_resource_routes
 
@@ -138,6 +138,7 @@ def test_language_package_preview_round_trip_and_deduplication(
     with _client(store) as client:
         assert client.post(endpoint, json=package).status_code == 403
         preview = client.post(endpoint, json=package, headers=ORIGIN).json()
+        assert set(preview) == {"digest", "can_save", "can_recall"}
         assert preview["can_save"] == 1 and preview["can_recall"] == can_recall
         assert len(store.entries(kind, include_disabled=True)) == 1
         invalid = {**package, "count": 2, spelling: [raw, {}]}
@@ -170,6 +171,14 @@ def test_language_package_preview_round_trip_and_deduplication(
         assert len(store.entries(kind)) == 1 + can_recall
         assert store.update_entry(kind, packaged.entry_key, LanguageContent("月兔", "覆盖"), None)
         exported = client.get(endpoint)
+        document = JargonPackage if kind == LanguageKind.JARGON else ExpressionPackage
+        assert exported.headers["Content-Type"] == "application/json"
+        assert (
+            document.model_validate_json(exported.content).model_dump(
+                mode="json", exclude_unset=True
+            )
+            == exported.json()
+        )
         assert exported.headers["Cache-Control"] == "no-store"
         assert exported.json()["type"] == package["type"]
         assert any(

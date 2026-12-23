@@ -7,12 +7,35 @@ from hashlib import sha256
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from typing_extensions import TypedDict
 
 from aureus.common import Clock, SystemClock
 from aureus.memory.language import LanguageKind, LanguageStore
-from aureus.memory.language_package import MAX_PACKAGE_BYTES, make_package, read_package
+from aureus.memory.language_package import (
+    MAX_PACKAGE_BYTES,
+    ExpressionPackage,
+    JargonPackage,
+    make_package,
+    read_package,
+)
 
 _PATH = "/api/resources/learning/package/{kind}"
+
+
+class LanguagePackagePreview(TypedDict):
+    """Preview before saving the selected file."""
+
+    digest: str
+    can_save: int
+    can_recall: int
+
+
+class LanguagePackageReceipt(TypedDict):
+    """A committed import may lack a post-write recall count."""
+
+    added: int
+    skipped: int
+    can_recall: int | None
 
 
 def register_language_package_routes(
@@ -25,7 +48,7 @@ def register_language_package_routes(
     """包的复用由条目审核和状态决定，不使用会话标记授权。"""
     package_clock = clock or SystemClock()
 
-    @app.get(_PATH)
+    @app.get(_PATH, response_model=ExpressionPackage | JargonPackage)
     async def export_package(
         kind: LanguageKind, _token: Annotated[str, Depends(require_ready)]
     ) -> Response:
@@ -51,7 +74,7 @@ def register_language_package_routes(
         request: Request,
         _token: Annotated[str, Depends(require_ready)],
         confirmed: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
-    ) -> dict[str, str | int | None]:
+    ) -> LanguagePackagePreview | LanguagePackageReceipt:
         if not same_origin(request):
             raise HTTPException(403, "请从当前网页导入语言包。")
         if language is None:

@@ -167,6 +167,7 @@ export interface components {
       "rolled_back_at": (string) | (null);
       "status": string;
     };
+    "Count": number;
     "CrashSummary": {
       "exception_type": string;
       "location": string;
@@ -269,6 +270,26 @@ export interface components {
       "examples": Array<string>;
       "unavailable": number;
     };
+    "EmojiMaterialPackage": {
+      "format": "aureus.emoji.materials";
+      "members": Array<components["schemas"]["_Member"]>;
+      "version": 1;
+    };
+    "EmojiMaterialReport": {
+      "added": number;
+      "capacity_blocked": number;
+      "digest": string;
+      "members": Array<components["schemas"]["EmojiMaterialSummary"]>;
+      "missing_description": number;
+      "registered": number;
+      "skipped": number;
+    };
+    "EmojiMaterialSummary": {
+      "bytes": number;
+      "description": string;
+      "digest": string;
+      "source_license": string;
+    };
     "EmojiReplacementConfirm": {
       "expires": number;
       "incoming": string;
@@ -359,6 +380,15 @@ export interface components {
       "is_global"?: boolean;
       "situation"?: (string) | (null);
       "style"?: (string) | (null);
+    };
+    "ExpressionPackage": {
+      "count": components["schemas"]["Count"];
+      "exported_at": components["schemas"]["Text"];
+      "expressions": Array<components["schemas"]["_Expression"]>;
+      "source_chat_name": components["schemas"]["Text"];
+      "success"?: true;
+      "type": "maibot.expression.export";
+      "version": 1;
     };
     "ExpressionQualityAction": "rescued" | "withdrawn";
     "ExpressionQualityStatus": "passed" | "rejected" | "error";
@@ -610,6 +640,15 @@ export interface components {
       "session_id"?: (string) | (null);
       "session_ids"?: (Array<string>) | (null);
     };
+    "JargonPackage": {
+      "count": components["schemas"]["Count"];
+      "exported_at": components["schemas"]["Text"];
+      "include_chat_info"?: boolean;
+      "jargons": Array<components["schemas"]["_Jargon"]>;
+      "success"?: true;
+      "type": "maibot.jargon.export";
+      "version": 1;
+    };
     "JargonReviewOutcome": {
       "evidence_count": number;
       "outcome": "passed" | "failed";
@@ -658,6 +697,16 @@ export interface components {
       "text": string;
     };
     "LanguageKind": "expression" | "jargon";
+    "LanguagePackagePreview": {
+      "can_recall": number;
+      "can_save": number;
+      "digest": string;
+    };
+    "LanguagePackageReceipt": {
+      "added": number;
+      "can_recall": (number) | (null);
+      "skipped": number;
+    };
     "LastImpulseSnapshot": {
       "decided_at": string;
       "kind": components["schemas"]["ImpulseKind"];
@@ -701,6 +750,14 @@ export interface components {
       "conversation_keys": Array<string>;
       "entry_key": string;
       "kind": components["schemas"]["LanguageKind"];
+    };
+    "LearningTextCandidate": {
+      "description": string;
+      "evidence": string;
+      "title": string;
+    };
+    "LearningTextCandidates": {
+      "candidates": Array<components["schemas"]["LearningTextCandidate"]>;
     };
     "LearningUpdate": {
       "content"?: (components["schemas"]["LanguageFields"]) | (null);
@@ -1084,6 +1141,9 @@ export interface components {
     };
     "PrepareText": {
       "text": string;
+    };
+    "PreparedLearningText": {
+      "chunks": Array<string>;
     };
     "ProfileAliasUpdate": {
       "aliases": (Array<string>) | (null);
@@ -1470,6 +1530,7 @@ export interface components {
       "active_count": number;
       "recent": Array<components["schemas"]["SubagentStatusItem"]>;
     };
+    "Text": string;
     "TextOperation": {
       "confirmed": true;
       "mention"?: (number) | (null);
@@ -1570,6 +1631,29 @@ export interface components {
       "keys": Array<string>;
       "source_license": string;
     };
+    "_Expression": {
+      "aureus_source_chat_name"?: (components["schemas"]["Text"]) | (null);
+      "checked"?: boolean;
+      "content_list"?: components["schemas"]["Text"];
+      "count"?: components["schemas"]["Count"];
+      "create_time"?: (components["schemas"]["Text"]) | (null);
+      "last_active_time"?: (components["schemas"]["Text"]) | (null);
+      "modified_by"?: (components["schemas"]["Text"]) | (null);
+      "situation": components["schemas"]["Text"];
+      "style": components["schemas"]["Text"];
+    };
+    "_Jargon": {
+      "aureus_jargon_source"?: (string) | (null);
+      "aureus_jargon_status"?: ("candidate") | (null);
+      "content": components["schemas"]["Text"];
+      "count"?: components["schemas"]["Count"];
+      "created_by"?: "manual" | "ai";
+      "is_complete"?: boolean;
+      "is_global"?: boolean;
+      "is_jargon"?: boolean;
+      "meaning"?: components["schemas"]["Text"];
+      "targets"?: (Array<components["schemas"]["_Target"]>) | (null);
+    };
     "_Limit": number;
     "_MarketplaceInstallRequest": {
       "package_sha256": string;
@@ -1577,6 +1661,12 @@ export interface components {
     };
     "_MarketplaceUninstallRequest": {
       "package_sha256": string;
+    };
+    "_Member": {
+      "description": string;
+      "digest": string;
+      "image": string;
+      "source_license": string;
     };
     "_PluginActivation": {
       "manifest_version": string;
@@ -1590,6 +1680,14 @@ export interface components {
     "_PluginEnabledRequest": {
       "enabled": boolean;
       "expected_package_sha256"?: (string) | (null);
+    };
+    "_Target": {
+      "account_id"?: (components["schemas"]["Text"]) | (null);
+      "count"?: components["schemas"]["Count"];
+      "id": components["schemas"]["Text"];
+      "platform": components["schemas"]["Text"];
+      "scope"?: (components["schemas"]["Text"]) | (null);
+      "type": "group" | "private";
     };
     "aureus__memory__emoji_types__EmojiReview": "unreviewed" | "approved" | "rejected";
     "aureus__web__learning_workbench_api__EmojiReview": {
@@ -2206,7 +2304,7 @@ export interface ApiEndpoints {
   "POST /api/resources/emoji/materials/export": {
     body: components["schemas"]["_ExportSelection"];
     bodyContent: "application/json";
-    response: unknown;
+    response: components["schemas"]["EmojiMaterialPackage"];
     responseContent: "application/json";
   };
   "POST /api/resources/emoji/materials/import": {
@@ -2214,7 +2312,7 @@ export interface ApiEndpoints {
       "confirmed"?: (string) | (null);
       "register"?: boolean;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["EmojiMaterialReport"];
     responseContent: "application/json";
   };
   "POST /api/resources/emoji/replacement/confirm": {
@@ -2348,7 +2446,7 @@ export interface ApiEndpoints {
     path: {
       "kind": components["schemas"]["LanguageKind"];
     };
-    response: unknown;
+    response: (components["schemas"]["ExpressionPackage"]) | (components["schemas"]["JargonPackage"]);
     responseContent: "application/json";
   };
   "POST /api/resources/learning/package/{kind}": {
@@ -2358,7 +2456,7 @@ export interface ApiEndpoints {
     query?: {
       "confirmed"?: (string) | (null);
     };
-    response: Record<string, (string) | (number) | (null)>;
+    response: (components["schemas"]["LanguagePackagePreview"]) | (components["schemas"]["LanguagePackageReceipt"]);
     responseContent: "application/json";
   };
   "GET /api/resources/learning/quality": {
@@ -3232,13 +3330,13 @@ export interface ApiEndpoints {
   "POST /api/webui/learning/text/extract": {
     body: components["schemas"]["ExtractText"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["LearningTextCandidates"];
     responseContent: "application/json";
   };
   "POST /api/webui/learning/text/prepare": {
     body: components["schemas"]["PrepareText"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PreparedLearningText"];
     responseContent: "application/json";
   };
   "POST /api/webui/session/disable-language": {

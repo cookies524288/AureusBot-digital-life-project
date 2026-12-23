@@ -61,13 +61,17 @@ class _Package(_Fields):
     count: Count
 
 
-class _JargonPackage(_Package):
+class JargonPackage(_Package):
+    """MaiBot-compatible jargon package with optional chat metadata."""
+
     type: Literal["maibot.jargon.export"]
     include_chat_info: bool = False
     jargons: list[_Jargon] = Field(max_length=_MAX_ROWS)
 
 
-class _ExpressionPackage(_Package):
+class ExpressionPackage(_Package):
+    """MaiBot-compatible expression package with source labels."""
+
     type: Literal["maibot.expression.export"]
     source_chat_name: Text
     expressions: list[_Expression] = Field(max_length=_MAX_ROWS)
@@ -77,7 +81,7 @@ def read_package(kind: LanguageKind, data: bytes) -> list[LanguagePackageRow]:
     """完整验证选定类别的文件后，返回待保存的原件；不写入数据库。"""
     try:
         if kind == LanguageKind.JARGON:
-            jargon = _JargonPackage.model_validate_json(data)
+            jargon = JargonPackage.model_validate_json(data)
             items = [
                 LanguagePackageRow(
                     LanguageContent(item.content, item.meaning),
@@ -95,7 +99,7 @@ def read_package(kind: LanguageKind, data: bytes) -> list[LanguagePackageRow]:
             ]
             count = jargon.count
         else:
-            expression = _ExpressionPackage.model_validate_json(data)
+            expression = ExpressionPackage.model_validate_json(data)
             items = []
             for item in expression.expressions:
                 examples = json.loads(item.content_list)

@@ -8,10 +8,11 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from typing_extensions import TypedDict
 
 from aureus.memory import LanguageKind
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
@@ -21,6 +22,26 @@ from .core_bridge import Bridge, SameLoopBridge
 
 MAX_SOURCE_LENGTH = 200_000
 CHUNK_LENGTH = 4500
+
+
+class PreparedLearningText(TypedDict):
+    """Chunks that concatenate to the original input."""
+
+    chunks: list[str]
+
+
+class LearningTextCandidate(TypedDict):
+    """One suggestion with a server-selected excerpt."""
+
+    title: str
+    description: str
+    evidence: str
+
+
+class LearningTextCandidates(TypedDict):
+    """Deduplicated suggestions from one chunk."""
+
+    candidates: list[LearningTextCandidate]
 
 
 class ExtractedCandidate(BaseModel):
@@ -100,7 +121,7 @@ def learning_sources(text: str) -> dict[int, str]:
 
 async def extract_candidates(
     body: ExtractText, call: Callable[[OrganRequest], Awaitable[OrganResponse]]
-) -> list[dict[str, str]]:
+) -> list[LearningTextCandidate]:
     """调用已有安全网关，只返回可供维护者确认的候选。"""
     sources = learning_sources(body.text)
     instructions = (
@@ -137,7 +158,7 @@ async def extract_candidates(
     except ValidationError:
         raise ValueError("学习模型返回的候选格式无效，请重试当前段。") from None
     seen: set[object] = set()
-    result = []
+    result: list[LearningTextCandidate] = []
     for candidate in candidates:
         if not candidate.title or not candidate.description:
             raise ValueError("学习模型返回空候选字段。")
@@ -184,7 +205,7 @@ def register_text_learning_routes(
     @router.post("/prepare")
     async def prepare(
         body: PrepareText, _token: Annotated[str, Depends(authorize)]
-    ) -> dict[str, Any]:
+    ) -> PreparedLearningText:
         try:
             return {"chunks": split_learning_text(body.text)}
         except ValueError as error:
@@ -193,7 +214,7 @@ def register_text_learning_routes(
     @router.post("/extract")
     async def extract(
         body: ExtractText, token: Annotated[str, Depends(authorize)]
-    ) -> dict[str, Any]:
+    ) -> LearningTextCandidates:
         if not body.text.strip():
             raise HTTPException(400, "学习文段不能为空。")
         if call is None:

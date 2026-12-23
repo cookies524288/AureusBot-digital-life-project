@@ -954,6 +954,11 @@
         "title": "CorrectionOperation",
         "type": "object"
       },
+      "Count": {
+        "maximum": 9.223372036854776e+18,
+        "minimum": 0.0,
+        "type": "integer"
+      },
       "CrashSummary": {
         "description": "写给维护者的崩溃摘要；字段都不包含异常正文。",
         "properties": {
@@ -1647,6 +1652,114 @@
         "title": "EmojiIntegrityPreview",
         "type": "object"
       },
+      "EmojiMaterialPackage": {
+        "additionalProperties": false,
+        "description": "The versioned JSON document accepted and emitted by the material store.",
+        "properties": {
+          "format": {
+            "const": "aureus.emoji.materials",
+            "title": "Format",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/_Member"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Members",
+            "type": "array"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "members"
+        ],
+        "title": "EmojiMaterialPackage",
+        "type": "object"
+      },
+      "EmojiMaterialReport": {
+        "description": "Projected counts for a preview or committed import.",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "capacity_blocked": {
+            "title": "Capacity Blocked",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/EmojiMaterialSummary"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "missing_description": {
+            "title": "Missing Description",
+            "type": "integer"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "added",
+          "registered",
+          "skipped",
+          "capacity_blocked",
+          "missing_description",
+          "members"
+        ],
+        "title": "EmojiMaterialReport",
+        "type": "object"
+      },
+      "EmojiMaterialSummary": {
+        "description": "An imported image described without its bytes.",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "source_license": {
+            "title": "Source License",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "description",
+          "source_license",
+          "bytes"
+        ],
+        "title": "EmojiMaterialSummary",
+        "type": "object"
+      },
       "EmojiReplacementConfirm": {
         "additionalProperties": false,
         "description": "只接受预览生成的新旧键、状态版本和短时确认凭证。",
@@ -2190,6 +2303,55 @@
           }
         },
         "title": "ExpressionFields",
+        "type": "object"
+      },
+      "ExpressionPackage": {
+        "additionalProperties": false,
+        "description": "MaiBot-compatible expression package with source labels.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/Count"
+          },
+          "exported_at": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "expressions": {
+            "items": {
+              "$ref": "#/components/schemas/_Expression"
+            },
+            "maxItems": 10000,
+            "title": "Expressions",
+            "type": "array"
+          },
+          "source_chat_name": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "maibot.expression.export",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "exported_at",
+          "count",
+          "type",
+          "source_chat_name",
+          "expressions"
+        ],
+        "title": "ExpressionPackage",
         "type": "object"
       },
       "ExpressionQualityAction": {
@@ -3932,6 +4094,56 @@
         "title": "JargonFields",
         "type": "object"
       },
+      "JargonPackage": {
+        "additionalProperties": false,
+        "description": "MaiBot-compatible jargon package with optional chat metadata.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/Count"
+          },
+          "exported_at": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "include_chat_info": {
+            "default": false,
+            "title": "Include Chat Info",
+            "type": "boolean"
+          },
+          "jargons": {
+            "items": {
+              "$ref": "#/components/schemas/_Jargon"
+            },
+            "maxItems": 10000,
+            "title": "Jargons",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "maibot.jargon.export",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "exported_at",
+          "count",
+          "type",
+          "jargons"
+        ],
+        "title": "JargonPackage",
+        "type": "object"
+      },
       "JargonReviewOutcome": {
         "description": "A validated historical review count, available only for pass or fail.",
         "properties": {
@@ -4301,6 +4513,61 @@
         "title": "LanguageKind",
         "type": "string"
       },
+      "LanguagePackagePreview": {
+        "description": "Preview before saving the selected file.",
+        "properties": {
+          "can_recall": {
+            "title": "Can Recall",
+            "type": "integer"
+          },
+          "can_save": {
+            "title": "Can Save",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "can_save",
+          "can_recall"
+        ],
+        "title": "LanguagePackagePreview",
+        "type": "object"
+      },
+      "LanguagePackageReceipt": {
+        "description": "A committed import may lack a post-write recall count.",
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "can_recall": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Recall"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "skipped",
+          "can_recall"
+        ],
+        "title": "LanguagePackageReceipt",
+        "type": "object"
+      },
       "LastImpulseSnapshot": {
         "description": "最近一次空闲冲动的公开仲裁结果。",
         "properties": {
@@ -4547,6 +4814,47 @@
           "conversation_keys"
         ],
         "title": "LearningScopeUpdate",
+        "type": "object"
+      },
+      "LearningTextCandidate": {
+        "description": "One suggestion with a server-selected excerpt.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "evidence"
+        ],
+        "title": "LearningTextCandidate",
+        "type": "object"
+      },
+      "LearningTextCandidates": {
+        "description": "Deduplicated suggestions from one chunk.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/LearningTextCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "candidates"
+        ],
+        "title": "LearningTextCandidates",
         "type": "object"
       },
       "LearningUpdate": {
@@ -6913,6 +7221,23 @@
           "text"
         ],
         "title": "PrepareText",
+        "type": "object"
+      },
+      "PreparedLearningText": {
+        "description": "Chunks that concatenate to the original input.",
+        "properties": {
+          "chunks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chunks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "chunks"
+        ],
+        "title": "PreparedLearningText",
         "type": "object"
       },
       "ProfileAliasUpdate": {
@@ -9370,6 +9695,10 @@
         "title": "SubagentsSnapshot",
         "type": "object"
       },
+      "Text": {
+        "maxLength": 20000,
+        "type": "string"
+      },
       "TextOperation": {
         "additionalProperties": false,
         "description": "网页只提交文字及本地可见原件序号。",
@@ -10062,6 +10391,160 @@
         "title": "_ExportSelection",
         "type": "object"
       },
+      "_Expression": {
+        "additionalProperties": false,
+        "properties": {
+          "aureus_source_chat_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checked": {
+            "default": false,
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "content_list": {
+            "$ref": "#/components/schemas/Text",
+            "default": "[]"
+          },
+          "count": {
+            "$ref": "#/components/schemas/Count",
+            "default": 0
+          },
+          "create_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_active_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "modified_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "situation": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "style": {
+            "$ref": "#/components/schemas/Text"
+          }
+        },
+        "required": [
+          "situation",
+          "style"
+        ],
+        "title": "_Expression",
+        "type": "object"
+      },
+      "_Jargon": {
+        "additionalProperties": false,
+        "properties": {
+          "aureus_jargon_source": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aureus Jargon Source"
+          },
+          "aureus_jargon_status": {
+            "anyOf": [
+              {
+                "const": "candidate",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aureus Jargon Status"
+          },
+          "content": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "count": {
+            "$ref": "#/components/schemas/Count",
+            "default": 0
+          },
+          "created_by": {
+            "default": "manual",
+            "enum": [
+              "manual",
+              "ai"
+            ],
+            "title": "Created By",
+            "type": "string"
+          },
+          "is_complete": {
+            "default": false,
+            "title": "Is Complete",
+            "type": "boolean"
+          },
+          "is_global": {
+            "default": false,
+            "title": "Is Global",
+            "type": "boolean"
+          },
+          "is_jargon": {
+            "default": false,
+            "title": "Is Jargon",
+            "type": "boolean"
+          },
+          "meaning": {
+            "$ref": "#/components/schemas/Text",
+            "default": ""
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/_Target"
+                },
+                "maxItems": 10000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "_Jargon",
+        "type": "object"
+      },
       "_Limit": {
         "maximum": 20.0,
         "minimum": 1.0,
@@ -10101,6 +10584,41 @@
           "package_sha256"
         ],
         "title": "_MarketplaceUninstallRequest",
+        "type": "object"
+      },
+      "_Member": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "image": {
+            "maxLength": 8388608,
+            "minLength": 1,
+            "title": "Image",
+            "type": "string"
+          },
+          "source_license": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Source License",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "description",
+          "source_license",
+          "image"
+        ],
+        "title": "_Member",
         "type": "object"
       },
       "_PluginActivation": {
@@ -10178,6 +10696,56 @@
           "enabled"
         ],
         "title": "_PluginEnabledRequest",
+        "type": "object"
+      },
+      "_Target": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "$ref": "#/components/schemas/Count",
+            "default": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Text"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Text"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "enum": [
+              "group",
+              "private"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "id",
+          "type"
+        ],
+        "title": "_Target",
         "type": "object"
       },
       "aureus__memory__emoji_types__EmojiReview": {
@@ -14153,7 +14721,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EmojiMaterialPackage"
+                }
               }
             },
             "description": "Successful Response"
@@ -14209,9 +14779,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Package Api Resources Emoji Materials Import Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmojiMaterialReport"
                 }
               }
             },
@@ -15060,7 +15628,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExpressionPackage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/JargonPackage"
+                    }
+                  ],
+                  "title": "Response Export Package Api Resources Learning Package  Kind  Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -15112,21 +15690,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "title": "Response Preview Or Import Api Resources Learning Package  Kind  Post",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LanguagePackagePreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LanguagePackageReceipt"
+                    }
+                  ],
+                  "title": "Response Preview Or Import Api Resources Learning Package  Kind  Post"
                 }
               }
             },
@@ -20913,9 +21485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Extract Api Webui Learning Text Extract Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LearningTextCandidates"
                 }
               }
             },
@@ -20953,9 +21523,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Prepare Api Webui Learning Text Prepare Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PreparedLearningText"
                 }
               }
             },

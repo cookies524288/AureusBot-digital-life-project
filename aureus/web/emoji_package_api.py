@@ -7,17 +7,40 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import TypedDict
 
 from aureus.memory import EmojiStore
 from aureus.memory.emoji_package import (
     PACKAGE_BYTES,
     PACKAGE_MEMBERS,
     SOURCE_LICENSE_CHARS,
+    EmojiMaterialPackage,
     make_emoji_package,
     read_emoji_package,
 )
 
 _PATH = "/api/resources/emoji/materials"
+
+
+class EmojiMaterialSummary(TypedDict):
+    """An imported image described without its bytes."""
+
+    digest: str
+    description: str
+    source_license: str
+    bytes: int
+
+
+class EmojiMaterialReport(TypedDict):
+    """Projected counts for a preview or committed import."""
+
+    digest: str
+    added: int
+    registered: int
+    skipped: int
+    capacity_blocked: int
+    missing_description: int
+    members: list[EmojiMaterialSummary]
 
 
 class _ExportSelection(BaseModel):
@@ -45,7 +68,7 @@ def register_emoji_package_routes(
             raise HTTPException(409, "表情库当前关闭。")
         return emojis
 
-    @app.post(_PATH + "/export")
+    @app.post(_PATH + "/export", response_model=EmojiMaterialPackage)
     async def export_package(
         body: _ExportSelection,
         store: Annotated[EmojiStore, Depends(require_store)],
@@ -66,7 +89,7 @@ def register_emoji_package_routes(
             },
         )
 
-    @app.post(_PATH + "/import")
+    @app.post(_PATH + "/import", response_model=EmojiMaterialReport)
     async def import_package(
         request: Request,
         store: Annotated[EmojiStore, Depends(require_store)],

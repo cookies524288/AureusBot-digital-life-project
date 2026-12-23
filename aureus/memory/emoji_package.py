@@ -29,7 +29,9 @@ class _Member(BaseModel):
     image: Annotated[str, Field(min_length=1, max_length=_ENCODED_IMAGE_LIMIT)]
 
 
-class _Package(BaseModel):
+class EmojiMaterialPackage(BaseModel):
+    """The versioned JSON document accepted and emitted by the material store."""
+
     model_config = ConfigDict(extra="forbid", strict=True)
 
     format: Literal["aureus.emoji.materials"]
@@ -42,7 +44,7 @@ def read_emoji_package(raw: bytes) -> list[EmojiMaterial]:
     if len(raw) > PACKAGE_BYTES:
         raise ValueError("素材集超过 32 MiB。")
     try:
-        package = _Package.model_validate_json(raw)
+        package = EmojiMaterialPackage.model_validate_json(raw)
         result = {}
         for member in package.members:
             data = b64decode(member.image, validate=True)
@@ -65,7 +67,7 @@ def make_emoji_package(materials: list[EmojiMaterial]) -> bytes:
     if size > PACKAGE_BYTES:
         raise ValueError("选中图像超过素材集上限，请分批导出。")
     result = (
-        _Package(
+        EmojiMaterialPackage(
             format="aureus.emoji.materials",
             version=1,
             members=[

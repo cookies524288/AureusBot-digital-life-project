@@ -226,8 +226,8 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/resources/emoji` | `upload_emoji_api_resources_emoji_post` | — | — | 200 `application/json` `EmojiUploadResponse` |
 | `PATCH /api/resources/emoji/batch` | `batch_emoji_api_resources_emoji_batch_patch` | — | `application/json` `ResourceRemoval` | 200 `application/json` `OkResponse` |
 | `POST /api/resources/emoji/integrity-preview` | `preview_emoji_integrity_api_resources_emoji_integrity_preview_post` | — | — | 200 `application/json` `EmojiIntegrityPreview` |
-| `POST /api/resources/emoji/materials/export` | `export_package_api_resources_emoji_materials_export_post` | — | `application/json` `_ExportSelection` | 200 `application/json` `unspecified` |
-| `POST /api/resources/emoji/materials/import` | `import_package_api_resources_emoji_materials_import_post` | query `register`? `boolean`, query `confirmed`? `string / null` | — | 200 `application/json` `object` |
+| `POST /api/resources/emoji/materials/export` | `export_package_api_resources_emoji_materials_export_post` | — | `application/json` `_ExportSelection` | 200 `application/json` `EmojiMaterialPackage` |
+| `POST /api/resources/emoji/materials/import` | `import_package_api_resources_emoji_materials_import_post` | query `register`? `boolean`, query `confirmed`? `string / null` | — | 200 `application/json` `EmojiMaterialReport` |
 | `POST /api/resources/emoji/replacement/confirm` | `confirm_emoji_replacement_api_resources_emoji_replacement_confirm_post` | — | `application/json` `EmojiReplacementConfirm` | 200 `application/json` `OkResponse` |
 | `GET /api/resources/emoji/replacement/{incoming}` | `preview_emoji_replacement_api_resources_emoji_replacement__incoming__get` | path `incoming` `string`, query `offset`? `integer` | — | 200 `application/json` `EmojiReplacementOptionsResponse` |
 | `POST /api/resources/emoji/replacement/{incoming}/suggest` | `propose_emoji_replacement_api_resources_emoji_replacement__incoming__suggest_post` | path `incoming` `string` | — | 200 `application/json` `EmojiSuggestionResponse` |
@@ -245,8 +245,8 @@ A response shown as “unspecified” means the contract does not describe its s
 | `PUT /api/resources/learning/clusters/grants` | `update_api_resources_learning_clusters_grants_put` | — | — | 200 `application/json` `unspecified` |
 | `PATCH /api/resources/learning/jargon/classification` | `classify_jargons_api_resources_learning_jargon_classification_patch` | — | `application/json` `JargonClassification` | 200 `application/json` `JargonClassificationResponse` |
 | `GET /api/resources/learning/origins` | `list_learning_origins_api_resources_learning_origins_get` | — | — | 200 `application/json` `LearningConversationsResponse` |
-| `GET /api/resources/learning/package/{kind}` | `export_package_api_resources_learning_package__kind__get` | path `kind` `LanguageKind` | — | 200 `application/json` `unspecified` |
-| `POST /api/resources/learning/package/{kind}` | `preview_or_import_api_resources_learning_package__kind__post` | path `kind` `LanguageKind`, query `confirmed`? `string / null` | — | 200 `application/json` `map<string, string / integer / null>` |
+| `GET /api/resources/learning/package/{kind}` | `export_package_api_resources_learning_package__kind__get` | path `kind` `LanguageKind` | — | 200 `application/json` `ExpressionPackage / JargonPackage` |
+| `POST /api/resources/learning/package/{kind}` | `preview_or_import_api_resources_learning_package__kind__post` | path `kind` `LanguageKind`, query `confirmed`? `string / null` | — | 200 `application/json` `LanguagePackagePreview / LanguagePackageReceipt` |
 | `GET /api/resources/learning/quality` | `browse_api_resources_learning_quality_get` | query `offset`? `integer`, query `limit`? `integer`, query `scope`? `string`, query `status`? `ExpressionQualityStatus / null`, query `start`? `date / null`, query `end`? `date / null` | — | 200 `application/json` `unspecified` |
 | `POST /api/resources/learning/quality/{identifier}` | `maintain_api_resources_learning_quality__identifier__post` | path `identifier` `integer` | `application/json` `QualityOperation` | 200 `application/json` `unspecified` |
 | `GET /api/resources/learning/scope` | `list_learning_scope_targets_api_resources_learning_scope_get` | — | — | 200 `application/json` `LearningConversationsResponse` |
@@ -418,7 +418,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `DELETE /api/webui/jargon/{identifier}` | `delete_api_webui_jargon__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
 | `GET /api/webui/jargon/{identifier}` | `detail_api_webui_jargon__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
 | `PATCH /api/webui/jargon/{identifier}` | `update_jargon_api_webui_jargon__identifier__patch` | path `identifier` `integer` | `application/json` `JargonFields` | 200 `application/json` `object` |
-| `POST /api/webui/learning/text/extract` | `extract_api_webui_learning_text_extract_post` | — | `application/json` `ExtractText` | 200 `application/json` `object` |
-| `POST /api/webui/learning/text/prepare` | `prepare_api_webui_learning_text_prepare_post` | — | `application/json` `PrepareText` | 200 `application/json` `object` |
+| `POST /api/webui/learning/text/extract` | `extract_api_webui_learning_text_extract_post` | — | `application/json` `ExtractText` | 200 `application/json` `LearningTextCandidates` |
+| `POST /api/webui/learning/text/prepare` | `prepare_api_webui_learning_text_prepare_post` | — | `application/json` `PrepareText` | 200 `application/json` `PreparedLearningText` |
 | `POST /api/webui/session/disable-language` | `disable_session_language_api_webui_session_disable_language_post` | — | `application/json` `SessionLanguageDisable` | 200 `application/json` `object` |
 | `GET /api/webui/workbench-ids/status` | `workbench_ids_status_api_webui_workbench_ids_status_get` | — | — | 200 `application/json` `object` |

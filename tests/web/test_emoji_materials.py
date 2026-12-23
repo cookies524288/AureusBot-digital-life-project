@@ -12,6 +12,7 @@ from PIL import Image
 
 from aureus.common import ManualClock
 from aureus.memory import EmojiStore
+from aureus.memory.emoji_package import EmojiMaterialPackage
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.web.resource_api import ResourceOperations, ResourceStores, register_resource_routes
 
@@ -71,6 +72,9 @@ def test_emoji_material_preview_checks_bytes_and_import_preserves_existing(tmp_p
         )
         assert exported.status_code == 200
         package = exported.json()
+        assert exported.headers["Cache-Control"] == "no-store"
+        assert exported.headers["Content-Type"] == "application/json"
+        assert EmojiMaterialPackage.model_validate_json(exported.content).model_dump() == package
         assert package["format"] == "aureus.emoji.materials"
         assert all(
             set(item) == {"digest", "description", "source_license", "image"}
@@ -99,6 +103,16 @@ def test_emoji_material_preview_checks_bytes_and_import_preserves_existing(tmp_p
         assert client.post(path, headers=ORIGIN, json=damaged).status_code == 422
         selected = {"register": True}
         preview = client.post(path, headers=ORIGIN, json=package, params=selected).json()
+        assert preview["members"] == [
+            {
+                "digest": digest,
+                "description": "合成素材",
+                "source_license": "合成测试 / CC0",
+                "bytes": len(image),
+            }
+            for digest, image in zip(digests, images, strict=True)
+        ]
+        assert preview["missing_description"] == 0
         assert (preview["added"], preview["skipped"], preview["capacity_blocked"]) == (2, 1, 2)
         assert destination.read_media(digests[1]) is None
         assert (
@@ -109,6 +123,7 @@ def test_emoji_material_preview_checks_bytes_and_import_preserves_existing(tmp_p
         )
         confirmed = {**selected, "confirmed": preview["digest"]}
         installed = client.post(path, headers=ORIGIN, json=package, params=confirmed).json()
+        assert installed == preview
         assert (installed["added"], installed["registered"]) == (2, 0)
         repeated = client.post(path, headers=ORIGIN, json=package, params=confirmed).json()
         assert (repeated["added"], repeated["skipped"]) == (0, 3)
