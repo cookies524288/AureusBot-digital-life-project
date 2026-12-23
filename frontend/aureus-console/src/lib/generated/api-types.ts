@@ -9,6 +9,12 @@ export interface components {
       "id": string;
       "platform": string;
     };
+    "ActiveProfileRevision": {
+      "can_rollback": boolean;
+      "id": number;
+      "recorded_at": string;
+      "summary": string;
+    };
     "ActiveThemePackResponse": {
       "active_id": string;
       "fallback_reason": (string) | (null);
@@ -885,6 +891,15 @@ export interface components {
       "source": "builtin" | "user";
       "trusted": boolean;
     };
+    "InteractionResponse": {
+      "days_since_bidirectional": (number) | (null);
+      "neglect": number;
+      "positive_judge_streak": number;
+      "recent_reply_rate": (number) | (null);
+      "reconciliation": boolean;
+      "temperature": (number) | (null);
+      "unanswered_outbound_streak": number;
+    };
     "InvalidThemePack": {
       "directory": string;
       "errors": Array<string>;
@@ -1188,6 +1203,11 @@ export interface components {
       "action": components["schemas"]["LifecycleAction"];
       "source": string;
       "text"?: (string) | (null);
+    };
+    "LinkedPerson": {
+      "accounts": Array<[string, string]>;
+      "name": string;
+      "person_id": number;
     };
     "ListedPlugin": {
       "compatibility_error": (string) | (null);
@@ -1534,10 +1554,75 @@ export interface components {
       "platform": string;
       "source": string;
     };
+    "PeopleOverviewCard": {
+      "account_count": number;
+      "accounts": Array<[string, string]>;
+      "affinity": (number) | (null);
+      "affinity_text": string;
+      "first_seen": string;
+      "is_robot": boolean;
+      "is_user": boolean;
+      "name": string;
+      "person_id": number;
+      "platform_count": number;
+      "profile_summary": string;
+      "robot_source": (string) | (null);
+      "robot_verified": boolean;
+      "special": boolean;
+    };
+    "PeopleOverviewResponse": {
+      "can_change_special"?: boolean;
+      "enabled": boolean;
+      "others": Array<components["schemas"]["PeopleOverviewCard"]>;
+      "robots": Array<components["schemas"]["PeopleOverviewCard"]>;
+      "special": Array<components["schemas"]["PeopleOverviewCard"]>;
+    };
     "PermanentRemoval": {
       "action": "permanently_remove";
       "confirmed_count": number;
       "targets": Array<components["schemas"]["ConfirmedMemory"]>;
+    };
+    "PersonChange": {
+      "changed": boolean;
+    };
+    "PersonDetailResponse": {
+      "accounts": Array<[string, string]>;
+      "affinity": (number) | (null);
+      "affinity_text": string;
+      "clues": Array<string>;
+      "first_seen": string;
+      "is_robot": boolean;
+      "is_user": boolean;
+      "linked_persons": Array<components["schemas"]["LinkedPerson"]>;
+      "links": Array<components["schemas"]["PersonLink"]>;
+      "name": string;
+      "person_id": number;
+      "profile_platforms": Array<components["schemas"]["PlatformProfile"]>;
+      "profile_refresh"?: (components["schemas"]["ProfileRefreshResponse"]) | (null);
+      "profile_sections": Array<string>;
+      "profile_summary": string;
+      "robot_source": (string) | (null);
+      "robot_verified": boolean;
+      "social_ledger"?: components["schemas"]["SocialLedgerResponse"];
+      "special": boolean;
+    };
+    "PersonLink": {
+      "account_id": string;
+      "direction": "outgoing" | "incoming";
+      "owner_name": string;
+      "owner_person_id": number;
+      "platform": string;
+    };
+    "PersonLinkResponse": {
+      "changed": boolean;
+      "reason"?: string;
+    };
+    "PersonMarkResponse": {
+      "changed": boolean;
+      "reason": string;
+    };
+    "PersonThreadResponse": {
+      "id": number;
     };
     "PersonaFacts": {
       "alias_names": Array<string>;
@@ -1581,6 +1666,10 @@ export interface components {
       "mode": "lobby" | "in_conversation" | "idle";
       "platform": (string) | (null);
       "unread_total": number;
+    };
+    "PlatformProfile": {
+      "platform": string;
+      "summary": string;
     };
     "PluginActivationResponse": {
       "entry_url": string;
@@ -1680,6 +1769,16 @@ export interface components {
       "choices": Array<components["schemas"]["JsonValue"]>;
       "plan_id": string;
       "version": string;
+    };
+    "ProfileRefreshResponse": {
+      "current"?: components["schemas"]["ActiveProfileRevision"];
+      "draft"?: components["schemas"]["ProfileRevision"];
+      "pending"?: boolean;
+    };
+    "ProfileRevision": {
+      "id": number;
+      "recorded_at": string;
+      "summary": string;
     };
     "ProgressKind": "expression" | "images" | "emoji_emotion" | "emoji_content" | "emoji_image" | "emoji_sample" | "knowledge" | "memory_semantic" | "memory_rerank";
     "ProgressState": "disabled" | "no_model" | "unavailable" | "on_demand" | "empty" | "missing" | "partial" | "complete";
@@ -2136,6 +2235,19 @@ export interface components {
       "items": Array<components["schemas"]["SimilarImage"]>;
       "next_before": null;
     };
+    "SocialEdge": {
+      "evidence_ref": string;
+      "person_a_id": number;
+      "person_b_id": number;
+      "relation_kind": "friendly" | "banter" | "conflict";
+      "strength": number;
+      "updated_at": string;
+    };
+    "SocialLedgerResponse": {
+      "edges": Array<components["schemas"]["SocialEdge"]>;
+      "interaction": components["schemas"]["InteractionResponse"];
+      "open_threads": Array<components["schemas"]["TopicThread"]>;
+    };
     "SourceValue": (string) | (number) | (number) | (Record<string, string>);
     "SpecialChange": {
       "special": boolean;
@@ -2292,6 +2404,16 @@ export interface components {
       "all"?: string;
     };
     "ToolStatus": "requested" | "completed" | "failed" | "rejected" | "not_run" | "cancelled";
+    "TopicThread": {
+      "created_at": string;
+      "evidence_ref": string;
+      "expires_at": string;
+      "id": number;
+      "person_id": number;
+      "source_scope": string;
+      "status": "open" | "fulfilled" | "expired" | "dismissed";
+      "topic": string;
+    };
     "TuningApply": {
       "candidate": components["schemas"]["_Limit"];
       "revision": string;
@@ -3079,20 +3201,20 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/people/overview": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["PeopleOverviewResponse"];
     responseContent: "application/json";
   };
   "POST /api/people/robots": {
     body: components["schemas"]["VerifiedRobot"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PersonMarkResponse"];
     responseContent: "application/json";
   };
   "GET /api/people/{person_id}": {
     path: {
       "person_id": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["PersonDetailResponse"];
     responseContent: "application/json";
   };
   "DELETE /api/people/{person_id}/links": {
@@ -3103,7 +3225,7 @@ export interface ApiEndpoints {
       "account_id": string;
       "platform": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["PersonLinkResponse"];
     responseContent: "application/json";
   };
   "POST /api/people/{person_id}/links": {
@@ -3112,7 +3234,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["AccountLinkChange"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PersonLinkResponse"];
     responseContent: "application/json";
   };
   "POST /api/people/{person_id}/profile-refresh/{version_id}/{action}": {
@@ -3121,7 +3243,7 @@ export interface ApiEndpoints {
       "person_id": number;
       "version_id": number;
     };
-    response: Record<string, boolean>;
+    response: components["schemas"]["PersonChange"];
     responseContent: "application/json";
   };
   "POST /api/people/{person_id}/robot": {
@@ -3130,7 +3252,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["RobotChange"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PersonMarkResponse"];
     responseContent: "application/json";
   };
   "POST /api/people/{person_id}/special": {
@@ -3139,7 +3261,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["SpecialChange"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PersonMarkResponse"];
     responseContent: "application/json";
   };
   "POST /api/people/{person_id}/threads": {
@@ -3148,7 +3270,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["ThreadChange"];
     bodyContent: "application/json";
-    response: Record<string, number>;
+    response: components["schemas"]["PersonThreadResponse"];
     responseContent: "application/json";
   };
   "DELETE /api/people/{person_id}/threads/{thread_id}": {
@@ -3159,7 +3281,7 @@ export interface ApiEndpoints {
     query?: {
       "fulfilled"?: boolean;
     };
-    response: Record<string, boolean>;
+    response: components["schemas"]["PersonChange"];
     responseContent: "application/json";
   };
   "GET /api/plugins": {

@@ -49,6 +49,35 @@
         "title": "AccountRequest",
         "type": "object"
       },
+      "ActiveProfileRevision": {
+        "description": "Only the active version offers rollback.",
+        "properties": {
+          "can_rollback": {
+            "title": "Can Rollback",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "summary",
+          "recorded_at",
+          "can_rollback"
+        ],
+        "title": "ActiveProfileRevision",
+        "type": "object"
+      },
       "ActiveThemePackResponse": {
         "description": "当前材质、版本和回退原因。",
         "properties": {
@@ -5381,6 +5410,71 @@
         "title": "InstalledPluginStatus",
         "type": "object"
       },
+      "InteractionResponse": {
+        "description": "The ledger always returns all counters, including defaults.",
+        "properties": {
+          "days_since_bidirectional": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Since Bidirectional"
+          },
+          "neglect": {
+            "title": "Neglect",
+            "type": "number"
+          },
+          "positive_judge_streak": {
+            "title": "Positive Judge Streak",
+            "type": "integer"
+          },
+          "recent_reply_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Reply Rate"
+          },
+          "reconciliation": {
+            "title": "Reconciliation",
+            "type": "boolean"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "unanswered_outbound_streak": {
+            "title": "Unanswered Outbound Streak",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unanswered_outbound_streak",
+          "recent_reply_rate",
+          "days_since_bidirectional",
+          "temperature",
+          "neglect",
+          "positive_judge_streak",
+          "reconciliation"
+        ],
+        "title": "InteractionResponse",
+        "type": "object"
+      },
       "InvalidThemePack": {
         "description": "可展示的目录和错误信息。",
         "properties": {
@@ -7314,6 +7408,43 @@
           "action"
         ],
         "title": "LifecyclePreview",
+        "type": "object"
+      },
+      "LinkedPerson": {
+        "description": "The contact and its own platform/account pairs.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "accounts"
+        ],
+        "title": "LinkedPerson",
         "type": "object"
       },
       "ListedPlugin": {
@@ -9385,6 +9516,154 @@
         "title": "OwnerGrant",
         "type": "object"
       },
+      "PeopleOverviewCard": {
+        "description": "Totals include accounts on linked contacts.",
+        "properties": {
+          "account_count": {
+            "title": "Account Count",
+            "type": "integer"
+          },
+          "accounts": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "affinity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affinity"
+          },
+          "affinity_text": {
+            "title": "Affinity Text",
+            "type": "string"
+          },
+          "first_seen": {
+            "title": "First Seen",
+            "type": "string"
+          },
+          "is_robot": {
+            "title": "Is Robot",
+            "type": "boolean"
+          },
+          "is_user": {
+            "title": "Is User",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          },
+          "platform_count": {
+            "title": "Platform Count",
+            "type": "integer"
+          },
+          "profile_summary": {
+            "title": "Profile Summary",
+            "type": "string"
+          },
+          "robot_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robot Source"
+          },
+          "robot_verified": {
+            "title": "Robot Verified",
+            "type": "boolean"
+          },
+          "special": {
+            "title": "Special",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "accounts",
+          "is_user",
+          "first_seen",
+          "special",
+          "is_robot",
+          "robot_verified",
+          "robot_source",
+          "affinity",
+          "affinity_text",
+          "profile_summary",
+          "account_count",
+          "platform_count"
+        ],
+        "title": "PeopleOverviewCard",
+        "type": "object"
+      },
+      "PeopleOverviewResponse": {
+        "description": "An unavailable directory omits the attention control flag.",
+        "properties": {
+          "can_change_special": {
+            "title": "Can Change Special",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleOverviewCard"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "robots": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleOverviewCard"
+            },
+            "title": "Robots",
+            "type": "array"
+          },
+          "special": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleOverviewCard"
+            },
+            "title": "Special",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "special",
+          "robots",
+          "others"
+        ],
+        "title": "PeopleOverviewResponse",
+        "type": "object"
+      },
       "PermanentRemoval": {
         "additionalProperties": false,
         "description": "Explicit intent, selected count and original versions must all be present.",
@@ -9416,6 +9695,258 @@
           "targets"
         ],
         "title": "PermanentRemoval",
+        "type": "object"
+      },
+      "PersonChange": {
+        "description": "Result of a profile review or topic closure.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "title": "PersonChange",
+        "type": "object"
+      },
+      "PersonDetailResponse": {
+        "description": "The refresh and ledger fields depend on the services available.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "affinity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affinity"
+          },
+          "affinity_text": {
+            "title": "Affinity Text",
+            "type": "string"
+          },
+          "clues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clues",
+            "type": "array"
+          },
+          "first_seen": {
+            "title": "First Seen",
+            "type": "string"
+          },
+          "is_robot": {
+            "title": "Is Robot",
+            "type": "boolean"
+          },
+          "is_user": {
+            "title": "Is User",
+            "type": "boolean"
+          },
+          "linked_persons": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedPerson"
+            },
+            "title": "Linked Persons",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PersonLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          },
+          "profile_platforms": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformProfile"
+            },
+            "title": "Profile Platforms",
+            "type": "array"
+          },
+          "profile_refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileRefreshResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Sections",
+            "type": "array"
+          },
+          "profile_summary": {
+            "title": "Profile Summary",
+            "type": "string"
+          },
+          "robot_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robot Source"
+          },
+          "robot_verified": {
+            "title": "Robot Verified",
+            "type": "boolean"
+          },
+          "social_ledger": {
+            "$ref": "#/components/schemas/SocialLedgerResponse"
+          },
+          "special": {
+            "title": "Special",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "accounts",
+          "is_user",
+          "first_seen",
+          "special",
+          "is_robot",
+          "robot_verified",
+          "robot_source",
+          "affinity",
+          "affinity_text",
+          "profile_summary",
+          "profile_sections",
+          "profile_platforms",
+          "linked_persons",
+          "links",
+          "clues"
+        ],
+        "title": "PersonDetailResponse",
+        "type": "object"
+      },
+      "PersonLink": {
+        "description": "An account association relative to the selected person.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "owner_person_id": {
+            "title": "Owner Person Id",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "account_id",
+          "owner_person_id",
+          "owner_name",
+          "direction"
+        ],
+        "title": "PersonLink",
+        "type": "object"
+      },
+      "PersonLinkResponse": {
+        "description": "An idempotent link edit omits the reason.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "title": "PersonLinkResponse",
+        "type": "object"
+      },
+      "PersonMarkResponse": {
+        "description": "Confirmed attention or robot mark with its display reason.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed",
+          "reason"
+        ],
+        "title": "PersonMarkResponse",
+        "type": "object"
+      },
+      "PersonThreadResponse": {
+        "description": "Identifier of the new topic thread.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "PersonThreadResponse",
         "type": "object"
       },
       "PersonaFacts": {
@@ -9684,6 +10215,25 @@
           "unread_total"
         ],
         "title": "PlannerUiState",
+        "type": "object"
+      },
+      "PlatformProfile": {
+        "description": "A nonempty profile section and its platform.",
+        "properties": {
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "summary"
+        ],
+        "title": "PlatformProfile",
         "type": "object"
       },
       "PluginActivationResponse": {
@@ -10321,6 +10871,47 @@
           "after"
         ],
         "title": "ProfilePreviewResponse",
+        "type": "object"
+      },
+      "ProfileRefreshResponse": {
+        "description": "Each field depends on current source visibility and review state.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/ActiveProfileRevision"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/ProfileRevision"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "boolean"
+          }
+        },
+        "title": "ProfileRefreshResponse",
+        "type": "object"
+      },
+      "ProfileRevision": {
+        "description": "Visible text and review identity of a profile version.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "summary",
+          "recorded_at"
+        ],
+        "title": "ProfileRevision",
         "type": "object"
       },
       "ProgressKind": {
@@ -12974,6 +13565,80 @@
         "title": "SimilarImagesResponse",
         "type": "object"
       },
+      "SocialEdge": {
+        "description": "关于两个已知群友的有证据观察。",
+        "properties": {
+          "evidence_ref": {
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "person_a_id": {
+            "title": "Person A Id",
+            "type": "integer"
+          },
+          "person_b_id": {
+            "title": "Person B Id",
+            "type": "integer"
+          },
+          "relation_kind": {
+            "enum": [
+              "friendly",
+              "banter",
+              "conflict"
+            ],
+            "title": "Relation Kind",
+            "type": "string"
+          },
+          "strength": {
+            "title": "Strength",
+            "type": "number"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_a_id",
+          "person_b_id",
+          "relation_kind",
+          "strength",
+          "evidence_ref",
+          "updated_at"
+        ],
+        "title": "SocialEdge",
+        "type": "object"
+      },
+      "SocialLedgerResponse": {
+        "description": "Open topics and observations for linked contacts.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/SocialEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "interaction": {
+            "$ref": "#/components/schemas/InteractionResponse"
+          },
+          "open_threads": {
+            "items": {
+              "$ref": "#/components/schemas/TopicThread"
+            },
+            "title": "Open Threads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "open_threads",
+          "interaction",
+          "edges"
+        ],
+        "title": "SocialLedgerResponse",
+        "type": "object"
+      },
       "SourceValue": {
         "anyOf": [
           {
@@ -13968,6 +14633,63 @@
           "cancelled"
         ],
         "type": "string"
+      },
+      "TopicThread": {
+        "description": "待续话题及它的真实来源；scope 始终使用调用方已有的会话键。",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          },
+          "source_scope": {
+            "title": "Source Scope",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "fulfilled",
+              "expired",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "person_id",
+          "topic",
+          "evidence_ref",
+          "source_scope",
+          "status",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "TopicThread",
+        "type": "object"
       },
       "TuningApply": {
         "additionalProperties": false,
@@ -18950,9 +19672,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Overview Api People Overview Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PeopleOverviewResponse"
                 }
               }
             },
@@ -18980,9 +19700,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Robot Add Api People Robots Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonMarkResponse"
                 }
               }
             },
@@ -19021,9 +19739,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Detail Api People  Person Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonDetailResponse"
                 }
               }
             },
@@ -19084,9 +19800,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Remove Link Api People  Person Id  Links Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonLinkResponse"
                 }
               }
             },
@@ -19133,9 +19847,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Add Link Api People  Person Id  Links Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonLinkResponse"
                 }
               }
             },
@@ -19197,11 +19909,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Review Profile Refresh Api People  Person Id  Profile Refresh  Version Id   Action  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonChange"
                 }
               }
             },
@@ -19250,9 +19958,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Robot Change Api People  Person Id  Robot Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonMarkResponse"
                 }
               }
             },
@@ -19301,9 +20007,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Special Api People  Person Id  Special Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonMarkResponse"
                 }
               }
             },
@@ -19352,11 +20056,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Add Thread Api People  Person Id  Threads Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonThreadResponse"
                 }
               }
             },
@@ -19414,11 +20114,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Close Thread Api People  Person Id  Threads  Thread Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PersonChange"
                 }
               }
             },

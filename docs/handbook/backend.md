@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Contact projections](../../aureus/web/people_contracts.py) preserve platform and account pairs. The selected profile service can omit `profile_refresh` or return null. The optional social ledger shares `TopicThread` and `SocialEdge` with the owning subsystem. Link edits may omit a reason.
+
 [Plugin listings](../../aureus/web/plugin_ui_contracts.py) expose the public UI and `apiVersion` for a local manifest. Marketplace versions list UI and backend permissions independently. A missing marketplace source returns `configured=false` with an empty list. Installation state comes from `InstalledPluginStatus`.
 
 [Session status](../../aureus/web/session_contracts.py) has distinct unavailable QQ and Qzone branches. Qzone preserves the integer like flag and nullable publication time. [Session settings](../../aureus/web/session_settings_contracts.py) retain notes and their before and after audit fields. [Identity](../../aureus/web/settings_contracts.py) includes grants when available. [Prompt catalogs](../../aureus/web/prompt_contracts.py) group templates by configured organ name.

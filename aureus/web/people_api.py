@@ -23,6 +23,14 @@ from aureus.people.social_ledger import THREAD_TOPIC_MAX, SocialLedger
 from aureus.timeline import ActorType, TimelineDatabase
 
 from .core_bridge import Bridge, SameLoopBridge
+from .people_contracts import (
+    PeopleOverviewResponse,
+    PersonChange,
+    PersonDetailResponse,
+    PersonLinkResponse,
+    PersonMarkResponse,
+    PersonThreadResponse,
+)
 from .profile_sources import ProfileSources
 
 
@@ -183,7 +191,7 @@ def register_people_routes(
             ]
         return item
 
-    @app.get("/api/people/overview")
+    @app.get("/api/people/overview", response_model=PeopleOverviewResponse)
     def overview(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         # 先验证登录，再读概览；撤销会话也在此刻被挡下（3.131 第 9 条）。
         if not active(_token):
@@ -223,7 +231,7 @@ def register_people_routes(
             raise HTTPException(401, "请先登录。")
         return {"enabled": True, "can_change_special": attention is not None, **groups}
 
-    @app.get("/api/people/{person_id}")
+    @app.get("/api/people/{person_id}", response_model=PersonDetailResponse)
     def detail(person_id: int, _token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         if people is None:
             raise HTTPException(409, "人物资料当前关闭。")
@@ -285,7 +293,9 @@ def register_people_routes(
             }
         return item
 
-    @app.post("/api/people/{person_id}/profile-refresh/{version_id}/{action}")
+    @app.post(
+        "/api/people/{person_id}/profile-refresh/{version_id}/{action}", response_model=PersonChange
+    )
     async def review_profile_refresh(
         person_id: int,
         version_id: int,
@@ -304,7 +314,7 @@ def register_people_routes(
         notify()
         return {"changed": True}
 
-    @app.post("/api/people/{person_id}/threads")
+    @app.post("/api/people/{person_id}/threads", response_model=PersonThreadResponse)
     async def add_thread(
         person_id: int,
         body: ThreadChange,
@@ -400,7 +410,7 @@ def register_people_routes(
         notify()
         return {"id": thread_id}
 
-    @app.delete("/api/people/{person_id}/threads/{thread_id}")
+    @app.delete("/api/people/{person_id}/threads/{thread_id}", response_model=PersonChange)
     async def close_thread(
         person_id: int,
         thread_id: int,
@@ -443,7 +453,7 @@ def register_people_routes(
         notify()
         return {"changed": True, "reason": "已建立人物关联。" if add else "已拆分人物关联。"}
 
-    @app.post("/api/people/{person_id}/links")
+    @app.post("/api/people/{person_id}/links", response_model=PersonLinkResponse)
     def add_link(
         person_id: int,
         body: AccountLinkChange,
@@ -452,7 +462,7 @@ def register_people_routes(
     ) -> dict[str, Any]:
         return change_link(person_id, body.platform, body.account_id, request, token, add=True)
 
-    @app.delete("/api/people/{person_id}/links")
+    @app.delete("/api/people/{person_id}/links", response_model=PersonLinkResponse)
     def remove_link(
         person_id: int,
         request: Request,
@@ -461,7 +471,7 @@ def register_people_routes(
     ) -> dict[str, Any]:
         return change_link(person_id, query.platform, query.account_id, request, token, add=False)
 
-    @app.post("/api/people/{person_id}/special")
+    @app.post("/api/people/{person_id}/special", response_model=PersonMarkResponse)
     async def set_special(
         person_id: int,
         body: SpecialChange,
@@ -510,7 +520,7 @@ def register_people_routes(
         notify()
         return {"changed": True, "reason": "已更新机器人标记。"}
 
-    @app.post("/api/people/{person_id}/robot")
+    @app.post("/api/people/{person_id}/robot", response_model=PersonMarkResponse)
     async def robot_change(
         person_id: int,
         body: RobotChange,
@@ -519,7 +529,7 @@ def register_people_routes(
     ) -> dict[str, Any]:
         return await robot_update(person_id, body.robot, body.verified, request, token)
 
-    @app.post("/api/people/robots")
+    @app.post("/api/people/robots", response_model=PersonMarkResponse)
     async def robot_add(
         body: VerifiedRobot, request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:

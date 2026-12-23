@@ -165,16 +165,16 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/people/overview` | `overview_api_people_overview_get` | — | — | 200 `application/json` `object` |
-| `POST /api/people/robots` | `robot_add_api_people_robots_post` | — | `application/json` `VerifiedRobot` | 200 `application/json` `object` |
-| `GET /api/people/{person_id}` | `detail_api_people__person_id__get` | path `person_id` `integer` | — | 200 `application/json` `object` |
-| `DELETE /api/people/{person_id}/links` | `remove_link_api_people__person_id__links_delete` | path `person_id` `integer`, query `platform` `string`, query `account_id` `string` | — | 200 `application/json` `object` |
-| `POST /api/people/{person_id}/links` | `add_link_api_people__person_id__links_post` | path `person_id` `integer` | `application/json` `AccountLinkChange` | 200 `application/json` `object` |
-| `POST /api/people/{person_id}/profile-refresh/{version_id}/{action}` | `review_profile_refresh_api_people__person_id__profile_refresh__version_id___action__post` | path `person_id` `integer`, path `version_id` `integer`, path `action` `adopt / ignore / rollback` | — | 200 `application/json` `map<string, boolean>` |
-| `POST /api/people/{person_id}/robot` | `robot_change_api_people__person_id__robot_post` | path `person_id` `integer` | `application/json` `RobotChange` | 200 `application/json` `object` |
-| `POST /api/people/{person_id}/special` | `set_special_api_people__person_id__special_post` | path `person_id` `integer` | `application/json` `SpecialChange` | 200 `application/json` `object` |
-| `POST /api/people/{person_id}/threads` | `add_thread_api_people__person_id__threads_post` | path `person_id` `integer` | `application/json` `ThreadChange` | 200 `application/json` `map<string, integer>` |
-| `DELETE /api/people/{person_id}/threads/{thread_id}` | `close_thread_api_people__person_id__threads__thread_id__delete` | path `person_id` `integer`, path `thread_id` `integer`, query `fulfilled`? `boolean` | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/people/overview` | `overview_api_people_overview_get` | — | — | 200 `application/json` `PeopleOverviewResponse` |
+| `POST /api/people/robots` | `robot_add_api_people_robots_post` | — | `application/json` `VerifiedRobot` | 200 `application/json` `PersonMarkResponse` |
+| `GET /api/people/{person_id}` | `detail_api_people__person_id__get` | path `person_id` `integer` | — | 200 `application/json` `PersonDetailResponse` |
+| `DELETE /api/people/{person_id}/links` | `remove_link_api_people__person_id__links_delete` | path `person_id` `integer`, query `platform` `string`, query `account_id` `string` | — | 200 `application/json` `PersonLinkResponse` |
+| `POST /api/people/{person_id}/links` | `add_link_api_people__person_id__links_post` | path `person_id` `integer` | `application/json` `AccountLinkChange` | 200 `application/json` `PersonLinkResponse` |
+| `POST /api/people/{person_id}/profile-refresh/{version_id}/{action}` | `review_profile_refresh_api_people__person_id__profile_refresh__version_id___action__post` | path `person_id` `integer`, path `version_id` `integer`, path `action` `adopt / ignore / rollback` | — | 200 `application/json` `PersonChange` |
+| `POST /api/people/{person_id}/robot` | `robot_change_api_people__person_id__robot_post` | path `person_id` `integer` | `application/json` `RobotChange` | 200 `application/json` `PersonMarkResponse` |
+| `POST /api/people/{person_id}/special` | `set_special_api_people__person_id__special_post` | path `person_id` `integer` | `application/json` `SpecialChange` | 200 `application/json` `PersonMarkResponse` |
+| `POST /api/people/{person_id}/threads` | `add_thread_api_people__person_id__threads_post` | path `person_id` `integer` | `application/json` `ThreadChange` | 200 `application/json` `PersonThreadResponse` |
+| `DELETE /api/people/{person_id}/threads/{thread_id}` | `close_thread_api_people__person_id__threads__thread_id__delete` | path `person_id` `integer`, path `thread_id` `integer`, query `fulfilled`? `boolean` | — | 200 `application/json` `PersonChange` |
 
 ## plugins
 
