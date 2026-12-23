@@ -428,7 +428,7 @@ await wait(() => text('合成观察任务') &&
 if (monitorReads.length !== before + 1 || monitorReads.at(-1) !== '/api/overview') {
   throw Error('总览重试重复请求时间线');
 }
-if (!feedText('人设变化').includes('合成人设变化') || !feedText('待办事项')) {
+if (!feedText('人设变化').includes('合成人设变化') || !feedText('备忘录')) {
   throw Error('数据丢失');
 }
 """,

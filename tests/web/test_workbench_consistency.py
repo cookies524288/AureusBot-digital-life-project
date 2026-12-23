@@ -37,7 +37,13 @@ const server = await createServer({root:process.cwd(),configFile:false,base:'/',
    return process.cwd()+'/src/__audit_fixture.tsx'},
  load(id){if(id.endsWith('/src/__audit_fixture.tsx')) return entry}}],
  server:{host:'127.0.0.1',port:0,strictPort:true}});
-await server.listen();console.log('WORKBENCH_ORIGIN='+server.resolvedUrls.local[0]);
+await server.listen();
+// Prepare the synthetic entry and its dependency bundles before the browser starts.
+const client = server.environments.client;
+await client.transformRequest('/src/__audit_fixture.tsx');
+await client.waitForRequestsIdle();
+await Promise.all(client.depsOptimizer.metadata.depInfoList.map(dep => dep.processing));
+console.log('WORKBENCH_ORIGIN='+server.resolvedUrls.local[0]);
 process.stdin.once('data',async()=>{await server.close();process.exit(0)});
 """
     process = subprocess.Popen(
@@ -57,12 +63,17 @@ process.stdin.once('data',async()=>{await server.close();process.exit(0)});
     )
     try:
         assert process.stdout is not None
-        while True:
-            line = process.stdout.readline()
-            assert line, "学习工作台合成入口启动失败"
+        startup_output: list[str] = []
+        for line in process.stdout:
             if line.startswith("WORKBENCH_ORIGIN="):
                 origin = line.partition("=")[2].strip().rstrip("/")
                 break
+            startup_output.append(line)
+        else:
+            code = process.wait(timeout=10)
+            raise AssertionError(
+                f"Workbench fixture failed to start (exit {code}): {''.join(startup_output)}"
+            )
         with _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser:
             _navigate(browser, "/fixture.html")
             yield browser

@@ -2,7 +2,6 @@
 
 import json
 import os
-import socket
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -16,7 +15,7 @@ import pytest
 
 from tests.web.browser_harness import Browser
 from tests.web.test_console_browser import (
-    _bind_browser_listener,
+    _BROWSER_PORTS,
     _console_browser,
     _evaluate,
     _navigate,
@@ -30,16 +29,22 @@ DIAGNOSTIC_LIMIT = 4096
 
 @contextmanager
 def source_console(origin: str, output: Path) -> Iterator[str]:
-    with socket.socket() as reservation:
-        _bind_browser_listener(reservation)
-        port = reservation.getsockname()[1]
     program = """
 import {createServer} from 'vite';
+// Vite must acquire and keep its own listener when other fixtures start concurrently.
+const port = Number(process.env.MODEL_SOURCE_PORT_START);
 const server = await createServer({configFile:false, root:process.env.MODEL_SOURCE_ROOT,
   cacheDir:process.env.MODEL_SOURCE_CACHE, esbuild:{jsx:'automatic'},
-  server:{host:'127.0.0.1',port:Number(process.env.MODEL_SOURCE_PORT),strictPort:true,proxy:Object.fromEntries(
+  server:{host:'127.0.0.1',port,strictPort:false,proxy:Object.fromEntries(
      ['/api','/assets','/ws'].map(path=>[path,{target:process.env.MODEL_API_ORIGIN,ws:true}]))}});
 await server.listen();
+if (server.httpServer.address().port >= Number(process.env.MODEL_SOURCE_PORT_STOP))
+  throw Error('No available console test port in the browser range');
+// Finish Vite's cold transforms before the browser measures the page's first read.
+const client = server.environments.client;
+await client.transformRequest('/src/main.tsx');
+await client.waitForRequestsIdle();
+await Promise.all(client.depsOptimizer.metadata.depInfoList.map(dep => dep.processing));
 console.log('MODEL_SOURCE_ORIGIN=' + server.resolvedUrls.local[0]);
 process.stdin.once('data',async()=>{await server.close();process.exit(0)});
 """
@@ -51,7 +56,8 @@ process.stdin.once('data',async()=>{await server.close();process.exit(0)});
             "MODEL_SOURCE_ROOT": str(FRONTEND),
             "MODEL_SOURCE_CACHE": str(output / "vite-cache"),
             "MODEL_API_ORIGIN": origin,
-            "MODEL_SOURCE_PORT": str(port),
+            "MODEL_SOURCE_PORT_START": str(_BROWSER_PORTS.start),
+            "MODEL_SOURCE_PORT_STOP": str(_BROWSER_PORTS.stop),
         },
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
