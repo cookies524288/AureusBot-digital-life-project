@@ -826,9 +826,9 @@ async def test_lobby_exploration_hands_off_after_planner_task_releases_slot(
     heart._conversation._capabilities.exploration_available = lambda: True
     started: list[str | None] = []
 
-    async def existing_exploration(*, open_loop=None, topic: str | None = None) -> None:
+    async def existing_exploration(*, thought=None, topic: str | None = None) -> None:
         assert heart._thought is None
-        assert open_loop is None
+        assert thought is None
         started.append(topic)
 
     monkeypatch.setattr(heart, "_maybe_start_exploration", existing_exploration)

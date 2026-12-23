@@ -1,6 +1,6 @@
 # Phase 3 · Round 10 · Heartbeat ownership and delivery
 
-Status: Planned · P1 · R119–R123
+Status: In Progress · P1 · R119–R123
 
 Design: [D502](../10-decisions.md), D312, D382, D389–D390, D432, D437, D494–D495 and D497–D501. See [Round 9](round9.md) for shared fixtures and the accepted memo contract.
 
@@ -94,4 +94,22 @@ Record any external caller that depends on a candidate private alias and the cos
 
 ## Acceptance Review
 
-Pending. For each of R119–R123 record the owner, removed dependency, test trace, commit and D77 result. Reconcile retained bindings with Round 12 before closing the structural review.
+### R119 · Before extraction
+
+Parent `88c0aa2a1` has the same Heartbeat tree as `07366594f`. The [binding inventory](evidence/round10-bindings.md) uses the source at `07366594f`. Count direct function definitions in the class body and resolve each assignment to its module-level function, unwrapping `staticmethod`. This gives 18 direct methods, 204 assignments (3 static) from 18 modules. Of 47 public entry points, 44 have production references, two serve test drivers and one has no in-tree caller. Of 157 private bindings, 31 are local candidates, 57 have test references and 69 connect modules. The inclusive syntax-tree span of `_collect_outcome` is 725 lines. The 901-line navigation module touches 32 distinct private attributes on `host`, `self.host` or `heartbeat`. A call to another owner counts even when it only forwards an argument.
+
+The five test groups above and supplemental suites reproduced three D501 fixture mismatches. Production exploration and its caller both accept `thought`. The lobby double and coordinator assertion still named `open_loop`. Aligning those two names preserved the empty-slot check, argument values and call count. The rerun passed 439, skipped zero, exit 0 with 90 SQLite adapter deprecation warnings. Reproduce from the root with the following command.
+
+```text
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/heartbeat/test_thought_slot.py tests/heartbeat/test_maintenance_progress.py tests/heartbeat/test_chat_window_clear.py tests/test_guardrails.py tests/heartbeat/test_adopted_recall.py tests/heartbeat/test_recall_continuation.py tests/heartbeat/test_dialogue_receipts.py tests/heartbeat/test_reply_continuation_receipts.py tests/heartbeat/test_wait_accounting.py tests/heartbeat/test_planner_navigation.py tests/heartbeat/test_navigation_activity.py tests/heartbeat/test_navigation_continuation.py tests/heartbeat/test_callback_priority.py tests/heartbeat/test_pseudo_cli_viewport.py tests/test_inbox_timeline_delivery.py tests/web/test_chat_receipts.py tests/heartbeat/test_draft_recall.py tests/heartbeat/test_thought_deadline.py tests/heartbeat/test_conflict_receipts.py tests/heartbeat/test_autonomous_reflection.py tests/heartbeat/test_exploration_flow.py tests/heartbeat/test_learning_progress.py tests/heartbeat/test_coordinators_isolation.py tests/heartbeat/test_consolidation_gates.py tests/heartbeat/test_interaction_journey.py
+```
+
+| Trigger and suite | Ordered baseline observations |
+|---|---|
+| `test_draft_recall`, hold the selected source check | Finished task stays in the slot → clear or revoke invalidates it → one interruption, no send, no reply reference. Storage failure leaves the slot empty and propagates the original exception or its cause. |
+| `test_thought_slot` and `test_thought_deadline` | Replaced task rejects stale updates and claims. Maintenance takes the original task → cancellation count one → shutdown drains it or the late callback releases it. A deadline interrupts generation while already queued parts can finish. |
+| `test_exploration_flow`, `test_autonomous_reflection`, `test_consolidation_gates` and `test_learning_progress` | Claim precedes outcome handling. Exploration finishes before thought settlement and lobby return. Reflection and consolidation finish through their owners. Completion of a background task leaves the next foreground turn available. |
+| `test_reply_continuation_receipts` and `test_dialogue_receipts` | First text acknowledgment leaves one plan → duplicate final success queues one continuation → second plan carries the answer receipt. A failed tail clears pending navigation. Confirmation precedes feedback attribution. Re-entry increments the generation by one and leaves no old continuation. |
+| `test_planner_navigation`, `test_callback_priority` and `test_interaction_journey` | The lobby releases its slot before exploration. New foreground work takes precedence over waiting callbacks. Session and lobby transitions carry dispatched history and the current viewport. |
+
+D77 baseline review passed. Keep the unreferenced public `memos_snapshot` callable until compatibility is settled. R120–R123 must compare the same paths after extraction. R117 remains a separate maintainer choice under D503.

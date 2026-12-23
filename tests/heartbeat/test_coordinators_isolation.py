@@ -215,7 +215,7 @@ async def test_idle_uses_the_injected_time_and_readonly_explorer(
             halted=False,
             busy=False,
             cautious=False,
-            open_loop=None,
+            thought=None,
             admit_curiosity=None,
             topic=None,
         )
