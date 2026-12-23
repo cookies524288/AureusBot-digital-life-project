@@ -78,6 +78,8 @@ Animals can also have records, such as the user's pet: they have no account and 
 
 ## 6. Information Boundaries
 
+[3.275](tasks/3.275.md#4-one-acquired-memory-across-destinations) extends this principle to the lobby and QQ Space. A remembered private conversation may inform empathy in a group. The audience still determines what Aureus should say. Keep authors, observers, quoted speakers and intended recipients distinct when switching pages.
+
 This is the foundation of "being someone trustworthy": do not tell person B person A's secrets.
 
 - **Each timeline record and memory has visibility metadata**, used only as a source marker: private chat, group chat, and the user's private matters are recorded separately for display and traceability. Reads, recall, rolling summaries, and working memory are not trimmed by visibility (D218).

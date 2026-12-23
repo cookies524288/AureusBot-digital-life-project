@@ -8,6 +8,8 @@ Accepted tasks and their supporting records move to the local `docs/archive/` di
 
 Reviews use the task document, commits, and working tree as evidence, rerunning focused checks as needed. Review feedback and rework records stay in the same task document. If a maintainer decision is needed, record the question and supporting rationale first.
 
+Current design for implementation · [3.275 · One context for perception, memory and action](3.275.md) · [D500](../decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22)
+
 ## Development References
 
 1. This page and the current task document.

@@ -329,6 +329,8 @@ Save the experiment configuration, random seed, and results together so the same
 
 ### 4.6 Memory Integrity Comes First
 
+For [3.275](tasks/3.275.md), trace each typed source through the shared renderer, budget changes, the actual dispatched messages and the independent monitor view. Test regular, compact and fragmented representations. A platform adapter supplies its page, target sets and status. Preserve the common reading order and leave the source owner in charge of eligibility.
+
 - For a memory change, identify the [time scale and owner](02-architecture.md#memory-across-four-time-scales). Trace the original through admission, display, compression, retrieval, correction and clearing. Verify the actual dispatched input independently of the live monitor.
 - Preserve the store, record ID, speaker, time and outcome. Test both an eligible case and its counterexample. Keep a proposed action distinct from confirmed delivery, reflection separate from evidence and access to old knowledge separate from permission for new acquisitions. See [source contracts](handbook/backend.md#state-and-source-records).
 - Stop before making a change that crops, masks, or filters memories, summaries, working memory, or context “to prevent leaks”: visibility scope is provenance metadata, not a filtering condition (D218).

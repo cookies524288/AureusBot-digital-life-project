@@ -107,7 +107,7 @@ Aureus shares one history of experience across conversations. Each time scale an
 
 | Time scale | Question | What the system uses | What it preserves |
 |---|---|---|---|
-| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and tool results | The live scene determines legal targets. A redacted dispatch shows what actually reached the Planner |
+| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and tool results | The live scene determines legal targets. The separate dispatch snapshot records what reached the Planner, subject to D487 redaction until 3.275 |
 | Short-term | What did I just see, say or do? | Selected conversations, Qzone observations and settled actions with a bounded continuation of recent activity | Actor, time, source and outcome. Up to five new originals from one thread and visit share a slot. The default window has 50 groups with the newest 20 protected |
 | Mid-term | What has been happening recently? | One rolling summary updated during idle time from older groups, including actions in quiet periods | Compressed context with archived source references. Reflection remains a separately checked interpretation |
 | Long-term | What can a later cue bring back? | Local episodes, imported knowledge, supported conversation facts and paragraphs, profiles and relationships | Search by topic or retrieve personal episodes by local calendar day. Corrections can replace a claim while preserving what happened |
@@ -128,6 +128,36 @@ Current input + recent experiences + rolling summary + recalled evidence
 A fact can come from an eligible statement that never attracted attention. A rolling summary cannot certify its own content. The evidence for a like is a confirmed receipt. The evidence for what a post said is the observed post. A recalled intention supplies no authority to act.
 
 Capacity pressure reduces access to exact wording. A topic or time cue can restore detail from an eligible original. Time reduces retrieval rank, and actual exposure in the main Planner can reinforce a source. The underlying record survives ordinary forgetting. Distinguish that process from explicit clearing, source cleanup and permanent removal. See the [lifecycle matrix](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md#6-lifecycle-and-concurrency) and [subsystem boundaries](03-subsystems.md#memory-memory).
+
+### Shared interaction context
+
+**Approved design for [3.275](tasks/3.275.md), pending implementation.** [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) defines how the Planner and Replyer read the four time scales above. The D499 runtime still uses separate assembly paths and a redacted Planner snapshot. Track the transition in the [roadmap](08-roadmap.md).
+
+The system needs to distinguish a remembered remark from a message on screen, a current intention from a confirmed action and a personal interpretation from an observed fact. Keep the information that changes least near the beginning. Place the immediate scene and decision together near the end. This reading order leaves the storage and learning paths unchanged.
+
+| Order | Question | Source and meaning |
+|---|---|---|
+| 1 | Who am I and what is my role? | Identity, persona and stable role instructions. Contact-specific notices use the separate system suffix. |
+| 2 | What do I remember? | Mid-term rolling text and separate reflection, then short-term selections, actions and activity, then relevant long-term evidence, people and language references. Recall changes with the cue. |
+| 3 | How am I now? | Clock, body, mood, attention, interests and current schedule, using only available signals. |
+| 4 | What am I doing? | Open loops, pending intent, session notes and results that still require a decision. Unconfirmed delivery remains uncertain. |
+| 5 | What can I see and act on? | Instantaneous perception under `【当前页面信息】`. One current location, contents, page state and applicable targets, plus any clearly identified off-page input. |
+| 6 | Why act now? | Trigger and current task. The Planner chooses an action. The Replyer receives the selected target, intent and expression constraints. |
+
+```text
+Source owners                       Request assembly                    Observation
+Identity, state, activity ────┐
+Frozen memory and recall ─────┼─▶ ordered sections ─▶ fit and recheck ─▶ attempted Planner input
+One live page and targets ────┘             ▲                   │
+          ▲                                 │                   └─▶ surviving evidence only
+          └──── confirmed navigation ───────┴──── next tool turn
+```
+
+Chat, the lobby, Qzone, proactive contact and timed review use the same section meanings. A platform supplies a page and its legal targets. A successful navigation replaces the current page. Earlier pages remain labelled observations in ordered tool history. A memory search leaves the page in place. The Replyer uses the final validated scene and the selected message even if it has scrolled out of view. Specialist calls retain their own input and tool limits.
+
+Use `【短期记忆】` before `[精选消息]` under every budget. Preserve `【仅保留本轮或最近消息】` only for a reduced page and `【QQ 动作可选消息记录编号】` for eligible QQ actions. Being visible, supporting a native action and being a legal reply target are independent properties. A new platform supplies them through the [page contract](tasks/3.275.md#3-one-page-across-interactions).
+
+The authenticated monitor will show the full attempted Planner input separately from the live page and current memory. Destination changes do not suppress acquired memory. [Disclosure and action checks](06-safety.md#shared-memory-and-disclosure) apply to what may be shared or done. See [fitting](15-model-management.md#interaction-context-fitting) and the [offline acceptance matrix](tasks/3.275.md#tests).
 
 ---
 

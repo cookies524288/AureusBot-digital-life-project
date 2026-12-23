@@ -2,6 +2,17 @@
 
 [Handbook index](README.md) · [Incoming Messages and Delivery](#incoming-messages-and-delivery) · [Behavioral Regulation](#behavioral-regulation) · [Effective Activity](#effective-activity) · [Planner Tools](#planner-tools)
 
+## Shared interaction context
+
+**Design for [3.275](../tasks/3.275.md).** The implementation notes below describe D499 until the corresponding increment lands. Use the [section order](../02-architecture.md#shared-interaction-context) for Planner, Replyer and preview. Place the rolling summary and reflection before `【短期记忆】`, then optional long-term recall, present state, activity, `【当前页面信息】`, trigger and task. Keep tool exchanges paired in their original roles.
+
+| Trace | Existing path | Required change |
+|---|---|---|
+| Full and reduced memory | [Selections](../../aureus/attention/focus_memory.py) · [Fitting](../../aureus/heartbeat/planner_focus.py) · [Matching](../../aureus/heartbeat/prompt_sources.py) | Keep the short-term heading before the rows. Preserve source identity when replacing a duplicate. Check the actual surviving text after fitting. |
+| Chat and navigation | [Planner](../../aureus/heartbeat/planning_request.py) · [Screens](../../aureus/heartbeat/pseudo_cli.py) · [QQ](../../aureus/heartbeat/qq_native_actions.py) · [Replyer](../../aureus/heartbeat/conversation_delivery.py) | Show one current page even after a tool scroll. Retain `【仅保留本轮或最近消息】` on reduction and `【QQ 动作可选消息记录编号】` when native candidates exist. Validate ordinary reply handles independently. |
+| Lobby and space | [Lobby](../../aureus/heartbeat/navigation_context.py) · [Space visit](../../aureus/heartbeat/heartbeat_idle_tasks.py) · [Tool loop](../../aureus/heartbeat/idle_coordinator.py) | Remove destination-specific memory suppression. Bind the last successful page to the active generation. Keep current publication and target checks. |
+| New interactive platform | [Page contract](../tasks/3.275.md#3-one-page-across-interactions) · [Preview](../../aureus/heartbeat/prompt_preview.py) | Supply location, attributed entries and media, paging state, legal objects and transitions. Use the common memory and section renderer. Test success, failed navigation and a delayed result. |
+
 ## Incoming Messages and Delivery
 
 For the [memory model](../02-architecture.md#memory-across-four-time-scales), compare the current viewport with the actual dispatched request. [FocusMemory.snapshot](../../aureus/attention/focus_memory.py) supplies selected originals, safe activity, global rolling text and optional reflection. `context` and `tiered_context` adapt those values for existing callers. `summary()` combines reflection and rolling text for display. Only rolling text enters the next summary. Keep the ordinary chat boundary and recall evidence separate. See [3.274](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md).

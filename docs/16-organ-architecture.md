@@ -4,6 +4,8 @@
 >
 > This document is an early Phase 0.5 design draft. The current organ and bodily-signal designs are in [Subsystems](03-subsystems.md) and [Bodily Signals](04-body-signals.md); implementation progress is in the [Roadmap](08-roadmap.md).
 
+> The [D499 memory model](02-architecture.md#memory-across-four-time-scales) describes current memory ownership. The [D500 interaction design](02-architecture.md#shared-interaction-context) specifies the planned input for the Planner and Replyer. Timing estimates and other early prototypes below remain illustrative.
+
 ## 1. Core Philosophy
 
 **Functional consciousness: “I think, therefore I am”**
@@ -125,14 +127,10 @@ Based on MaiBot's 10-layer design, with an added interoceptive feedback loop:
 
 ### 4.5 Memory Layer (Memory)
 
-**Long-term memory engine (Memory Engine)**
-- Responsibilities:
-  - Retrieve relevant memories from A-Memorix based on current context.
-  - Decay content: important events retain weight while everyday trivia gradually fades.
-  - Update relationships and person profiles based on new interactions.
-  - Manage concerns and track unresolved questions.
-- Uses vector retrieval (embedding model).
-- Integrate A-Memorix in Phase 3.
+**Memory and source owners**
+- Aureus stores long-term evidence and derived indexes locally in SQLite. A-Memorix is a design reference.
+- Recall uses current cues and source validity. Relationships and profiles belong to People. Attention supplies recent groups and rolling context. Heartbeat combines these with the live page.
+- [3.275](tasks/3.275.md) keeps experiences, interpretations and current action authority distinct across all interactive calls. Specialist organs keep their task-specific evidence.
 
 ### 4.6 Embedding Layer (Embeddings)
 
@@ -338,19 +336,19 @@ A typical one-second heartbeat cycle:
 
 4️⃣ Memory Retrieval ~ 100ms
    ├─ Use keywords from the current task
-   ├─ Retrieve relevant memories from A-Memorix with an embedding model
+   ├─ Retrieve relevant, validated evidence from the local memory index
    ├─ Retrieve the relevant person profile (if a specific user is involved)
    ├─ Retrieve expressions matching the current emotional style
    └─ Write to the global workspace
 
 5️⃣ Planner Invocation ~ 200–500ms ⭐ Most expensive
-   ├─ Assemble the full context:
-   │  ├─ Self-model summary
-   │  ├─ Interoceptive-state prompt
-   │  ├─ Retrieved memories
-   │  ├─ Timeline excerpts (latest 10)
-   │  ├─ Active person profile
-   │  └─ Description of the current focus task
+   ├─ Assemble the shared context (D500 design)
+   │  ├─ Identity and role rules
+   │  ├─ Mid-term summary and reflection, short-term experience, long-term recall
+   │  ├─ Current state
+   │  ├─ Ongoing activity
+   │  ├─ One current page and legal targets
+   │  └─ Trigger and task
    ├─ Invoke the Planner (Planner model)
    ├─ Planner returns:
    │  ├─ Suggested action (speak / act / wait / delegate)
@@ -390,13 +388,12 @@ A typical one-second heartbeat cycle:
    │     Failure → -dopamine, +cortisol
    └─ Write to the timeline
 
-9️⃣ Sleep Consolidation (night-time or shutdown only)
-   ├─ Batch-process the day's timeline
-   ├─ Extract key memories → write to A-Memorix
-   ├─ Update the relationship graph
-   ├─ Clean up the concern pool (decay unimportant concerns)
-   ├─ Invoke the learning model to extract expressions / jargon
-   └─ Generate a sleep diary
+9️⃣ Memory and learning (independent schedules)
+   ├─ Compact eligible older groups when idle and retain recent originals
+   ├─ Submit eligible evidence to the owning memory subsystem
+   ├─ Refresh supported relationships and profiles
+   ├─ Keep reflection distinct from rolling text and primary evidence
+   └─ Run diary and learning work under their own schedules
 
 🔟 Dream Mode (while offline)
    ├─ Energy < 0.1 or shutdown state
@@ -564,7 +561,7 @@ elif action.risk_level in (L2, L3):
                         ▲ / ▼
 ┌────────────────────────────────────────────────────────────┐
 │             Tools and Execution Environment                 │
-│ (timeline, A-Memorix, expression library, jargon, skills)  │
+│ (timeline, memory, expression library, jargon, skills)     │
 └────────────────────────────────────────────────────────────┘
 ```
 

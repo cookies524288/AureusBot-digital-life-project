@@ -40,6 +40,8 @@
 
 ## State and Source Records
 
+**Planned change in [3.275](../tasks/3.275.md#4-one-acquired-memory-across-destinations).** D499 currently distinguishes public Qzone reads below. D500 will use the shared acquired-memory revision for all interactive destinations, including lobby reflection and Qzone drafts. Recheck verified outcomes at their source. Preserve separate live-history, explicit cleanup, new acquisition and action-target checks.
+
 Use [the four time scales](../02-architecture.md#memory-across-four-time-scales) to locate the owning reader. [FocusMemory.snapshot](../../aureus/attention/focus_memory.py) returns [Experience groups](../../aureus/attention/experience.py), rolling text, reflection and a separately bounded tail of safe activities. Each stored key includes its source kind. A snapshot holds one generation through selection and summary reads. Route stale work through the current owner. [Long-term indexing](../../aureus/heartbeat/recall.py) and [conversation evidence](../../aureus/heartbeat/memory_summary_source.py) run independently of recent selection.
 
 [QzonePlatform.browse](../../aureus/heartbeat/qzone_platform.py) captures visit, reading account and clear generation. [record_page](../../aureus/heartbeat/qzone_threads.py) binds each new observation to its batch and thread before insertion. It identifies same-page roots and branches by verified batch offsets and prior originals by exact account, thread and message keys. Observation IDs come from the writer. `speaker_fields` projects the observed author and QQ ID. Keep the optional publication time distinct from viewing time.
@@ -114,6 +116,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 [Session settings](../../aureus/web/session_settings_api.py) accept an optional previous settings object in `expected`. An edited note can supply `expected_content` with its previous text. The [store](../../aureus/heartbeat/session_notes.py) compares the expectation inside the transaction and rejects conflicts with HTTP 409. Existing callers may omit the expectation. Preserve the distinction between the automatic note lock and the fixed manual prompt.
 
 ## Web and Observability
+
+**D500 target.** [Full dispatch inspection](../tasks/3.275.md#6-monitor-and-http-contract) replaces the redacted projection described below. Compare [resolved messages](../../aureus/organs/llm_organ.py) with the [recorder](../../aureus/heartbeat/pseudo_cli_context.py) and [API](../../aureus/web/timeline_api.py). Keep live memory off the first read. Media must belong to the original attempted request and expire with it. No HTTP fields have changed in the design step.
 
 [Media reads](../../aureus/web/media_resource_api.py) are registered once by [the resource router](../../aureus/web/resource_api.py). `GET /api/resources/media` defaults to the emoji catalog. `GET /api/resources/media/{digest}` defaults to image assets and tries the bundle before the archive. Both use the signed-in session dependency. The archive reader validates containment and image type before returning bytes with `nosniff`.
 

@@ -1,4 +1,4 @@
-# Phase 3 closeout
+# Phase 3 · Shared interaction context
 
 ## Current baseline
 
@@ -6,9 +6,13 @@ The maintainer accepted all prior tasks at a53e46304, including work through [3.
 
 The runtime baseline is D499 with schema 0031. Use the [four memory time scales](02-architecture.md#memory-across-four-time-scales), [developer handbook](handbook/README.md) and [QQ regression cases](../AGENTS.md#qq-regression-checks) for current behavior.
 
+The maintainer approved [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22). [3.275](tasks/3.275.md) is ready for implementation. This change covers design documentation only. No 3.275 code, deployment, D77 review or real-model observations are complete.
+
 ## Next steps
 
-Review the Phase 3 architecture and operating contracts before choosing any further changes. No earlier task awaits maintainer observation.
+- Start with 3.275a and preserve the D499 baseline using synthetic fixtures. Follow [A1–A6 and T1–T8](tasks/3.275.md#tests). Keep the two QQ labels, distinct legal target sets and exactly one current page after navigation.
+- Use the [architecture](02-architecture.md#shared-interaction-context) and [handbook](handbook/behavior.md#shared-interaction-context) to trace common assembly, source identity, fitted exposure, Qzone publication and dispatch capture. The current code still redacts the monitor and treats some Qzone and lobby memory reads differently.
+- The D401–D500 volume is complete. New decisions start at D501. The roadmap has 419 of 420 lines. No previous task awaits maintainer observation.
 
 ## Release evidence and pitfalls
 

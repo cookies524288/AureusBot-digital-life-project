@@ -28,6 +28,12 @@ The effective output reservation uses the organ's `max_tokens` before the model'
 
 In the heartbeat settings, `planner_context_max_tokens` defaults to zero for automatic sizing. Existing explicit targets remain manual. Positive values tune the whole request, including instructions, history, tool definitions and attachments. The file-only `planner_input_limit_tokens` still imposes a net input ceiling. A soft target can be exceeded to keep required input, the rolling summary and recent selections. Model settings follow existing hot reload. Heartbeat settings take effect after restart. See [D488–D489](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/adaptive-planner-context.md).
 
+### Interaction context fitting
+
+[3.275](tasks/3.275.md#5-fitting-and-evidence) revises the order of dynamic material while keeping D434's stable system prefix, speaker suffix, tool schemas and provider cache markers. Assemble optional sections by role. Include the final page, chosen media, brief, template overrides, native history and tools when estimating each request. Re-evaluate source references after fitting. A duplicate pointer is valid only if its destination survives or the role can read the indicated original.
+
+Preserve the rolling summary, protected short-term groups, current question and legal targets through normal reduction. Mark any necessary fragments at the hard ceiling and reject explicitly if the required evidence cannot be supplied. A text-only route must retain the appropriate text handoff. The planned monitor records the actual attempted route's input, including which images were sent. Compare input estimates, stable prefix reuse and simulated calls on identical fixtures before and after the change. Only provider usage can establish real cache hits or charges.
+
 ### Timeouts, retries and model switching
 
 If `timeout_seconds` is omitted for a provider, the default is 120 seconds (D135, replacing D132's 90 seconds); an explicit setting takes precedence. Conversation judgment uses the Planner request and shares its time limit. Older configurations may contain `[judge] timeout_seconds`. This setting no longer starts a separate deadline.
