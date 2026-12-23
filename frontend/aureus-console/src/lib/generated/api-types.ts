@@ -875,6 +875,16 @@ export interface components {
       "next_before": (number) | (null);
       "total": number;
     };
+    "InstalledPluginStatus": {
+      "compatible": boolean;
+      "enabled": boolean;
+      "error": (string) | (null);
+      "manifest_version": string;
+      "package_changed": boolean;
+      "package_sha256": string;
+      "source": "builtin" | "user";
+      "trusted": boolean;
+    };
     "InvalidThemePack": {
       "directory": string;
       "errors": Array<string>;
@@ -1179,6 +1189,17 @@ export interface components {
       "source": string;
       "text"?: (string) | (null);
     };
+    "ListedPlugin": {
+      "compatibility_error": (string) | (null);
+      "compatible": boolean;
+      "enabled": boolean;
+      "manifest": components["schemas"]["PublicPluginManifest"];
+      "manifest_version": string;
+      "package_changed": boolean;
+      "package_sha256": string;
+      "source": "builtin" | "user";
+      "trusted": boolean;
+    };
     "LiveCatalogResource": {
       "actor_label": string;
       "entry_id": number;
@@ -1266,6 +1287,45 @@ export interface components {
     };
     "LoginResponse": {
       "must_change_password": boolean;
+    };
+    "MarketplaceInstallResult": {
+      "enabled": boolean;
+      "manifest_version": string;
+      "package_sha256": string;
+      "plugin_id": string;
+      "updated": boolean;
+    };
+    "MarketplacePackage": {
+      "id": string;
+      "installed": (components["schemas"]["InstalledPluginStatus"]) | (null);
+      "latest_package_sha256": (string) | (null);
+      "latest_version": (string) | (null);
+      "name": string;
+      "source": "official";
+      "summary": string;
+      "update_available": boolean;
+      "versions": Array<components["schemas"]["MarketplaceRelease"]>;
+    };
+    "MarketplaceRelease": {
+      "compatibility": components["schemas"]["PluginCompatibility"];
+      "compatible": boolean;
+      "download_url": string;
+      "package_sha256": string;
+      "permissions": components["schemas"]["MarketplaceScopes"];
+      "size": (number) | (null);
+      "version": string;
+    };
+    "MarketplaceResponse": {
+      "configured": boolean;
+      "plugins": Array<components["schemas"]["MarketplacePackage"]>;
+    };
+    "MarketplaceScopes": {
+      "backend": Array<string>;
+      "ui": Array<string>;
+    };
+    "MarketplaceUninstallResponse": {
+      "plugin_id": string;
+      "uninstalled": boolean;
     };
     "MediaCatalogResponse": (components["schemas"]["EmojiCatalogResponse"]) | (components["schemas"]["ImageAssetsResponse"]);
     "MemeImportResponse": {
@@ -1522,6 +1582,34 @@ export interface components {
       "platform": (string) | (null);
       "unread_total": number;
     };
+    "PluginActivationResponse": {
+      "entry_url": string;
+    };
+    "PluginCompatibility": {
+      "aureus": string;
+    };
+    "PluginInterface": {
+      "entry": string;
+      "host": "react" | "iframe";
+      "permissions": Array<"console.read">;
+    };
+    "PluginListResponse": {
+      "errors": Array<components["schemas"]["PluginListingError"]>;
+      "plugins": Array<components["schemas"]["ListedPlugin"]>;
+    };
+    "PluginListingError": {
+      "id": string;
+      "reason": string;
+    };
+    "PluginStateResponse": {
+      "confirmed_at": string;
+      "enabled": boolean;
+      "manifest_version": string;
+      "package_changed": boolean;
+      "package_sha256": string;
+      "plugin_id": string;
+      "trusted": boolean;
+    };
     "PokeOperation": {
       "confirmed": true;
       "member"?: (number) | (null);
@@ -1665,6 +1753,14 @@ export interface components {
       "monologues": Array<string>;
       "short_term"?: (components["schemas"]["ShortTermResponse"]) | (null);
       "summary": string;
+    };
+    "PublicPluginManifest": {
+      "apiVersion": "1";
+      "compatibility": components["schemas"]["PluginCompatibility"];
+      "id": string;
+      "name": string;
+      "ui": components["schemas"]["PluginInterface"];
+      "version": string;
     };
     "QQLinkConfirmation": {
       "account_id": string;
@@ -2835,7 +2931,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/marketplace": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["MarketplaceResponse"];
     responseContent: "application/json";
   };
   "POST /api/marketplace/{plugin_id}/install": {
@@ -2844,7 +2940,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["_MarketplaceInstallRequest"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["MarketplaceInstallResult"];
     responseContent: "application/json";
   };
   "POST /api/marketplace/{plugin_id}/uninstall": {
@@ -2853,7 +2949,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["_MarketplaceUninstallRequest"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["MarketplaceUninstallResponse"];
     responseContent: "application/json";
   };
   "GET /api/memes/catalog": {
@@ -3067,7 +3163,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/plugins": {
-    response: Record<string, Array<Record<string, unknown>>>;
+    response: components["schemas"]["PluginListResponse"];
     responseContent: "application/json";
   };
   "POST /api/plugins/{plugin_id}/activate": {
@@ -3076,7 +3172,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["_PluginActivation"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PluginActivationResponse"];
     responseContent: "application/json";
   };
   "POST /api/plugins/{plugin_id}/confirm": {
@@ -3085,7 +3181,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["_PluginConfirmation"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PluginStateResponse"];
     responseContent: "application/json";
   };
   "POST /api/plugins/{plugin_id}/enabled": {
@@ -3094,7 +3190,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["_PluginEnabledRequest"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PluginStateResponse"];
     responseContent: "application/json";
   };
   "POST /api/power/{action}": {

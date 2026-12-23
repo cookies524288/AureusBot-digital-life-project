@@ -95,9 +95,9 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/marketplace` | `list_marketplace_api_marketplace_get` | — | — | 200 `application/json` `object` |
-| `POST /api/marketplace/{plugin_id}/install` | `install_marketplace_plugin_api_marketplace__plugin_id__install_post` | path `plugin_id` `string` | `application/json` `_MarketplaceInstallRequest` | 200 `application/json` `object` |
-| `POST /api/marketplace/{plugin_id}/uninstall` | `uninstall_marketplace_plugin_api_marketplace__plugin_id__uninstall_post` | path `plugin_id` `string` | `application/json` `_MarketplaceUninstallRequest` | 200 `application/json` `object` |
+| `GET /api/marketplace` | `list_marketplace_api_marketplace_get` | — | — | 200 `application/json` `MarketplaceResponse` |
+| `POST /api/marketplace/{plugin_id}/install` | `install_marketplace_plugin_api_marketplace__plugin_id__install_post` | path `plugin_id` `string` | `application/json` `_MarketplaceInstallRequest` | 200 `application/json` `MarketplaceInstallResult` |
+| `POST /api/marketplace/{plugin_id}/uninstall` | `uninstall_marketplace_plugin_api_marketplace__plugin_id__uninstall_post` | path `plugin_id` `string` | `application/json` `_MarketplaceUninstallRequest` | 200 `application/json` `MarketplaceUninstallResponse` |
 
 ## memes
 
@@ -180,10 +180,10 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/plugins` | `list_plugins_api_plugins_get` | — | — | 200 `application/json` `map<string, array<object>>` |
-| `POST /api/plugins/{plugin_id}/activate` | `activate_plugin_api_plugins__plugin_id__activate_post` | path `plugin_id` `string` | `application/json` `_PluginActivation` | 200 `application/json` `object` |
-| `POST /api/plugins/{plugin_id}/confirm` | `confirm_plugin_api_plugins__plugin_id__confirm_post` | path `plugin_id` `string` | `application/json` `_PluginConfirmation` | 200 `application/json` `object` |
-| `POST /api/plugins/{plugin_id}/enabled` | `set_plugin_enabled_api_plugins__plugin_id__enabled_post` | path `plugin_id` `string` | `application/json` `_PluginEnabledRequest` | 200 `application/json` `object` |
+| `GET /api/plugins` | `list_plugins_api_plugins_get` | — | — | 200 `application/json` `PluginListResponse` |
+| `POST /api/plugins/{plugin_id}/activate` | `activate_plugin_api_plugins__plugin_id__activate_post` | path `plugin_id` `string` | `application/json` `_PluginActivation` | 200 `application/json` `PluginActivationResponse` |
+| `POST /api/plugins/{plugin_id}/confirm` | `confirm_plugin_api_plugins__plugin_id__confirm_post` | path `plugin_id` `string` | `application/json` `_PluginConfirmation` | 200 `application/json` `PluginStateResponse` |
+| `POST /api/plugins/{plugin_id}/enabled` | `set_plugin_enabled_api_plugins__plugin_id__enabled_post` | path `plugin_id` `string` | `application/json` `_PluginEnabledRequest` | 200 `application/json` `PluginStateResponse` |
 
 ## power
 

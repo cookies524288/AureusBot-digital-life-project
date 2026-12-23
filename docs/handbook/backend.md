@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Plugin listings](../../aureus/web/plugin_ui_contracts.py) expose the public UI and `apiVersion` for a local manifest. Marketplace versions list UI and backend permissions independently. A missing marketplace source returns `configured=false` with an empty list. Installation state comes from `InstalledPluginStatus`.
+
 [Session status](../../aureus/web/session_contracts.py) has distinct unavailable QQ and Qzone branches. Qzone preserves the integer like flag and nullable publication time. [Session settings](../../aureus/web/session_settings_contracts.py) retain notes and their before and after audit fields. [Identity](../../aureus/web/settings_contracts.py) includes grants when available. [Prompt catalogs](../../aureus/web/prompt_contracts.py) group templates by configured organ name.
 
 [Background reads](../../aureus/web/background_contracts.py) distinguish ready data (200, `data` belongs to the registered producer) from pending detail (202). [Timeline](../../aureus/web/timeline_contracts.py) keeps event-specific metadata for a single original or a page. [Inbox archives and commands](../../aureus/web/inbox_contracts.py) distinguish imported rows from timeline rows. Stable avatar reads support conditional 304.

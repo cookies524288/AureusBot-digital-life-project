@@ -5321,6 +5321,66 @@
         "title": "IndexedImagesResponse",
         "type": "object"
       },
+      "InstalledPluginStatus": {
+        "description": "市场插件 ID 在当前数据根里的安装状态。",
+        "properties": {
+          "compatible": {
+            "title": "Compatible",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "manifest_version": {
+            "title": "Manifest Version",
+            "type": "string"
+          },
+          "package_changed": {
+            "title": "Package Changed",
+            "type": "boolean"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "user"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source",
+          "manifest_version",
+          "package_sha256",
+          "enabled",
+          "trusted",
+          "package_changed",
+          "compatible",
+          "error"
+        ],
+        "title": "InstalledPluginStatus",
+        "type": "object"
+      },
       "InvalidThemePack": {
         "description": "可展示的目录和错误信息。",
         "properties": {
@@ -7256,6 +7316,70 @@
         "title": "LifecyclePreview",
         "type": "object"
       },
+      "ListedPlugin": {
+        "description": "Installed package as inspected for this listing.",
+        "properties": {
+          "compatibility_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compatibility Error"
+          },
+          "compatible": {
+            "title": "Compatible",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/PublicPluginManifest"
+          },
+          "manifest_version": {
+            "title": "Manifest Version",
+            "type": "string"
+          },
+          "package_changed": {
+            "title": "Package Changed",
+            "type": "boolean"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "user"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifest_version",
+          "package_sha256",
+          "trusted",
+          "enabled",
+          "package_changed",
+          "manifest",
+          "source",
+          "compatible",
+          "compatibility_error"
+        ],
+        "title": "ListedPlugin",
+        "type": "object"
+      },
       "LiveCatalogResource": {
         "description": "A timeline record projected into the unified catalog.",
         "properties": {
@@ -7765,6 +7889,233 @@
           "must_change_password"
         ],
         "title": "LoginResponse",
+        "type": "object"
+      },
+      "MarketplaceInstallResult": {
+        "description": "一次安装或更新的结果。",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "manifest_version": {
+            "title": "Manifest Version",
+            "type": "string"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "plugin_id": {
+            "title": "Plugin Id",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plugin_id",
+          "manifest_version",
+          "package_sha256",
+          "enabled",
+          "updated"
+        ],
+        "title": "MarketplaceInstallResult",
+        "type": "object"
+      },
+      "MarketplacePackage": {
+        "description": "Available versions and the local installation, when present.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstalledPluginStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_package_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Package Sha256"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "const": "official",
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "update_available": {
+            "title": "Update Available",
+            "type": "boolean"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceRelease"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "source",
+          "versions",
+          "latest_version",
+          "latest_package_sha256",
+          "installed",
+          "update_available"
+        ],
+        "title": "MarketplacePackage",
+        "type": "object"
+      },
+      "MarketplaceRelease": {
+        "description": "Public version with its compatibility result and download metadata.",
+        "properties": {
+          "compatibility": {
+            "$ref": "#/components/schemas/PluginCompatibility"
+          },
+          "compatible": {
+            "title": "Compatible",
+            "type": "boolean"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/MarketplaceScopes"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "compatibility",
+          "permissions",
+          "package_sha256",
+          "download_url",
+          "size",
+          "compatible"
+        ],
+        "title": "MarketplaceRelease",
+        "type": "object"
+      },
+      "MarketplaceResponse": {
+        "description": "The unconfigured marketplace supplies an empty plugin list.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/MarketplacePackage"
+            },
+            "title": "Plugins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "configured",
+          "plugins"
+        ],
+        "title": "MarketplaceResponse",
+        "type": "object"
+      },
+      "MarketplaceScopes": {
+        "description": "The market previews both UI and backend permissions before installation.",
+        "properties": {
+          "backend": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Backend",
+            "type": "array"
+          },
+          "ui": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ui",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ui",
+          "backend"
+        ],
+        "title": "MarketplaceScopes",
+        "type": "object"
+      },
+      "MarketplaceUninstallResponse": {
+        "description": "Acknowledgement of package removal.",
+        "properties": {
+          "plugin_id": {
+            "title": "Plugin Id",
+            "type": "string"
+          },
+          "uninstalled": {
+            "title": "Uninstalled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plugin_id",
+          "uninstalled"
+        ],
+        "title": "MarketplaceUninstallResponse",
         "type": "object"
       },
       "MediaCatalogResponse": {
@@ -9335,6 +9686,154 @@
         "title": "PlannerUiState",
         "type": "object"
       },
+      "PluginActivationResponse": {
+        "description": "URL of the activated UI snapshot.",
+        "properties": {
+          "entry_url": {
+            "title": "Entry Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_url"
+        ],
+        "title": "PluginActivationResponse",
+        "type": "object"
+      },
+      "PluginCompatibility": {
+        "description": "SemVer range checked against the installed Aureus version.",
+        "properties": {
+          "aureus": {
+            "title": "Aureus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "aureus"
+        ],
+        "title": "PluginCompatibility",
+        "type": "object"
+      },
+      "PluginInterface": {
+        "description": "Validated UI entry and its declared console access.",
+        "properties": {
+          "entry": {
+            "title": "Entry",
+            "type": "string"
+          },
+          "host": {
+            "enum": [
+              "react",
+              "iframe"
+            ],
+            "title": "Host",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "const": "console.read",
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry",
+          "host",
+          "permissions"
+        ],
+        "title": "PluginInterface",
+        "type": "object"
+      },
+      "PluginListResponse": {
+        "description": "All readable packages and any independent listing failures.",
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/PluginListingError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/ListedPlugin"
+            },
+            "title": "Plugins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plugins",
+          "errors"
+        ],
+        "title": "PluginListResponse",
+        "type": "object"
+      },
+      "PluginListingError": {
+        "description": "One inaccessible package, state file or user directory.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "title": "PluginListingError",
+        "type": "object"
+      },
+      "PluginStateResponse": {
+        "description": "Trust receipt after confirmation or an enablement change.",
+        "properties": {
+          "confirmed_at": {
+            "title": "Confirmed At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "manifest_version": {
+            "title": "Manifest Version",
+            "type": "string"
+          },
+          "package_changed": {
+            "title": "Package Changed",
+            "type": "boolean"
+          },
+          "package_sha256": {
+            "title": "Package Sha256",
+            "type": "string"
+          },
+          "plugin_id": {
+            "title": "Plugin Id",
+            "type": "string"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifest_version",
+          "package_sha256",
+          "trusted",
+          "enabled",
+          "package_changed",
+          "plugin_id",
+          "confirmed_at"
+        ],
+        "title": "PluginStateResponse",
+        "type": "object"
+      },
       "PokeOperation": {
         "additionalProperties": false,
         "description": "选择当前群聊发言者；普通私聊不需要另填对象。",
@@ -10307,6 +10806,44 @@
           "monologues"
         ],
         "title": "PseudoCliWorkingMemoryResponse",
+        "type": "object"
+      },
+      "PublicPluginManifest": {
+        "description": "The local list omits the backend entry and preserves the manifest alias.",
+        "properties": {
+          "apiVersion": {
+            "const": "1",
+            "title": "Apiversion",
+            "type": "string"
+          },
+          "compatibility": {
+            "$ref": "#/components/schemas/PluginCompatibility"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ui": {
+            "$ref": "#/components/schemas/PluginInterface"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "apiVersion",
+          "compatibility",
+          "ui"
+        ],
+        "title": "PublicPluginManifest",
         "type": "object"
       },
       "QQLinkConfirmation": {
@@ -17563,9 +18100,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Marketplace Api Marketplace Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MarketplaceResponse"
                 }
               }
             },
@@ -17604,9 +18139,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Install Marketplace Plugin Api Marketplace  Plugin Id  Install Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MarketplaceInstallResult"
                 }
               }
             },
@@ -17655,9 +18188,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Uninstall Marketplace Plugin Api Marketplace  Plugin Id  Uninstall Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MarketplaceUninstallResponse"
                 }
               }
             },
@@ -18915,15 +19446,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "items": {
-                      "additionalProperties": true,
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "title": "Response List Plugins Api Plugins Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PluginListResponse"
                 }
               }
             },
@@ -18962,9 +19485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Activate Plugin Api Plugins  Plugin Id  Activate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PluginActivationResponse"
                 }
               }
             },
@@ -19013,9 +19534,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Confirm Plugin Api Plugins  Plugin Id  Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PluginStateResponse"
                 }
               }
             },
@@ -19064,9 +19583,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Plugin Enabled Api Plugins  Plugin Id  Enabled Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PluginStateResponse"
                 }
               }
             },

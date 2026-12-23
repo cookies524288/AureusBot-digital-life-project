@@ -26,12 +26,20 @@ from aureus.plugins.marketplace import (
     MarketplaceDownloadError,
     MarketplaceError,
     MarketplaceIndexError,
+    MarketplaceInstallResult,
     MarketplaceNotFoundError,
     MarketplaceRollbackError,
     PluginMarketplace,
 )
 from aureus.web.plugin_assets import register_plugin_assets
 from aureus.web.plugin_state import PluginState, PluginStateFile
+from aureus.web.plugin_ui_contracts import (
+    MarketplaceResponse,
+    MarketplaceUninstallResponse,
+    PluginActivationResponse,
+    PluginListResponse,
+    PluginStateResponse,
+)
 
 _PACKAGE_CHANGED = "插件包已变化或无法核验，请重新读取清单后确认。"
 
@@ -100,7 +108,7 @@ def register_plugin_manifest_routes(
 
     register_plugin_assets(app, require_ready, same_http_origin, snapshot_asset)
 
-    @app.get("/api/plugins")
+    @app.get("/api/plugins", response_model=PluginListResponse)
     def list_plugins(
         response: Response,
         _token: Annotated[str, Depends(require_ready)],
@@ -150,7 +158,7 @@ def register_plugin_manifest_routes(
                 errors.append({"id": plugin_path.name, "reason": str(error)})
         return {"plugins": plugins, "errors": errors}
 
-    @app.post("/api/plugins/{plugin_id}/confirm")
+    @app.post("/api/plugins/{plugin_id}/confirm", response_model=PluginStateResponse)
     def confirm_plugin(
         plugin_id: str,
         confirmation: _PluginConfirmation,
@@ -194,7 +202,7 @@ def register_plugin_manifest_routes(
         response.headers["Cache-Control"] = "no-store"
         return _state_response(state, changed=False)
 
-    @app.post("/api/plugins/{plugin_id}/activate")
+    @app.post("/api/plugins/{plugin_id}/activate", response_model=PluginActivationResponse)
     def activate_plugin(
         plugin_id: str,
         activation: _PluginActivation,
@@ -237,7 +245,7 @@ def register_plugin_manifest_routes(
         entry = manifest.ui.entry.removeprefix("./")
         return {"entry_url": f"/plugins/{plugin_id}/{digest}/{entry}"}
 
-    @app.post("/api/plugins/{plugin_id}/enabled")
+    @app.post("/api/plugins/{plugin_id}/enabled", response_model=PluginStateResponse)
     def set_plugin_enabled(
         plugin_id: str,
         body: _PluginEnabledRequest,
@@ -309,7 +317,7 @@ def register_plugin_manifest_routes(
         )
     else:
 
-        @app.get("/api/marketplace")
+        @app.get("/api/marketplace", response_model=MarketplaceResponse)
         def list_unconfigured_marketplace(
             response: Response,
             _token: Annotated[str, Depends(require_ready)],
@@ -329,7 +337,7 @@ def _register_marketplace_routes(
 ) -> None:
     """注册登录后的官方插件市场读写接口。"""
 
-    @app.get("/api/marketplace")
+    @app.get("/api/marketplace", response_model=MarketplaceResponse)
     def list_marketplace(
         response: Response,
         _token: Annotated[str, Depends(require_ready)],
@@ -344,7 +352,7 @@ def _register_marketplace_routes(
                 raise HTTPException(409, str(error)) from error
         return {"configured": True, "plugins": [asdict(plugin) for plugin in plugins]}
 
-    @app.post("/api/marketplace/{plugin_id}/install")
+    @app.post("/api/marketplace/{plugin_id}/install", response_model=MarketplaceInstallResult)
     def install_marketplace_plugin(
         plugin_id: str,
         body: _MarketplaceInstallRequest,
@@ -366,7 +374,7 @@ def _register_marketplace_routes(
         response.headers["Cache-Control"] = "no-store"
         return asdict(result)
 
-    @app.post("/api/marketplace/{plugin_id}/uninstall")
+    @app.post("/api/marketplace/{plugin_id}/uninstall", response_model=MarketplaceUninstallResponse)
     def uninstall_marketplace_plugin(
         plugin_id: str,
         body: _MarketplaceUninstallRequest,
