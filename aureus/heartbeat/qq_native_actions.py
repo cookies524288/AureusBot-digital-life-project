@@ -40,6 +40,8 @@ class QQNativeResult:
 
     status: Literal["completed", "rejected", "failed"]
     detail: str
+    user_id: str = ""
+    message_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -172,11 +174,18 @@ class QQNativeConversation:
                 if action.duration_seconds == 0
                 else f"已禁言该群成员 {action.duration_seconds} 秒。"
             )
-            return QQNativeResult("completed", detail)
-        if action.kind == "group_kick":
-            return QQNativeResult("completed", "已将该成员移出群聊。")
-        detail = f"QQ 已确认动作，消息号 {receipt}。" if receipt else "QQ 已确认动作。"
-        return QQNativeResult("completed", detail)
+        elif action.kind == "group_kick":
+            detail = "已将该成员移出群聊。"
+        else:
+            detail = f"QQ 已确认动作，消息号 {receipt}。" if receipt else "QQ 已确认动作。"
+        member = action.kind in ("poke", "group_ban", "group_kick")
+        message = action.kind in ("react", "recall", "resend_image")
+        return QQNativeResult(
+            "completed",
+            detail,
+            user_id=action.target_id if member else "",
+            message_id=action.target_id if message else action.source_message_id,
+        )
 
     async def _action(self, request: QQNativeRequest) -> QQChatAction:
         args = request.arguments
@@ -325,7 +334,7 @@ class QQNativeConversation:
             )
         )
         detail = f"已按下 +1 复读，消息号 {receipt}。" if receipt else "已按下 +1 复读。"
-        return QQNativeResult("completed", detail)
+        return QQNativeResult("completed", detail, message_id=msg_id)
 
     async def _like(self, args: QQLikeArguments) -> QQNativeResult:
         if self.platform.like is None:
@@ -334,4 +343,5 @@ class QQNativeConversation:
         if self.key.kind == "group" and not source:
             await self.platform.verify_member(self.key, target)
         known = frozenset({target}) if source or self.key.kind == "private" else frozenset()
-        return await self.platform.like(target, args.times, known, self.authorized)
+        result = await self.platform.like(target, args.times, known, self.authorized)
+        return replace(result, user_id=target, message_id=source)

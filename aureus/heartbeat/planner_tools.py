@@ -35,7 +35,7 @@ from aureus.heartbeat.planner_slimming import (
     PlannerSlimmingConfig,
     ToolMicroCompactor,
 )
-from aureus.heartbeat.planner_tool_activity import make_record_tool
+from aureus.heartbeat.planner_tool_activity import ToolRecorder, make_record_tool, plan_reason
 from aureus.heartbeat.planner_tool_catalog import (
     _MAX_ROUNDS,
     _TOOL_NAMES,
@@ -69,6 +69,7 @@ from aureus.heartbeat.tool_result_store import (
     HistoryToolText,
     MemoryToolText,
     ReadToolResult,
+    ToolReceipt,
     ToolResultStore,
 )
 from aureus.organs import (
@@ -206,7 +207,7 @@ class _Fetched[Recall]:
 class _Prepared:
     result: PlannerToolRequest
     monologue: str | None
-    record: Callable[[str, str], Awaitable[None]]
+    record: ToolRecorder
 
 
 class _ToolLoop[Recall]:
@@ -407,9 +408,7 @@ class _ToolLoop[Recall]:
         return _Prepared(
             result,
             arguments.monologue if isinstance(arguments, _ToolArguments) else None,
-            make_record_tool(
-                self.delegates.record_activity, name, data if isinstance(data, dict) else {}
-            ),
+            make_record_tool(self.delegates.record_activity, name, data, arguments),
         )
 
     async def _plan(
@@ -428,23 +427,10 @@ class _ToolLoop[Recall]:
             and attempt.report is not None
         ):
             result = replace(result, judgment=planner_judgment(attempt.report))
-        reason = (
-            result.reason
-            if result.should_reply
-            else {
-                "stop": "选择结束规划，不发言",
-                "wait": "在当前会话等一次，不发言",
-                "qq_open_private_chat": "已核验成员私聊，等待切换会话",
-                "robot_mark": "提交机器人身份建议，不发言",
-                "enter_conversation": "选择进入会话",
-                "leave_conversation": "选择退出会话",
-                "start_exploration": "选择开始探索",
-                "visit_qzone": "选择访问 QQ 空间",
-            }[name]
-        )
+        reason = plan_reason(name, result)
         summary = "已选择回复" if name == "reply" and not self.summarize_reply else reason
         self._finish(attempt, "completed", summary, duration=True, timing_reason="")
-        await prepared.record("completed", summary)
+        await prepared.record("completed", summary, evidence=result)
         continuation = self.delegates.continuation
         if (
             continuation is not None
@@ -513,7 +499,10 @@ class _ToolLoop[Recall]:
         authorized = self._authorized()
         if child.used_history:
             self._history_used()
-        if authorized and child.status == "completed":
+        if not authorized:
+            await self._revoked(batch, attempt, prepared, "会话已失去权限，丢弃子代理结果")
+            return
+        if child.status == "completed":
             self.recalled.extend(child.recalled)
         status: ToolStatus = "failed" if child.status == "timeout" else child.status
         reason = f"子代理状态 {child.status}"
@@ -521,10 +510,7 @@ class _ToolLoop[Recall]:
         detail = (
             reason if isinstance(child.summary, HistoryToolText) else f"{reason}：{child.summary}"
         )
-        await prepared.record(status, detail)
-        if not authorized:
-            batch.stop = True
-            return
+        await prepared.record(status, detail, evidence=ToolReceipt(f"{reason}，详情未知", status))
         batch.add(
             attempt.call,
             json.dumps({"status": child.status, "summary": child.summary}, ensure_ascii=False),
@@ -552,7 +538,7 @@ class _ToolLoop[Recall]:
         except SubagentRejectedError as error:
             reason = str(error)
             self._finish(attempt, "rejected", reason)
-            await prepared.record("rejected", reason)
+            await prepared.record("rejected", reason, evidence=ToolReceipt(reason, "rejected"))
             batch.add(
                 attempt.call,
                 json.dumps({"status": "rejected", "detail": reason}, ensure_ascii=False),
@@ -564,7 +550,9 @@ class _ToolLoop[Recall]:
             raise
         except _SummaryRecallChangedError as error:
             self._finish(attempt, "rejected", str(error))
-            await prepared.record("rejected", str(error))
+            await prepared.record(
+                "rejected", str(error), evidence=ToolReceipt(str(error), "rejected")
+            )
             raise
         except Exception as error:
             self._finish(attempt, "failed", "查询失败")
@@ -581,19 +569,19 @@ class _ToolLoop[Recall]:
     ) -> None:
         if fetched is None:
             self._finish(attempt, "failed", "没有取得查询结果")
-            await prepared.record("failed", "没有取得查询结果")
+            reason = ToolReceipt("没有取得查询结果", "failed")
+            await prepared.record("failed", reason, evidence=reason)
             batch.stop = True
             return
         if not self._authorized():
-            reason = "会话已被抢占或失去读取权限，丢弃查询结果"
-            self._finish(attempt, "rejected", reason)
-            await prepared.record("rejected", reason)
-            batch.stop = True
+            await self._revoked(
+                batch, attempt, prepared, "会话已被抢占或失去读取权限，丢弃查询结果"
+            )
             return
         content, recall = fetched
         if isinstance(content, ForwardFailure):
             self._finish(attempt, "failed", content, duration=True)
-            await prepared.record("failed", content)
+            await prepared.record("failed", content, evidence=ToolReceipt(content, "failed"))
             batch.add(attempt.call, content)
             return
         outcome = "已查询，结果已交给规划器"
@@ -602,7 +590,8 @@ class _ToolLoop[Recall]:
             self._history_used()
         # Never persist revocable text as a tool activity (D99, D433).
         detail = outcome if isinstance(content, (HistoryToolText, MemoryToolText)) else content
-        await prepared.record("completed", detail)
+        evidence = content if isinstance(content, ToolReceipt) else None
+        await prepared.record("completed", detail, evidence=evidence)
         if recall is not None:
             self.recalled.append(recall)
         if (
@@ -617,7 +606,7 @@ class _ToolLoop[Recall]:
         self, batch: _Batch, attempt: _Attempt, prepared: _Prepared, reason: str
     ) -> None:
         self._finish(attempt, "rejected", reason)
-        await prepared.record("rejected", reason)
+        await prepared.record("rejected", reason, evidence=ToolReceipt(reason, "rejected"))
         batch.stop = True
 
     async def _act(
@@ -650,7 +639,9 @@ class _ToolLoop[Recall]:
                         if isinstance(result, ListPlatformConversations)
                         else "已查看会话页面"
                     )
-                await prepared.record("completed", detail)
+                viewed = isinstance(navigation, HistoryToolText)
+                receipt = ToolReceipt(detail, "completed" if viewed else "rejected")
+                await prepared.record("completed", detail, evidence=receipt)
                 batch.add(attempt.call, navigation)
                 return None
             result = navigation
@@ -681,7 +672,7 @@ class _ToolLoop[Recall]:
                 self._finish(
                     attempt, result.status, "" if result.status == "completed" else result.detail
                 )
-                await prepared.record(result.status, result.detail)
+                await prepared.record(result.status, result.detail, evidence=result)
                 if name == "qq_recall" and result.status == "completed":
                     for item in later:
                         self._skip(item, "撤回已确认，本轮上下文已失效")
@@ -757,7 +748,8 @@ class _ToolLoop[Recall]:
                         PlannerAction("planner", "failed", "记录工具结果时预算已用完")
                     )
                     return None, None
-                await prepared.record("failed", "工具时间预算已用完")
+                reason = ToolReceipt("工具时间预算已用完", "failed")
+                await prepared.record("failed", reason, evidence=reason)
                 break
             finally:
                 if started is not None:

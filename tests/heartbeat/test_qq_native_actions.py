@@ -313,7 +313,7 @@ async def test_native_plus_one_sends_and_guides(tmp_path: Path) -> None:
     assert "(调用后按下复读，这个按钮让人有种想按下去的冲动)" in guide
 
     res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
-    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
+    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。", message_id="302")
     assert sent[-1].content == "呜呜"
     assert sent[-1].qq_action == QQChatAction("plus_one", target_id="302")
 
@@ -331,7 +331,7 @@ async def test_native_plus_one_sends_and_guides(tmp_path: Path) -> None:
             )
         )
     res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
-    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
+    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。", message_id="304")
     assert sent[-1].qq_action == QQChatAction("face", emoji_id="66", source_message_id="304")
 
     # Image streak
@@ -354,7 +354,7 @@ async def test_native_plus_one_sends_and_guides(tmp_path: Path) -> None:
     assert isinstance(denied, QQNativeResult) and denied.status == "rejected"
     service = replace(service, repeat_images=True)
     res = await service.run(QQNativeRequest("qq_plus_one", QQPlusOneArguments()))
-    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。")
+    assert res == QQNativeResult("completed", "已按下 +1 复读，消息号 7001。", message_id="306")
     assert sent[-1].qq_action == QQChatAction("resend_image", target_id="306", attachment_index=0)
 
     # Unauthorized -> rejected
@@ -493,13 +493,13 @@ async def test_group_ban_and_kick_execution_and_validation(tmp_path: Path) -> No
     ban_res = await group.run(
         QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=600))
     )
-    assert ban_res == QQNativeResult("completed", "已禁言该群成员 600 秒。")
+    assert ban_res == QQNativeResult("completed", "已禁言该群成员 600 秒。", user_id="2100")
     assert sent[-1].qq_action == QQChatAction("group_ban", "2100", duration_seconds=600)
 
     unban_res = await group.run(
         QQNativeRequest("qq_group_ban", QQGroupBanArguments(user_id="2100", duration_seconds=0))
     )
-    assert unban_res == QQNativeResult("completed", "已解除该群成员禁言。")
+    assert unban_res == QQNativeResult("completed", "已解除该群成员禁言。", user_id="2100")
     assert sent[-1].qq_action == QQChatAction("group_ban", "2100", duration_seconds=0)
 
     kick_res = await group.run(
@@ -507,7 +507,7 @@ async def test_group_ban_and_kick_execution_and_validation(tmp_path: Path) -> No
             "qq_group_kick", QQGroupKickArguments(user_id="2100", reject_add_request=True)
         )
     )
-    assert kick_res == QQNativeResult("completed", "已将该成员移出群聊。")
+    assert kick_res == QQNativeResult("completed", "已将该成员移出群聊。", user_id="2100")
     assert sent[-1].qq_action == QQChatAction("group_kick", "2100", reject_add_request=True)
 
     self_ban = await group.run(

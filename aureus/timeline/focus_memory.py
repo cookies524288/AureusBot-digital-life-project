@@ -10,7 +10,7 @@ from typing import Literal, NotRequired, TypedDict, TypeVar
 
 from aureus.common.sqlite import open_connection, write_transaction
 
-# D440: only this producer version omits free-form tool arguments and results.
+# D440/D500: only verified activity and receipt-linked attempts can reach later contexts.
 TOOL_PROJECTION = "tool_v1"
 LINKED_TOOL = "tool_v2"
 ActivityKind = Literal["tool_v1", "monologue", "navigation", "action"]

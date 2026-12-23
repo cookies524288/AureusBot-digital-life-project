@@ -24,6 +24,7 @@ from .chat_capabilities import (
 )
 from .inbox_store import ConversationKey, InboxMessage, InboxStore
 from .perception import Perception, TrustLevel, VisibilityScope
+from .tool_result_store import ToolReceipt
 
 type GroupReader = Callable[[Perception], Awaitable[list[tuple[str, str]]]]
 type AssetNames = Callable[[ConversationKey], tuple[str, ...]]
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS chat_pending (
     "CREATE INDEX IF NOT EXISTS chat_pending_target ON chat_pending(target, kind)",
 )
 _MAX_PENDING = 20
-_UNAVAILABLE = "未获准、目标不存在或参数不适用，没有执行。"
+_UNAVAILABLE = ToolReceipt("未获准、目标不存在或参数不适用，没有执行。", "rejected")
 
 
 @dataclass(frozen=True)
@@ -303,7 +304,9 @@ class ChatPluginTools:
             deleted = await asyncio.to_thread(
                 self._cancel_reminder, req.identifier, key.language_scope_key(), source.sender_id
             )
-            return "已取消。" if deleted else "没有可取消的此项提醒。"
+            if deleted:
+                return ToolReceipt("已取消。", "completed")
+            return ToolReceipt("没有可取消的此项提醒。", "rejected")
         nudge = req.operation == "owner_nudge"
         if nudge and target == key:
             return _UNAVAILABLE
@@ -320,8 +323,8 @@ class ChatPluginTools:
             timed=not nudge,
         )
         if result is None:
-            return "没有新建；该来信已处理或已达待办上限。"
-        return f"已登记 #{result[0]}；仅供目标会话判断，不保证发言。"
+            return ToolReceipt("没有新建；该来信已处理或已达待办上限。", "rejected")
+        return ToolReceipt(f"已登记 #{result[0]}；仅供目标会话判断，不保证发言。", "completed")
 
     async def _register(
         self, insert: Callable[[], tuple[int, float] | None], *, timed: bool = True

@@ -162,7 +162,10 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
         assert _MARKER not in event.content and "\n" not in event.content
         assert ("已查看会话目录" if directory else "已查看会话页面") in event.content
         rows = heart.focus_memory_store.activities(50)
-        projection = f"{name}({arguments}) -> 成功"
+        view = "已查看会话目录" if directory else "已查看会话页面"
+        projection = f"{name}({arguments}) -> 成功：{view}"
+        if not directory:
+            assert any("已拒绝：本轮翻页次数已到上限。" in row["summary"] for row in rows)
         assert [row["summary"] for row in rows].count(projection) == 1
         assert _MARKER not in str(rows)
     finally:

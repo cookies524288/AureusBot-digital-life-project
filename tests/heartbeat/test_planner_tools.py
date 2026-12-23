@@ -945,7 +945,7 @@ async def test_record_activity_logs_arguments_and_untruncated_result() -> None:
 
     async def record_activity(tool_name: str, status: str, summary: str, projection: str) -> None:
         if tool_name == "qq_send_face":
-            assert projection == "qq_send_face(face_id=14) -> 成功"
+            assert projection == f"qq_send_face(face_id=14) -> 成功：第一行 {long_detail}"
         recorded.append((tool_name, status, summary))
 
     await dispatch_planner_tools(

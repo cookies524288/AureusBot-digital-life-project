@@ -95,7 +95,7 @@ async def test_completed_task_keeps_its_sources(
     await env.exchange(heart, content="another topic")
     # D440 retains the action. The child and the private audit keep its full arguments.
     unrelated = dialogue_text(requests[-1])
-    assert "subagent -> 成功" in unrelated
+    assert "subagent -> 成功：已派发 sa-1，派发时状态为运行中。" in unrelated
     assert task not in unrelated and evidence not in unrelated
     [event] = [row for row in env.records(EVENT_TOOL_CALLED) if row.metadata["tool"] == "subagent"]
     assert f"subagent(task={task}" in event.content
@@ -185,7 +185,7 @@ async def test_completed_task_keeps_its_sources(
     [fresh] = requests
     assert not fresh.tool_history and conclusion not in dialogue_text(fresh)
     projected = "subagent_status" if multiple else "subagent_status(task_id=sa-1)"
-    label = "已拒绝" if stage == "status" else "成功"
+    label = "已拒绝" if stage == "status" else "已查询：详情未知"
     assert f"{projected} -> {label}" in dialogue_text(fresh)
     assert independent not in dialogue_text(fresh)
 
@@ -283,7 +283,7 @@ async def test_delegated_audit_retains_only_independent_results(
     assert not fresh.tool_history
     active = dialogue_text(fresh)
     assert "subagent -> 成功" in active and "subagent(task=" not in active
-    assert "请勿将私聊" in active
+    assert "请勿将私聊" in fresh.system_context
     assert start not in active and end not in active
     store = heart.focus_memory_store
     assert store is not None
@@ -295,7 +295,10 @@ async def test_delegated_audit_retains_only_independent_results(
         assert (
             event.visibility == VisibilityScope.PRIVATE and event.metadata["status"] == "completed"
         )
-        assert any(item.startswith(tool) and item.endswith(" -> 成功") for item in activity)
+        outcome = (
+            "成功：子代理状态 completed，详情未知" if tool == "subagent" else "已查询：详情未知"
+        )
+        assert any(item.startswith(tool) and item.endswith(f" -> {outcome}") for item in activity)
         assert all(start not in item and end not in item for item in activity)
         audits.append(event)
         assert (end in event.content) == (not sourced)

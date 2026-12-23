@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from typing import Literal, Self
 
 READ_DEFAULT_CHARS = 1200
 READ_MAX_CHARS = 4000
@@ -22,6 +23,29 @@ class PageToolText(str):
 
 class HistoryToolText(str):
     """Keep retrieved originals in the current tool exchange, including paged reads (D433)."""
+
+
+type _ReceiptStatus = Literal["completed", "rejected", "failed", "cancelled"]
+
+
+class ToolReceipt(str):
+    """Attach a verified outcome to a tool response without replaying its body (D500)."""
+
+    status: _ReceiptStatus
+    detail: str
+
+    def __new__(
+        cls,
+        text: str,
+        status: _ReceiptStatus,
+        *,
+        detail: str | None = None,
+    ) -> Self:
+        """Keep the original response and provide only the verified detail to memory."""
+        value = super().__new__(cls, text)
+        value.status = status
+        value.detail = text if detail is None else detail
+        return value
 
 
 class MemoryToolText(str):
@@ -123,9 +147,9 @@ class ToolResultStore:
         """读取结果的任意一页；偏移从零开始。"""
         source = self._results.get(request.result_id)
         if source is None:
-            return "找不到本轮工具结果句柄 result_id。"
+            return ToolReceipt("找不到本轮工具结果句柄 result_id。", "rejected")
         if request.offset >= len(source):
-            return f"读取偏移超出结果范围（共 {len(source)} 字）。"
+            return ToolReceipt(f"读取偏移超出结果范围（共 {len(source)} 字）。", "rejected")
         if call_id:
             self._pages[call_id] = request
         end = min(len(source), request.offset + request.limit)

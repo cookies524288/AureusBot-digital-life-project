@@ -1,19 +1,39 @@
-"""D440 keeps the current tool exchange, its private audit and later model inputs distinct."""
+"""D500 keeps the current tool exchange, its private audit and later model inputs distinct."""
 
+import asyncio
 import json
+from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from functools import partial
 from typing import Any
+from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
 from aureus.attention.focus_memory import FocusMemory
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
+from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_tool_activity import make_record_tool
-from aureus.organs import ModelPreference, OrganRequest, OrganResponse
+from aureus.heartbeat.planner_tools import (
+    PlannerExecutionPolicy,
+    PlannerOperations,
+    PlannerToolLoopConfig,
+    PlannerToolOptions,
+    SubagentDispatch,
+    dispatch_planner_tools,
+    planner_tools,
+)
+from aureus.heartbeat.platform_history import ForwardFailure
+from aureus.heartbeat.qq_native_actions import QQNativeResult
+from aureus.heartbeat.qq_native_tools import QQNativeRequest
+from aureus.heartbeat.session_notes import NoteRejectedError, SessionSettingsStore
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import ActorType, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
+from tests.heartbeat.test_chat_capabilities import GROUP, plugins, received
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 from tests.prompt_assertions import dialogue_text
@@ -23,41 +43,247 @@ _PRIVATE = "unverified-copy-7239"
 _ORIGINAL = "unchanged shared experience"
 
 
+async def _dispatch(
+    env: MemoryEnv,
+    tool: ToolCall,
+    *,
+    options: PlannerToolOptions | None = None,
+    operations: PlannerOperations[object] | None = None,
+    delegates: SubagentDispatch[object] | None = None,
+    allowed: Callable[[], bool] | None = None,
+) -> str:
+    heart = env.build()
+    record = partial(heart._conversation.planning._record_tool_activity, "origin")
+    await dispatch_planner_tools(
+        OrganRequest("planner", "current"),
+        planner_tools(options or PlannerToolOptions(qq_conversation="group")),
+        AsyncMock(return_value=OrganResponse("planner", "", tool_calls=(tool,))),
+        operations or PlannerOperations(retrieve=AsyncMock()),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(max_rounds=1)),
+        still_authorized=allowed,
+        subagent_dispatch=replace(delegates or SubagentDispatch(), record_activity=record),
+    )
+    [activity] = heart.focus_memory_store.activities()
+    assert activity["scope_label"] == "origin"
+    assert _PRIVATE not in str(await heart._focus_memory.tiered_context())
+    return activity["summary"]
+
+
+@pytest.mark.parametrize(
+    "receipt,expected",
+    [
+        (
+            QQNativeResult("completed", "QQ 已确认动作，消息号 422。", "200", "111"),
+            "user_id=200, message_id=111) -> 成功：QQ 已确认动作，消息号 422。",
+        ),
+        (QQNativeResult("failed", "平台未确认发送。"), ") -> 失败：平台未确认发送。"),
+        (QQNativeResult("rejected", "当前会话没有权限。"), ") -> 已拒绝：当前会话没有权限。"),
+        (QQNativeResult("failed", ""), ") -> 失败：详情未知"),
+    ],
+)
+async def test_native_receipt_and_resolved_subject(
+    env: MemoryEnv, receipt: QQNativeResult, expected: str
+) -> None:
+    tool = ToolCall("qq_poke", "1", {"target_record_id": "42", "monologue": _PRIVATE})
+    summary = await _dispatch(
+        env, tool, delegates=SubagentDispatch(native=AsyncMock(return_value=receipt))
+    )
+    assert summary.startswith("qq_poke(target_record_id=42") and summary.endswith(expected)
+    [event] = env.records(EVENT_TOOL_CALLED)
+    assert event.metadata["status"] == receipt.status
+    assert _PRIVATE not in event.content
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_native_late_or_cancelled_receipt_is_not_evidence(
+    env: MemoryEnv, cancel: bool
+) -> None:
+    allowed = True
+
+    async def native(_request: QQNativeRequest) -> QQNativeResult:
+        nonlocal allowed
+        if cancel:
+            raise asyncio.CancelledError
+        allowed = False
+        return QQNativeResult("completed", _PRIVATE, "876", "543")
+
+    action = _dispatch(
+        env,
+        ToolCall("qq_react", "1", {"target_record_id": 9, "emoji_id": "66"}),
+        delegates=SubagentDispatch(native=native),
+        allowed=lambda: allowed,
+    )
+    if cancel:
+        with pytest.raises(asyncio.CancelledError):
+            await action
+    else:
+        await action
+    [event] = env.records(EVENT_TOOL_CALLED)
+    assert _PRIVATE not in event.content
+    [activity] = FocusMemoryStore(env.database).activities()
+    summary = activity["summary"]
+    assert summary.startswith("qq_react(target_record_id=9, emoji_id=66) -> ")
+    assert ("已取消" if cancel else "已拒绝") in summary
+    assert all(value not in summary for value in ("成功", _PRIVATE, "876", "543"))
+
+
+async def test_resolved_reply_is_only_a_plan(env: MemoryEnv) -> None:
+    summary = await _dispatch(
+        env,
+        ToolCall(
+            "reply",
+            "1",
+            {
+                "monologue": _PRIVATE,
+                "reason": _PRIVATE,
+                "mention_user_id": "333",
+                "judgment": {"reason": _PRIVATE},
+                "interest": {"action": _PRIVATE},
+                "resolve": [{"id": 5, "result": "done", "reason": _PRIVATE}],
+            },
+        ),
+        options=PlannerToolOptions(
+            qq_conversation="group", target_record_ids=(-14,), interests=True, agenda=True
+        ),
+    )
+    assert "mention_user_id=333" in summary and "target_record_id=-14" in summary
+    assert 'resolve=[{"id": 5, "result": "done"}]' in summary and "interest" not in summary
+    assert summary.endswith(" -> 计划：选择回复，送达结果未知")
+    [audit] = env.records(EVENT_TOOL_CALLED)
+    assert _PRIVATE in audit.content and "judgment" not in audit.content
+
+
+@pytest.mark.parametrize("failure", [False, True])
+async def test_forward_path_and_failure_without_body(env: MemoryEnv, failure: bool) -> None:
+    result = ForwardFailure("无法读取指定的合并转发，请检查 card 序号。") if failure else _PRIVATE
+    summary = await _dispatch(
+        env,
+        ToolCall("read_merged_forward", "1", {"inbox_id": 7, "path": [2, 1]}),
+        options=PlannerToolOptions(merged_forward=True),
+        operations=PlannerOperations(
+            retrieve=AsyncMock(), read_history=AsyncMock(return_value=result)
+        ),
+    )
+    assert "inbox_id=7, path=[2, 1]" in summary
+    assert summary.endswith(f"失败：{result}" if failure else "已查询：详情未知")
+    assert _PRIVATE not in env.records(EVENT_TOOL_CALLED)[0].content
+
+
+@pytest.mark.parametrize("operation", ["create_reminder", "owner_nudge"])
+@pytest.mark.parametrize("owner", [True, False])
+async def test_registered_action_keeps_only_the_actual_receipt(
+    env: MemoryEnv, owner: bool, operation: str
+) -> None:
+    inbox = InboxStore(env.path / "chat.db", env.clock)
+    chat = plugins(inbox, env.clock)
+    member = received(inbox)
+    source = received(inbox, owner=True) if owner else member
+    summary = await _dispatch(
+        env,
+        ToolCall(
+            "chat_lookup",
+            "1",
+            {
+                "operation": operation,
+                "text": _PRIVATE,
+                "target_kind": "group",
+                "target_id": GROUP,
+                "seconds": 30,
+            },
+        ),
+        options=PlannerToolOptions(chat_operations=(operation,)),
+        operations=PlannerOperations(
+            retrieve=AsyncMock(), chat_lookup=partial(chat.run, source, writable=True)
+        ),
+    )
+    assert f"operation={operation}, seconds=30, target_kind=group, target_id={GROUP}" in summary
+    if owner:
+        assert "成功：已登记 #1" in summary and "不保证发言" in summary
+    else:
+        assert "已拒绝：未获准" in summary and "成功" not in summary
+
+
+@pytest.mark.parametrize("case", ["added", "locked", "unverified"])
+async def test_note_result_uses_the_store_receipt_only(env: MemoryEnv, case: str) -> None:
+    store = create_autospec(SessionSettingsStore, instance=True)
+    store.bot_change.return_value = 17
+    if case == "locked":
+        store.bot_change.side_effect = NoteRejectedError("便笺已锁定")
+    original = env.timeline.append("message", _PRIVATE, ActorType.USER)
+    notes = PlannerSessionNotes(store, "scope", [original], AsyncMock())
+    change = notes.bind(lambda: True)
+    if case == "unverified":
+        change = AsyncMock(return_value=f"成功：已变更注意事项 #17。{_PRIVATE}")
+    summary = await _dispatch(
+        env,
+        ToolCall(
+            "manage_session_notes",
+            "1",
+            {
+                "action": "add",
+                "content": _PRIVATE,
+                "reason": _PRIVATE,
+                "evidence_ref": f"m{original.id}",
+            },
+        ),
+        options=PlannerToolOptions(session_notes=True),
+        operations=PlannerOperations(retrieve=AsyncMock(), session_note=change),
+    )
+    assert f"action=add, evidence_ref=m{original.id}" in summary
+    assert summary.endswith(
+        {
+            "added": "成功：已变更注意事项 #17。",
+            "locked": "已拒绝：便笺已锁定",
+            "unverified": "已调用：结果未知",
+        }[case]
+    )
+
+
 @pytest.mark.parametrize(
     "name,arguments,status,expected",
     [
-        (_PRIVATE, {}, "failed", "unknown_tool -> 失败"),
-        ("subagent", {"task": _PRIVATE, "context_hint": _PRIVATE}, "completed", "subagent -> 成功"),
+        (_PRIVATE, {}, "failed", "unknown_tool -> 失败：详情未知"),
+        (
+            "subagent",
+            {"task": _PRIVATE, "context_hint": _PRIVATE},
+            "completed",
+            "subagent -> 已调用：结果未知",
+        ),
         (
             "subagent_status",
             {"task_id": "sa-27"},
             "completed",
-            "subagent_status(task_id=sa-27) -> 成功",
+            "subagent_status -> 已调用：结果未知",
         ),
-        ("subagent_cancel", {"task_id": "sa-1" + _PRIVATE}, "failed", "subagent_cancel -> 失败"),
+        (
+            "subagent_cancel",
+            {"task_id": "sa-1" + _PRIVATE},
+            "failed",
+            "subagent_cancel -> 失败：详情未知",
+        ),
         (
             "query_memory",
             {"keywords": [_PRIVATE], "limit": 3},
             "completed",
-            "query_memory(limit=3) -> 成功",
+            "query_memory -> 已调用：结果未知",
         ),
         (
             "reply",
             {"intent": _PRIVATE, "expression_intent": {"avoid": [_PRIVATE]}, "target_record_id": 9},
             "cancelled",
-            "reply(target_record_id=9) -> 已取消",
+            "reply -> 已取消：详情未知",
         ),
         (
             "qq_list_conversations",
             {"kind": "group", "only_unread": True},
             "completed",
-            "qq_list_conversations(kind=group, only_unread=true) -> 成功",
+            "qq_list_conversations -> 已调用：结果未知",
         ),
         (
             "scroll_page",
             {"direction": [_PRIVATE], _PRIVATE: 5, "limit": True, "only_unread": 4},
             "rejected",
-            "scroll_page -> 已拒绝",
+            "scroll_page -> 已拒绝：详情未知",
         ),
     ],
 )
@@ -154,4 +380,4 @@ async def test_query_arguments_do_not_return_in_next_exchange(env: MemoryEnv) ->
     await env.exchange(heart, content="unrelated")
     for request in env.organs.requests:
         assert _PRIVATE not in dialogue_text(request)
-        assert "query_memory(limit=3) -> 成功" in dialogue_text(request)
+        assert "query_memory(limit=3) -> 已查询：详情未知" in dialogue_text(request)

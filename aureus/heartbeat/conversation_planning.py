@@ -60,7 +60,7 @@ from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
 from aureus.heartbeat.subagent_manager import SubagentManager, current_task_results
-from aureus.heartbeat.tool_result_store import HistoryToolText
+from aureus.heartbeat.tool_result_store import HistoryToolText, ToolReceipt
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse, ToolDefinition, join_prompt
 from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType, VisibilityScope
@@ -645,20 +645,26 @@ class ConversationPlanning:
                     ),
                     person_id=job.person_id,
                 )
-                return json.dumps({"task_id": record.task_id, "status": record.status})
+                return ToolReceipt(
+                    json.dumps({"task_id": record.task_id, "status": record.status}),
+                    "completed",
+                    detail=f"已派发 {record.task_id}，派发时状态为运行中。",
+                )
 
             async def manage(operation: SubagentManagement) -> str:
                 assert self._subagent_manager is not None and destination is not None
                 scope = social_scope(destination).parameters()
                 records = self._subagent_manager.status(scope, operation.task_id)
                 if operation.task_id and not records:
-                    return "未找到该任务。"
+                    return ToolReceipt("未找到该任务。", "rejected")
                 if operation.cancel:
                     assert operation.task_id is not None
                     cancelled = self._subagent_manager.cancel(
                         scope, operation.task_id, operation.reason
                     )
-                    return "已取消该任务。" if cancelled else "该任务当前未在运行。"
+                    if cancelled:
+                        return ToolReceipt("已取消该任务。", "completed")
+                    return ToolReceipt("该任务当前未在运行。", "rejected")
                 # A stale single read must stop before its status is logged or another tool runs.
                 if len(records) == 1 and records[0].sources is not None:
                     await self._recall.require_continuation(records[0].sources)

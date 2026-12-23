@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING
 
 from aureus.heartbeat.session_notes import NoteChange, NoteRejectedError, SessionSettingsStore
+from aureus.heartbeat.tool_result_store import ToolReceipt
 from aureus.timeline import ActorType, TimelineRecord
 
 if TYPE_CHECKING:
@@ -44,13 +45,15 @@ class PlannerSessionNotes:
 
         async def change(note: NoteChange) -> str:
             if not current():
-                return "会话已失去本轮规划权限。"
+                return ToolReceipt("会话已失去本轮规划权限。", "rejected")
             try:
                 result = await self._store.bot_change(
                     self._scope, note, self._evidence, self._judge, current=current
                 )
             except NoteRejectedError as error:
-                return str(error)
+                return ToolReceipt(str(error), "rejected")
+            if isinstance(result, int):
+                return ToolReceipt(str(result), "completed", detail=f"已变更注意事项 #{result}。")
             return json.dumps(result, ensure_ascii=False)
 
         return change
