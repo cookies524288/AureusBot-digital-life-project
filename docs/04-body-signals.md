@@ -29,7 +29,7 @@ AureusBot also faces real constraints: money (API budget), compute, failures, ti
 |---|---|---|---|
 | Energy | `energy` | Remaining budget for today | Which model to use, reply length, whether to do optional activities |
 | Fatigue | `fatigue` | Chat replies successfully delivered in the last 30 minutes, converted into effective load using a half-life (D380) | Pace, whether to batch several messages into one reply |
-| Stress | `stress` | Failure rate and timeout rate (D153) | Whether to enter cautious mode and ask the user more often |
+| Stress | `stress` | Recent failures in the ledger (D153) | Trigger a self-check and optionally lower the effective reply tier |
 | Global boredom | `boredom` | Time since the last effective activity | Proactively browse groups or spaces while idle |
 | Sleep | `sleep` | Downtime, computer sleep, nighttime hours | Catch up on missed messages after waking; organize at night and disturb people less |
 
@@ -46,25 +46,28 @@ AureusBot also faces real constraints: money (API budget), compute, failures, ti
 
 ## 4. Energy = Budget
 
-This is the most important signal.
+Energy tracks the fraction of today's token allowance still available. The [Safety Gateway](06-safety.md#124-monthly-token-limit) checks the monthly limit separately. It rejects new budgeted calls once recorded usage reaches the limit. Calls already admitted can finish above it.
 
-**Calculation**:
+With `body.energy_enabled` on (the default) and a finite `safety.monthly_token_limit`, each reading uses current ledger totals. The budget day begins at `time.day_start_hour` (default 04:00) in `time.timezone` or the host timezone. The month begins at that hour on the first day. [Budget calendar](../aureus/common/budget_calendar.py) · [Settings](handbook/config.md#time)
 
-- The monthly budget is set in configuration and is a **hard limit**, enforced by code and never to be exceeded under any circumstances;
-- Daily allowance = remaining budget for the month ÷ remaining days in the month. Savings from earlier days are automatically spread across the remaining days, like "storing energy";
-- Reserve 15% of the daily allowance; it may be used **only to respond to the user**, not for exploration or casual conversation;
-- Energy = today's remaining allowance ÷ today's total allowance;
-- Recalculate at 4 a.m. local time each day—after sleeping, energy recovers. The month also resets at 4 a.m. on the first day of each month (D53);
-- Local models cost nothing. Model calls themselves do not increase fatigue.
+1. Clamp today's usage to the range from zero to this month's usage. Subtract it from this month's usage to obtain the total spent before today.
+2. Subtract that earlier spending from the monthly limit, floor the result at zero and divide by the number of days left in the month, including today. Round down to whole tokens to obtain today's allowance.
+3. Subtract today's usage from the allowance and floor the remainder at zero. Divide the remainder by the allowance to get the energy fraction. A zero allowance gives zero energy. [Calculation](../aureus/body/energy.py)
 
-**Tiers** (thresholds configurable):
+The daily gate rejects an optional call when today's total usage reaches `int(daily_quota * (1 - body.user_reserve_fraction))`. The reserve defaults to 0.15 and accepts values in `[0, 1)`. With that default and a 10,000-token allowance, 8,500 tokens of recorded use, including replies, block the next optional call. `USER_REPLY` bypasses this daily gate. Replies to incoming private and group messages use this purpose, as do manual model tests. Optional follow-ups and rewrites face a fresh check on each call. [Daily gate](../aureus/body/body.py) · [Conversation tests](../tests/heartbeat/test_conversation_energy.py)
 
-| Energy | Tier | Behavior |
+With energy disabled or the monthly limit omitted, the reading is `UNLIMITED`, its numeric fields are null and the daily gate allows optional calls. A configured monthly limit still applies with energy disabled.
+
+The reply strategy keeps the Planner step at every tier. Model preference affects selection among configured routes. The table uses the default thresholds before stress adjustments. [Reply strategy](../aureus/heartbeat/reply_strategy.py) · [Threshold settings](handbook/config.md#body)
+
+| Energy | Tier | Reply strategy and activity |
 |---|---|---|
-| Above 50% | Normal | Each organ uses its preferred model |
-| 20%–50% | Saving | Planner switches to a cheaper model; planner and replyer combine into one call; context is shorter; no interest-based exploration (D79) |
-| 5%–20% | Low energy | Most organs switch to local models; respond only to the user and close contacts; pause proactive socializing and exploration |
-| Below 5% | Overdraft protection | Use only the user reserve to respond to the user; queue everything else until tomorrow |
+| At least 50% | Normal | Prefer the primary model and use the full recent-message limit. Unlimited energy uses this strategy too. |
+| 20% to below 50% | Saving | Prefer a cheaper model, cap recent messages at `saving_message_limit` and limit replies to medium length. Pause interest-based exploration. |
+| 5% to below 20% | Low energy | Prefer the cheapest model, cap recent messages at `low_message_limit` and limit replies to short. Skip additional Planner assessment. |
+| Below 5% | Overdraft protection | Use the low-energy reply strategy. Defer activities such as diary writing and persona review. |
+
+Both shorter context limits are bounded by `recent_message_limit`. Each activity checks its own eligibility. The reserve controls admission to optional calls independently of these tiers. [Exploration](../aureus/heartbeat/exploration.py) · [Diary](../aureus/heartbeat/diary_runner.py) · [Persona review](../aureus/heartbeat/persona_growth.py)
 
 ---
 
@@ -82,9 +85,9 @@ This is the most important signal.
 
 ### Stress `stress`
 
-- **Source**: Failure and timeout rates for recent actions and organ calls (D153: no longer based on message backlog; a normal volume of chat messages should not make it tired).
-- **Impact**: When stress is high, use a response tier one step below the energy tier (switch to a cheaper model, combine calls, shorten replies; D70), and enter cautious mode—ask the user about all risky actions and stop accepting new tasks. If stress remains high, run a self-check (network down? budget insufficient? channel broken?) and tell the user.
-- **Recovery**: Decreases after success.
+[Stress](../aureus/body/signals.py) counts failures in the most recent `body.stress_window_calls` ledger entries and divides by the configured window size even while the window is filling. At `body.stress_high_at` the Heartbeat records a private self-check and sends a notice if it has a recent user contact.
+
+With `body.stress_lowers_tier` enabled, high stress moves normal and unlimited energy to the saving strategy, and saving to low energy. Low energy and overdraft keep their own strategies. The measured energy stays available for inspection. Falling below half the high threshold clears the adjustment and rearms the notice. [Heartbeat observation](../aureus/heartbeat/heartbeat_observation.py) · [Effective tier](../aureus/heartbeat/reply_strategy.py)
 
 ### Global boredom `boredom`
 
@@ -100,20 +103,20 @@ From the last completed effective activity, it rises according to `1 − exp(−
 
 ## 6. What to Tell the Large Model
 
-Give the large model facts, not performative instructions. Put a summary like this in its context:
+With `body.state_in_prompt_enabled` on, the Heartbeat can supply a [body summary](../aureus/heartbeat/body_summary.py). The following example illustrates the reported values.
 
 ```text
 [Body state]
-Energy 35% (today's allowance: ¥10.0, spent: ¥6.5) — saving tier
+Energy 35% (today's allowance 10,000 tokens, spent 6,500) — saving tier
 Fatigue 17% (low): 4 conversation turns in the last 30 minutes, equivalent to 6.0 load points; the first 4 points do not count toward fatigue
-Stress low (1 failure in the last 20 actions)
+Stress low (1 failure in the last 20 recorded requests)
 Global boredom 51% (15 minutes since the last effective activity)
 Sleep: offline from 01:40 to 08:20 last night
 ```
 
 Also tell it that these are real states; it may describe them naturally when needed, but must give the real reason, without exaggerating or inventing sensations.
 
-**Key point: behavior changes are implemented in code, not left to the large model's discretion.** For example, when it enters the saving tier, code has already switched models and shortened context; the large model does not need to "act more tired" and only needs to explain truthfully when asked.
+The Heartbeat applies the model preference, context limit and reply length in code. The model can describe the resulting strategy when asked.
 
 ---
 
@@ -123,9 +126,9 @@ Every signal has a switch. Leave it on for a week and off for a week, or replay 
 
 | Signal | Expected change when disabled |
 |---|---|
-| Energy | Model selection and behavior no longer vary with spending; when enabled, monthly spending stays under the limit and it does not "run out" before month-end |
+| Energy | The reading becomes `UNLIMITED` and the daily gate stops restricting optional calls. Verify that a configured monthly limit still rejects new budgeted calls at the threshold. |
 | Fatigue | It no longer batches messages or slows down under high load |
-| Stress | It no longer enters cautious mode after repeated failures |
+| Stress | Repeated failures cease to trigger stress notices or reduce the effective reply tier. |
 | Global boredom | Idle time no longer triggers proactive boredom-relief actions |
 | Sleep | After restarting, it does not know how long it slept and does not catch up on missed messages |
 
