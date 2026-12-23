@@ -248,9 +248,39 @@ class PlannerBudget:
                 and part.template.key in {"dialogue_history", "initiative_history"}
             ):
                 substitutions[id(part)] = "【已略去较早的对话】"
-        if not substitutions:
+        if substitutions:
+            request = replace(request, prompt=_rewrite(request.prompt, substitutions))
+        if not request.preceding_messages:
             return request
-        return replace(request, prompt=_rewrite(request.prompt, substitutions))
+
+        # Replyer history lives in native roles. Drop the oldest rows first, keeping
+        # the page header and the omission notice outside the assistant role.
+        target = min(self.target, self.limit or self.target)
+        excess = self.estimate(request) - target
+        overrides = self._prompts.snapshot() if self._prompts else {}
+        preceding = []
+        omitted = False
+        for role, text in request.preceding_messages:
+            previous = next(
+                (
+                    part
+                    for part in _sections(text)
+                    if isinstance(part, PromptText)
+                    and part.template
+                    and part.template.key == "dialogue_history"
+                ),
+                None,
+            )
+            if excess <= 0 or previous is None:
+                preceding.append((role, text))
+                continue
+            replacement = "" if omitted else "【已略去较早的对话】"
+            revised = _rewrite(text, {id(previous): replacement})
+            excess -= estimate_tokens(render_prompt(text, overrides)) - estimate_tokens(revised)
+            if revised:
+                preceding.append(("user", revised))
+            omitted = True
+        return replace(request, preceding_messages=tuple(preceding)) if omitted else request
 
     def _retain(self, key: object, body: str, store: ToolResultStore) -> str:
         """Reuse each original's handle across calls in the same planning loop."""
