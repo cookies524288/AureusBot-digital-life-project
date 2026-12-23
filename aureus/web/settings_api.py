@@ -28,6 +28,7 @@ from aureus.people import PeopleError
 
 from .auth import MAX_PASSWORD_LENGTH, LoginLockedError, LoginRejectedError
 from .settings import SettingsService
+from .settings_contracts import IdentityChanges, IdentitySettingsResponse, RestoredLock
 
 # 单层文字人设最多多少字。没有实测依据：远超正常人设的长度，只为挡住超大请求。
 MAX_LAYER_CHARS = 8000
@@ -199,11 +200,11 @@ def register_settings_routes(
         sqlite3.Error,
     )
 
-    @app.get("/api/settings")
+    @app.get("/api/settings", response_model=IdentitySettingsResponse)
     async def view(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         return await service.view()
 
-    @app.put("/api/settings")
+    @app.put("/api/settings", response_model=IdentityChanges)
     async def edit(
         body: EditRequest, request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
@@ -219,7 +220,7 @@ def register_settings_routes(
                 on_change("people")
         return {"changed": [layer.value for layer in result.changed_layers]}
 
-    @app.post("/api/settings/rollback")
+    @app.post("/api/settings/rollback", response_model=IdentityChanges)
     async def roll_back(
         body: RollbackRequest,
         request: Request,
@@ -235,7 +236,7 @@ def register_settings_routes(
             notify()
         return {"changed": [layer.value for layer in result.changed_layers]}
 
-    @app.post("/api/settings/locks/restore-default")
+    @app.post("/api/settings/locks/restore-default", response_model=RestoredLock)
     async def restore_lock(
         body: RestoreLockRequest, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:

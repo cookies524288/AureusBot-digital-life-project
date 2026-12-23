@@ -4064,6 +4064,73 @@
         "title": "HistoricalResource",
         "type": "object"
       },
+      "IdentityChanges": {
+        "description": "Layers changed by a write or rollback.",
+        "properties": {
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityLayer"
+            },
+            "title": "Changed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "title": "IdentityChanges",
+        "type": "object"
+      },
+      "IdentityFacts": {
+        "description": "Identity data protected by password confirmation.",
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/PersonaFacts"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PersonaUser"
+          }
+        },
+        "required": [
+          "facts",
+          "user"
+        ],
+        "title": "IdentityFacts",
+        "type": "object"
+      },
+      "IdentityHistoryResponse": {
+        "description": "Versions for each independently editable persona layer.",
+        "properties": {
+          "behavior_style": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityVersion"
+            },
+            "title": "Behavior Style",
+            "type": "array"
+          },
+          "expression_style": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityVersion"
+            },
+            "title": "Expression Style",
+            "type": "array"
+          },
+          "mutable": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityVersion"
+            },
+            "title": "Mutable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mutable",
+          "behavior_style",
+          "expression_style"
+        ],
+        "title": "IdentityHistoryResponse",
+        "type": "object"
+      },
       "IdentityLayer": {
         "description": "身份里分开记版本的几部分。",
         "enum": [
@@ -4075,6 +4142,125 @@
         ],
         "title": "IdentityLayer",
         "type": "string"
+      },
+      "IdentityLayers": {
+        "description": "Current content of all five persona layers.",
+        "properties": {
+          "behavior_style": {
+            "title": "Behavior Style",
+            "type": "string"
+          },
+          "expression_style": {
+            "title": "Expression Style",
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/IdentityFacts"
+          },
+          "immutable": {
+            "title": "Immutable",
+            "type": "string"
+          },
+          "mutable": {
+            "title": "Mutable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "facts",
+          "immutable",
+          "mutable",
+          "behavior_style",
+          "expression_style"
+        ],
+        "title": "IdentityLayers",
+        "type": "object"
+      },
+      "IdentityLocks": {
+        "description": "Effective lock state including all default values.",
+        "properties": {
+          "behavior_style": {
+            "title": "Behavior Style",
+            "type": "boolean"
+          },
+          "expression_style": {
+            "title": "Expression Style",
+            "type": "boolean"
+          },
+          "mutable": {
+            "title": "Mutable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mutable",
+          "behavior_style",
+          "expression_style"
+        ],
+        "title": "IdentityLocks",
+        "type": "object"
+      },
+      "IdentitySettingsResponse": {
+        "description": "Persona editor data, with grants when a People directory is connected.",
+        "properties": {
+          "bot_pronoun": {
+            "title": "Bot Pronoun",
+            "type": "string"
+          },
+          "history": {
+            "$ref": "#/components/schemas/IdentityHistoryResponse"
+          },
+          "layers": {
+            "$ref": "#/components/schemas/IdentityLayers"
+          },
+          "locks": {
+            "$ref": "#/components/schemas/IdentityLocks"
+          },
+          "owner_grants": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerGrant"
+            },
+            "title": "Owner Grants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layers",
+          "locks",
+          "bot_pronoun",
+          "history"
+        ],
+        "title": "IdentitySettingsResponse",
+        "type": "object"
+      },
+      "IdentityVersion": {
+        "description": "One historical version available for rollback.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "time",
+          "content"
+        ],
+        "title": "IdentityVersion",
+        "type": "object"
       },
       "ImageAsset": {
         "description": "A historical image reference and any matching archived digest.",
@@ -8824,6 +9010,30 @@
         "title": "OwnerConfirmation",
         "type": "object"
       },
+      "OwnerGrant": {
+        "description": "Origin of a current or legacy account grant.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "id",
+          "source"
+        ],
+        "title": "OwnerGrant",
+        "type": "object"
+      },
       "PermanentRemoval": {
         "additionalProperties": false,
         "description": "Explicit intent, selected count and original versions must all be present.",
@@ -8855,6 +9065,60 @@
           "targets"
         ],
         "title": "PermanentRemoval",
+        "type": "object"
+      },
+      "PersonaFacts": {
+        "description": "Unlike an edit request, stored facts always include aliases and free-form gender.",
+        "properties": {
+          "alias_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alias Names",
+            "type": "array"
+          },
+          "birthday": {
+            "title": "Birthday",
+            "type": "string"
+          },
+          "gender": {
+            "title": "Gender",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "alias_names",
+          "gender",
+          "birthday"
+        ],
+        "title": "PersonaFacts",
+        "type": "object"
+      },
+      "PersonaUser": {
+        "description": "Configured user identity and associated accounts.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/UserAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "accounts"
+        ],
+        "title": "PersonaUser",
         "type": "object"
       },
       "PicturesResponse": {
@@ -9098,6 +9362,20 @@
           "confirmed"
         ],
         "title": "PokeOperation",
+        "type": "object"
+      },
+      "PowerResponse": {
+        "description": "Effective maintenance state after the command.",
+        "properties": {
+          "maintenance_paused": {
+            "title": "Maintenance Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "maintenance_paused"
+        ],
+        "title": "PowerResponse",
         "type": "object"
       },
       "PrepareText": {
@@ -9573,6 +9851,34 @@
         ],
         "type": "string"
       },
+      "PromptCatalogResponse": {
+        "description": "Configured organs may add their own names to the built-in set.",
+        "properties": {
+          "organs": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Organs",
+            "type": "object"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/PromptTemplateResponse"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "organs",
+          "templates"
+        ],
+        "title": "PromptCatalogResponse",
+        "type": "object"
+      },
       "PromptImagePart": {
         "description": "预览中的图片占位。",
         "properties": {
@@ -9676,6 +9982,48 @@
           "messages"
         ],
         "title": "PromptSceneResponse",
+        "type": "object"
+      },
+      "PromptTemplateResponse": {
+        "description": "Effective template source and its substitution variables.",
+        "properties": {
+          "customized": {
+            "title": "Customized",
+            "type": "boolean"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "variables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "source",
+          "variables",
+          "customized",
+          "editable"
+        ],
+        "title": "PromptTemplateResponse",
         "type": "object"
       },
       "PromptTextPart": {
@@ -9961,6 +10309,60 @@
         "title": "PseudoCliWorkingMemoryResponse",
         "type": "object"
       },
+      "QQLinkConfirmation": {
+        "description": "The confirmed QQ account.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id"
+        ],
+        "title": "QQLinkConfirmation",
+        "type": "object"
+      },
+      "QQLinkPreview": {
+        "description": "The browser must confirm the same challenge it reviewed.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "challenge_id": {
+            "title": "Challenge Id",
+            "type": "string"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "effect": {
+            "enum": [
+              "legacy",
+              "transfer",
+              "manual",
+              "new"
+            ],
+            "title": "Effect",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "challenge_id",
+          "command",
+          "expires_in",
+          "effect"
+        ],
+        "title": "QQLinkPreview",
+        "type": "object"
+      },
       "QQLinkRequest": {
         "description": "网页发起绑定时提供的 QQ 账号",
         "properties": {
@@ -9974,6 +10376,86 @@
           "account_id"
         ],
         "title": "QQLinkRequest",
+        "type": "object"
+      },
+      "QQStatus": {
+        "description": "Only the configured account and sanitized transport status are public.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "allowed_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Group Id"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          }
+        },
+        "required": [
+          "enabled",
+          "account_id",
+          "allowed_group_id",
+          "connected",
+          "last_error"
+        ],
+        "title": "QQStatus",
+        "type": "object"
+      },
+      "QQUnavailable": {
+        "description": "No QQ channel was attached to this application.",
+        "properties": {
+          "available": {
+            "const": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "connected": {
+            "const": false,
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "enabled": {
+            "const": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_error": {
+            "title": "Last Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "available",
+          "enabled",
+          "connected",
+          "last_error"
+        ],
+        "title": "QQUnavailable",
         "type": "object"
       },
       "QualityOperation": {
@@ -10000,6 +10482,262 @@
           "action"
         ],
         "title": "QualityOperation",
+        "type": "object"
+      },
+      "QzoneAction": {
+        "description": "A recorded attempt and its platform outcome.",
+        "properties": {
+          "action_kind": {
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_kind",
+          "outcome",
+          "detail",
+          "recorded_at"
+        ],
+        "title": "QzoneAction",
+        "type": "object"
+      },
+      "QzoneFeed": {
+        "description": "The platform snapshot includes the integer flag stored in SQLite.",
+        "properties": {
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "feed_id": {
+            "title": "Feed Id",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "liked_by_me": {
+            "title": "Liked By Me",
+            "type": "integer"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          }
+        },
+        "required": [
+          "feed_id",
+          "author_name",
+          "content",
+          "published_at",
+          "first_seen_at",
+          "liked_by_me"
+        ],
+        "title": "QzoneFeed",
+        "type": "object"
+      },
+      "QzoneLimit": {
+        "description": "Current allowance and pacing for a single action.",
+        "properties": {
+          "daily_limit": {
+            "title": "Daily Limit",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "interval_seconds": {
+            "title": "Interval Seconds",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "wait_seconds": {
+            "title": "Wait Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "daily_limit",
+          "remaining",
+          "interval_seconds",
+          "wait_seconds",
+          "reason"
+        ],
+        "title": "QzoneLimit",
+        "type": "object"
+      },
+      "QzoneLimits": {
+        "description": "Like and unlike share a single quota.",
+        "properties": {
+          "browse": {
+            "$ref": "#/components/schemas/QzoneLimit"
+          },
+          "comment": {
+            "$ref": "#/components/schemas/QzoneLimit"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/QzoneLimit"
+          },
+          "like": {
+            "$ref": "#/components/schemas/QzoneLimit"
+          },
+          "post": {
+            "$ref": "#/components/schemas/QzoneLimit"
+          }
+        },
+        "required": [
+          "browse",
+          "like",
+          "comment",
+          "post",
+          "delete"
+        ],
+        "title": "QzoneLimits",
+        "type": "object"
+      },
+      "QzoneStatus": {
+        "description": "Effective settings and committed activity on the attached platform.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/QzoneAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "browse_cooldown_seconds": {
+            "title": "Browse Cooldown Seconds",
+            "type": "integer"
+          },
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "comment_enabled": {
+            "title": "Comment Enabled",
+            "type": "boolean"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/QzoneFeed"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/QzoneLimits"
+          },
+          "post_enabled": {
+            "title": "Post Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "connected",
+          "post_enabled",
+          "comment_enabled",
+          "browse_cooldown_seconds",
+          "checked_at",
+          "limits",
+          "feeds",
+          "actions"
+        ],
+        "title": "QzoneStatus",
+        "type": "object"
+      },
+      "QzoneUnavailable": {
+        "description": "A platform without a snapshot only reports configuration and empty activity.",
+        "properties": {
+          "actions": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Actions",
+            "type": "array"
+          },
+          "available": {
+            "const": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "browse_cooldown_seconds": {
+            "title": "Browse Cooldown Seconds",
+            "type": "integer"
+          },
+          "comment_enabled": {
+            "title": "Comment Enabled",
+            "type": "boolean"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "feeds": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Feeds",
+            "type": "array"
+          },
+          "post_enabled": {
+            "title": "Post Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "connected",
+          "post_enabled",
+          "comment_enabled",
+          "browse_cooldown_seconds",
+          "available",
+          "feeds",
+          "actions"
+        ],
+        "title": "QzoneUnavailable",
         "type": "object"
       },
       "Rating": {
@@ -10515,6 +11253,20 @@
         "title": "ResourceRemoval",
         "type": "object"
       },
+      "RestartResponse": {
+        "description": "Instance to wait for the next process to replace.",
+        "properties": {
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance"
+        ],
+        "title": "RestartResponse",
+        "type": "object"
+      },
       "RestoreLockRequest": {
         "additionalProperties": false,
         "description": "恢复某一层锁定开关的程序默认值（D91）。",
@@ -10537,6 +11289,20 @@
           "layer"
         ],
         "title": "RestoreLockRequest",
+        "type": "object"
+      },
+      "RestoredLock": {
+        "description": "Effective lock value after restoring its default.",
+        "properties": {
+          "value": {
+            "title": "Value",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "RestoredLock",
         "type": "object"
       },
       "RobotChange": {
@@ -11155,6 +11921,198 @@
           "learning_enabled"
         ],
         "title": "SessionLearningUpdate",
+        "type": "object"
+      },
+      "SessionNote": {
+        "description": "An active note with its origin and supporting evidence.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope_key": {
+            "title": "Scope Key",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope_key",
+          "content",
+          "source",
+          "reason",
+          "evidence_ref",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SessionNote",
+        "type": "object"
+      },
+      "SessionNoteAudit": {
+        "description": "Stored note edit, including optional before and after text.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "after_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Content"
+          },
+          "before_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Content"
+          },
+          "evidence_ref": {
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "scope_key": {
+            "title": "Scope Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope_key",
+          "action",
+          "actor",
+          "note_id",
+          "before_content",
+          "after_content",
+          "reason",
+          "evidence_ref",
+          "recorded_at"
+        ],
+        "title": "SessionNoteAudit",
+        "type": "object"
+      },
+      "SessionNoteReceipt": {
+        "description": "Identifier returned by a successful note change.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SessionNoteReceipt",
+        "type": "object"
+      },
+      "SessionSettingsResponse": {
+        "description": "Session rules, retained notes and the separate moderation grant.",
+        "properties": {
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/SessionNoteAudit"
+            },
+            "title": "Audit",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "learning_enabled": {
+            "title": "Learning Enabled",
+            "type": "boolean"
+          },
+          "manual_prompt": {
+            "title": "Manual Prompt",
+            "type": "string"
+          },
+          "moderation": {
+            "$ref": "#/components/schemas/Moderation"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/SessionNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "notes_locked": {
+            "title": "Notes Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "manual_prompt",
+          "notes_locked",
+          "learning_enabled",
+          "notes",
+          "audit",
+          "moderation"
+        ],
+        "title": "SessionSettingsResponse",
         "type": "object"
       },
       "SessionStatusResponse": {
@@ -12573,6 +13531,28 @@
           "typing"
         ],
         "title": "TypingResponse",
+        "type": "object"
+      },
+      "UserAccount": {
+        "additionalProperties": false,
+        "description": "用户在各平台的账号标识。",
+        "properties": {
+          "id": {
+            "description": "该平台上的账号 ID",
+            "title": "Id",
+            "type": "string"
+          },
+          "platform": {
+            "description": "平台名：qq、wechat 等",
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "id"
+        ],
+        "title": "UserAccount",
         "type": "object"
       },
       "UserRequest": {
@@ -14948,11 +15928,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Acknowledge Crash Api Crash Ack Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -17252,11 +18228,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Open Config Folder Api Open Config Folder Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -18133,11 +19105,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Power Api Power  Action  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PowerResponse"
                 }
               }
             },
@@ -18165,9 +19133,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Prompts Api Prompts Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PromptCatalogResponse"
                 }
               }
             },
@@ -18196,9 +19162,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Reset Prompt Api Prompts  Key  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PromptTemplateResponse"
                 }
               }
             },
@@ -18245,9 +19209,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Save Prompt Api Prompts  Key  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PromptTemplateResponse"
                 }
               }
             },
@@ -18275,11 +19237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Revoke Link Api Qq Link Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -18305,18 +19263,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "integer"
-                      }
-                    ]
-                  },
-                  "title": "Response Issue Link Api Qq Link Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/QQLinkPreview"
                 }
               }
             },
@@ -18361,11 +19308,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Confirm Link Api Qq Link Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/QQLinkConfirmation"
                 }
               }
             },
@@ -18393,21 +19336,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "title": "Response Read Qq Status Api Qq Status Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/QQStatus"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QQUnavailable"
+                    }
+                  ],
+                  "title": "Response Read Qq Status Api Qq Status Get"
                 }
               }
             },
@@ -18425,9 +19362,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Qzone Status Api Qzone Status Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/QzoneStatus"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QzoneUnavailable"
+                    }
+                  ],
+                  "title": "Response Read Qzone Status Api Qzone Status Get"
                 }
               }
             },
@@ -22048,11 +22991,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Restart Api Restart Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestartResponse"
                 }
               }
             },
@@ -22091,9 +23030,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Grant Moderation Api Sessions  Scope Key  Moderation Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionSettingsResponse"
                 }
               }
             },
@@ -22142,9 +23079,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Add Api Sessions  Scope Key  Notes Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionNoteReceipt"
                 }
               }
             },
@@ -22193,9 +23128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rollback Api Sessions  Scope Key  Notes Rollback Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionNoteReceipt"
                 }
               }
             },
@@ -22243,9 +23176,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Remove Api Sessions  Scope Key  Notes  Note Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionNoteReceipt"
                 }
               }
             },
@@ -22301,9 +23232,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Api Sessions  Scope Key  Notes  Note Id  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionNoteReceipt"
                 }
               }
             },
@@ -22342,9 +23271,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Api Sessions  Scope Key  Settings Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionSettingsResponse"
                 }
               }
             },
@@ -22438,9 +23365,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Save Api Sessions  Scope Key  Settings Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionSettingsResponse"
                 }
               }
             },
@@ -22468,9 +23393,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response View Api Settings Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/IdentitySettingsResponse"
                 }
               }
             },
@@ -22496,9 +23419,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Edit Api Settings Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/IdentityChanges"
                 }
               }
             },
@@ -22536,11 +23457,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Restore Lock Api Settings Locks Restore Default Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestoredLock"
                 }
               }
             },
@@ -22578,9 +23495,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Roll Back Api Settings Rollback Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/IdentityChanges"
                 }
               }
             },
@@ -22644,11 +23559,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Show Terminal Api Terminal Open Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },

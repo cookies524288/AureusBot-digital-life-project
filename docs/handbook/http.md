@@ -36,7 +36,7 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `POST /api/crash/ack` | `acknowledge_crash_api_crash_ack_post` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/crash/ack` | `acknowledge_crash_api_crash_ack_post` | — | — | 200 `application/json` `OkResponse` |
 
 ## history
 
@@ -139,7 +139,7 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `POST /api/open-config-folder` | `open_config_folder_api_open_config_folder_post` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/open-config-folder` | `open_config_folder_api_open_config_folder_post` | — | — | 200 `application/json` `OkResponse` |
 
 ## organs
 
@@ -189,35 +189,35 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `POST /api/power/{action}` | `power_api_power__action__post` | path `action` `string` | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/power/{action}` | `power_api_power__action__post` | path `action` `string` | — | 200 `application/json` `PowerResponse` |
 
 ## prompts
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/prompts` | `list_prompts_api_prompts_get` | — | — | 200 `application/json` `object` |
-| `DELETE /api/prompts/{key}` | `reset_prompt_api_prompts__key__delete` | path `key` `string` | — | 200 `application/json` `object` |
-| `PUT /api/prompts/{key}` | `save_prompt_api_prompts__key__put` | path `key` `string` | `application/json` `PromptUpdate` | 200 `application/json` `object` |
+| `GET /api/prompts` | `list_prompts_api_prompts_get` | — | — | 200 `application/json` `PromptCatalogResponse` |
+| `DELETE /api/prompts/{key}` | `reset_prompt_api_prompts__key__delete` | path `key` `string` | — | 200 `application/json` `PromptTemplateResponse` |
+| `PUT /api/prompts/{key}` | `save_prompt_api_prompts__key__put` | path `key` `string` | `application/json` `PromptUpdate` | 200 `application/json` `PromptTemplateResponse` |
 
 ## qq-link
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `DELETE /api/qq-link` | `revoke_link_api_qq_link_delete` | — | — | 200 `application/json` `map<string, boolean>` |
-| `POST /api/qq-link` | `issue_link_api_qq_link_post` | — | `application/json` `QQLinkRequest` | 200 `application/json` `map<string, string / integer>` |
-| `POST /api/qq-link/confirm` | `confirm_link_api_qq_link_confirm_post` | — | Optional `application/json` `OwnerConfirmation / null` | 200 `application/json` `map<string, string>` |
+| `DELETE /api/qq-link` | `revoke_link_api_qq_link_delete` | — | — | 200 `application/json` `OkResponse` |
+| `POST /api/qq-link` | `issue_link_api_qq_link_post` | — | `application/json` `QQLinkRequest` | 200 `application/json` `QQLinkPreview` |
+| `POST /api/qq-link/confirm` | `confirm_link_api_qq_link_confirm_post` | — | Optional `application/json` `OwnerConfirmation / null` | 200 `application/json` `QQLinkConfirmation` |
 
 ## qq
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/qq/status` | `read_qq_status_api_qq_status_get` | — | — | 200 `application/json` `map<string, boolean / string / null>` |
+| `GET /api/qq/status` | `read_qq_status_api_qq_status_get` | — | — | 200 `application/json` `QQStatus / QQUnavailable` |
 
 ## qzone
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/qzone/status` | `read_qzone_status_api_qzone_status_get` | — | — | 200 `application/json` `object` |
+| `GET /api/qzone/status` | `read_qzone_status_api_qzone_status_get` | — | — | 200 `application/json` `QzoneStatus / QzoneUnavailable` |
 
 ## resources
 
@@ -302,29 +302,29 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `POST /api/restart` | `restart_api_restart_post` | — | — | 200 `application/json` `map<string, string>` |
+| `POST /api/restart` | `restart_api_restart_post` | — | — | 200 `application/json` `RestartResponse` |
 
 ## sessions
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `PUT /api/sessions/{scope_key}/moderation` | `grant_moderation_api_sessions__scope_key__moderation_put` | path `scope_key` `string` | `application/json` `ModerationBody` | 200 `application/json` `object` |
-| `POST /api/sessions/{scope_key}/notes` | `add_api_sessions__scope_key__notes_post` | path `scope_key` `string` | `application/json` `NoteBody` | 200 `application/json` `object` |
-| `POST /api/sessions/{scope_key}/notes/rollback` | `rollback_api_sessions__scope_key__notes_rollback_post` | path `scope_key` `string` | `application/json` `RollbackBody` | 200 `application/json` `object` |
-| `DELETE /api/sessions/{scope_key}/notes/{note_id}` | `remove_api_sessions__scope_key__notes__note_id__delete` | path `scope_key` `string`, path `note_id` `integer` | — | 200 `application/json` `object` |
-| `PUT /api/sessions/{scope_key}/notes/{note_id}` | `update_api_sessions__scope_key__notes__note_id__put` | path `scope_key` `string`, path `note_id` `integer` | `application/json` `NoteBody` | 200 `application/json` `object` |
-| `GET /api/sessions/{scope_key}/settings` | `read_api_sessions__scope_key__settings_get` | path `scope_key` `string` | — | 200 `application/json` `object` |
+| `PUT /api/sessions/{scope_key}/moderation` | `grant_moderation_api_sessions__scope_key__moderation_put` | path `scope_key` `string` | `application/json` `ModerationBody` | 200 `application/json` `SessionSettingsResponse` |
+| `POST /api/sessions/{scope_key}/notes` | `add_api_sessions__scope_key__notes_post` | path `scope_key` `string` | `application/json` `NoteBody` | 200 `application/json` `SessionNoteReceipt` |
+| `POST /api/sessions/{scope_key}/notes/rollback` | `rollback_api_sessions__scope_key__notes_rollback_post` | path `scope_key` `string` | `application/json` `RollbackBody` | 200 `application/json` `SessionNoteReceipt` |
+| `DELETE /api/sessions/{scope_key}/notes/{note_id}` | `remove_api_sessions__scope_key__notes__note_id__delete` | path `scope_key` `string`, path `note_id` `integer` | — | 200 `application/json` `SessionNoteReceipt` |
+| `PUT /api/sessions/{scope_key}/notes/{note_id}` | `update_api_sessions__scope_key__notes__note_id__put` | path `scope_key` `string`, path `note_id` `integer` | `application/json` `NoteBody` | 200 `application/json` `SessionNoteReceipt` |
+| `GET /api/sessions/{scope_key}/settings` | `read_api_sessions__scope_key__settings_get` | path `scope_key` `string` | — | 200 `application/json` `SessionSettingsResponse` |
 | `PATCH /api/sessions/{scope_key}/settings` | `update_learning_api_sessions__scope_key__settings_patch` | path `scope_key` `string` | `application/json` `SessionLearningUpdate` | 200 `application/json` `SessionLearningBody` |
-| `PUT /api/sessions/{scope_key}/settings` | `save_api_sessions__scope_key__settings_put` | path `scope_key` `string` | `application/json` `SettingsUpdate` | 200 `application/json` `object` |
+| `PUT /api/sessions/{scope_key}/settings` | `save_api_sessions__scope_key__settings_put` | path `scope_key` `string` | `application/json` `SettingsUpdate` | 200 `application/json` `SessionSettingsResponse` |
 
 ## settings
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/settings` | `view_api_settings_get` | — | — | 200 `application/json` `object` |
-| `PUT /api/settings` | `edit_api_settings_put` | — | `application/json` `EditRequest` | 200 `application/json` `object` |
-| `POST /api/settings/locks/restore-default` | `restore_lock_api_settings_locks_restore_default_post` | — | `application/json` `RestoreLockRequest` | 200 `application/json` `map<string, boolean>` |
-| `POST /api/settings/rollback` | `roll_back_api_settings_rollback_post` | — | `application/json` `RollbackRequest` | 200 `application/json` `object` |
+| `GET /api/settings` | `view_api_settings_get` | — | — | 200 `application/json` `IdentitySettingsResponse` |
+| `PUT /api/settings` | `edit_api_settings_put` | — | `application/json` `EditRequest` | 200 `application/json` `IdentityChanges` |
+| `POST /api/settings/locks/restore-default` | `restore_lock_api_settings_locks_restore_default_post` | — | `application/json` `RestoreLockRequest` | 200 `application/json` `RestoredLock` |
+| `POST /api/settings/rollback` | `roll_back_api_settings_rollback_post` | — | `application/json` `RollbackRequest` | 200 `application/json` `IdentityChanges` |
 
 ## shutdown
 
@@ -342,7 +342,7 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `POST /api/terminal/open` | `show_terminal_api_terminal_open_post` | — | — | 200 `application/json` `map<string, boolean>` |
+| `POST /api/terminal/open` | `show_terminal_api_terminal_open_post` | — | — | 200 `application/json` `OkResponse` |
 
 ## theme-packs
 

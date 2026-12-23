@@ -23,6 +23,7 @@ from aureus.organs import (
 from .api_contracts import PromptPreviewResponse
 from .config_files import ConfigService
 from .core_bridge import Bridge, SameLoopBridge
+from .prompt_contracts import PromptCatalogResponse, PromptTemplateResponse
 
 
 class PromptUpdate(BaseModel):
@@ -84,7 +85,7 @@ def register_prompt_routes(
             "editable": template.editable,
         }
 
-    @app.get("/api/prompts", dependencies=guard)
+    @app.get("/api/prompts", response_model=PromptCatalogResponse, dependencies=guard)
     async def list_prompts() -> dict[str, Any]:
         catalog = {
             name: catalog_template_keys(name, tasks) for name, tasks in (await organs()).items()
@@ -105,11 +106,11 @@ def register_prompt_routes(
             on_change("prompts")
         return view(key)
 
-    @app.put("/api/prompts/{key}", dependencies=guard)
+    @app.put("/api/prompts/{key}", response_model=PromptTemplateResponse, dependencies=guard)
     async def save_prompt(key: str, body: PromptUpdate) -> dict[str, Any]:
         return await update(key, body.source)
 
-    @app.delete("/api/prompts/{key}", dependencies=guard)
+    @app.delete("/api/prompts/{key}", response_model=PromptTemplateResponse, dependencies=guard)
     async def reset_prompt(key: str) -> dict[str, Any]:
         return await update(key, None)
 

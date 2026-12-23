@@ -28,6 +28,16 @@ from .auth import LoginLockedError, LoginRejectedError, PasswordPolicyError, is_
 from .background_api import register_background_routes
 from .config_files import ConfigService
 from .core_bridge import Bridge
+from .session_contracts import (
+    PowerResponse,
+    QQLinkConfirmation,
+    QQLinkPreview,
+    QQStatus,
+    QQUnavailable,
+    QzoneStatus,
+    QzoneUnavailable,
+    RestartResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +93,7 @@ def _register_qq_link_routes(
             raise HTTPException(403, detail="请在当前网页上操作 QQ 绑定。")
         return token
 
-    @app.post("/api/qq-link")
+    @app.post("/api/qq-link", response_model=QQLinkPreview)
     async def issue_link(
         body: QQLinkRequest,
         token: Annotated[str, Depends(require_link_session)],
@@ -98,7 +108,7 @@ def _register_qq_link_routes(
         response.headers["Cache-Control"] = "no-store"
         return preview
 
-    @app.post("/api/qq-link/confirm")
+    @app.post("/api/qq-link/confirm", response_model=QQLinkConfirmation)
     async def confirm_link(
         token: Annotated[str, Depends(require_link_session)],
         body: OwnerConfirmation | None = None,
@@ -126,7 +136,7 @@ def _register_qq_link_routes(
         publish_console("people")
         return {"account_id": account_id}
 
-    @app.delete("/api/qq-link")
+    @app.delete("/api/qq-link", response_model=OkResponse)
     async def revoke_link(
         token: Annotated[str, Depends(require_link_session)],
     ) -> dict[str, bool]:
@@ -187,7 +197,7 @@ def register_session_routes(
         response.delete_cookie(SESSION_COOKIE, path="/")
         return {"ok": True}
 
-    @app.get("/api/qzone/status")
+    @app.get("/api/qzone/status", response_model=QzoneStatus | QzoneUnavailable)
     async def read_qzone_status(
         response: Response, _token: Annotated[str, Depends(require_session)]
     ) -> dict[str, object]:
@@ -208,7 +218,7 @@ def register_session_routes(
             "actions": [],
         }
 
-    @app.get("/api/qq/status")
+    @app.get("/api/qq/status", response_model=QQStatus | QQUnavailable)
     async def read_qq_status(
         response: Response, _token: Annotated[str, Depends(require_session)]
     ) -> dict[str, bool | str | None]:
@@ -243,7 +253,7 @@ def register_session_routes(
 
     if request_restart is not None:
 
-        @app.post("/api/restart")
+        @app.post("/api/restart", response_model=RestartResponse)
         async def restart(
             request: Request, _token: Annotated[str, Depends(require_ready)]
         ) -> dict[str, str]:
@@ -283,7 +293,7 @@ def register_session_routes(
 
     if crash_summary_path is not None:
 
-        @app.post("/api/crash/ack")
+        @app.post("/api/crash/ack", response_model=OkResponse)
         async def acknowledge_crash(
             request: Request, _token: Annotated[str, Depends(require_ready)]
         ) -> dict[str, bool]:
@@ -294,7 +304,7 @@ def register_session_routes(
 
     if open_terminal is not None:
 
-        @app.post("/api/terminal/open")
+        @app.post("/api/terminal/open", response_model=OkResponse)
         async def show_terminal(
             request: Request, _token: Annotated[str, Depends(require_ready)]
         ) -> dict[str, bool]:
@@ -339,7 +349,7 @@ def register_power_route(
 ) -> None:
     """Pause or resume the core and publish the resulting state."""
 
-    @app.post("/api/power/{action}")
+    @app.post("/api/power/{action}", response_model=PowerResponse)
     async def power(
         action: str, request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
@@ -364,7 +374,7 @@ def register_config_folder_route(
 ) -> None:
     """Open the configured folder only for a local same-origin request."""
 
-    @app.post("/api/open-config-folder")
+    @app.post("/api/open-config-folder", response_model=OkResponse)
     async def open_config_folder(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:

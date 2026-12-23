@@ -668,7 +668,44 @@ export interface components {
       "valid_from": (string) | (null);
       "valid_to": (string) | (null);
     };
+    "IdentityChanges": {
+      "changed": Array<components["schemas"]["IdentityLayer"]>;
+    };
+    "IdentityFacts": {
+      "facts": components["schemas"]["PersonaFacts"];
+      "user": components["schemas"]["PersonaUser"];
+    };
+    "IdentityHistoryResponse": {
+      "behavior_style": Array<components["schemas"]["IdentityVersion"]>;
+      "expression_style": Array<components["schemas"]["IdentityVersion"]>;
+      "mutable": Array<components["schemas"]["IdentityVersion"]>;
+    };
     "IdentityLayer": "facts" | "immutable" | "mutable" | "behavior_style" | "expression_style";
+    "IdentityLayers": {
+      "behavior_style": string;
+      "expression_style": string;
+      "facts": components["schemas"]["IdentityFacts"];
+      "immutable": string;
+      "mutable": string;
+    };
+    "IdentityLocks": {
+      "behavior_style": boolean;
+      "expression_style": boolean;
+      "mutable": boolean;
+    };
+    "IdentitySettingsResponse": {
+      "bot_pronoun": string;
+      "history": components["schemas"]["IdentityHistoryResponse"];
+      "layers": components["schemas"]["IdentityLayers"];
+      "locks": components["schemas"]["IdentityLocks"];
+      "owner_grants"?: Array<components["schemas"]["OwnerGrant"]>;
+    };
+    "IdentityVersion": {
+      "content": string;
+      "id": number;
+      "source": string;
+      "time": string;
+    };
     "ImageAsset": {
       "digest": (string) | (null);
       "media_kind": string;
@@ -1432,10 +1469,25 @@ export interface components {
     "OwnerConfirmation": {
       "challenge_id": string;
     };
+    "OwnerGrant": {
+      "id": string;
+      "platform": string;
+      "source": string;
+    };
     "PermanentRemoval": {
       "action": "permanently_remove";
       "confirmed_count": number;
       "targets": Array<components["schemas"]["ConfirmedMemory"]>;
+    };
+    "PersonaFacts": {
+      "alias_names": Array<string>;
+      "birthday": string;
+      "gender": string;
+      "name": string;
+    };
+    "PersonaUser": {
+      "accounts": Array<components["schemas"]["UserAccount"]>;
+      "name": string;
     };
     "PicturesResponse": {
       "enabled": boolean;
@@ -1473,6 +1525,9 @@ export interface components {
     "PokeOperation": {
       "confirmed": true;
       "member"?: (number) | (null);
+    };
+    "PowerResponse": {
+      "maintenance_paused": boolean;
     };
     "PrepareText": {
       "text": string;
@@ -1540,6 +1595,10 @@ export interface components {
     };
     "ProgressKind": "expression" | "images" | "emoji_emotion" | "emoji_content" | "emoji_image" | "emoji_sample" | "knowledge" | "memory_semantic" | "memory_rerank";
     "ProgressState": "disabled" | "no_model" | "unavailable" | "on_demand" | "empty" | "missing" | "partial" | "complete";
+    "PromptCatalogResponse": {
+      "organs": Record<string, Array<string>>;
+      "templates": Array<components["schemas"]["PromptTemplateResponse"]>;
+    };
     "PromptImagePart": {
       "label": string;
       "type": "image";
@@ -1556,6 +1615,14 @@ export interface components {
       "label": string;
       "messages": Array<components["schemas"]["PromptMessageResponse"]>;
       "note": string;
+    };
+    "PromptTemplateResponse": {
+      "customized": boolean;
+      "editable": boolean;
+      "key": string;
+      "label": string;
+      "source": string;
+      "variables": Array<string>;
     };
     "PromptTextPart": {
       "text": string;
@@ -1599,12 +1666,85 @@ export interface components {
       "short_term"?: (components["schemas"]["ShortTermResponse"]) | (null);
       "summary": string;
     };
+    "QQLinkConfirmation": {
+      "account_id": string;
+    };
+    "QQLinkPreview": {
+      "account_id": string;
+      "challenge_id": string;
+      "command": string;
+      "effect": "legacy" | "transfer" | "manual" | "new";
+      "expires_in": number;
+    };
     "QQLinkRequest": {
       "account_id": string;
+    };
+    "QQStatus": {
+      "account_id": string;
+      "allowed_group_id": (string) | (null);
+      "connected": boolean;
+      "enabled": boolean;
+      "last_error": (string) | (null);
+    };
+    "QQUnavailable": {
+      "available": false;
+      "connected": false;
+      "enabled": false;
+      "last_error": null;
     };
     "QualityOperation": {
       "action": components["schemas"]["ExpressionQualityAction"];
       "version"?: (string) | (null);
+    };
+    "QzoneAction": {
+      "action_kind": string;
+      "detail": string;
+      "outcome": string;
+      "recorded_at": string;
+    };
+    "QzoneFeed": {
+      "author_name": string;
+      "content": string;
+      "feed_id": string;
+      "first_seen_at": string;
+      "liked_by_me": number;
+      "published_at": (string) | (null);
+    };
+    "QzoneLimit": {
+      "daily_limit": number;
+      "enabled": boolean;
+      "interval_seconds": number;
+      "reason": string;
+      "remaining": number;
+      "wait_seconds": number;
+    };
+    "QzoneLimits": {
+      "browse": components["schemas"]["QzoneLimit"];
+      "comment": components["schemas"]["QzoneLimit"];
+      "delete": components["schemas"]["QzoneLimit"];
+      "like": components["schemas"]["QzoneLimit"];
+      "post": components["schemas"]["QzoneLimit"];
+    };
+    "QzoneStatus": {
+      "actions": Array<components["schemas"]["QzoneAction"]>;
+      "browse_cooldown_seconds": number;
+      "checked_at": string;
+      "comment_enabled": boolean;
+      "connected": boolean;
+      "enabled": boolean;
+      "feeds": Array<components["schemas"]["QzoneFeed"]>;
+      "limits": components["schemas"]["QzoneLimits"];
+      "post_enabled": boolean;
+    };
+    "QzoneUnavailable": {
+      "actions": [];
+      "available": false;
+      "browse_cooldown_seconds": number;
+      "comment_enabled": boolean;
+      "connected": boolean;
+      "enabled": boolean;
+      "feeds": [];
+      "post_enabled": boolean;
     };
     "Rating": "useful" | "not_useful";
     "ReadModelPending": {
@@ -1697,9 +1837,15 @@ export interface components {
       "entry_keys": Array<string>;
       "removed": boolean;
     };
+    "RestartResponse": {
+      "instance": string;
+    };
     "RestoreLockRequest": {
       "expected_locks"?: (components["schemas"]["LocksRequest"]) | (null);
       "layer": components["schemas"]["IdentityLayer"];
+    };
+    "RestoredLock": {
+      "value": boolean;
     };
     "RobotChange": {
       "robot": boolean;
@@ -1804,6 +1950,40 @@ export interface components {
     "SessionLearningUpdate": {
       "expected"?: (boolean) | (null);
       "learning_enabled": boolean;
+    };
+    "SessionNote": {
+      "content": string;
+      "created_at": string;
+      "evidence_ref": string;
+      "id": number;
+      "reason": string;
+      "scope_key": string;
+      "source": string;
+      "updated_at": string;
+    };
+    "SessionNoteAudit": {
+      "action": string;
+      "actor": string;
+      "after_content": (string) | (null);
+      "before_content": (string) | (null);
+      "evidence_ref": string;
+      "id": number;
+      "note_id": (number) | (null);
+      "reason": string;
+      "recorded_at": string;
+      "scope_key": string;
+    };
+    "SessionNoteReceipt": {
+      "id": number;
+    };
+    "SessionSettingsResponse": {
+      "audit": Array<components["schemas"]["SessionNoteAudit"]>;
+      "enabled": boolean;
+      "learning_enabled": boolean;
+      "manual_prompt": string;
+      "moderation": components["schemas"]["Moderation"];
+      "notes": Array<components["schemas"]["SessionNote"]>;
+      "notes_locked": boolean;
     };
     "SessionStatusResponse": {
       "bot_pronoun"?: string;
@@ -2031,6 +2211,10 @@ export interface components {
     };
     "TypingResponse": {
       "typing": boolean;
+    };
+    "UserAccount": {
+      "id": string;
+      "platform": string;
     };
     "UserRequest": {
       "accounts"?: Array<components["schemas"]["AccountRequest"]>;
@@ -2440,7 +2624,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "POST /api/crash/ack": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "GET /api/history": {
@@ -2764,7 +2948,7 @@ export interface ApiEndpoints {
     responseContent: "image/*";
   };
   "POST /api/open-config-folder": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "GET /api/organs/{organ}/index-progress": {
@@ -2917,18 +3101,18 @@ export interface ApiEndpoints {
     path: {
       "action": string;
     };
-    response: Record<string, boolean>;
+    response: components["schemas"]["PowerResponse"];
     responseContent: "application/json";
   };
   "GET /api/prompts": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["PromptCatalogResponse"];
     responseContent: "application/json";
   };
   "DELETE /api/prompts/{key}": {
     path: {
       "key": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["PromptTemplateResponse"];
     responseContent: "application/json";
   };
   "PUT /api/prompts/{key}": {
@@ -2937,31 +3121,31 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["PromptUpdate"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["PromptTemplateResponse"];
     responseContent: "application/json";
   };
   "DELETE /api/qq-link": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "POST /api/qq-link": {
     body: components["schemas"]["QQLinkRequest"];
     bodyContent: "application/json";
-    response: Record<string, (string) | (number)>;
+    response: components["schemas"]["QQLinkPreview"];
     responseContent: "application/json";
   };
   "POST /api/qq-link/confirm": {
     body?: (components["schemas"]["OwnerConfirmation"]) | (null);
     bodyContent: "application/json";
-    response: Record<string, string>;
+    response: components["schemas"]["QQLinkConfirmation"];
     responseContent: "application/json";
   };
   "GET /api/qq/status": {
-    response: Record<string, (boolean) | (string) | (null)>;
+    response: (components["schemas"]["QQStatus"]) | (components["schemas"]["QQUnavailable"]);
     responseContent: "application/json";
   };
   "GET /api/qzone/status": {
-    response: Record<string, unknown>;
+    response: (components["schemas"]["QzoneStatus"]) | (components["schemas"]["QzoneUnavailable"]);
     responseContent: "application/json";
   };
   "POST /api/resources/emoji": {
@@ -3497,7 +3681,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "POST /api/restart": {
-    response: Record<string, string>;
+    response: components["schemas"]["RestartResponse"];
     responseContent: "application/json";
   };
   "PUT /api/sessions/{scope_key}/moderation": {
@@ -3506,7 +3690,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["ModerationBody"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionSettingsResponse"];
     responseContent: "application/json";
   };
   "POST /api/sessions/{scope_key}/notes": {
@@ -3515,7 +3699,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["NoteBody"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionNoteReceipt"];
     responseContent: "application/json";
   };
   "POST /api/sessions/{scope_key}/notes/rollback": {
@@ -3524,7 +3708,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["RollbackBody"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionNoteReceipt"];
     responseContent: "application/json";
   };
   "DELETE /api/sessions/{scope_key}/notes/{note_id}": {
@@ -3532,7 +3716,7 @@ export interface ApiEndpoints {
       "note_id": number;
       "scope_key": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionNoteReceipt"];
     responseContent: "application/json";
   };
   "PUT /api/sessions/{scope_key}/notes/{note_id}": {
@@ -3542,14 +3726,14 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["NoteBody"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionNoteReceipt"];
     responseContent: "application/json";
   };
   "GET /api/sessions/{scope_key}/settings": {
     path: {
       "scope_key": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionSettingsResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/sessions/{scope_key}/settings": {
@@ -3567,29 +3751,29 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["SettingsUpdate"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionSettingsResponse"];
     responseContent: "application/json";
   };
   "GET /api/settings": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["IdentitySettingsResponse"];
     responseContent: "application/json";
   };
   "PUT /api/settings": {
     body: components["schemas"]["EditRequest"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["IdentityChanges"];
     responseContent: "application/json";
   };
   "POST /api/settings/locks/restore-default": {
     body: components["schemas"]["RestoreLockRequest"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["RestoredLock"];
     responseContent: "application/json";
   };
   "POST /api/settings/rollback": {
     body: components["schemas"]["RollbackRequest"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["IdentityChanges"];
     responseContent: "application/json";
   };
   "POST /api/shutdown": {
@@ -3601,7 +3785,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "POST /api/terminal/open": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "GET /api/theme-packs": {

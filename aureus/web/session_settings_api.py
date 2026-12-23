@@ -20,6 +20,7 @@ from aureus.heartbeat.session_notes import (
     SessionSettingsStore,
 )
 from aureus.web.core_bridge import Bridge
+from aureus.web.session_settings_contracts import SessionNoteReceipt, SessionSettingsResponse
 
 
 class SettingsBody(BaseModel):
@@ -136,7 +137,7 @@ def register_session_settings_routes(
             raise HTTPException(422, str(error)) from error
         return {"id": changed}
 
-    @app.get("/api/sessions/{scope_key}/settings")
+    @app.get("/api/sessions/{scope_key}/settings", response_model=SessionSettingsResponse)
     async def read(scope_key: str, token: Annotated[str, Depends(ready)]) -> dict:
         get_key(scope_key)
         settings, notes, audit = await asyncio.to_thread(service.snapshot, scope_key)
@@ -149,7 +150,7 @@ def register_session_settings_routes(
             "moderation": service.moderation(scope_key),
         }
 
-    @app.put("/api/sessions/{scope_key}/moderation")
+    @app.put("/api/sessions/{scope_key}/moderation", response_model=SessionSettingsResponse)
     async def grant_moderation(
         scope_key: str,
         body: ModerationBody,
@@ -176,7 +177,7 @@ def register_session_settings_routes(
             raise HTTPException(409, str(error)) from error
         return await read(scope_key, token)
 
-    @app.put("/api/sessions/{scope_key}/settings")
+    @app.put("/api/sessions/{scope_key}/settings", response_model=SessionSettingsResponse)
     async def save(
         scope_key: str,
         body: SettingsUpdate,
@@ -222,21 +223,21 @@ def register_session_settings_routes(
             raise HTTPException(409, str(error)) from error
         return SessionLearningBody(learning_enabled=body.learning_enabled)
 
-    @app.post("/api/sessions/{scope_key}/notes")
+    @app.post("/api/sessions/{scope_key}/notes", response_model=SessionNoteReceipt)
     async def add(
         scope_key: str, body: NoteBody, request: Request, token: Annotated[str, Depends(ready)]
     ) -> dict:
         authorize(request, token)
         return await modify(scope_key, "add", None, body)
 
-    @app.post("/api/sessions/{scope_key}/notes/rollback")
+    @app.post("/api/sessions/{scope_key}/notes/rollback", response_model=SessionNoteReceipt)
     async def rollback(
         scope_key: str, body: RollbackBody, request: Request, token: Annotated[str, Depends(ready)]
     ) -> dict:
         authorize(request, token)
         return await modify(scope_key, "rollback", body.audit_id, None)
 
-    @app.put("/api/sessions/{scope_key}/notes/{note_id}")
+    @app.put("/api/sessions/{scope_key}/notes/{note_id}", response_model=SessionNoteReceipt)
     async def update(
         scope_key: str,
         note_id: int,
@@ -247,7 +248,7 @@ def register_session_settings_routes(
         authorize(request, token)
         return await modify(scope_key, "update", note_id, body)
 
-    @app.delete("/api/sessions/{scope_key}/notes/{note_id}")
+    @app.delete("/api/sessions/{scope_key}/notes/{note_id}", response_model=SessionNoteReceipt)
     async def remove(
         scope_key: str, note_id: int, request: Request, token: Annotated[str, Depends(ready)]
     ) -> dict:
