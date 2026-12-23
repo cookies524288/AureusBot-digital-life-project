@@ -17,6 +17,7 @@ from aureus.core.portability import PortabilityError, export_data, import_data
 from aureus.heartbeat import MediaReference, MessageRoute, Perception, TrustLevel, VisibilityScope
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
 
 CLOCK = ManualClock(datetime(2026, 12, 23, tzinfo=UTC))
 FIRST = b"\x89PNG\r\n\x1a\nfirst"
@@ -84,6 +85,44 @@ def test_export_restores_shared_original_and_keeps_evicted_links(tmp_path: Path)
     restored = AureusPaths(tmp_path / "restored")
     import_data(restored, result.archive, CLOCK)
     _check_originals(restored, [(old, FIRST, False), (first, SECOND, True), (second, SECOND, True)])
+    assert list(restored.inbox_media_dir.iterdir()) == [
+        restored.inbox_media_dir / sha256(SECOND).hexdigest()
+    ]
+
+
+def test_restore_automatic_backup_to_third_home(tmp_path: Path) -> None:
+    source = AureusPaths(tmp_path / "source")
+    target = AureusPaths(tmp_path / "target")
+    for paths, label in ((source, "new"), (target, "original")):
+        paths.ensure_directories()
+        paths.identity_file.write_text(f"[facts]\nname = '{label}'\n", encoding="utf-8")
+        with closing(TimelineDatabase(paths.database_file, CLOCK)) as timeline:
+            timeline.open()
+            timeline.append("test", label, ActorType.ME)
+    identity = target.identity_file.read_bytes()
+    with closing(TimelineDatabase(target.database_file, CLOCK)) as timeline:
+        timeline.open()
+        rows = timeline.query(TimelineQuery())
+    assert [row.content for row in rows] == ["original"]
+    store = InboxStore(target.database_file, CLOCK)
+    media = _archive(target, capacity=1)
+    evicted = _save(store, media, "evicted", FIRST)
+    available = _save(store, media, "available", SECOND)
+    source_package = export_data(source, tmp_path / "new.zip", CLOCK)
+    result = import_data(target, source_package.archive, CLOCK, force=True)
+    assert result.backup is not None
+    assert target.identity_file.read_bytes() == source.identity_file.read_bytes()
+    with closing(TimelineDatabase(target.database_file, CLOCK)) as timeline:
+        timeline.open()
+        assert [row.content for row in timeline.query(TimelineQuery())] == ["new"]
+
+    restored = AureusPaths(tmp_path / "restored")
+    import_data(restored, result.backup, CLOCK)
+    assert restored.identity_file.read_bytes() == identity
+    with closing(TimelineDatabase(restored.database_file, CLOCK)) as timeline:
+        timeline.open()
+        assert timeline.query(TimelineQuery()) == rows
+    _check_originals(restored, [(evicted, FIRST, False), (available, SECOND, True)])
     assert list(restored.inbox_media_dir.iterdir()) == [
         restored.inbox_media_dir / sha256(SECOND).hexdigest()
     ]

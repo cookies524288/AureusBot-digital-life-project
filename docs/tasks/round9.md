@@ -94,7 +94,7 @@ Pass a real absent value through the fixture. The current helper can substitute 
 
 - [x] R114. The [health tests](../../tests/host/test_health.py), [host probes](../../tests/host/test_supervisor.py) and [release tests](../../tests/test_release_gate.py) cover the matrix below.
 - [x] R115. [Controlled saves and restores](../../tests/core/test_export_media.py) compare the untouched rows and the actual archive reader.
-- [ ] Demonstrate recovery of the displaced home and refusal of the future-schema case before replacement.
+- [x] R116. [Recovery](../../tests/core/test_import_recovery.py), [third-home restore](../../tests/core/test_export_media.py) and [CLI](../../tests/cli/test_portability_commands.py) covered both revision checks and interrupted replacement.
 - [ ] Attach the two-client and tool race results plus the capacity decision and monitor tests.
 - [ ] Run the [shared checks](README.md#verification-and-evidence) for changed Python, HTTP and console surfaces.
 
@@ -124,6 +124,12 @@ D77 passed. The worker uses active configuration, the host exposes recognized st
 
 ### R115 · Transfer snapshot
 
-Parent `5931b410a`. A paused save before rename exported only the earlier committed original. A save after enumeration restored the second PNG alongside the first or with the first marked unavailable at capacity one. A second export and restore preserved both outcomes. Two links shared one file. Before reading, the digest, MIME, length and availability matched. The reader returned the expected original bytes or absence. Eviction after database copy, missing bytes, corruption and incorrect size or MIME stopped publication. Failed automatic backups preserved the target. Existing destination and unrelated file tests passed.
+`5931b410a` → `07366594f`. A paused save before rename exported only the earlier committed original. A save after enumeration restored the second PNG alongside the first or with the first marked unavailable at capacity one. A second export and restore preserved both outcomes. Two links shared one file. Before reading, the digest, MIME, length and availability matched. The reader returned the expected original bytes or absence. Eviction after database copy, missing bytes, corruption and incorrect size or MIME stopped publication. Failed automatic backups preserved the target. Existing destination and unrelated file tests passed.
 
 D77 passed. Shared verification reads the copy without mutating availability. Concurrent saves completed during the export barriers and compression runs after snapshot acquisition. `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/core/test_export_media.py tests/core/test_export_import.py tests/core/test_migration_export_lock.py tests/heartbeat/test_inbox_media_archive.py tests/core/test_import_recovery.py tests/cli/test_portability_commands.py` passed 82 with zero skips, exit 0. Repeat on the integrated candidate in J03.
+
+### R116 · Replacement and recovery
+
+Parent `07366594f`. A future target revision committed only in WAL stopped both backup modes before displacement. CLI checks returned 1 and preserved the target. An unsupported incoming revision and a separately injected incompatible backup also failed before replacement. A valid backup restored the old identity, timeline, availability flags and original bytes to a third home. Physical corruption required explicit backup opt-out. Locked, oversized, plugin-conflict and database-free cases passed.
+
+D77 passed. Each attempted placement is recorded before its first rename. Interruptions after displacing or installing a database restored the original and allowed retry. A second interruption during restoration kept the displaced database with its journals and reported the recovery path. The R115 six-file command passed 97 on an isolated copy using the project interpreter. The implementation run including `tests/test_portability.py` passed 110. Both exited 0 with zero skips. Ruff format, lint, Pyright and 11 import contracts passed. D312 still reports the three R122/R125 findings. Repeat on the integrated candidate in J04.

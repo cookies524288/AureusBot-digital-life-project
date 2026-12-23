@@ -251,7 +251,12 @@ def export_data(
 
 
 def _publish_export(
-    archive: Path, files: dict[str, bytes], clock: Clock, *, include_logs: bool
+    archive: Path,
+    files: dict[str, bytes],
+    clock: Clock,
+    *,
+    include_logs: bool,
+    automatic_backup: bool = False,
 ) -> ExportResult:
     """Publish only bundles accepted by the same reader that will restore them."""
     manifest = build_manifest(files, clock, include_logs=include_logs)
@@ -262,7 +267,9 @@ def _publish_export(
                 bundle.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
                 for name, data in files.items():
                     bundle.writestr(name, data)
-            _verify_package(partial)
+            _verify_package(
+                partial, backup_paths=AureusPaths(Path(work)) if automatic_backup else None
+            )
             # Windows 的 rename 会拒绝覆盖，且能在不支持硬链接的移动盘上使用。
             # POSIX 的 rename 会覆盖已有目标，用同卷硬链接独占最终路径。
             if os.name == "nt":
@@ -287,12 +294,14 @@ class ImportResult:
 
 
 # 导入时只允许写到这几个文件和文件夹（D45 第 4 条）。密钥文件不在其中，包里带了也不认。
+_DATABASE_MEMBER = "data/aureus.db"
+_DATABASE_JOURNALS = tuple(_DATABASE_MEMBER + suffix for suffix in ("-wal", "-shm", "-journal"))
 _ALLOWED_FILES = frozenset(
     {
         "config/aureus.toml",
         "config/identity.toml",
         "config/models.toml",
-        "data/aureus.db",
+        _DATABASE_MEMBER,
         f"plugins/{PLUGIN_STATE_FILENAME}",
     }
 )
@@ -460,12 +469,38 @@ def _check_member(
         )
 
 
-def _verify_package(archive: Path) -> list[tuple[str, int, str]]:
-    """先把整个包核对一遍：版本、路径、上限、大小和 sha256。不写任何文件。"""
+def _check_database_version(
+    paths: AureusPaths, source: str, *, allow_damaged: bool = False
+) -> None:
+    """Preserve explicit in-place recovery only for SQLite-confirmed physical damage."""
+    try:
+        current_version(paths)
+    except (DatabaseVersionError, MigrationError) as error:
+        cause = error.__cause__
+        if (
+            allow_damaged
+            and isinstance(cause, sqlite3.Error)
+            and getattr(cause, "sqlite_errorcode", None)
+            in (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT)
+        ):
+            return
+        raise PortabilityError(f"{source}的数据库无法导入：{error}") from error
+
+
+def _verify_package(
+    archive: Path, *, backup_paths: AureusPaths | None = None
+) -> list[tuple[str, int, str]]:
+    """Verify all members and stage the automatic backup's actual database for preflight."""
     with _open_package(archive) as bundle:
         entries = _manifest_entries(bundle)
         for name, size, digest in entries:
-            _check_member(bundle, name, size, digest, None)
+            destination = None
+            if backup_paths is not None and name == _DATABASE_MEMBER:
+                backup_paths.data_dir.mkdir()
+                destination = backup_paths.database_file
+            _check_member(bundle, name, size, digest, destination)
+    if backup_paths is not None:
+        _check_database_version(backup_paths, "自动备份")
     return entries
 
 
@@ -489,55 +524,56 @@ def _unused_backup_path(folder: Path, clock: Clock) -> Path:
     return candidate
 
 
-class _RollbackFailedError(PortabilityError):
-    """放置文件失败后，回滚也失败了：旧文件还留在暂存目录里，不能删。"""
-
-
-def _place_all(home: Path, staged_root: Path, displaced_root: Path, names: list[str]) -> None:
-    """把暂存的文件放到位，要么全部成功，要么回到原样。
-
-    做法：目标已有的文件先挪到 displaced_root，再放新文件；任何一步失败，就把
-    已经放好的新文件删掉、挪走的旧文件放回去。全部成功后由调用方删除 displaced_root。
-
-    Raises:
-        OSError: 放置失败，但已经回滚成功。
-        _RollbackFailedError: 放置失败，回滚也没做完。
-    """
-    done: list[tuple[str, bool]] = []  # (相对路径, 原来有没有旧文件被挪走)
+def _place_all(
+    home: Path,
+    staged_root: Path,
+    displaced_root: Path,
+    names: list[str],
+    attempts: list[tuple[str, bool]],
+) -> None:
+    """Register each change before either atomic rename can be interrupted."""
     # Sidecars belong to the old database. Never accept them from a bundle.
-    journals = []
-    if "data/aureus.db" in names:
-        journals = [f"data/aureus.db{suffix}" for suffix in ("-wal", "-shm", "-journal")]
-    try:
-        for name in [*journals, *names]:
-            destination = home / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            if destination.is_dir():
-                raise IsADirectoryError(f"导入文件 {name} 与目标目录同名。")
-            displaced = destination.exists()
-            if displaced:
-                (displaced_root / name).parent.mkdir(parents=True, exist_ok=True)
-                destination.replace(displaced_root / name)
-            if name not in journals or displaced:
-                done.append((name, displaced))
-            if name not in journals:
-                (staged_root / name).replace(destination)
-    except OSError:
-        failures: list[str] = []
-        for name, displaced in reversed(done):
-            destination = home / name
-            try:
+    journals = _DATABASE_JOURNALS if _DATABASE_MEMBER in names else ()
+    for name in [*journals, *names]:
+        destination = home / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.is_dir():
+            raise IsADirectoryError(f"导入文件 {name} 与目标目录同名。")
+        existed = destination.exists() or destination.is_symlink()
+        if not existed and name in journals:
+            continue
+        attempts.append((name, existed))
+        if existed:
+            (displaced_root / name).parent.mkdir(parents=True, exist_ok=True)
+            destination.replace(displaced_root / name)
+        if name not in journals:
+            (staged_root / name).replace(destination)
+
+
+def _restore_all(
+    home: Path, staged_root: Path, displaced_root: Path, attempts: list[tuple[str, bool]]
+) -> None:
+    """Undo completed renames, keeping old journals with a database we cannot restore."""
+    failures: dict[str, BaseException] = {}
+    for name, existed in reversed(attempts):
+        if name in _DATABASE_JOURNALS and _DATABASE_MEMBER in failures:
+            continue
+        destination = home / name
+        original = displaced_root / name
+        try:
+            if existed:
+                if original.exists() or original.is_symlink():
+                    original.replace(destination)
+            elif not (staged_root / name).exists():
                 destination.unlink(missing_ok=True)
-                if displaced:
-                    (displaced_root / name).replace(destination)
-            except OSError:
-                failures.append(name)
-        if failures:
-            raise _RollbackFailedError(
-                f"放置文件失败，回滚也没做完。没能放回的旧文件：{', '.join(failures)}；"
-                f"它们还在 {displaced_root}，请手动放回原位。"
-            ) from None
-        raise
+        except (OSError, KeyboardInterrupt) as error:
+            failures[name] = error
+    if failures:
+        cause = next(iter(failures.values()))
+        raise PortabilityError(
+            f"放置文件失败，回滚也没做完。请检查 {', '.join(failures)}"
+            f"（{type(cause).__name__}：{cause}）。请从 {displaced_root} 手动恢复剩余的旧文件。"
+        ) from cause
 
 
 def _plugin_install_plan(
@@ -593,24 +629,30 @@ def _install(
     try:
         staged_root, displaced_root = work / "new", work / "old"
         _stage_package(archive, entries, staged_root)
-        try:
-            current_version(AureusPaths(staged_root))
-        except (DatabaseVersionError, MigrationError) as error:
-            raise PortabilityError(f"导出包里的数据库无法导入：{error}") from error
+        staged = AureusPaths(staged_root)
+        _check_database_version(staged, "导出包里")
+        _check_database_version(paths, "目标目录", allow_damaged=force and not backup_first)
         backup: Path | None = None
         if has_existing_data and backup_first:
             paths.snapshots_dir.mkdir(parents=True, exist_ok=True)
             backup = _unused_backup_path(paths.snapshots_dir, clock)
             # 备份失败就停下：备份不成，宁可不覆盖。
             files = _collect_export_files(paths, include_logs=True)
-            _publish_export(backup, files, clock, include_logs=True)
+            _publish_export(backup, files, clock, include_logs=True, automatic_backup=True)
         names, plugin_conflicts = _plugin_install_plan(
-            paths.plugins_dir, AureusPaths(staged_root).plugins_dir, entries
+            paths.plugins_dir, staged.plugins_dir, entries
         )
-        _place_all(paths.home, staged_root, displaced_root, names)
-    except _RollbackFailedError:
+        attempts: list[tuple[str, bool]] = []
+        # Disable cleanup before the first rename. Even an interrupted rollback
+        # must leave the sole copy of a displaced file available for recovery.
         keep_work = True
-        raise
+        try:
+            _place_all(paths.home, staged_root, displaced_root, names, attempts)
+        except BaseException:
+            _restore_all(paths.home, staged_root, displaced_root, attempts)
+            keep_work = False
+            raise
+        keep_work = False
     except (OSError, sqlite3.Error) as error:
         raise PortabilityError(f"放置文件时出错（{type(error).__name__}）：{error}") from error
     finally:

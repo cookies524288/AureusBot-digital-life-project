@@ -142,6 +142,27 @@ def test_import_refuses_unknown_database_revision_before_overwriting(
     assert not target.plugins_dir.exists()
 
 
+@pytest.mark.parametrize("options", [[], ["--no-backup"]])
+def test_import_refuses_unknown_target_revision_with_exit_code_1(
+    tmp_path: Path, capsys: Capture, options: list[str]
+) -> None:
+    source = make_home(tmp_path / "source")
+    archive = tmp_path / "supported.zip"
+    assert main(["--home", str(source.home), "export", str(archive)]) == 0
+    target = make_home(tmp_path / "target", "保留原有数据")
+    with closing(sqlite3.connect(target.database_file)) as database, database:
+        database.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        database.execute("INSERT INTO alembic_version VALUES ('future_target')")
+    before = target.database_file.read_bytes()
+    capsys.readouterr()
+    assert main(["--home", str(target.home), "import", str(archive), "--force", *options]) == 1
+    result = capsys.readouterr()
+    assert "目标" in result.err and "future_target" in result.err
+    assert "已导入" not in result.out
+    assert target.database_file.read_bytes() == before
+    assert not list(target.snapshots_dir.glob("before-import-*.zip"))
+
+
 def test_export_refuses_existing_file_with_exit_code_1(tmp_path: Path, capsys: Capture) -> None:
     source = make_home(tmp_path / "source")
     archive = tmp_path / "out.zip"
