@@ -151,10 +151,12 @@ class PlannerAction:
 
 @dataclass(frozen=True)
 class _MemoryQuery:
-    """查询工具的一次请求：关键词必填，条数留空时由调用方采用配置默认值。"""
+    """An optional local date narrows first-person encounters only."""
 
     keywords: tuple[str, ...]
     limit: int | None
+    kind: Literal["lived"] | None
+    local_date: date | None
 
 
 @dataclass(frozen=True)
@@ -217,7 +219,12 @@ def _robot(arguments: _Arguments) -> Plan:
 
 def _query(arguments: _Arguments) -> _MemoryQuery:
     assert isinstance(arguments, _QueryArguments)
-    return _MemoryQuery(tuple(dict.fromkeys(arguments.keywords)), arguments.limit)
+    return _MemoryQuery(
+        tuple(dict.fromkeys(arguments.keywords)),
+        arguments.limit,
+        arguments.kind,
+        date.fromisoformat(arguments.local_date) if arguments.local_date else None,
+    )
 
 
 def _forward(arguments: _Arguments) -> HistoryQuery:
@@ -556,7 +563,8 @@ def planner_tools(
         tools.append(
             PlannerTool(
                 "query_memory",
-                "按相关关键词直接读取获准访问的长期记忆，用工具结果继续规划。",
+                "按关键词查长期记忆。查自己亲历的事可用 lived 和关键词或当地日期。"
+                "只填日期时从新到旧返回有限条目，不能据此断定当天只有这些经历。",
                 _QueryArguments,
                 _query,
                 category="memory",

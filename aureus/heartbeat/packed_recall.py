@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import tzinfo
+from datetime import date, datetime, time, timedelta, tzinfo
 from functools import partial
 
 from aureus.common import MemoryConfig
@@ -110,18 +110,29 @@ class ExplicitQueries:
         self,
         words: tuple[str, ...],
         limit: int | None,
+        local_date: date | None = None,
         *,
+        lived: bool = False,
         child: QueryBudget | None = None,
     ) -> tuple[str, _Recall | None] | None:
         """Return complete verified candidates independently of this Planner preview."""
         job, status = self.job, self.service.status
         with _time_phase(job, "memory_recall_ms"):
+            # Civil midnights can be 23 or 25 hours apart. Each uses its own offset.
+            since = before = None
+            if local_date is not None:
+                since = datetime.combine(local_date, time.min, self.timezone)
+                before = datetime.combine(local_date + timedelta(days=1), time.min, self.timezone)
             hits = await self.service._retrieve(
                 job,
                 words,
                 self.config.query_default_limit if limit is None else limit,
                 explicit=True,
+                lived_window=(since, before) if lived else None,
             )
+            if lived:
+                label = f"亲历事件 {local_date}" if local_date else "亲历事件"
+                words = (label, *words)
             if child is None:
                 status.queries += 1
             if hits is None:

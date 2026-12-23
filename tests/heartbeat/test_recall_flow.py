@@ -7,7 +7,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -95,6 +95,7 @@ class CountingIndex(MemoryIndex):
         summary_scope: tuple[str, str] | None = None,
         fact_only: bool | None = None,
         apply_retention: bool = True,
+        kind: Literal["lived"] | None = None,
     ) -> list[MemoryHit]:
         self.searches.append((tuple(keywords), tuple(exclude_ids), limit))
         return super().search(
@@ -109,6 +110,7 @@ class CountingIndex(MemoryIndex):
             summary_scope=summary_scope,
             fact_only=fact_only,
             apply_retention=apply_retention,
+            kind=kind,
         )
 
 
@@ -316,7 +318,8 @@ async def test_recall_reaches_reply_prompt_and_metadata(
     await env.exchange(rig, trust=trust, visibility=visibility)
     planner, continued, replyer = env.organs.requests
     [query] = [tool for tool in planner.tools if tool.name == "query_memory"]
-    assert query.parameters["required"] == ["keywords", "monologue"]
+    assert query.parameters["required"] == ["monologue"]
+    assert {"keywords", "kind", "local_date"} <= query.parameters["properties"].keys()
     assert continued.prompt == planner.prompt
     [exchange] = continued.tool_history
     assert exchange.calls == (
@@ -1242,7 +1245,7 @@ async def test_query_tool_defaults_to_eight_hits(env: MemoryEnv, legacy_limit: i
     [(_, _, limit)] = env.index.searches
     assert limit == 8 * 3
     [query] = [tool for tool in env.organs.requests[0].tools if tool.name == "query_memory"]
-    assert query.parameters["required"] == ["keywords", "monologue"]
+    assert query.parameters["required"] == ["monologue"]
     field = query.parameters["properties"]["limit"]
     assert field["default"] is None
     assert "默认 8" in field["description"] and "1–20" in field["description"]

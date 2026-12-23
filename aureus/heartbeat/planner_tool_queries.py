@@ -58,6 +58,12 @@ class PlannerOperations[Recall]:
     session_note: Callable[[NoteChange], Awaitable[str]] | None = None
     preview_cleanup: Callable[[date], Awaitable[str]] | None = None
     platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None
+    retrieve_lived: (
+        Callable[
+            [tuple[str, ...], int | None, date | None], Awaitable[tuple[str, Recall | None] | None]
+        ]
+        | None
+    ) = None
 
 
 async def execute_query[Recall](
@@ -112,4 +118,8 @@ async def execute_query[Recall](
             (await operations.preview_cleanup(result), None) if operations.preview_cleanup else None
         )
     assert isinstance(result, _MemoryQuery)
+    if result.kind == "lived":
+        if operations.retrieve_lived is None:
+            return None
+        return await operations.retrieve_lived(result.keywords, result.limit, result.local_date)
     return await operations.retrieve(result.keywords, result.limit)

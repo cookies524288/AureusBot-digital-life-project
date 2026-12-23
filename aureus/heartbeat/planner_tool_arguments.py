@@ -1,6 +1,7 @@
 """Static Planner tool inputs shared by catalog construction and validation."""
 
 import re
+from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
@@ -111,10 +112,19 @@ class _Emoji(_Arguments):
 
 class _QueryArguments(_ToolArguments):
     keywords: list[Annotated[str, Field(min_length=2, max_length=20)]] = Field(
+        default_factory=list,
         min_length=1,
         max_length=3,
         description="与当前聊天相关的关键词，最多三个；填写字符串数组，"
         "单个字符串也接受，会按逗号、顿号或空白拆分。",
+    )
+    kind: Literal["lived"] | None = Field(
+        default=None, description="仅查我亲历的互动和行动结果时填 lived。省略则按关键词混合查询。"
+    )
+    local_date: str | None = Field(
+        default=None,
+        pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        description="仅 lived 可填当地日期 YYYY-MM-DD。可单独按日期查，也可同时用关键词筛选。",
     )
     limit: int | None = Field(
         default=None,
@@ -122,6 +132,21 @@ class _QueryArguments(_ToolArguments):
         le=_MAX_QUERY_LIMIT,
         description="最多返回几条相关记忆；不填时使用设置里的查询默认条数（默认 8），范围 1–20。",
     )
+
+    @model_validator(mode="after")
+    def _validate_cues(self) -> Self:
+        if self.local_date is not None:
+            if self.kind != "lived":
+                raise ValueError("仅查询亲历事件时可填写当地日期")
+            try:
+                day = date.fromisoformat(self.local_date)
+            except ValueError as error:
+                raise ValueError("请填写有效的当地日期 YYYY-MM-DD") from error
+            if day in (date.min, date.max):
+                raise ValueError("日期超出可检索范围")
+        elif not self.keywords:
+            raise ValueError("请填写关键词，或在 lived 模式填写当地日期")
+        return self
 
 
 class _ChatArguments(_ToolArguments):

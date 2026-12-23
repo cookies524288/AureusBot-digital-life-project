@@ -5,7 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import tzinfo
+from datetime import datetime, tzinfo
 
 from aureus.common import Clock, LanguageConfig, MemoryConfig, PeopleConfig
 from aureus.heartbeat import conversation_identity, speaker_recall
@@ -612,7 +612,24 @@ class ConversationRecall:
         fact_only: bool | None = None,
         semantic: bool = True,
         explicit: bool = False,
+        lived_window: tuple[datetime | None, datetime | None] | None = None,
     ) -> list[MemoryHit] | None:
+        if lived_window is not None:
+            if not self._can_recall() or self._memory is None:
+                return None
+            try:
+                return await asyncio.to_thread(
+                    self._memory.search,
+                    words,
+                    job.history_ids,
+                    limit,
+                    kind="lived",
+                    since=lived_window[0],
+                    before=lived_window[1],
+                )
+            except Exception as error:
+                logger.warning("亲历事件检索失败，原因类型：%s", type(error).__name__)
+                return None
         return await self._search_memory(
             words,
             limit,
