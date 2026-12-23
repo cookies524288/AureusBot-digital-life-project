@@ -22,7 +22,6 @@ from aureus.heartbeat.events import (
     EVENT_NIGHTLY_REFLECTION,
     EVENT_QQ_PROFILE_LIKE,
     EVENT_QZONE_ACTION,
-    EVENT_QZONE_FEED_READ,
 )
 from aureus.heartbeat.public_gallery import PublicGallery
 from aureus.heartbeat.qq_native_actions import QQNativeResult
@@ -37,12 +36,18 @@ from aureus.safety.permissions import (
     ACTION_LIKE_QZONE,
     ACTION_WRITE_QZONE,
 )
-from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
+from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
 from aureus.timeline.database import PrivateEvent
 
 logger = logging.getLogger(__name__)
 _WATCH_LIMIT = 5
 _COMMENT_PAGE_SIZE = 100
+
+
+class _ExpiredVisitError(Exception):
+    """The displayed page and its owner changed before the read committed."""
+
+
 type PublicWrite = Literal["post", "comment", "delete"]
 _WRITE_ACTIONS: dict[PublicWrite, SpaceOperation] = {
     "post": "send_qzone_msg",
@@ -76,6 +81,7 @@ class QzonePlatform:
         self.gallery = gallery
         self.focus_memory: FocusMemory | None = None
         self._pages = QzonePages()
+        self._visit_generation = 0
         self._visit_started = False
         self._browsed = False
         self._watch_offset = 0
@@ -108,6 +114,7 @@ class QzonePlatform:
     def authorize_visit(self) -> None:
         """一次自主选择即使选择离开，也等待下个空闲机会。"""
         self._pages.clear()
+        self._visit_generation += 1
         self._own_page_checked = False
         self._visit_started = True
         self._browsed = False
@@ -116,6 +123,7 @@ class QzonePlatform:
     def finish_visit(self) -> None:
         """Only pages inside the same visit share a single admission."""
         self._pages.clear()
+        self._visit_generation += 1
         self._visit_started = False
         self._browsed = False
 
@@ -171,11 +179,16 @@ class QzonePlatform:
         message_id: str | None = None,
         include_read: bool = False,
         privacy_changes: dict[str, bool] | None = None,
+        current: Callable[[], bool] | None = None,
     ) -> list[dict[str, Any]]:
         day = self._calendar.day_of(now).isoformat()
         recorded = now.isoformat()
+        memory = self.focus_memory
+        legacy: list[int] = []
 
         def change(connection: Connection) -> tuple[qzone_threads.ViewedPage, list[PrivateEvent]]:
+            if current is not None and not current():
+                raise _ExpiredVisitError
             events = [
                 PrivateEvent(
                     EVENT_QZONE_ACTION,
@@ -217,7 +230,9 @@ class QzonePlatform:
                 include_read,
                 events,
                 privacy_changes,
+                lived=memory is not None and memory.record_lived_episodes,
             )
+            legacy.extend(page.legacy_ids)
             if status == "success" and action in ("like", "unlike"):
                 connection.execute(
                     "UPDATE qzone_feeds SET liked_by_me=? WHERE feed_id=?",
@@ -235,32 +250,21 @@ class QzonePlatform:
                     )
             return page, events
 
-        memory = self.focus_memory if feeds else None
-        before = await self._timeline.async_read(self._timeline.get_latest_id) if memory else 0
-        page = await self._timeline.audited_change(change)
-        if memory and page.feeds:
-            records = await self._timeline.async_query(
-                TimelineQuery(
-                    since_id=before,
-                    event_type=EVENT_QZONE_FEED_READ,
-                    metadata={"account_id": self.qq.account_id},
-                    limit=sum(1 + len(item["messages"]) for item in page.feeds),
+        def on_insert(connection: Connection, records: list[TimelineRecord]) -> None:
+            ids = legacy + qzone_threads.observation_ids(records)
+            if memory and ids:
+                memory.store.add_items_in_transaction(
+                    connection,
+                    [(number, "已查看空间动态或评论") for number in ids],
+                    source="rule",
+                    scope_label="QQ空间",
+                    now=now,
+                    seen_ids=ids,
                 )
-            )
-            for key in page.legacy_ids:
-                records.extend(
-                    await self._timeline.async_query(
-                        TimelineQuery(
-                            event_type=EVENT_QZONE_FEED_READ,
-                            metadata={"id": key, "channel": "qzone"},
-                            without_metadata=("account_id", "message_id"),
-                            limit=1,
-                        )
-                    )
-                )
-            await memory.record_rule_items(
-                records, reason="已查看空间动态或评论", scope_label="QQ空间", now=now
-            )
+            if current is not None and not current():
+                raise _ExpiredVisitError
+
+        page = await self._timeline.audited_change(change, after_insert=on_insert)
         return page.feeds
 
     async def post_sources(self) -> dict[int, str]:
@@ -662,6 +666,17 @@ class QzonePlatform:
 
     async def browse(self, limit: int, page: int = 1, include_read: bool = False) -> str:
         """Read the requested page and charge only once per authorized visit."""
+        memory, account, visit = self.focus_memory, self.qq.account_id, self._visit_generation
+        generation = memory.store.generation if memory else None
+
+        def current() -> bool:
+            return (
+                self._visit_generation == visit
+                and self.qq.account_id == account
+                and self.focus_memory is memory
+                and (memory is None or memory.store.generation == generation)
+            )
+
         async with self._space_lock:
             now = self._clock.now()
             if not self._can_read() or (not self._browsed and not await self.visit_available()):
@@ -686,20 +701,24 @@ class QzonePlatform:
                 )
                 await self._record_space("browse", "", "failed", detail, now)
                 return detail
-            result = await wait_for_cleanup(
-                asyncio.create_task(
-                    self._record_space(
-                        "browse",
-                        "",
-                        "success",
-                        "空间动态已读取。",
-                        now,
-                        feeds,
-                        include_read=include_read,
-                        privacy_changes=changes,
+            try:
+                result = await wait_for_cleanup(
+                    asyncio.create_task(
+                        self._record_space(
+                            "browse",
+                            "",
+                            "success",
+                            "空间动态已读取。",
+                            now,
+                            feeds,
+                            include_read=include_read,
+                            privacy_changes=changes,
+                            current=current,
+                        )
                     )
                 )
-            )
+            except _ExpiredVisitError:
+                return "空间浏览页面已失效。"
             self._browsed = self._visit_started
             return json.dumps(
                 {

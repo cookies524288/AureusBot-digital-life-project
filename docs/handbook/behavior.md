@@ -4,7 +4,7 @@
 
 ## Incoming Messages and Delivery
 
-For the [memory model](../02-architecture.md#memory-across-four-time-scales), compare the current viewport with the actual dispatched request. Check the ordinary chat boundary, selected originals, safe activity, global rolling text and recall evidence independently. [FocusMemory.summary](../../aureus/attention/focus_memory.py) can include a separate reflection for display. Its rolling input comes from `_summary_state`. The [3.274 design](../tasks/3.274.md) proposes a shared recent projection and extended queries. The tool contracts below describe the current runtime.
+For the [memory model](../02-architecture.md#memory-across-four-time-scales), compare the current viewport with the actual dispatched request. [FocusMemory.snapshot](../../aureus/attention/focus_memory.py) supplies selected originals, safe activity, global rolling text and optional reflection. `context` and `tiered_context` adapt those values for existing callers. `summary()` combines reflection and rolling text for display. Only rolling text enters the next summary. Keep the ordinary chat boundary and recall evidence separate. See [3.274](../tasks/3.274.md).
 
 | Development scenario | Mechanism and reusable entry points |
 |---|---|

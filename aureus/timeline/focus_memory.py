@@ -301,6 +301,27 @@ class FocusMemoryStore:
             ).fetchall()
         return [(row["source_kind"], row["record_id"]) for row in rows]
 
+    def archived_items(self, summary_id: int) -> list[FocusMemoryItemRow]:
+        """Recover the original admission time, scope and reason in archive order."""
+        with closing(self._connection()) as connection:
+            rows = connection.execute(
+                "SELECT a.source_kind, a.record_id, i.source, i.why, i.scope_label, i.created_at "
+                "FROM working_memory_focus_archive a LEFT JOIN working_memory_focus_items i "
+                "USING (source_kind, record_id) WHERE summary_id=? ORDER BY a.rowid",
+                (summary_id,),
+            ).fetchall()
+        return [
+            FocusMemoryItemRow(
+                source_kind=row[0],
+                record_id=row[1],
+                source=row[2] or "",
+                why=row[3] or "",
+                scope_label=row[4] or "",
+                created_at=row[5] or "",
+            )
+            for row in rows
+        ]
+
     def cleared_inbox_ids(self, summary_id: int) -> frozenset[int]:
         """Only D433 clears after this archived selection can affect its recovery."""
         with closing(self._connection()) as connection:

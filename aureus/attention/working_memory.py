@@ -49,6 +49,15 @@ def _summary_target_chars(max_chars: int) -> int:
 def speaker_fields(record: TimelineRecord) -> dict[str, str]:
     """Keep QQ authors identifiable across groups without making names identity keys (D417)."""
     metadata = record.metadata
+    if record.event_type == "qzone_feed_read":
+        author = normalize_qq_name(metadata.get("author"))
+        identifier = str(metadata.get("author_id") or "")
+        return {
+            "speaker": "我"
+            if record.actor_type == ActorType.ME
+            else author or identifier or "未知",
+            **({"sender_id": identifier} if identifier else {}),
+        }
     if record.actor_type == ActorType.ME:
         return {"speaker": ActorType.ME.value}
     if metadata.get("channel") == "qq" and record.actor_type in (ActorType.USER, ActorType.PERSON):

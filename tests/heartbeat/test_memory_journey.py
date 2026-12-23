@@ -109,7 +109,8 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
         ]
         _, context = await zone.memory.context()
         assert "小车周六测试" in context and "小车改到周日测试" not in context
-        assert "Rui" not in context and "点赞" not in context
+        assert "Rui" in context and "点赞" not in context
+        assert [row["sender_id"] for row in context.rows[:2]] == ["2000", "3000"]
         requests: list[OrganRequest] = []
 
         async def roll(request: OrganRequest) -> OrganResponse:
@@ -120,7 +121,7 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
             await zone.neutral(n)
             await zone.memory.compact(5, 2, zone.clock.now(), roll, ModelPreference.PREFERRED)
         assert len(requests) == 1 and "小车已经装好" in requests[0].prompt
-        assert "Rui" not in requests[0].prompt and "点赞" not in requests[0].prompt
+        assert "Rui" in requests[0].prompt and "点赞" not in requests[0].prompt
         assert len(zone.focus.archived_keys(zone.focus.summaries()[0]["id"])) == 5
         zone.clock.advance(timedelta(days=1))
         index.index_more(100, lambda entry: memory_entry(entry, people=zone.people, findings=None))

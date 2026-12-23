@@ -7,21 +7,23 @@ from hashlib import sha256
 from html.parser import HTMLParser
 from sqlite3 import Connection
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 from aureus.heartbeat.events import EVENT_QZONE_FEED_READ
-from aureus.timeline import ActorType
+from aureus.timeline import ActorType, TimelineRecord
 from aureus.timeline.database import PrivateEvent
 
 type Row = dict[str, Any]
 BROWSE_AGE_DAYS = 7
 _MILLISECOND_THRESHOLD = 100_000_000_000
+_OBSERVATIONS_PER_GROUP = 5
 
 
 class ViewedPage(NamedTuple):
     """Visible threads and pre-D398 roots whose existing timeline IDs need selection."""
 
     feeds: list[Row]
-    legacy_ids: list[str]
+    legacy_ids: list[int]
 
 
 def watched(connection: Connection, me: str) -> tuple[dict[str, Row], set[str]]:
@@ -159,6 +161,8 @@ def _message(row: Row, parent: Row | None, feed_id: str, owner: str, me: str) ->
         "comment_uin": root_author,
         "nested": parent is not None,
         "to_me": recipient == me and author != me,
+        "recipient_id": account(row.get("reply_uin")) or ("" if parent else owner),
+        **({"parent_message_id": parent["message_id"]} if parent else {}),
         "published_at": published_at(row),
     }
 
@@ -236,6 +240,100 @@ def _confirmed_targets(replies: list[Row], me: str) -> set[str]:
     return targets
 
 
+def observation_id(
+    connection: Connection, account_id: str, feed_id: str, message_id: str | None = None
+) -> int | None:
+    """Look up a single action target by the reader and exact address at settlement."""
+    row = connection.execute(
+        "SELECT id FROM timeline WHERE event_type=? AND json_extract(metadata,'$.account_id')=? "
+        "AND json_extract(metadata,'$.id')=? "
+        "AND coalesce(json_extract(metadata,'$.message_id'),'')=? "
+        "ORDER BY id DESC LIMIT 1",
+        (EVENT_QZONE_FEED_READ, account_id, feed_id, message_id or ""),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _bind_observations(
+    connection: Connection,
+    me: str,
+    events: list[PrivateEvent],
+    legacy: list[str],
+    recorded: str,
+    lived: bool,
+) -> list[int]:
+    """Bind only observations from the actual displayed page, before the audited insert."""
+    batch = uuid4().hex
+    new: dict[tuple[str, str], int] = {}
+    counts: dict[str, int] = {}
+    references: list[tuple[Row, str, tuple[str, str]]] = []
+    for index, event in enumerate(events):
+        if event.event_type != EVENT_QZONE_FEED_READ:
+            continue
+        data = event.metadata
+        feed = data["id"]
+        chunk = counts.get(feed, 0)
+        counts[feed] = chunk + 1
+        data.update(
+            observed_at=recorded,
+            observation_batch=batch,
+            observation_chunk=chunk // _OBSERVATIONS_PER_GROUP,
+        )
+        new[(feed, data.get("message_id", ""))] = index
+        if not data.get("message_id"):
+            continue
+        if lived and me and data.get("recipient_id") == me and data["author_id"] != me:
+            data["lived_episode"] = 1
+        data["root_message_id"] = ""
+        for role in ("root", "parent"):
+            if (message := data.get(f"{role}_message_id")) is None:
+                continue
+            key = (feed, message)
+            if key in new:
+                data[f"{role}_observation_offset"] = index - new[key]
+            else:
+                references.append((data, role, key))
+    if not references and not legacy:
+        return []
+    keys = {(feed, "") for feed in legacy} | {key for _, _, key in references}
+    rows = connection.execute(
+        "SELECT id,json_extract(metadata,'$.id'),"
+        "coalesce(json_extract(metadata,'$.message_id'),''),"
+        "json_extract(metadata,'$.account_id') FROM timeline WHERE event_type=? "
+        "AND json_extract(metadata,'$.channel')='qzone' AND "
+        "(json_extract(metadata,'$.account_id')=? OR "
+        "json_extract(metadata,'$.account_id') IS NULL) "
+        "AND (json_extract(metadata,'$.id'),coalesce(json_extract(metadata,'$.message_id'),'')) "
+        "IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)) "
+        "ORDER BY id",
+        (EVENT_QZONE_FEED_READ, me, json.dumps(list(keys))),
+    )
+    known = {(owner, feed, message): number for number, feed, message, owner in rows}
+    for data, role, (feed, message) in references:
+        if number := known.get((me, feed, message)):
+            data[f"{role}_observation_id"] = number
+    return [known[(None, key, "")] for key in legacy if (None, key, "") in known]
+
+
+def observation_ids(records: list[TimelineRecord]) -> list[int]:
+    """Verify same-batch links against the writer's actual IDs before publishing any row."""
+    observed = {r.id: r.metadata for r in records if r.event_type == EVENT_QZONE_FEED_READ}
+    for number, data in observed.items():
+        for role in ("root", "parent"):
+            if offset := data.get(f"{role}_observation_offset"):
+                target = observed.get(number - offset)
+                if (
+                    not target
+                    or target.get("message_id", "") != data[f"{role}_message_id"]
+                    or any(
+                        data[key] != target[key]
+                        for key in ("account_id", "id", "observation_batch")
+                    )
+                ):
+                    raise ValueError(f"QQ 空间观察 {number} 的关联记录与写入批次不符")
+    return list(observed)
+
+
 def record_page(
     connection: Connection,
     me: str,
@@ -244,6 +342,8 @@ def record_page(
     include_read: bool,
     events: list[PrivateEvent],
     privacy_changes: dict[str, bool] | None,
+    *,
+    lived: bool = False,
 ) -> ViewedPage:
     """Only mark a thread read when this page will actually display it."""
     visible: list[Row] = []
@@ -351,7 +451,9 @@ def record_page(
                     )
                 )
         visible.append(feed)
-    return ViewedPage(visible, legacy_ids)
+    return ViewedPage(
+        visible, _bind_observations(connection, me, events, legacy_ids, recorded, lived)
+    )
 
 
 def comment_target(

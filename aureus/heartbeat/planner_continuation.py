@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import tzinfo
 
+from aureus.attention.experience import FocusChangedError
 from aureus.heartbeat.heuristic_recall import PersonProfileSummary, PrefetchKey
 from aureus.heartbeat.recall import format_recall_hits
 from aureus.heartbeat.tool_result_store import MemoryToolText, ToolResultStore
@@ -12,9 +13,7 @@ from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import OrganRequest, ToolExchange
 from aureus.people.social_ledger import TopicThread
 
-
-class _SummaryRecallChangedError(Exception):
-    """Abort planning when an already used source is no longer current."""
+_SummaryRecallChangedError = FocusChangedError
 
 
 @dataclass(frozen=True)

@@ -4,15 +4,15 @@ import json
 from collections.abc import Sequence
 from dataclasses import replace
 
-from aureus.attention.working_memory import _entry, build_working_memory_summary_request
+from aureus.attention.experience import Experience
+from aureus.attention.working_memory import build_working_memory_summary_request
 from aureus.common.token_estimate import ASCII_CHARS_PER_TOKEN, estimate_tokens
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest
-from aureus.timeline import TimelineRecord
 
 
 def summary_page(
     previous: str,
-    records: Sequence[TimelineRecord],
+    records: Sequence[Experience],
     cursor: tuple[int, int],
     preference: ModelPreference,
     max_chars: int,
@@ -23,13 +23,13 @@ def summary_page(
     template = build_working_memory_summary_request(previous, (), preference, max_chars=max_chars)
     available = limit - estimate_tokens(template.system_context)
     start, offset = cursor
-    entries: list[dict[str, str | int]] = []
+    entries: list[dict[str, object]] = []
     material = {"旧摘要": previous, "经历": entries}
     remaining = available - estimate_tokens(template.prompt)
     index = start
     while index < len(records) and not offset and remaining > 0:
-        entry = _entry(records[index])
-        if len(records[index].content) > ASCII_CHARS_PER_TOKEN * remaining:
+        entry = records[index].as_row(summary=True)
+        if len(records[index].text) > ASCII_CHARS_PER_TOKEN * remaining:
             break
         size = estimate_tokens(json.dumps(entry, ensure_ascii=False) + (", " if entries else ""))
         if size > remaining:
@@ -38,8 +38,8 @@ def summary_page(
         index += 1
         remaining -= size
     if not entries:
-        entry = _entry(records[index])
-        text = records[index].content
+        entry = records[index].as_row(summary=True)
+        text = records[index].text
         entries.append(entry)
         entry.update({"片段起点": offset, "原文总字数": len(text)})
         # The same message can span requests. Only the last slice advances its record cursor.

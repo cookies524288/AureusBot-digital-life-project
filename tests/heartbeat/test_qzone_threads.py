@@ -20,6 +20,7 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.events import EVENT_DIARY_WRITTEN, EVENT_QZONE_ACTION, EVENT_QZONE_FEED_READ
 from aureus.heartbeat.qzone_operations import QzoneOperations
 from aureus.heartbeat.qzone_platform import QzonePlatform
+from aureus.organs import ModelPreference, OrganRequest, OrganResponse
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
@@ -768,6 +769,74 @@ async def test_upgrade_keeps_legacy_read_and_answered_flags(
         zone.close()
     with pytest.raises(ValueError, match="无法保留"):
         command.downgrade(config, "0021_internal_thoughts")
+
+
+async def test_bind_authors_across_visits(zone: Zone) -> None:
+    primary = comment(0, 3000, "first", name="Lin")
+    zone.pages[1] = [
+        {"tid": "same", "uin": 2000, "nickname": "Lin", "content": "", "comments": [primary]}
+    ]
+    await zone.view()
+    zone.close()
+    zone.open()
+    zone.clock.advance(timedelta(minutes=2))
+    primary["replies"] = [comment(2, 4000, "later", reply_uin=1000), comment(3, 5000, "branch")]
+    await zone.view(history=True)
+    await zone.view(history=True)
+    rows = zone.timeline.query(TimelineQuery(event_type=EVENT_QZONE_FEED_READ))
+    root, initial, later, branch = rows
+    assert initial.metadata["root_observation_offset"] == initial.id - root.id
+    assert later.metadata["parent_observation_id"] == initial.id
+    assert later.metadata["root_observation_id"] == root.id
+    assert later.metadata["lived_episode"] == 1 and "lived_episode" not in branch.metadata
+    assert initial.metadata["observation_batch"] != later.metadata["observation_batch"]
+    snapshot = await zone.memory.snapshot()
+    selected = snapshot.rows
+    assert [row["record_id"] for row in selected] == [row.id for row in rows]
+    assert [row["sender_id"] for row in selected] == ["2000", "3000", "4000", "5000"]
+    assert selected[0]["speaker"] == selected[1]["speaker"] == "Lin"
+    assert selected[0]["content"] == "〔无文字正文〕" and selected[0]["published_at"] is None
+    assert selected[2]["viewed_at"] == zone.clock.now().isoformat()
+    assert selected[2]["recipient_id"] == "1000" and "recipient_id" not in selected[3]
+    assert selected[2]["branch_id"] == initial.id
+    captured: list[Row] = []
+
+    async def summarize(request: OrganRequest) -> OrganResponse:
+        captured.extend(json.loads(request.prompt)["经历"])
+        return OrganResponse("utils", "小车")
+
+    await zone.memory.compact(2, 0, zone.clock.now(), summarize, ModelPreference.PREFERRED)
+    for row, packed in zip(selected, captured, strict=True):
+        assert {k: v for k, v in row.items() if k != "record_id"} == {
+            k: v for k, v in packed.items() if k != "id"
+        }
+
+
+@pytest.mark.parametrize("transition", ["clear", "leave", "account"])
+async def test_discard_expired_page_before_selecting_originals(
+    zone: Zone, transition: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    platform = zone.platform
+    zone.pages[1] = [{"tid": "stale", "uin": 2000, "content": "omit"}]
+    read = platform._page
+
+    async def change_owner(*args: Any, **kwargs: Any):
+        page = await read(*args, **kwargs)
+        if transition == "clear":
+            zone.memory.invalidate_pending()
+        elif transition == "leave":
+            platform.finish_visit()
+        else:
+            platform.qq = QQConfig(account_id="5000")
+        return page
+
+    monkeypatch.setattr(platform, "_page", change_owner)
+    assert "失效" in await platform.browse(1)
+    assert not zone.focus.items()
+    assert not zone.timeline.query(TimelineQuery(event_type=EVENT_QZONE_FEED_READ))
+    monkeypatch.setattr(platform, "_page", read)
+    assert (await zone.view())[0]["text"] == "omit"
+    assert len(zone.focus.items()) == 1
 
 
 async def test_j07_independent_delete_pacing_and_running_status(zone: Zone) -> None:
