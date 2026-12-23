@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from aureus.common.sqlite import write_transaction
 from aureus.memory.history import MemorySource
 from aureus.memory.removal_operations import append_removal_operation
+from aureus.memory.resource_changes import resource_transaction
 from aureus.memory.resources import confirmed_resource
 from aureus.memory.summary_exclusions import message_key
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck
@@ -134,7 +134,7 @@ def permanently_remove(
     """Validate all targets first, then remove their contents and derived copies together."""
     if not targets or len({(kind, entry) for kind, entry, _ in targets}) != len(targets):
         raise ValueError("请选择不重复的文字记忆。")
-    with write_transaction(path, operation="memory.permanently_remove") as conn:
+    with resource_transaction(path, operation="memory.permanently_remove") as conn:
         rows: list[sqlite3.Row] = []
         for kind, entry, version in targets:
             row = confirmed_resource(conn, kind, entry, version, now, access)

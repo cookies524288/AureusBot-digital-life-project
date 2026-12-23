@@ -1,4 +1,4 @@
-# Production dependencies at a9b572fcd
+# Production dependencies through R121 / J07
 
 [Round 12](../round12.md) · [State ownership](../../handbook/backend.md#state-ownership-and-imports) · [R119 dependency groups](round10-bindings.md)
 
@@ -15,6 +15,10 @@ For each revision enumerate `git ls-tree -r --name-only REV -- aureus` and parse
 | All absolute from submodules / files | 705 / 282 | 731 / 299 |
 
 The 45 additional absolute statements come from Web (+39), Heartbeat (+5) and Core (+1). The 1,468 statements span 402 files, 114 directed pairs and 197 target modules. The submodule subset covers 75 pairs and 177 modules. `cli/monitor_command.py` imports `aureus.monitor` directly, bringing the combined inventory to 1,469 references across 115 pairs and 198 modules. There are zero cross-owner relative imports, underscore-prefixed targets or wildcard imports. Nine `from aureus import __version__` references read package metadata. File-based plugin loading in `plugins/runtime.py` and `plugins/subprocess_entry.py` is a separate extension boundary.
+
+## Integrated update after R132
+
+The table below includes the J07 follow-up from parent `bc615a388`. Four Memory maintenance modules now reach the SQLite gate via one shared `memory.resource_changes` import of `common.sqlite`. Only the Memory → Common row changes, from 44 to 41. The 613-file inventory has 1,450 original-scope statements (723 submodule statements across 296 files), 1,465 absolute from statements (728 submodule statements across 297 files) and the existing CLI direct import. The 1,466 references span 400 files, 115 directed pairs and 198 target modules. The original measurements above remain the R129 baseline.
 
 ## Reading the register
 
@@ -101,7 +105,7 @@ The 14 type-only references occur in Core's `cognitive_layer`, Heartbeat's `focu
 | lab | organs | 1 | root 1 | — |
 | lab | safety | 1 | root 1 | — |
 | lab | timeline | 1 | root 1 | — |
-| memory | common | 44 | root 6 / clock, config, image_signatures, language_maintenance_schema, language_prompts, memory_exclusions_schema, sqlite, sqlite_script, write_queue (38) | — |
+| memory | common | 41 | root 6 / clock, config, image_signatures, language_maintenance_schema, language_prompts, memory_exclusions_schema, sqlite, sqlite_script, write_queue (35) | — |
 | memory | timeline | 6 | root 5 / qzone_exclusions (1) | — |
 | monitor | body | 2 | root 2 | — |
 | monitor | common | 4 | root 2 / clock, time_format (2) | — |

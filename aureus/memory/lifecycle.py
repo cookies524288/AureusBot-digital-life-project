@@ -13,6 +13,7 @@ from uuid import uuid4
 from aureus.common.sqlite import write_transaction
 from aureus.memory.edits import MAX_MEMORY_TEXT
 from aureus.memory.history import MemorySource
+from aureus.memory.resource_changes import resource_transaction
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck, summary_detail
 
 type SummaryAccess = tuple[ScopeCheck, EvidenceCheck]
@@ -323,7 +324,7 @@ def change_plan(
     undo: bool,
 ) -> dict[str, object] | None:
     """确认或撤销时，同一写事务复核会话、原件、状态及应用版本。"""
-    with write_transaction(db_path, operation="memory.apply_lifecycle") as connection:
+    with resource_transaction(db_path, operation="memory.apply_lifecycle") as connection:
         if not session_active():
             return None
         plan = connection.execute(

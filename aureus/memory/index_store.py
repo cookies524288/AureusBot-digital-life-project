@@ -4,7 +4,7 @@ import asyncio
 import json
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
-from contextlib import closing
+from contextlib import AbstractAsyncContextManager, closing
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from hashlib import sha256
@@ -98,6 +98,7 @@ from aureus.memory.removal_operations import (
     browse_removal_operations,
     open_removal_operations,
 )
+from aureus.memory.resource_changes import ResourceWatch, resource_transaction, watch_resources
 from aureus.memory.resources import (
     migrated_person_clues,
     set_resources_removed,
@@ -440,7 +441,7 @@ class MemoryIndexStore(SqliteStoreBase):
                         portable.add(record.source.encode())
                 yield record
 
-        with write_transaction(self._db_path, operation="memory.publish") as conn:
+        with resource_transaction(self._db_path, operation="memory.publish") as conn:
             written = publish_history(conn, published_records(), snapshot)
             if snapshot is None:
                 put_graph_sources(conn, graph_sources)
@@ -505,11 +506,29 @@ class MemoryIndexStore(SqliteStoreBase):
             )
         return [MemoryHit.from_knowledge(item, 0) for item in records]
 
+    def watch_resource_hits(
+        self, hits: Sequence[MemoryHit]
+    ) -> AbstractAsyncContextManager[ResourceWatch]:
+        """Check only this draft's selected resources on overlapping maintenance writes."""
+        selected = tuple(dict.fromkeys(hits))
+
+        def current(conn: sqlite3.Connection) -> bool:
+            return len(self._current_resource_hits(conn, selected)) == len(selected)
+
+        return watch_resources(self._db_path, current)
+
     def recheck_resource_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
         """Revalidate only selected text resources in one read snapshot (D99, D100)."""
-        selected = [hit for hit in hits if hit.requires_resource_recheck]
-        if not selected:
+        if not any(hit.requires_resource_recheck for hit in hits):
             return list(hits)
+        with self._read_pool.connection() as conn:
+            conn.execute("BEGIN")
+            return self._current_resource_hits(conn, hits)
+
+    def _current_resource_hits(
+        self, conn: sqlite3.Connection, hits: Sequence[MemoryHit]
+    ) -> list[MemoryHit]:
+        selected = [hit for hit in hits if hit.requires_resource_recheck]
         live = [hit.record_id for hit in selected if hit.record_id is not None]
         sources = [hit.source for hit in selected if hit.source is not None]
         history = [source for source in sources if source.table in KNOWLEDGE_SOURCE_TABLES]
@@ -518,51 +537,49 @@ class MemoryIndexStore(SqliteStoreBase):
         candidates: dict[str, DerivedCandidate] = {}
         current_live: dict[int, tuple[str, str, tuple[MemoryEvidence, ...]]] = {}
         current_history: dict[str, HistoricalMemory] = {}
-        with self._read_pool.connection() as conn:
-            conn.execute("BEGIN")
-            if live:
-                rows = conn.execute(
-                    f"""SELECT m.record_id, m.actor_label, coalesce(edit.edited_content, m.content),
-                               event.event_type, CASE WHEN event.event_type = 'interest_changed'
-                                    OR {LIVED_SQL} THEN event.metadata END,
-                               edit.edited_content IS NOT NULL
-                        FROM memory_index m JOIN timeline event ON event.id = m.record_id
-                        LEFT JOIN memory_edits edit
-                          ON edit.kind = 'live' AND edit.entry_id = m.rowid
-                        WHERE m.rowid IN (SELECT value FROM json_each(?))
-                          AND NOT ({is_non_memory_event("event.event_type")})
-                          AND {eligible_event(conn)}
-                          AND coalesce(edit.is_enabled, 1) = 1
-                          AND NOT coalesce(edit.is_removed, 0)""",
-                    (json.dumps(live),),
+        if live:
+            rows = conn.execute(
+                f"""SELECT m.record_id, m.actor_label, coalesce(edit.edited_content, m.content),
+                           event.event_type, CASE WHEN event.event_type = 'interest_changed'
+                                OR {LIVED_SQL} THEN event.metadata END,
+                           edit.edited_content IS NOT NULL
+                    FROM memory_index m JOIN timeline event ON event.id = m.record_id
+                    LEFT JOIN memory_edits edit
+                      ON edit.kind = 'live' AND edit.entry_id = m.rowid
+                    WHERE m.rowid IN (SELECT value FROM json_each(?))
+                      AND NOT ({is_non_memory_event("event.event_type")})
+                      AND {eligible_event(conn)}
+                      AND coalesce(edit.is_enabled, 1) = 1
+                      AND NOT coalesce(edit.is_removed, 0)""",
+                (json.dumps(live),),
+            )
+            for record_id, actor, text, kind, metadata, edited in rows:
+                if has_knowledge_text(text):
+                    if kind == "interest_changed":
+                        text = interest_event_text(text, json.loads(metadata))
+                        metadata = None
+                    evidence = episode_evidence(record_id, kind, metadata)
+                    if evidence:
+                        text = episode_text(text, edited)
+                    current_live[int(record_id)] = (actor, text, evidence)
+        if history:
+            for item in active_history_knowledge(conn, self._clock.now(), source=history):
+                current_history[item.source.encode()] = item
+        if graph:
+            current_history.update(
+                current_graph_relations(conn, graph, self._clock.now(), MAX_HIT_CHARS)
+            )
+        if extracted:
+            candidates = {
+                item.fingerprint: item
+                for item in read_candidates(
+                    conn,
+                    self._clock.now().timestamp(),
+                    self._config.consolidation_half_life_days,
+                    -1,
+                    fingerprints=extracted,
                 )
-                for record_id, actor, text, kind, metadata, edited in rows:
-                    if has_knowledge_text(text):
-                        if kind == "interest_changed":
-                            text = interest_event_text(text, json.loads(metadata))
-                            metadata = None
-                        evidence = episode_evidence(record_id, kind, metadata)
-                        if evidence:
-                            text = episode_text(text, edited)
-                        current_live[int(record_id)] = (actor, text, evidence)
-            if history:
-                for item in active_history_knowledge(conn, self._clock.now(), source=history):
-                    current_history[item.source.encode()] = item
-            if graph:
-                current_history.update(
-                    current_graph_relations(conn, graph, self._clock.now(), MAX_HIT_CHARS)
-                )
-            if extracted:
-                candidates = {
-                    item.fingerprint: item
-                    for item in read_candidates(
-                        conn,
-                        self._clock.now().timestamp(),
-                        self._config.consolidation_half_life_days,
-                        -1,
-                        fingerprints=extracted,
-                    )
-                }
+            }
 
         def matches(hit: MemoryHit) -> bool:
             if not hit.requires_resource_recheck:

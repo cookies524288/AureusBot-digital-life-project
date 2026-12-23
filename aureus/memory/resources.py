@@ -9,7 +9,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from aureus.common.sqlite import write_transaction
 from aureus.memory.bundle_sources import MIGRATED_RECORD_SIGNATURE
 from aureus.memory.edits import MemoryKind
 from aureus.memory.history import MemorySource, decode_history_row
@@ -22,6 +21,7 @@ from aureus.memory.message_boundary import (
     is_non_memory_event,
 )
 from aureus.memory.removal_operations import append_removal_operation
+from aureus.memory.resource_changes import resource_transaction
 from aureus.memory.summary_store import (
     EvidenceCheck,
     ScopeCheck,
@@ -344,7 +344,7 @@ def set_resources_removed(
     for index, (kind, entry_id) in enumerate(targets):
         params[f"kind{index}"] = kind
         params[f"entry{index}"] = entry_id
-    with write_transaction(db_path, operation="memory.set_resources_removed") as connection:
+    with resource_transaction(db_path, operation="memory.set_resources_removed") as connection:
         matched = connection.execute(
             _TEXT_CATALOG.format(eligible_event=eligible_event(connection))
             + "SELECT original_id FROM catalog WHERE category IS NOT NULL "

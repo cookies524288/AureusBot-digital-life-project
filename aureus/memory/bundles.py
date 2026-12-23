@@ -9,7 +9,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
-from aureus.common.sqlite import write_transaction
 from aureus.memory.bundle_format import (
     BundleMode,
     MemoryBundle,
@@ -24,6 +23,7 @@ from aureus.memory.bundle_projection import BundleProjection, project_bundle
 from aureus.memory.bundle_vectors import prepare_vectors
 from aureus.memory.graph import put_graph_sources
 from aureus.memory.history import MemorySource, put_history_record
+from aureus.memory.resource_changes import resource_transaction
 
 
 class BundlePeople(Protocol):
@@ -272,7 +272,7 @@ def install_bundle(
     projection = project_bundle(bundle)
     profiles = _prepare_profiles(bundle, projection, people)
     vector_report = prepare_vectors(bundle)
-    with write_transaction(db_path, operation="memory.install_bundle") as connection:
+    with resource_transaction(db_path, operation="memory.install_bundle") as connection:
         report = _inspect(connection, bundle, projection, people)
         report["components"].extend(vector_report)
         if mode == "restore" and report["restore_blocked"]:
@@ -336,7 +336,7 @@ def set_bundle_installed(
     people: BundlePeople | None,
 ) -> bool:
     """只更改包的可用状态；独占原件不删除，共享原件不失效。"""
-    with write_transaction(db_path, operation="memory.set_bundle_installed") as connection:
+    with resource_transaction(db_path, operation="memory.set_bundle_installed") as connection:
         result = connection.execute(
             """
             UPDATE memory_bundles SET installed = ?, changed_at = ?

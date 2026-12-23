@@ -38,6 +38,7 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
         return
     # Clear, inbox revocation and maintenance must still own a finished task during this read.
     task = expected.task
+    take = partial(thought_slot.take_finished, self, expected)
     if (
         expected.replying_to
         and expected.initiative is None
@@ -48,20 +49,22 @@ async def _collect_finished_thought(self: Heartbeat) -> None:
         and outcome.selected_recall is not None
     ):
         try:
-            await self._conversation.recall.require_continuation(None, outcome.selected_recall)
+            thought = await self._conversation.recall.claim_draft(outcome.selected_recall, take)
         except Exception as error:
             # Language checks chain read failures through the same source-change signal.
             source_change = isinstance(error, _SummaryRecallChangedError)
             reason = str(error) if source_change else "记忆来源核验失败"
             self._discard_inbox_thought(expected, f"{reason}，本轮未投递。")
+            await _collect_claimed(self, take())
             if not source_change or error.__cause__ is not None:
-                await _take_and_collect(self, expected)
                 raise
-    await _take_and_collect(self, expected)
+            return
+    else:
+        thought = take()
+    await _collect_claimed(self, thought)
 
 
-async def _take_and_collect(self: Heartbeat, expected: _Thought) -> None:
-    thought = thought_slot.take_finished(self, expected)
+async def _collect_claimed(self: Heartbeat, thought: _Thought | None) -> None:
     if thought is None:
         return
     try:

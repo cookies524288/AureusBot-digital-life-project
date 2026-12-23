@@ -737,6 +737,26 @@ class ConversationRecall:
                     invalid.add(key)
         return invalid
 
+    async def claim_draft[Result](
+        self, current: _RoundRecall, take: Callable[[], Result]
+    ) -> Result:
+        """Keep the final source check revocable until the slot changes hands."""
+        hits = [
+            hit for batch in current.retained for hit in batch.hits if hit.requires_resource_recheck
+        ]
+        if self._memory is None or not hits:
+            await self.require_continuation(None, current)
+            return take()
+
+        def claim_if_current(valid: bool) -> Result:
+            if not valid:
+                raise _SummaryRecallChangedError("已选记忆来源已变化或不可用")
+            return take()
+
+        async with self._memory.watch_resource_hits(hits) as watch:
+            await self.require_continuation(None, current)
+            return await watch.claim(claim_if_current)
+
     async def require_continuation(
         self,
         continuation: PlannerContinuation | _DelegatedRecall | None,

@@ -134,8 +134,13 @@ def write_transaction(
     create: bool = True,
     queue_waited_seconds: float | None = None,
     connection: sqlite3.Connection | None = None,
+    transaction_ended: Callable[[bool], None] | None = None,
 ) -> Iterator[sqlite3.Connection]:
-    """按规范化数据库路径串行执行一次原子写事务，create=False 不创建目标。"""
+    """Serialize an atomic write by database path. Use create=False to require an existing file.
+
+    The optional non-blocking callback publishes SQLite's commit result under the write
+    gate, before closing the connection and running timing observers can fail.
+    """
     database = db_path.resolve()
     key = os.path.normcase(str(database))
     active_paths: set[str] = getattr(_active_write_paths, "paths", set())
@@ -188,6 +193,7 @@ def write_transaction(
         with managed as active_connection:
             assert active_connection is not None
             connected_at = gate_acquired_at if not owns_connection else monotonic()
+            committed = False
             try:
                 with active_connection:
                     active_connection.execute("BEGIN IMMEDIATE")
@@ -198,10 +204,13 @@ def write_transaction(
                         yield active_connection
                     finally:
                         body_ended_at = monotonic()
+                committed = True
             finally:
                 transaction_ended_at = monotonic()
                 if queue_waited_seconds is not None:
                     writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
+                if transaction_ended is not None:
+                    transaction_ended(committed)
         outcome = "committed"
     finally:
         finished = monotonic()
