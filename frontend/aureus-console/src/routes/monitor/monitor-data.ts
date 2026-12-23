@@ -25,22 +25,12 @@ export interface IssueFilter {
 
 export type PseudoCliSnapshot = EndpointResponse<'GET /api/monitor/pseudo-cli'>
 export type RequestImage = NonNullable<PseudoCliSnapshot['request_images']>[number]
-export type LiveMemory = PseudoCliSnapshot['working_memory']
 
 export async function readRequestImage(ref: string, signal: AbortSignal): Promise<Blob> {
   const auth = getAuth()
   const file = await apiFile('/api/monitor/pseudo-cli/images/' + encodeURIComponent(ref), { signal })
   ensureCurrent(signal, auth)
   return file
-}
-
-export async function readMemory(signal: AbortSignal, before?: string): Promise<LiveMemory> {
-  const auth = getAuth()
-  const result = await typedGet('/api/monitor/pseudo-cli', {
-    signal, query: { include_memory: true, memory_before: before },
-  })
-  ensureCurrent(signal, auth)
-  return result.working_memory
 }
 
 export async function readPseudoCli(signal: AbortSignal): Promise<PseudoCliSnapshot> {
