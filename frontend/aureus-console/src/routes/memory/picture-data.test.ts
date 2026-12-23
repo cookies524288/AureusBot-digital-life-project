@@ -39,6 +39,10 @@ test('图片密度沿用尺寸测量分页，上限100；标题与来源只展�
   expect(pictureTitle({ id: 1, conversation: '来源会话' })).toBe('来源会话')
   expect(pictureTitle({ id: 1 })).toBe('未填写描述')
   expect(pictureMedia({ id: 1 })).toBeUndefined()
+  const archived = { id: 2, kind: 'archive', message_id: null, position: null, platform: null,
+    account_id: null, conversation_kind: null, recipient_id: null, digest: 'archived' } as const
+  expect(pictureIdentity(archived)).toBe('archive-2')
+  expect(pictureMedia(archived)).toBe('/api/resources/media/archived')
   expect(pictureMedia({ id: 1, digest: '../bad' })).toBe('/api/resources/media/..%2Fbad')
   expect(pictureSource({ id: 1, source: { instance: 'aureus', table: 'image_assets' } })).toBe('Aureus · 图片资产')
 })

@@ -1,4 +1,5 @@
 import { apiData, apiFile, jsonPost } from '../../lib/api'
+import type { EndpointResponse } from '../../lib/typed-api'
 
 export const archivePath = '/api/resources/memory/transfer'
 const bundlePath = '/api/resources/memory/bundles'
@@ -21,20 +22,13 @@ export const bundleLabels: Record<string, string> = {
   image_occurrences: '图片出现', image_observations: '图片观察', image_memory_links: '图片链接',
 }
 
-export type ArchivePreview = { total: number; counts: Record<string, number> }
-export interface BundleSource { source_id: string; instance: string }
-export interface BundleInstallPreview {
-  name: string; content_level: 'knowledge' | 'full'; status: 'new' | 'installed' | 'uninstalled'
-  counts: Record<string, number>; components: { status: string; name: string; reason?: string }[]
-  restore_blocked: string | null
-}
-export interface BundleExportPreview {
-  can_export: boolean; preview_digest: string; counts: Record<string, number>
-  excluded: Record<string, number>; limitations: string[]
-}
-export interface BundleInstallation {
-  installation_id: string; name: string; content_level: 'knowledge' | 'full'; installed: boolean
-}
+export type ArchivePreview = EndpointResponse<'POST /api/resources/memory/transfer/preview'>
+type BundleSources = EndpointResponse<'GET /api/resources/memory/bundles/sources'>
+export type BundleSource = BundleSources['items'][number]
+export type BundleInstallPreview = EndpointResponse<'POST /api/resources/memory/bundles/preview'>
+export type BundleExportPreview = EndpointResponse<'POST /api/resources/memory/bundles/export-preview'>
+type BundleList = EndpointResponse<'GET /api/resources/memory/bundles'>
+export type BundleInstallation = BundleList['items'][number]
 
 export function previewArchive(file: File, signal: AbortSignal) {
   return apiData<ArchivePreview>(`${archivePath}/preview`, {
@@ -43,7 +37,7 @@ export function previewArchive(file: File, signal: AbortSignal) {
 }
 
 export function importArchive(file: File, signal: AbortSignal) {
-  return apiData<{ added: number; skipped: number }>(archivePath, {
+  return apiData<EndpointResponse<'POST /api/resources/memory/transfer'>>(archivePath, {
     method: 'POST', body: file, headers: { 'Content-Type': archiveMediaType }, signal,
   })
 }
@@ -64,7 +58,7 @@ export function importMemeWiki(file: File, signal: AbortSignal) {
 }
 
 export function listBundleSources(signal: AbortSignal) {
-  return apiData<{ items: BundleSource[] }>(`${bundlePath}/sources`, { signal })
+  return apiData<BundleSources>(`${bundlePath}/sources`, { signal })
 }
 
 export function previewBundle(file: File, signal: AbortSignal) {
@@ -74,7 +68,7 @@ export function previewBundle(file: File, signal: AbortSignal) {
 }
 
 export function importBundle(file: File, mode: 'merge' | 'restore', signal: AbortSignal) {
-  return apiData<{ added: number; already_installed: boolean }>(`${bundlePath}?mode=${mode}`, {
+  return apiData<EndpointResponse<'POST /api/resources/memory/bundles'>>(`${bundlePath}?mode=${mode}`, {
     method: 'POST', body: file, headers: { 'Content-Type': bundleMediaType }, signal,
   })
 }
@@ -94,7 +88,7 @@ export function exportBundle(selection: BundleExportSelection, digest: string, s
 }
 
 export function listBundleInstallations(offset: number, signal: AbortSignal) {
-  return apiData<{ items: BundleInstallation[]; next_offset: number | null }>(
+  return apiData<BundleList>(
     `${bundlePath}?${new URLSearchParams({ offset: String(offset), limit: String(transferPageSize) })}`, { signal },
   )
 }
@@ -104,7 +98,7 @@ export function bundleDownloadPath(id: string) {
 }
 
 export function setBundleInstalled(id: string, action: 'uninstall' | 'restore', signal: AbortSignal) {
-  return apiData<{ installed: boolean }>(`${bundlePath}/${encodeURIComponent(id)}/${action}`, {
+  return apiData<EndpointResponse<'POST /api/resources/memory/bundles/{installation_id}/{action}'>>(`${bundlePath}/${encodeURIComponent(id)}/${action}`, {
     method: 'POST', signal,
   })
 }

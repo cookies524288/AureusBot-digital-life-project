@@ -1,4 +1,5 @@
 import { apiData } from '../../lib/api'
+import type { EndpointResponse } from '../../lib/typed-api'
 import { conversationScope } from '../inbox/inbox-data'
 import { queryKeys } from '../../lib/query'
 
@@ -17,12 +18,12 @@ export interface PictureEntry {
   source?: { instance?: string; table?: string; kind?: string } | null
   status?: string | null
   attachment?: string | null
-  message_id?: number
+  message_id?: number | null
   position?: number | null
-  platform?: string
-  account_id?: string
-  conversation_kind?: string
-  recipient_id?: string
+  platform?: string | null
+  account_id?: string | null
+  conversation_kind?: string | null
+  recipient_id?: string | null
   temporary_group_id?: string | null
   digest?: string | null
   score?: number
@@ -43,12 +44,14 @@ export interface PicturePage {
   next_offset?: number | null
 }
 
-export function browsePictures(selection: PictureSelection, signal: AbortSignal) {
+type PictureResponse = EndpointResponse<'GET /api/resources/pictures'> | EndpointResponse<'GET /api/resources/images'>
+
+export function browsePictures(selection: PictureSelection, signal: AbortSignal): Promise<PicturePage> {
   const { search, availability, page, limit, similarTo } = selection
   const params = similarTo === null
     ? new URLSearchParams({ q: search.trim(), availability, offset: String(page * limit), limit: String(limit) })
     : new URLSearchParams({ similar_to: String(similarTo), limit: String(limit) })
-  return apiData<PicturePage>(`/api/resources/${similarTo === null ? 'pictures' : 'images'}?${params}`, { signal })
+  return apiData<PictureResponse>(`/api/resources/${similarTo === null ? 'pictures' : 'images'}?${params}`, { signal })
 }
 
 export function pictureCapacity(width: number, height: number, tile: number, gap: number) {

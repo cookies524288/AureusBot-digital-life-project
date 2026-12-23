@@ -48,6 +48,8 @@ When adding a static page, register its lazy component in the route tree, add it
 
 ## Requests and Caching
 
+[Graph](../../frontend/aureus-console/src/routes/memory/graph-data.ts) reads retain the grant revision and nullable relation confidence. [Pictures](../../frontend/aureus-console/src/routes/memory/picture-data.ts) accept null conversation columns for archived originals. [Transfers](../../frontend/aureus-console/src/routes/memory/transfer-data.ts) use `0 | 1` in the installation list and a boolean on an installation receipt. An empty `restore_blocked` string means no blocking reason.
+
 The [contract exporter](../../scripts/export_openapi.py) generates `never` when no successful status exists. An explicit empty 202 uses `void` and a null content marker. Keep it out of the JSON decoder. A 202 with JSON keeps its model. Empty 204 and 205 responses use `void`. A successful response missing a body declaration remains `unknown`. Download ZIP and JSONL through the [transfer reader](../../frontend/aureus-console/src/routes/memory/transfer-data.ts).
 
 [RoundFlow](../../frontend/aureus-console/src/routes/round-flow.tsx) loads the shared style and uses the [generated live reader](../../frontend/aureus-console/src/routes/live-round-data.ts). [Overview](../../frontend/aureus-console/src/routes/overview.tsx) uses a global query key. After a successful read three failures display a warning. A retry before the first successful read can reset the count. [Inbox activity](../../frontend/aureus-console/src/routes/inbox/inbox-activity.tsx) uses the conversation key, cancels stale samples, and refreshes the current scope on resync. Both routes give each active round read five seconds and sample at one-second intervals while eligible.

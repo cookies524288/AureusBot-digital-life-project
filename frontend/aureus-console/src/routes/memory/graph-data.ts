@@ -1,4 +1,5 @@
 import { api, apiData, ApiError, apiFailure } from '../../lib/api'
+import type { EndpointResponse } from '../../lib/typed-api'
 
 const graphEndpoint = '/api/resources/memory/graph'
 export const graphPageSize = 16
@@ -7,18 +8,14 @@ export const graphGrantChannel = 'memory-graph-grants'
 export const graphGrantChoices = {
   entities: '实体', relations: '关系（两端也须获准）', evidence: '独立证据',
 }
-export type GraphCategory = keyof typeof graphGrantChoices
-export interface GraphBatch { batch_id: string; instance: string; categories: GraphCategory[] }
-interface GraphGrants { enabled: boolean; items: GraphBatch[] }
-
-interface Endpoint { source: string; name: string }
-export interface GraphEntity extends Endpoint { kind: 'entity'; evidence: string[] }
-export interface GraphRelation {
-  kind: 'relation'; source: string; predicate: string; subject: Endpoint; object: Endpoint; confidence: number; evidence: string[]
-}
-export type GraphItem = GraphEntity | GraphRelation
+type GraphGrants = EndpointResponse<'GET /api/resources/memory/graph/grants'>
+export type GraphBatch = GraphGrants['items'][number]
+export type GraphCategory = GraphBatch['categories'][number]
+type GraphPage = EndpointResponse<'GET /api/resources/memory/graph'>
+export type GraphItem = EndpointResponse<'GET /api/resources/memory/graph/detail'>
+export type GraphEntity = Extract<GraphItem, { kind: 'entity' }>
+export type GraphRelation = Extract<GraphItem, { kind: 'relation' }>
 export interface GraphSelection { query: string; anchor: string | null; offset: number }
-interface GraphPage { covered: boolean; items: GraphItem[]; total: number; next_offset: number | null }
 
 async function readGraph<Data>(path: string, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -36,7 +33,7 @@ function graphChanged() {
 }
 
 export async function readGraphRevision(signal: AbortSignal) {
-  return (await readGraph<object>('/access', signal)).revision
+  return (await readGraph<EndpointResponse<'GET /api/resources/memory/graph/access'>>('/access', signal)).revision
 }
 
 export async function browseGraph(selection: GraphSelection, signal: AbortSignal) {
@@ -77,7 +74,7 @@ export function listGraphGrants(signal: AbortSignal) {
 }
 
 export function saveGraphGrant(batch: string, categories: GraphCategory[], password: string, signal: AbortSignal) {
-  return apiData<object>(`${graphEndpoint}/grants/${encodeURIComponent(batch)}`, {
+  return apiData<EndpointResponse<'PUT /api/resources/memory/graph/grants/{batch_id}'>>(`${graphEndpoint}/grants/${encodeURIComponent(batch)}`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ categories, password }), signal,
   })
 }

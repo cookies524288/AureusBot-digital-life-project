@@ -1,10 +1,27 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
-import { importMemeWiki } from './transfer-data'
+import { importMemeWiki, listBundleInstallations, previewBundle, setBundleInstalled } from './transfer-data'
 
 const signal = new AbortController().signal
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('安装记录使用数字标志，预检允许空原因，操作回执使用布尔值', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [{ installed: 0 }, { installed: 1 }], next_offset: null }))
+    .mockResolvedValueOnce(Response.json({ restore_blocked: '' }))
+    .mockResolvedValueOnce(Response.json({ installed: false }))
+  vi.stubGlobal('fetch', fetch)
+  const page = await listBundleInstallations(0, signal)
+  expectTypeOf(page.items[0].installed).toEqualTypeOf<0 | 1>()
+  expect(page.items.map(row => row.installed)).toEqual([0, 1])
+  const report = await previewBundle(new File(['fixture'], 'test.amembundle'), signal)
+  expectTypeOf(report.restore_blocked).toEqualTypeOf<string>()
+  expect(report.restore_blocked).toBe('')
+  const receipt = await setBundleInstalled('fixture', 'uninstall', signal)
+  expectTypeOf(receipt.installed).toEqualTypeOf<boolean>()
+  expect(receipt.installed).toBe(false)
+})
 
 describe('梗百科导入', () => {
   it.each([
