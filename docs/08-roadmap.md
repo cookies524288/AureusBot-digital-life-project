@@ -200,7 +200,7 @@ Completed (2026-11-22): all eight 2.13 acceptance checks and public-release prep
 ## Part Two: Expansion
 ### Phase 3 · Memory and Relationships (Final review)
 
-The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. See the [task register](tasks/README.md) for archived records. The [original status tables](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/08-roadmap.md#L201-L378) and milestone notes below describe their respective review dates. See the [handoff](handoff.md) for current work.
+The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. See the [task register](tasks/README.md) for archived records. The [original status tables](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/08-roadmap.md#L201-L378) and milestone notes below describe their respective review dates. The [Phase 3 governance plan](tasks/README.md#phase-3-governance) covers R114–R143 under D502. Acceptance requires the reliability checks, structural and contract review, verified documentation and [joint Windows evidence](tasks/round14.md). See the [handoff](handoff.md) for current work.
 
 **Goal**: Migrate the test bot's chat, memory, expression, jargon, and relationship data into Aureus, and use its existing identity and persona to talk and learn in QQ groups. Compare feature-by-feature against the MaiBot features actually enabled. Record source version, files, license, and local changes for compatible code that is ported.
 

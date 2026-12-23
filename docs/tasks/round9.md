@@ -1,0 +1,117 @@
+# Phase 3 · Round 9 · Worker readiness, recoverable data and concurrent memo edits
+
+Status: Planned · P1 · R114–R118
+
+Design: [D502 and D501](../10-decisions.md), D28, D31, D280, D381, D392, D432. See the [round register](README.md#phase-3-governance).
+
+## Read First
+
+- [User data](../14-user-data.md), [runtime and Web](../handbook/backend.md), [memo behavior](../handbook/behavior.md#effective-activity) and [release checks](../11-dev-guide.md).
+- Trace [open_core](../../aureus/core/runtime.py), [worker health](../../aureus/cli/worker.py), [supervision](../../aureus/host/supervisor.py), [host aggregation](../../aureus/host/app.py) and [release evidence](../../scripts/release_gate.py).
+- Inspect [transfer](../../aureus/core/portability.py), [media ownership](../../aureus/heartbeat/inbox_media_archive.py), [the memo store](../../aureus/agenda/memos.py), [HTTP writes](../../aureus/web/memo_api.py), [the editor](../../frontend/aureus-console/src/routes/monitor/memo-card.tsx) and [expected-state checks](../../aureus/heartbeat/session_notes.py).
+
+## Goal and Acceptance
+
+A supported configuration starts reliably, a successful export can be restored, and an old editing session cannot silently overwrite a newer memo. Reproduce each observation with temporary homes, deterministic barriers and a manual clock.
+
+| ID | Baseline at `5fc5b6d6e` | Acceptance evidence |
+|---|---|---|
+| R114 | With background refresh disabled a ready worker reported HTTP 503, `starting/missing`. A running scheduler yielded 200. | A disabled deployment reaches readiness through the host. Unexpected absence, stopped, starting and failed cases remain distinguishable. |
+| R115 | A save between file enumeration and SQLite backup restored an available row without the image. | Restore each successful archive to a fresh home. Verify available links, MIME type and original bytes. |
+| R116 | Forced import replaced a newer target database. The same build refused the resulting automatic backup. | Check the target and staged package independently. Refuse unsafe replacement before displacing files. Prove a valid backup restores. |
+| R117 | A stale PATCH returned 200 and a stale DELETE returned 204 after intervening edits. | One write succeeds against a shared revision. A stale operation preserves newer content and reports a conflict. |
+| R118 | Reducing capacity from three to two permanently removes overflow on the next list read. | Record the retention decision and exercise its exact trigger, order, disabled state and persistence after reopen. |
+
+## Change Summary
+
+- R114 owns the relationship between the runtime switch, worker health, host forwarding and strict release policy.
+- R115–R116 own export consistency, import preflight and recovery. Reuse snapshot, manifest, staging, single-instance lock and rollback machinery. Trace callers of `collect_export_files` and automatic backups.
+- R117 crosses Agenda, tool writers, Web schemas, generated types, monitor queries and dialogs. R118 owns retention semantics. Update handbook entries and packaged console assets with each affected increment.
+
+## Interfaces
+
+- `GET /api/health` derives expected scheduler presence from active configuration. Carry that expectation into `_health_payload`. Proposed `scheduler="disabled"` denotes deliberate omission. A missing object alone carries insufficient information. Preserve schema, version, queue, read-model and restart fields.
+- Keep `export_data`, `collect_export_files` and `import_data` as entry points. Report inconsistent snapshots and incompatible targets via `PortabilityError` with the original cause where applicable. Keep CLI exit codes truthful.
+- Proposed memo contract pending Q2. Return a store-owned revision in `MemoSummary`. Compare the revision seen by the editor with the current row inside the same transaction as `update_memo` or `delete_memo`. Return the committed revision after editing. Preserve creation 201, update 200, deletion 204, missing 404 and validation 422. A stale 409 needs a distinct machine-readable reason because disabled writes already use 409.
+
+## Configuration
+
+Exercise `background.enabled`, `heartbeat.memos_enabled` and `heartbeat.memos_max_items` (default 20, range 1–100) using loaded values. Preserve explicit import backup opt-out as a separate case. Reuse the current switches.
+
+## Behavioral Details and Edge Cases
+
+### R114 · Worker and host
+
+| Worker | Expected scheduler | Observed scheduler | Worker response |
+|---|---|---|---|
+| Initializing | Either | Absent or starting | 503 until initialization completes |
+| Ready | Disabled | Absent | 200 with deliberate omission visible |
+| Ready | Enabled | Started and healthy | 200 with ready scheduler |
+| Ready | Enabled | Missing or stopped | 503 with actual scheduler state |
+| Any | Enabled | Scheduler error | 503 with failed state and safe error text |
+
+Pass a real absent value through the fixture. The current helper can substitute a healthy fake. Exercise initial wait and later probes. Verify zero startup timeouts or restarts in valid modes and the existing failure path on a failed queue or read-model query.
+
+### R115 · Export snapshot
+
+1. Save a known image and link it to an inbox message. Run a control export and import. Read the restored bytes through `InboxMediaArchive.read`.
+2. Pause transfer between file selection and database copy. Commit a second save, then resume. Repeat with eviction or cleanup during copying and two links to one digest. Use deterministic events instead of timed sleeps.
+3. Check database availability before any read that might repair a flag. A save may fall on either side of the snapshot. For each linked asset marked available, require the matching digest, size and readable bytes. Preserve intentionally unavailable entries.
+4. If consistency cannot be established, fail before publication. Preserve the source and any pre-existing destination. Apply the same invariant to automatic backups. Keep disk work off the heartbeat loop and release the SQLite writer before ZIP compression.
+
+### R116 · Replacement and recovery
+
+- Prepare a supported package and populated target with a synthetic future schema. Test the inverse separately. Existing unknown-revision coverage checks the incoming archive.
+- Under existing locks, check the target before moving files. Verify the automatic backup against the restore reader, schema rules and import limits. In tests restore it into a third home and compare synthetic identity files, timeline rows and media bytes. Keep target validation read-only.
+- Inject backup failure, partial placement, rollback failure and a locked target. Assert database and journal recovery, preservation of unrelated files, plugin conflict handling and a recovery location if rollback fails. Exercise the supported damaged-source recovery path and a package with no database.
+
+### R117–R118 · Writers and retention
+
+- Open the same row in two clients. Have B edit first, then submit A's draft or A's old delete confirmation. Repeat with a tool write, equal clock times, changed-then-restored text, a deleted row and capacity eviction.
+- Preserve A's draft on conflict. Show a Chinese explanation and a deliberate reload/review action. Invalidate the stale delete confirmation, refresh the row and require fresh confirmation. Check keyboard focus, cancellation, pending buttons and isolation between rows during refresh. Notify `memos` only on committed changes.
+- Trace `manage_memos` in Planner and subagents. Preserve bot write filters, global sharing and enablement. Record the behavior for previously opened clients and existing databases before requiring version data.
+- Characterize listing, overview, tool reads and subsequent writes after reducing capacity. Reopen, raise the limit and check survivors. Retain D501 ordering by `updated_at ASC, id ASC` and independence from autonomous thoughts. Changing the pruning trigger requires Q3.
+
+## Tests
+
+| ID | Extend or rerun | Required assertion |
+|---|---|---|
+| R114 | `tests/host/test_health.py`, `tests/host/test_supervisor.py`, `tests/test_release_gate.py` | Disabled and accidentally missing fixtures diverge. Host and strict report expose the intended states. |
+| R115 | `tests/core/test_export_import.py`, `tests/core/test_migration_export_lock.py`, `tests/heartbeat/test_inbox_media_archive.py` | Control, concurrent creation, eviction, shared digest and failed publication produce verifiable outcomes. |
+| R116 | `tests/core/test_import_recovery.py`, `tests/core/test_export_import.py`, `tests/cli/test_portability_commands.py` | Both incompatible directions fail safely. Valid backup, rollback, interruption and retry survive reopen. |
+| R117 | `tests/agenda/test_memos.py`, `tests/web/test_memo_api.py`, `tests/heartbeat/test_memo_tool.py`, `monitor/memo-card.test.tsx` and `monitor/refresh.test.tsx` in console routes | Race a PATCH and DELETE with another writer. Assert stored text, HTTP reason, notification count, retained draft and fresh confirmation. |
+| R118 | `test_list_memos_prunes_overflow_when_limit_is_reduced` plus Web and tool tests | Verify the approved trigger under tied timestamps, disabled mode and reopening. |
+
+## Substeps
+
+1. R114. Capture the startup matrix, pass configured expectations to health and exercise both host and release consumers.
+2. R115. Add the deterministic interleaving and verify the exported snapshot by restoring it.
+3. R116. Reuse the verified transfer path for backups. Add target preflight and interruption tests.
+4. R117. Settle Q2, then deliver store, callers, generated contract and monitor behavior together. Include an upgrade test if storage changes.
+5. R118. Record Q3 and pin the selected behavior across callers. If D501 stands, close with characterization evidence.
+
+## Self-Check
+
+- [ ] Record all R114 rows, host result, restart count and strict gate result.
+- [ ] Record control and interleaved restores, including pre-read availability and payload equality.
+- [ ] Demonstrate recovery of the displaced home and refusal of the future-schema case before replacement.
+- [ ] Attach the two-client and tool race results plus the capacity decision and monitor tests.
+- [ ] Run the [shared checks](README.md#verification-and-evidence) for changed Python, HTTP and console surfaces.
+
+## Known Pitfalls
+
+A valid ZIP checksum covers included members only. A first media read can change availability. A timestamp can repeat within a manual-clock tick. An existing disabled response also uses 409.
+
+## Out of Scope
+
+Redesigning the archive format, adding a backup service, changing the thought model or persona content, migrating real homes and using live providers.
+
+## Open Design Questions
+
+1. Should strict deployment evidence accept an explicitly disabled scheduler, or require an enabled one? The existing strict check requires `ready`. Retain that policy pending a decision.
+2. Which version carrier and compatibility policy should PATCH, DELETE and tool writers use? Compare an explicit revision field with a conditional HTTP request. Decide how to handle a client without a revision before requiring one.
+3. Keep D501's first-read pruning after capacity reduction, or move destructive pruning to an explicit settings change or later write? Moving it affects visible counts, recovery after raising the limit and notification timing.
+
+## Acceptance Review
+
+Pending. Include the commit, command, fixture, observed state and D77 conclusion for each ID. Link decisions on Q1–Q3 and record maintainer observations separately.

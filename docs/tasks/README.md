@@ -10,6 +10,36 @@ Reviews use the task document, commits, and working tree as evidence, rerunning 
 
 The maintainer accepted all tasks through `13b80d9de`. The latest archived records cover [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md), [thoughts and memos](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) and the worker startup repair (`git show 13b80d9de:docs/tasks/worker-mpo.md`).
 
+## Phase 3 governance
+
+[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–14 continue after R113. Each round document contains the work items, evidence required for each increment and its D77 review. All six rounds are planned. Resolve open design questions before implementing the affected choices.
+
+| Round | Tasks | Priority | Deliverable and dependency |
+|---|---|---|---|
+| [9 · Runtime and data](round9.md) | R114–R118 | P1 | Verify readiness, export consistency, recoverable replacement and concurrent memos against the accepted baseline. |
+| [10 · Heartbeat](round10.md) | R119–R123 | P1 | Reduce coupling in collection, delivery and navigation. Preserve the Round 9 memo contract. |
+| [11 · Web and console](round11.md) | R124–R128 | P2 | Split routes and reconcile wire responses with generated types and consumers after R117 and R123. |
+| [12 · Engineering conventions](round12.md) | R129–R132 | P2 | Resolve public import policy, review ownership and verify D312 after R122 and R125. |
+| [13 · Documentation](round13.md) | R133–R137 | P2 | Verify current claims against runtime, tests and the contracts delivered by Rounds 9–12. |
+| [14 · Windows acceptance](round14.md) | R138–R143 | P1 | Run 12 joint scenarios, installed-package checks and sustained-load validation on one reviewed candidate from Rounds 9–13. |
+
+P1 covers reliability and final acceptance. P2 covers structural and documentation work needed for that acceptance. Start with R114. Use numeric order for integration. Capture baseline measurements before the relevant refactor. Update affected handbook entries with each change and use R137 for the final cross-check.
+
+## Verification and evidence
+
+For each ID record the parent and reviewed commit, trigger, expected and observed result, test or command, exit status, skips, review outcome and remaining maintainer observation. Use temporary data, fake clocks and organs, mock HTTP and synthetic loopback traffic. Keep evidence small and free of private records. Commit each runnable increment separately and integrate serially under D77, D102 and D104.
+
+| Surface | Verification from the repository root unless indicated |
+|---|---|
+| Python | Use `uv run --no-sync python -m pytest -q` with the named files, Ruff format and lint checks, Pyright and relevant import contracts. Run `uv run --no-sync python scripts/check_backend_guardrails.py` and record findings by owner. |
+| QQ delivery or routing | Run the [QQ matrix](../../AGENTS.md#qq-regression-checks) and `uv run --no-sync python -m pytest -q -m qq_integration`. |
+| HTTP and handbook | Follow the [generation order](../handbook/README.md#maintenance). Verify `scripts/export_openapi.py --check` and `scripts/export_handbook.py --check` with `uv run --no-sync python`. |
+| Console | In `frontend/aureus-console` run the relevant Vitest cases and `npm run check`. Follow the [release procedure](../11-dev-guide.md) for changed assets and verify `uv run --no-sync python scripts/build_console.py --check`. |
+| Documentation | Run `uv run --no-sync python scripts/check_docs_hygiene.py`, resolve links and anchors, and check staged whitespace. |
+| Joint acceptance | Use `scripts/check.py --daily` after structural closure. Reserve the isolated `--all --release` run and strict evidence for [Round 14](round14.md). |
+
+The current D312 findings belong to R122 (navigation) and R125 (timeline registration and file size). Keep failures visible until those tasks pass. Record policy changes in the [decision log](../10-decisions.md) and update the affected task before implementation. Core validation E1–E7 retains its [separate scheduling decision](../08-roadmap.md#finalization--core-validation).
+
 ## Development References
 
 1. This page and the current task document.
@@ -34,7 +64,7 @@ The implementer checks the mechanical items in the checklist. Review checks matt
 ```markdown
 # Roadmap X.Y: Title
 
-Status: Ready for Implementation / In Progress / Ready for Review / Changes Requested / Complete
+Status: Planned / Ready for Implementation / In Progress / Ready for Review / Changes Requested / Complete
 Design: DXX (docs/10-decisions.md)
 
 ## Read First

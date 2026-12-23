@@ -1,0 +1,96 @@
+# Phase 3 · Round 11 · Web boundaries and console contracts
+
+Status: Planned · P2 · R124–R128
+
+Design: [D502](../10-decisions.md), D312, D317, D369, D381, D495, D499–D501. Integrate the [Round 9](round9.md) memo responses and [Round 10](round10.md) snapshot accessors.
+
+## Read First
+
+- [Web and observability](../handbook/backend.md#web-and-observability), [frontend](../handbook/frontend.md), [generated HTTP reference](../handbook/http.md), [Inbox contract](../../frontend/aureus-console/src/routes/inbox/contract.md).
+- [Context](../../aureus/web/app_context.py), [server](../../aureus/web/server.py), [timeline routes](../../aureus/web/timeline_api.py), [inbox routes](../../aureus/web/inbox_api.py), [schema assembly](../../aureus/web/schema_app.py) and [generator](../../scripts/export_openapi.py).
+- [Overview](../../frontend/aureus-console/src/routes/overview.tsx), [Inbox activity](../../frontend/aureus-console/src/routes/inbox/inbox-activity.tsx) and [Monitor requests](../../frontend/aureus-console/src/routes/monitor/monitor-data.ts).
+
+## Goal and Acceptance
+
+Make each fixed response consumable from the generated contract and keep authorization and presentation behavior stable when routes move.
+
+| ID | Deliverable | Acceptance |
+|---|---|---|
+| R124 | Contract inventory | Account for every generated method/path, success status, representation and consumer. Identify the owner and reason for each generic response. |
+| R125 | Route responsibilities | Remove both D312 findings in `timeline_api.py` while preserving registered methods, paths, parameters, operation names relied on by consumers and status codes. |
+| R126 | Media and descriptions | A real request, OpenAPI, generated TypeScript and the HTTP handbook agree on image bytes and description JSON for one Inbox URL. |
+| R127 | Typed live round and shared rendering | Overview and Inbox use a generated response type and shared display component. Neither route imports another route to infer network types. |
+| R128 | Other fixed responses and joint acceptance | Each generic result from R124 has a typed replacement or a documented, tested dynamic or non-JSON reason. Record counts and remaining issues. |
+
+## Change Summary
+
+At `5fc5b6d6e` the generated table has 235 operations. Counting top-level `response` declarations gives 107 `Record<string, unknown>` and 45 `unknown`. Recount after Round 9. Classify fixed JSON, open maps and extension payloads, multiple representations, streams, files and empty successes. Group findings by module so related schemas ship together. Keep the inventory with the review evidence.
+
+- Split route registration into timeline paging, overview composition, Planner inspection and live-round projection. Keep the overview snapshot cache with its owner. Reuse shared readers and the existing bridge. Keep one registration site per operation.
+- Obtain dependencies from `WebAppContext.core`, `stores`, `services` and `flags` at assembly. Pass a narrow explicit group or existing protocol to each registrar. Preserve the supported legacy factory and the schema-only app.
+- Define response models alongside existing Web schemas. Use `scripts/export_openapi.py` for `openapi.json` and `api-types.ts`, then `scripts/export_handbook.py`. Share requests near the existing console data helpers and move `RoundFlow` with its direct display dependencies into a shared module.
+
+## Interfaces
+
+| Endpoint | Contract to document and verify |
+|---|---|
+| `GET /api/timeline` | Preserve pagination, filters, conversation visibility, deltas and optional monologues. Test both populated and empty pages. |
+| `GET /api/overview` | Retain `OverviewResponse`, omission of unset fields and the split between cached core fields and fresh, permission-sensitive values. |
+| `GET /api/monitor/pseudo-cli` and `/images/{image_ref}` | Preserve `include_memory`, `memory_before`, 409 for changed focus, 422 for invalid paging and 404 for expired images. Preserve cache headers. |
+| `GET /api/inbox/messages/{identifier}/images/{position}` | Default and `view=image` return allowed image media types. `view=description` returns nullable `description`, `source`, `reason` and conditional `vlm_available`. Declare both in the 200 response. |
+| `GET /api/live-round` | Optional `conversation` filters a response with `active` and nullable `round`. Specify identity, timing, conversation, calls, tools, suggestion, background-only and matched background fields against actual producers. |
+
+The generator already handles multiple success representations, binary media and empty statuses. Test existing conversion before changing it. Keep the same query-specific binary and JSON decoders. Treat open plugin fields as extensible only where the producer owns an open schema.
+
+## Configuration
+
+Reuse current feature flags, query keys, refresh periods and request cancellation. Keep overview snapshot caching both enabled and disabled in tests. No new UI settings are needed.
+
+## Behavioral Details and Edge Cases
+
+1. Compare route sets from the running test app and schema assembly. For the same synthetic traces compare decoded JSON including omitted versus null fields, statuses, media types and policy headers. A schema model can silently strip populated fields.
+2. Revoke a conversation during a media read, withdraw the original or replace the attachment. Expect the existing unavailable response. Check description from VLM, eligible sticker catalog, missing caption, unavailable reader and invalid view. Preserve access rechecks and `no-store`.
+3. Exercise an idle round, foreground only, background only and a matching combined round. A different route or round ID cannot contribute background details. Preserve explicit forbidden-scope 404 and the inactive projection for a filtered-out snapshot.
+4. Keep global and conversation query keys distinct. Switch conversations during a pending response, abort, navigate away, reconnect and simulate a delayed error or permission change. Verify the current page shows only its own records, timings, errors and recovery. Preserve Overview's timeout and failure threshold and Inbox's own refresh policy.
+5. Check full and narrow widths, keyboard navigation, empty and loading states and long tool traces in Chinese. Verify shared styling loads when Inbox is opened directly. Preserve the Monitor request with `include_memory=false` and the separate server paging capability.
+
+## Tests
+
+| IDs | Files | Required observations |
+|---|---|---|
+| R124–R125 | `tests/test_openapi_export.py`, `tests/web/test_timeline_api.py`, `test_overview_vital_signs.py`, `test_overview_planner_ui.py` and `test_web_pseudo_cli_api.py` under `tests/web/` | No missing or doubled route. Stable projected fields, paging and cache isolation. |
+| R126 | `tests/web/test_inbox_api.py`, `tests/test_openapi_export.py`, `tests/test_export_handbook.py` | Compare actual image bytes and JSON with both generated media branches. Include revoked, missing and malformed requests. |
+| R127 | `tests/web/test_live_round_api.py`, console `overview.test.tsx`, `inbox/inbox-activity-refresh.test.ts` and `monitor/monitor.test.tsx` | Assert active and inactive shapes, background correlation, stale-result removal and direct route entry. Add a scoped activity rendering case if missing. |
+| R128 | Each affected route's behavior tests, `tests/web/test_console_live_recovery.py` and both export checks | Every conversion preserves real payloads. Each remaining open response has representative consumer coverage. |
+
+## Substeps
+
+1. R124. Capture the method/path inventory with counts, representative responses and consumer ownership. Reconcile endpoints absent from schema assembly.
+2. R125. Move registrars one responsibility at a time, keeping route behavior stable. Run comparison and D312 after assembly changes. The baseline file is 912/900 lines and `register_timeline_routes` has 13/12 arguments.
+3. R126. Correct Inbox media declarations and test both representations through the generated client. Regenerate references in the same increment.
+4. R127. Publish the live-round schema, consume it in both views and extract the shared rendering. Test both routes independently.
+5. R128. Convert remaining fixed families in runnable owner-specific slices. Regenerate, test consumers and verify packaged assets for each affected slice. Record the final inventory.
+
+## Self-Check
+
+- [ ] Attach the R124 and R128 counts and dispositions by method/path. Explain any changed operation count.
+- [ ] Compare response bodies and headers for each moved route, including omitted fields, errors and permission changes.
+- [ ] Show image and JSON representations in both generated artifacts and the handbook.
+- [ ] Verify Overview, Inbox and Monitor via independent entry points, scoped refresh and reconnect tests.
+- [ ] Pass D312 and all [shared checks](README.md#verification-and-evidence) for Web and frontend changes.
+
+## Known Pitfalls
+
+A generated snapshot can reproduce the wrong annotation perfectly. A generic dictionary may be intentional. A successful type check alone misses a response model dropping fields or an Inbox page depending on styles imported by Overview.
+
+## Out of Scope
+
+Changing endpoint URLs, adding a new transport, redesigning the console, constraining third-party payloads to observed examples or changing permission rules.
+
+## Open Design Questions
+
+Record any fixed response whose actual variants conflict with its documented promise. Provide current callers, a minimal payload pair and a compatibility proposal before changing the wire format.
+
+## Acceptance Review
+
+Pending. Retain the operation inventory, response comparisons, D312 report, console evidence and D77 result per ID. Hand current behavior to [Round 13](round13.md).
