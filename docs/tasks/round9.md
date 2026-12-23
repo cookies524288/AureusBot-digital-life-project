@@ -92,7 +92,7 @@ Pass a real absent value through the fixture. The current helper can substitute 
 
 ## Self-Check
 
-- [ ] Record all R114 rows, host result, restart count and strict gate result.
+- [x] R114. The [health tests](../../tests/host/test_health.py), [host probes](../../tests/host/test_supervisor.py) and [release tests](../../tests/test_release_gate.py) cover the matrix below.
 - [ ] Record control and interleaved restores, including pre-read availability and payload equality.
 - [ ] Demonstrate recovery of the displaced home and refusal of the future-schema case before replacement.
 - [ ] Attach the two-client and tool race results plus the capacity decision and monitor tests.
@@ -116,4 +116,8 @@ The maintainer reserved these choices under [D503](../10-decisions.md#d503--proc
 
 ## Acceptance Review
 
-Pending. Include the commit, command, fixture, observed state and D77 conclusion for each ID. Link decisions on Q1–Q3 and record maintainer observations separately.
+### R114 · Health
+
+Parent `18c89fd2d`. The original ready worker with refresh disabled gave 503 `starting/missing`. Loaded temporary configurations now give 503 during initialization, then 200 `ready/disabled` or `ready/ready`. Both supervisor runs observed 503 → 200 → 200, one process, zero restarts. Missing and stopped expected schedulers give 503 `starting` with the matching label. Scheduler failure gives 503 `failed/failed`. Queue and read-model failures give 503 `failed/ready` with unavailable summaries. Malformed 503 responses yield a generic failed probe. The supplied disabled host fails `process.worker.health` with strict mode both on and off (Q1).
+
+D77 passed. The worker uses active configuration, the host exposes recognized states and safe public errors, and the gate still checks readiness independently. `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/host/test_health.py tests/host/test_supervisor.py tests/test_release_gate.py` passed 157 with zero skips, exit 0. Live deployment evidence belongs to R141.

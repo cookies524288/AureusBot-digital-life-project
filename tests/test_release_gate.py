@@ -574,11 +574,11 @@ def test_migration_and_health_failures() -> None:
     )
 
 
-def _host_health(restarts: int = 0) -> httpx.Response:
+def _host_health(restarts: int = 0, *, scheduler: str = "ready") -> httpx.Response:
     health = WorkerHealth(
         "ready",
         schema_version="0002_background_jobs_read_models",
-        scheduler="ready",
+        scheduler=scheduler,
         restarts=restarts,
     )
     with TestClient(create_host_app(FakeSupervisor(health))) as client:
@@ -628,6 +628,18 @@ def test_gate_accepts_host_contract_and_enforces_restart_policy(
     assert [item["gate"] for item in report["failures"]] == (
         [] if passes else ["process.worker.restarts"]
     )
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_gate_requires_running_scheduler_even_when_disabled_by_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
+    response = _host_health(scheduler="disabled")
+    assert response.status_code == 200
+    report = _run_with_health(tmp_path, monkeypatch, response, strict=strict)
+    assert report["passed"] is False
+    assert "scheduler" in report["process"]["worker"]["error"]
+    assert [item["gate"] for item in report["failures"]] == ["process.worker.health"]
 
 
 @pytest.mark.parametrize(

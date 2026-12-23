@@ -7,11 +7,15 @@ from threading import Event
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from loguru import logger
 
+from aureus.cli.worker import _WorkerState
 from aureus.host import supervisor as supervisor_module
+from aureus.host.app import create_host_app
 from aureus.host.config import HostConfig
 from aureus.host.supervisor import WorkerSupervisor
+from tests.host.test_health import FakeBackground, worker_app
 
 FAKE_WORKER = Path(__file__).with_name("fake_worker.py")
 
@@ -63,6 +67,108 @@ def test_host_worker_startup_and_token(tmp_path: Path) -> None:
     finally:
         assert supervisor.stop(timeout=8)
     assert supervisor.health.state == "stopped"
+
+
+@pytest.mark.parametrize(("enabled", "scheduler"), [(True, "ready"), (False, "disabled")])
+def test_host_waits_for_worker_initialization_and_probes_active_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, scheduler: str
+) -> None:
+    supervisor = make_supervisor(tmp_path)
+    state = _WorkerState(schema_version="fake-schema")
+    background = FakeBackground() if enabled else None
+    app = worker_app(tmp_path, state, enabled=enabled, background=background)
+    probes: list[int] = []
+
+    def probe(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == f"{supervisor.worker_url}/api/health"
+        response = worker.get("/api/health")
+        probes.append(response.status_code)
+        state.ready = True
+        return httpx.Response(response.status_code, content=response.content)
+
+    with (
+        TestClient(app) as worker,
+        TestClient(create_host_app(supervisor)) as host,
+        httpx.Client(transport=httpx.MockTransport(probe)) as transport,
+    ):
+        monkeypatch.setattr(httpx, "get", lambda url, **kwargs: transport.get(url))
+        monkeypatch.setattr(supervisor_module, "_HEALTH_PROBE_CACHE_SECONDS", 0)
+        try:
+            supervisor.start()
+            assert supervisor.health.state == "ready"
+            assert supervisor.health.scheduler == scheduler
+            assert probes == [503, 200]
+            response = host.get("/api/health")
+            assert probes == [503, 200, 200]
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload["worker"] == "ready"
+            assert payload["scheduler"] == scheduler
+            assert payload["schema_version"] == "fake-schema"
+            assert payload["restarts"] == 0
+            if background is not None:
+                background.started = False
+                stopped = host.get("/api/health")
+                assert stopped.status_code == 503
+                assert stopped.json()["scheduler"] == "stopped"
+                background.error = RuntimeError("private")
+                failed = host.get("/api/health")
+                assert failed.status_code == 503
+                assert failed.json()["worker"] == failed.json()["scheduler"] == "failed"
+                assert failed.json()["restarts"] == 0
+                assert "private" not in failed.text
+        finally:
+            assert supervisor.stop(timeout=8)
+    assert (tmp_path / "fake-worker-starts.txt").read_text(encoding="utf-8") == "1"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {},
+        {"role": "host"},
+        {"status": "ready", "worker": "ready", "state": "ready"},
+        {"worker": "failed"},
+        {"scheduler": "private"},
+    ],
+)
+def test_host_only_forwards_recognized_worker_unavailability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override: dict[str, str]
+) -> None:
+    supervisor = make_supervisor(tmp_path)
+    supervisor._state = "ready"
+    supervisor._port = 12345
+    supervisor._schema_version = "fake-schema"
+    payload = {
+        "role": "worker",
+        "state": "starting",
+        "worker": "starting",
+        "status": "starting",
+        "scheduler": "missing",
+        "error": "private",
+        "schema_version": "private",
+        "version": "private",
+        **override,
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json=payload)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as transport:
+        monkeypatch.setattr(httpx, "get", lambda url, **kwargs: transport.get(url))
+        with TestClient(create_host_app(supervisor)) as host:
+            response = host.get("/api/health")
+    assert response.status_code == 503
+    assert "private" not in response.text
+    result = response.json()
+    if override:
+        assert result["state"] == "failed"
+        assert result["scheduler"] == "unknown"
+        assert result["schema_version"] is None
+    else:
+        assert result["state"] == "starting"
+        assert result["scheduler"] == "missing"
+        assert result["schema_version"] == "fake-schema"
 
 
 def test_stop_during_restart_spawn_reaps_late_worker(

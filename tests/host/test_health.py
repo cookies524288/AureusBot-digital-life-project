@@ -1,17 +1,23 @@
 """host 与 worker 健康接口的状态、摘要和敏感信息边界。"""
 
 import json
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from aureus import __version__
-from aureus.cli.worker import _health_payload, _WorkerState
+from aureus.cli.worker import _install_worker_routes, _TerminalBridge, _WorkerState
+from aureus.common import AureusPaths, load_settings
+from aureus.core.runtime import Core
 from aureus.host.app import create_host_app
 from aureus.host.supervisor import WorkerHealth, WorkerState
+from aureus.web.core_bridge import SameLoopBridge
 
 
 @dataclass
@@ -30,6 +36,7 @@ class FakeBackground:
     def __init__(self, *, started: bool = True, error: BaseException | None = None) -> None:
         self.started = started
         self.error = error
+        self.jobs = FakeJobs()
 
 
 class FakeJobs:
@@ -148,27 +155,51 @@ def test_host_health_live_probe_failure_returns_503(tmp_path: Path) -> None:
     assert "内部路径" not in response.text
 
 
-def _worker_payload(
+def worker_app(
+    home: Path,
     state: _WorkerState,
     *,
-    background: FakeBackground | None = None,
-    jobs: FakeJobs | None = None,
-    read_models: FakeReadModels | None = None,
-) -> tuple[int, dict[str, Any]]:
-    response = _health_payload(
-        state,
-        scheduler=background if background is not None else FakeBackground(),
-        jobs=jobs if jobs is not None else FakeJobs(),
-        read_models=read_models if read_models is not None else FakeReadModels(),
+    enabled: bool,
+    background: FakeBackground | None,
+) -> FastAPI:
+    paths = AureusPaths(home)
+    paths.ensure_directories()
+    paths.runtime_config_file.write_text(
+        f"[background]\nenabled = {str(enabled).lower()}\n", encoding="utf-8"
     )
-    return response.status_code, json.loads(bytes(response.body))
+    core = cast(
+        Core,
+        SimpleNamespace(
+            settings=load_settings(paths),
+            background=background,
+            read_models=FakeReadModels() if enabled else None,
+        ),
+    )
+    app = FastAPI()
+    bridge = SameLoopBridge()
+    _install_worker_routes(
+        app,
+        state=state,
+        core=core,
+        request_stop=None,
+        request_restart=None,
+        terminal=_TerminalBridge(core, bridge, request_stop=None, request_restart=None),
+        bridge=bridge,
+    )
+    return app
 
 
-def test_worker_health_reports_queue_and_read_model_summary() -> None:
-    status, payload = _worker_payload(
-        _WorkerState(ready=True, schema_version="0002_background_jobs_read_models")
+def test_worker_health_reports_queue_and_read_model_summary(tmp_path: Path) -> None:
+    app = worker_app(
+        tmp_path,
+        _WorkerState(ready=True, schema_version="0002_background_jobs_read_models"),
+        enabled=True,
+        background=FakeBackground(),
     )
-    assert status == 200
+    with TestClient(app) as client:
+        response = client.get("/api/health")
+    assert response.status_code == 200
+    payload = response.json()
     assert payload["role"] == "worker"
     assert payload["state"] == "ready"
     assert payload["schema_version"] == "0002_background_jobs_read_models"
@@ -189,17 +220,59 @@ def test_worker_health_reports_queue_and_read_model_summary() -> None:
     assert "合成失败" not in json.dumps(payload)
 
 
-def test_worker_health_starting_and_scheduler_failure() -> None:
-    status, payload = _worker_payload(_WorkerState(ready=False))
-    assert status == 503
-    assert payload["state"] == "starting"
-    assert payload["error"] is None
+@pytest.mark.parametrize(
+    ("ready", "enabled", "background", "worker", "scheduler"),
+    [
+        (False, False, None, "starting", "disabled"),
+        (False, True, None, "starting", "missing"),
+        (False, True, FakeBackground(started=False), "starting", "stopped"),
+        (False, True, FakeBackground(), "starting", "ready"),
+        (True, False, None, "ready", "disabled"),
+        (True, True, None, "starting", "missing"),
+        (True, True, FakeBackground(started=False), "starting", "stopped"),
+        (False, True, FakeBackground(error=RuntimeError("private")), "failed", "failed"),
+        (True, True, FakeBackground(error=RuntimeError("private")), "failed", "failed"),
+    ],
+)
+def test_worker_health_requires_configured_scheduler(
+    tmp_path: Path,
+    ready: bool,
+    enabled: bool,
+    background: FakeBackground | None,
+    worker: str,
+    scheduler: str,
+) -> None:
+    app = worker_app(tmp_path, _WorkerState(ready=ready), enabled=enabled, background=background)
+    with TestClient(app) as client:
+        response = client.get("/api/health")
+    assert response.status_code == (200 if worker == "ready" else 503)
+    payload = response.json()
+    assert payload["status"] == payload["worker"] == payload["state"] == worker
+    assert payload["scheduler"] == scheduler
+    assert payload["error"] == ("后台调度器异常退出。" if worker == "failed" else None)
+    if not enabled:
+        assert payload["queue"]["length"] == payload["read_models"]["count"] == 0
+    assert "private" not in response.text
 
-    status, payload = _worker_payload(
-        _WorkerState(ready=True, schema_version="0002"),
-        background=FakeBackground(error=RuntimeError("synthetic")),
-    )
-    assert status == 503
+
+@pytest.mark.parametrize("source", ["jobs", "read_models"])
+def test_worker_health_rejects_unreadable_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    def fail(_source: object) -> None:
+        raise sqlite3.OperationalError("private")
+
+    if source == "jobs":
+        monkeypatch.setattr(FakeJobs, "counts", fail)
+    else:
+        monkeypatch.setattr(FakeReadModels, "status", fail)
+    app = worker_app(tmp_path, _WorkerState(ready=True), enabled=True, background=FakeBackground())
+    with TestClient(app) as client:
+        response = client.get("/api/health")
+    assert response.status_code == 503
+    payload = response.json()
     assert payload["state"] == "failed"
-    assert payload["scheduler"] == "failed"
-    assert payload["error"] == "后台调度器异常退出。"
+    assert payload["scheduler"] == "ready"
+    assert payload["error"] == "后台状态暂时无法读取。"
+    assert payload["queue"] is payload["read_models"] is None
+    assert "private" not in response.text

@@ -166,7 +166,7 @@ class WorkerSupervisor:
         if cache is not None and self._monotonic() - cache_at < _HEALTH_PROBE_CACHE_SECONDS:
             return cache
         try:
-            payload = self._fetch_health_payload(url, token)
+            payload = self._fetch_health_payload(url, token, running=cached)
         except (httpx.HTTPError, OSError, ValueError):
             logger.warning("worker 健康探测失败 role=host error_type=health_probe")
             return WorkerHealth(
@@ -653,13 +653,32 @@ class WorkerSupervisor:
         )
 
     @staticmethod
-    def _fetch_health_payload(url: str, token: str) -> dict[str, object]:
+    def _fetch_health_payload(
+        url: str, token: str, *, running: WorkerHealth | None = None
+    ) -> dict[str, object]:
         response = httpx.get(
             f"{url}/api/health",
             headers={"X-Aureus-Host-Token": token},
             timeout=_HEALTH_REQUEST_SECONDS,
             trust_env=False,
         )
+        if response.status_code == 503 and running is not None:
+            # Only forward known state labels. Keep the versions verified at startup.
+            payload = response.json()
+            if isinstance(payload, dict) and payload.get("role") == "worker":
+                state = payload.get("state")
+                scheduler = payload.get("scheduler")
+                if (
+                    state in ("starting", "failed")
+                    and state == payload.get("status") == payload.get("worker")
+                    and scheduler in ("ready", "disabled", "missing", "stopped", "failed")
+                ):
+                    return {
+                        "state": state,
+                        "scheduler": scheduler,
+                        "version": running.version,
+                        "schema_version": running.schema_version,
+                    }
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict):

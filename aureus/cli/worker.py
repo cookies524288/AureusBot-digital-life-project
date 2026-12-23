@@ -210,9 +210,9 @@ class _TerminalBridge:
                 self._active = False
 
 
-def _scheduler_state(scheduler: _SchedulerStatusSource | None) -> str:
+def _scheduler_state(scheduler: _SchedulerStatusSource | None, *, enabled: bool) -> str:
     if scheduler is None:
-        return "missing"
+        return "missing" if enabled else "disabled"
     if scheduler.error is not None:
         return "failed"
     return "ready" if scheduler.started else "stopped"
@@ -256,14 +256,15 @@ def _health_payload(
     state: _WorkerState,
     *,
     scheduler: _SchedulerStatusSource | None,
+    scheduler_enabled: bool,
     jobs: _JobCountsSource | None,
     read_models: _ReadModelStatusSource | None,
 ) -> JSONResponse:
-    scheduler_state = _scheduler_state(scheduler)
+    scheduler_state = _scheduler_state(scheduler, enabled=scheduler_enabled)
     if scheduler_state == "failed":
         worker_state = "failed"
         error = "后台调度器异常退出。"
-    elif state.ready and scheduler_state == "ready":
+    elif state.ready and scheduler_state in ("ready", "disabled"):
         worker_state = "ready"
         error = None
     else:
@@ -296,11 +297,13 @@ def _install_worker_routes(
 ) -> None:
     @app.get("/api/health")
     async def health() -> JSONResponse:
+        scheduler_enabled = core.settings.runtime.background.enabled
         try:
             return await asyncio.to_thread(
                 _health_payload,
                 state,
                 scheduler=core.background,
+                scheduler_enabled=scheduler_enabled,
                 jobs=core.background.jobs if core.background is not None else None,
                 read_models=core.read_models,
             )
@@ -316,7 +319,7 @@ def _install_worker_routes(
                     "state": "failed",
                     "version": __version__,
                     "schema_version": state.schema_version,
-                    "scheduler": _scheduler_state(core.background),
+                    "scheduler": _scheduler_state(core.background, enabled=scheduler_enabled),
                     "worker": "failed",
                     "error": "后台状态暂时无法读取。",
                     "queue": None,
