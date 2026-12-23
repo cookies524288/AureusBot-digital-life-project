@@ -38,12 +38,6 @@ class TimelineContext(TypedDict):
     working_memory: NotRequired[bool]
 
 
-class TimelineSummary(TypedDict):
-    """Omit the shared summary when no text has been retained."""
-
-    all: NotRequired[str]
-
-
 class TimelineMonologue(TypedDict):
     """An authorized monologue linked to its reply plan."""
 
@@ -54,7 +48,8 @@ class TimelineMonologue(TypedDict):
 class TimelinePage(TypedDict):
     """Page cursors include scanned records filtered out of the visible result."""
 
-    summary: TimelineSummary
+    # Preserve source keys from older readers alongside the shared "all" entry.
+    summary: dict[str, str]
     window_start: str
     records: list[TimelineItem]
     next_before_id: int | None

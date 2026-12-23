@@ -2606,11 +2606,8 @@ export interface components {
       "records": Array<components["schemas"]["TimelineItem"]>;
       "reply_monologues"?: Array<components["schemas"]["TimelineMonologue"]>;
       "since_id": number;
-      "summary": components["schemas"]["TimelineSummary"];
+      "summary": Record<string, string>;
       "window_start": string;
-    };
-    "TimelineSummary": {
-      "all"?: string;
     };
     "ToolStatus": "requested" | "completed" | "failed" | "rejected" | "not_run" | "cancelled";
     "TopicThread": {

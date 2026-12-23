@@ -77,12 +77,16 @@ const payload = await response.json();
 const expectedSummary = {json.dumps(summary, ensure_ascii=False)};
 if (JSON.stringify(payload.summary) !== JSON.stringify(expectedSummary))
   throw Error('API 摘要不是合成回执');
-const card = document.querySelector('[aria-labelledby="console-summary-title"]');
-if (!card) throw Error('缺少滚动摘要卡片');
+const card = await wait(
+  () => document.querySelector('[aria-labelledby="console-summary-title"]'), '缺少滚动摘要卡片');
 const headings = [...card.querySelectorAll('h3')].map(node => node.innerText.trim());
 const expectedHeadings = {json.dumps(expected_headings, ensure_ascii=False)};
 if (JSON.stringify(headings) !== JSON.stringify(expectedHeadings))
   throw Error(`标题不符：${{headings}}`);
+const contents = [...card.querySelectorAll('p.console-record-content')]
+  .map(node => node.textContent);
+if (JSON.stringify(contents) !== JSON.stringify(Object.values(expectedSummary)))
+  throw Error('滚动摘要正文不符');
 const empty = card.innerText.includes('暂无滚动摘要。');
 if (empty !== {str(expected_empty).lower()}) throw Error('摘要空态语义不符');
 if ({str(not expected_empty).lower()} && !card.querySelector('p.console-record-content'))

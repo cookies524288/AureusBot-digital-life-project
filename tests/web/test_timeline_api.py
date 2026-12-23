@@ -1149,12 +1149,16 @@ def test_scoped_timeline_delta_respects_route_permissions_and_old_round_anchors(
 
 
 def test_timeline_returns_latest_working_memory_summary_to_signed_in_user(rig: Rig) -> None:
-    rig.heartbeat.summaries = {"all": "已保存的摘要"}
+    summaries = {
+        "all": "已保存的摘要",
+        '["source","qq","合成账号","group","合成群","临时"]': "",
+    }
+    rig.heartbeat.summaries = summaries.copy()
     assert rig.client.get("/api/timeline").status_code == 401
     rig.log_in()
     result = rig.client.get("/api/timeline?types=message").json()
     assert result["records"] == []
-    assert result["summary"] == {"all": "已保存的摘要"}
+    assert result["summary"] == summaries
 
 
 @pytest.mark.parametrize(("hours", "expected"), [(0, [2]), (9999, [1, 2])])

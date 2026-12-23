@@ -16014,7 +16014,11 @@
             "type": "integer"
           },
           "summary": {
-            "$ref": "#/components/schemas/TimelineSummary"
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Summary",
+            "type": "object"
           },
           "window_start": {
             "title": "Window Start",
@@ -16031,17 +16035,6 @@
           "context"
         ],
         "title": "TimelinePage",
-        "type": "object"
-      },
-      "TimelineSummary": {
-        "description": "Omit the shared summary when no text has been retained.",
-        "properties": {
-          "all": {
-            "title": "All",
-            "type": "string"
-          }
-        },
-        "title": "TimelineSummary",
         "type": "object"
       },
       "ToolStatus": {
