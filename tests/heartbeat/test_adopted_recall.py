@@ -128,6 +128,8 @@ async def _confirm(env: MemoryEnv, rig: Heartbeat, segment: int) -> None:
         "remove",
         "recall_original",
         "permission",
+        "session_disabled",
+        "halt",
         "clear_soft",
         "clear_hard",
         "reflection",
@@ -166,6 +168,10 @@ async def test_only_independent_delivery_guards_survive_adoption(
         store.mark_recalled(incoming.conversation, "incoming")
     elif change == "permission":
         rig.set_inbox_route_filter(lambda _: False)
+    elif change == "session_disabled":
+        monkeypatch.setattr(rig, "_session_enabled", lambda key: key != incoming.conversation)
+    elif change == "halt":
+        assert rig.halt("Synthetic stop between adoption and delivery")
     elif change.startswith("clear_"):
         command = replace(
             incoming.perception,
