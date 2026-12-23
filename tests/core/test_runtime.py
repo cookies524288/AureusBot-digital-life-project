@@ -16,7 +16,7 @@ from time import monotonic, sleep
 import pytest
 from PIL import Image
 
-from aureus.agenda.open_loops import OpenLoopDraft
+from aureus.agenda.thoughts import ThoughtDraft
 from aureus.attention.working_memory import CHECKPOINT
 from aureus.common import (
     AureusPaths,
@@ -124,22 +124,26 @@ async def test_assembles_with_fake_organs_and_closes_cleanly(paths: AureusPaths)
     paths.database_file.unlink()
 
 
-def test_core_applies_configured_thought_todo_limits(paths: AureusPaths) -> None:
+def test_core_applies_configured_thought_and_memo_limits(paths: AureusPaths) -> None:
     paths.runtime_config_file.write_text(
-        "[heartbeat]\nthought_todo_retention_days = 1\nthought_todo_max_pending = 1\n",
+        "[heartbeat]\nthoughts_max_active = 1\nthoughts_decay_hours = 24.0\nmemos_max_items = 1\n",
         encoding="utf-8",
     )
     clock = ManualClock(START)
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
-        store = core.heartbeat._open_loop_runtime.store
+        store = core.heartbeat._thought_runtime.store
         assert store is not None
-        for index, title in enumerate(("First", "Second"), start=1):
-            store.add(
-                OpenLoopDraft(title, "share", "reflection", intent="say", thought_record_id=index)
-            )
+        for title in ("First", "Second"):
+            store.add_thought(ThoughtDraft(title, "share", "reflection"))
         assert [item.title for item in store.list_active()] == ["Second"]
-        clock.advance(timedelta(days=1, seconds=1))
+        clock.advance(timedelta(days=3))
         assert store.list_active() == ()
+        assert core.memos is not None
+        first_memo = core.memos.add_memo("备忘一")
+        clock.advance(timedelta(minutes=1))
+        second_memo = core.memos.add_memo("备忘二")
+        assert [m.id for m in core.memos.list_memos()] == [second_memo.id]
+        assert first_memo.id != second_memo.id
 
 
 @pytest.mark.asyncio

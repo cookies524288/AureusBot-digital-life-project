@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from sqlite3 import Connection
 from typing import TYPE_CHECKING
 
-from aureus.agenda.open_loops import OpenLoop
+from aureus.agenda.thoughts import Thought
 from aureus.body import EnergyTier
 from aureus.heartbeat import events, thought_slot
 from aureus.heartbeat import persona_growth_runner as growth
@@ -364,7 +364,7 @@ async def _reflection_to_share(self: Heartbeat, now: datetime) -> TimelineRecord
 async def _maybe_start_exploration(
     self: Heartbeat,
     *,
-    open_loop: OpenLoop | None = None,
+    thought: Thought | None = None,
     topic: str | None = None,
 ) -> None:
     """用户来信和主动联系之后才考虑探索，与它们共用一个任务槽（D79）。"""
@@ -373,7 +373,7 @@ async def _maybe_start_exploration(
         return
     arrivals = self._bound_arrivals
     caller = asyncio.current_task()
-    store = self._open_loop_runtime.store
+    store = self._thought_runtime.store
 
     def available() -> bool:
         return (
@@ -384,12 +384,12 @@ async def _maybe_start_exploration(
             and tracker.config.enabled
             and tracker.has_organ
             and tracker.search is not None
-            and self._open_loop_runtime.store is store
+            and self._thought_runtime.store is store
             and store is not None
             and store.enabled
         )
 
-    def admit(connection: Connection, item: OpenLoop) -> bool:
+    def admit(connection: Connection, item: Thought) -> bool:
         return (
             store is not None
             and store.current_curiosity(connection, item)
@@ -402,7 +402,7 @@ async def _maybe_start_exploration(
     mood = await self._async_read_mood(None, viewer_is_user=True)
     prepared = await self._idle.prepare_exploration(
         tracker,
-        admit_curiosity=admit if open_loop is not None else None,
+        admit_curiosity=admit if thought is not None else None,
         tier=self._current_strategy().effective_tier,
         night=reading.sleep.night if reading is not None else False,
         halted=self._halt_status.halted,
@@ -411,13 +411,13 @@ async def _maybe_start_exploration(
         or bool(self._unanswered)
         or bool(self._pending),
         cautious=mood.cautious if mood is not None else False,
-        open_loop=open_loop,
+        thought=thought,
         topic=topic,
     )
     if prepared is None:
         return
     started, work = prepared
-    if open_loop is not None and not available():
+    if thought is not None and not available():
         # D79 keeps a committed start even if an arrival interrupts the handoff.
         work.close()
         return

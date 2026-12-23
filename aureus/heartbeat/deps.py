@@ -11,7 +11,8 @@ from aureus.actions.web import WebReader
 from aureus.agenda import AgendaStore
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
-from aureus.agenda.open_loops import OpenLoopStore
+from aureus.agenda.memos import MemoStore
+from aureus.agenda.thoughts import ThoughtStore
 from aureus.attention import WorkingMemory
 from aureus.body import Body, BodySampleStore
 from aureus.common import (
@@ -93,7 +94,8 @@ class HeartbeatSocialDeps:
     calendar: BudgetCalendar | None = None
     interests: InterestStore | None = None
     findings: FindingStore | None = None
-    open_loops: OpenLoopStore | None = None
+    thoughts: ThoughtStore | None = None
+    memos: MemoStore | None = None
     search: SearchProvider | None = None
     reader: WebReader | None = None
     social_random: Callable[[], float] = random
@@ -175,7 +177,8 @@ class LegacyHeartbeatOptions(TypedDict, total=False):
     calendar: BudgetCalendar | None
     interests: InterestStore | None
     findings: FindingStore | None
-    open_loops: OpenLoopStore | None
+    thoughts: ThoughtStore | None
+    memos: MemoStore | None
     exploration: ExplorationConfig | None
     search: SearchProvider | None
     reader: WebReader | None

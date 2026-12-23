@@ -6,8 +6,8 @@ from datetime import timedelta
 import pytest
 from alembic import command
 
-from aureus.agenda.open_loops import OpenLoopStore
 from aureus.agenda.store import AgendaStore, ItemStatus
+from aureus.agenda.thoughts import ThoughtStore
 from aureus.attention.working_memory import WorkingMemory
 from aureus.common import AgendaConfig, HeartbeatConfig, MemoryConfig, SafetyConfig
 from aureus.core.migrations import _alembic_config
@@ -239,14 +239,14 @@ async def test_clear_stops_publication_or_later_context_loop_and_shared_note(
     path = env.path / "loops.db"
     monkeypatch.setenv("AUREUS_DB_PATH", str(path))
     command.upgrade(_alembic_config(), "head")
-    store = OpenLoopStore(path, env.clock)
+    store = ThoughtStore(path, env.clock)
 
     async def followup(request: OrganRequest) -> OrganResponse:
         return OrganResponse(request.organ_id, "整理收获\n跟进线索：读下一章")
 
     monkeypatch.setattr(env.organs, "call", followup)
     heart = wake(env)
-    heart._open_loop_runtime.store = store
+    heart._thought_runtime.store = store
     source = message(env, "读完第一章")
     await heart.beat()
     await heart.wait_for_thought()
@@ -259,18 +259,18 @@ async def test_clear_stops_publication_or_later_context_loop_and_shared_note(
 
     await heart._collect_finished_thought()
     [record] = env.records(NOTE)
-    [loop] = await heart._open_loop_runtime.scoped(None)
+    [loop] = await heart._thought_runtime.scoped_thoughts(None)
     assert loop.title == "读下一章" and loop.thought_record_id == record.id
     assert "整理收获" in await heart._focus_memory.summary()
     assert await _reflection_to_share(heart, env.clock.now()) == record
     await heart.shut_down()
     heart = wake(env)
-    heart._open_loop_runtime.store = store
+    heart._thought_runtime.store = store
     await cycle(heart)
     assert len(store.list_active()) == 1 and len(env.records(NOTE)) == 1
     assert await _clear(env.timeline, INCOMING, 1) == {source}
-    assert not await heart._open_loop_runtime.scoped(None)
-    assert not await heart._open_loop_runtime.overview(lambda _: True)
+    assert not await heart._thought_runtime.scoped_thoughts(None)
+    assert not await heart._thought_runtime.overview_thoughts(lambda _: True)
     assert await _reflection_to_share(heart, env.clock.now()) is None
     assert "整理收获" not in await heart._focus_memory.summary()
     assert env.records(NOTE) == [record]

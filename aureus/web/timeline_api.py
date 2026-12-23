@@ -1,5 +1,6 @@
 """网页时间线和总览：只读核心状态，复用回复上下文查询（D84）。"""
 
+import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
@@ -11,6 +12,7 @@ from typing import Annotated, Any, Protocol
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
 from aureus import __version__
+from aureus.agenda.memos import MemoStore
 from aureus.attention.experience import FocusChangedError
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
@@ -35,12 +37,12 @@ from aureus.timeline import (
 )
 from aureus.web.api_contracts import (
     LastImpulseSnapshot,
-    OpenLoopSummary,
+    MemoSummary,
     OverviewResponse,
     PlannerUiState,
     PseudoCliSnapshotResponse,
     SubagentsSnapshot,
-    ThoughtTodoSummary,
+    ThoughtSummary,
     VitalSignsSnapshot,
 )
 from aureus.web.core_bridge import Bridge, SameLoopBridge
@@ -59,7 +61,7 @@ _TIMELINE_DEFAULT_EXCLUDED_TYPES = (
     "boredom_relieved",
 )
 CORE_OVERVIEW_CACHE_SECONDS = 5
-OVERVIEW_OPEN_LOOP_LIMIT = 5
+OVERVIEW_THOUGHT_LIMIT = 5
 CONVERSATION_FIELDS = ("platform", "account_id", "kind", "recipient_id")
 type ConversationMetadata = dict[str, str | None]
 
@@ -389,15 +391,12 @@ async def _read_overview_core(
     if planner_ui is not None:
         fields["planner_ui_state"] = PlannerUiState.model_validate(planner_ui)
     with request_stage(request.scope, "idle"):
-        open_loops, impulse = (
+        thoughts, impulse = (
             await read_idle_choices() if read_idle_choices is not None else ([], None)
         )
-    other_loops = [item for item in open_loops if item.get("intent") is None]
-    fields["open_loops"] = [
-        OpenLoopSummary.model_validate(item) for item in other_loops[:OVERVIEW_OPEN_LOOP_LIMIT]
+    fields["thoughts"] = [
+        ThoughtSummary.model_validate(item) for item in thoughts[:OVERVIEW_THOUGHT_LIMIT]
     ]
-    todos = [ThoughtTodoSummary.model_validate(item) for item in open_loops if item.get("intent")]
-    fields["thought_todos"] = sorted(todos, key=lambda todo: (-todo.importance, -todo.id))
     fields["last_impulse"] = (
         LastImpulseSnapshot.model_validate(impulse, from_attributes=True)
         if impulse is not None
@@ -530,6 +529,7 @@ def register_timeline_routes(
     allows_conversation: Callable[[ConversationKey], bool] | None = None,
     bridge: Bridge | None = None,
     overview_snapshot_cache_enabled: bool = False,
+    memos_store: MemoStore | None = None,
 ) -> None:
     """注册时间线和总览；核心时钟、用户可见范围和登录依赖由组装方传入。"""
     bridge = bridge if bridge is not None else SameLoopBridge()
@@ -717,9 +717,28 @@ def register_timeline_routes(
             and allows_conversation is not None
             and allows_conversation(background_key)
         )
+        if memos_store is not None:
+            memo_rows = (
+                await asyncio.to_thread(memos_store.list_memos) if memos_store.enabled else ()
+            )
+            memos = [
+                MemoSummary(
+                    id=row.id,
+                    content=row.content,
+                    created_at=row.created_at,
+                    updated_at=row.updated_at,
+                )
+                for row in memo_rows
+            ]
+            memos_enabled = memos_store.enabled
+        else:
+            memos = []
+            memos_enabled = False
         return {
             "version": __version__,
             **snapshot,
+            "memos": memos,
+            "memos_enabled": memos_enabled,
             **current_fields,
             "built_at": cached.built_at.isoformat(),
             "stale": reused,

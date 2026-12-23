@@ -22,7 +22,8 @@ from aureus.actions.web import WebReader
 from aureus.agenda import AgendaStore
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
-from aureus.agenda.open_loops import OpenLoopStore
+from aureus.agenda.memos import MemoStore
+from aureus.agenda.thoughts import ThoughtStore
 from aureus.attention import WorkingMemory
 from aureus.background import (
     PRIORITY_BACKGROUND,
@@ -164,6 +165,7 @@ class Core:
     background: BackgroundScheduler | None = None
     read_models: ReadModelRegistry | None = None
     plugin_backends: PluginBackendHost | None = None
+    memos: MemoStore | None = None
 
 
 def open_people(
@@ -526,6 +528,12 @@ def open_core(
             findings=findings,
             has_organ=runtime.diary.organ in models.available_organs,
         )
+        memo_store = MemoStore(
+            paths.database_file,
+            the_clock,
+            enabled=runtime.heartbeat.memos_enabled and not roleplay,
+            max_items=runtime.heartbeat.memos_max_items,
+        )
         heartbeat = Heartbeat.from_deps(
             HeartbeatDeps(
                 core=HeartbeatCoreDeps(
@@ -560,15 +568,14 @@ def open_core(
                     calendar=calendar,
                     interests=interests,
                     findings=findings,
-                    open_loops=OpenLoopStore(
+                    thoughts=ThoughtStore(
                         paths.database_file,
                         the_clock,
-                        enabled=runtime.heartbeat.open_loops_enabled and not roleplay,
-                        max_active=runtime.heartbeat.open_loops_max_active,
-                        decay_hours=runtime.heartbeat.open_loops_decay_hours,
-                        thought_todo_retention_days=runtime.heartbeat.thought_todo_retention_days,
-                        thought_todo_max_pending=runtime.heartbeat.thought_todo_max_pending,
+                        enabled=runtime.heartbeat.thoughts_enabled and not roleplay,
+                        max_active=runtime.heartbeat.thoughts_max_active,
+                        decay_hours=runtime.heartbeat.thoughts_decay_hours,
                     ),
+                    memos=memo_store,
                     search=SearxngSearch(
                         exploration.search_endpoint, exploration.fetch_timeout_seconds
                     )
@@ -844,4 +851,5 @@ def open_core(
             background,
             read_models,
             plugin_backends,
+            memo_store,
         )

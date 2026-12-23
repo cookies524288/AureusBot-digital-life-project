@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Short-term thoughts and long-term memos | D501 | [Task](tasks/thoughts-and-memos.md) |
 | Shared interaction context and full Planner inspection | [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) | [Architecture](02-architecture.md#shared-interaction-context) · [3.275](tasks/3.275.md) |
 | Four time scales of shared memory | D499 | [Architecture](02-architecture.md#memory-across-four-time-scales) · [3.274 design](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md) |
 | Post-reply decision and delivery | D498 | [3.273](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.273.md) |
@@ -147,3 +148,12 @@
 ## Active Decisions (D501 onward)
 
 The latest decision is [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22). The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+
+### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
+
+Partially supersedes D343, D375, and D395. Split the two overlapping concepts previously stored in `open_loops`:
+
+1. **Thoughts (`念头`, formerly "正在惦记的事")**: short-term, auto-generated only from exploration findings, nightly reflection, and idle associative thoughts. Idle associative thoughts call `record_thought` to create ordinary decaying thoughts with lower initial passion (`0.55` vs `0.70`) so they participate in idle impulse competition without flooding outreach. Associative pairs marked `internal_only` still record their free monologue but do not create a thought. Remove the manual `manage_open_loops` tool from both the main Planner and subagents.
+2. **Memos (`备忘录`, formerly "待办事项")**: long-term, manually maintained work-in-progress items stored in a dedicated `memos` table (`MemoStore`). Idle associative thoughts never write memos. Remove the 3-day retention limit; when exceeding `heartbeat.memos_max_items` (default `20`, range `1–100`), evict the least recently updated rows (`updated_at ASC, id ASC`). Keep memos globally shared across lobby and conversations under D432 with a non-disclosure prompt reminder. Expose `manage_memos` (`list`, `add`, `update`, `delete`) as a core tool on the main Planner (lobby and conversations) and on subagents; reject prompt-injection phrases on bot writes.
+3. **Database compatibility**: keep the underlying SQLite table name `open_loops`, `findings.open_loop_id`, and timeline metadata key `open_loop_id` intact so foreign keys and historical records remain valid. Migration `0032_memos` creates `memos` and `idx_memos_updated` and deletes legacy `open_loops` rows where `intent IS NOT NULL`.
+4. **Configuration & UI**: rename `heartbeat.open_loops_{enabled,max_active,decay_hours}` to `heartbeat.thoughts_{enabled,max_active,decay_hours}` (with legacy config migration and reset mapping), add `heartbeat.memos_enabled`, rename `thought_todo_max_pending` to `memos_max_items`, and silently ignore retired `thought_todo_retention_days` / `thought_todo_max_pending` on load. Redesign the Monitor `备忘录` card with a header `新增` button, cleanly aligned per-row `edit` and `trash` ghost icon buttons, a secondary `<Dialog>` modal for create/edit, and `<ConfirmDialog>` for deletion. See [task document](tasks/thoughts-and-memos.md).

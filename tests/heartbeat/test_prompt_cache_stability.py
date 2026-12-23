@@ -70,9 +70,9 @@ def _schema_map(options: PlannerToolOptions) -> dict[str, dict[str, Any]]:
     }
 
 
-def test_planner_tool_schemas_are_identical_across_target_and_open_loop_ids() -> None:
-    turn1_options = PlannerToolOptions(target_record_ids=(101,), open_loop_ids=(1,))
-    turn2_options = PlannerToolOptions(target_record_ids=(205, 206), open_loop_ids=(2, 3))
+def test_planner_tool_schemas_are_identical_across_target_and_thought_ids() -> None:
+    turn1_options = PlannerToolOptions(target_record_ids=(101,), thought_ids=(1,))
+    turn2_options = PlannerToolOptions(target_record_ids=(205, 206), thought_ids=(2, 3))
 
     turn1 = _schema_map(turn1_options)
     turn2 = _schema_map(turn2_options)
@@ -82,7 +82,7 @@ def test_planner_tool_schemas_are_identical_across_target_and_open_loop_ids() ->
     reply_props = turn1["reply"]["properties"]
     assert "enum" not in reply_props["target_record_id"]
     assert reply_props["target_record_id"].get("default") is None
-    assert "enum" not in reply_props["open_loop_id"]
+    assert "enum" not in reply_props["thought_id"]
 
     # Runtime validation still enforces membership and single-target fallback.
     single_reply = next(t for t in planner_tools(turn1_options, slimming=True) if t.name == "reply")
@@ -97,15 +97,15 @@ def test_planner_tool_schemas_are_identical_across_target_and_open_loop_ids() ->
     missing_multi = multi_reply.arguments.model_validate({"monologue": "好呀"})
     assert multi_reply.handle(missing_multi) is None
     valid_multi = multi_reply.arguments.model_validate(
-        {"monologue": "好呀", "target_record_id": 205, "open_loop_id": 3}
+        {"monologue": "好呀", "target_record_id": 205, "thought_id": 3}
     )
     multi_plan = multi_reply.handle(valid_multi)
     assert multi_plan is not None and multi_plan.target_record_id == 205  # type: ignore[union-attr]
-    assert multi_plan.open_loop_id == 3  # type: ignore[union-attr]
-    invalid_loop = multi_reply.arguments.model_validate(
-        {"monologue": "好呀", "target_record_id": 205, "open_loop_id": 999}
+    assert multi_plan.thought_id == 3  # type: ignore[union-attr]
+    invalid_thought = multi_reply.arguments.model_validate(
+        {"monologue": "好呀", "target_record_id": 205, "thought_id": 999}
     )
-    assert multi_reply.handle(invalid_loop).open_loop_id is None  # type: ignore[union-attr]
+    assert multi_reply.handle(invalid_thought).thought_id is None  # type: ignore[union-attr]
 
 
 def test_qq_plus_one_stays_gated_and_appends_last() -> None:

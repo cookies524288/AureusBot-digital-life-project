@@ -6,7 +6,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 from typing_extensions import TypedDict
 
-from aureus.agenda.open_loops import OpenLoopKind
+from aureus.agenda.memos import MAX_MEMO_CONTENT
+from aureus.agenda.thoughts import ThoughtKind
 from aureus.core.crash_report import CrashSummary
 from aureus.core.embedding_progress import ProgressKind, ProgressState
 from aureus.heartbeat.impulse_arbiter import ImpulseKind
@@ -165,12 +166,12 @@ class PlannerUiState(BaseModel):
     unread_total: int
 
 
-class OpenLoopSummary(BaseModel):
-    """总览显示的未完念头摘要。"""
+class ThoughtSummary(BaseModel):
+    """Short-term active thought summary displayed in overview and monitor cards."""
 
     id: int
     title: str
-    kind: OpenLoopKind
+    kind: ThoughtKind
     passion: float
     due_at: datetime | None
 
@@ -186,17 +187,35 @@ class LastImpulseSnapshot(BaseModel):
     reason: str
 
 
-class ThoughtTodoSummary(BaseModel):
-    """观察页中当前获准查看的联想待办。"""
+class MemoSummary(BaseModel):
+    """Persistent manually maintained memo displayed in the monitor card."""
 
     id: int
-    title: str
-    intent: Literal["say", "ask"]
-    importance: int = Field(ge=1, le=5)
-    thought_excerpt: str
-    thought_record_id: int | None
+    content: str
     created_at: datetime
-    target: str | None
+    updated_at: datetime
+
+
+class MemoCreateBody(BaseModel):
+    """Request body for adding a memo from the console."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    content: str = Field(min_length=1, max_length=MAX_MEMO_CONTENT)
+
+
+class MemoUpdateBody(BaseModel):
+    """Request body for updating a memo from the console."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    content: str = Field(min_length=1, max_length=MAX_MEMO_CONTENT)
+
+
+class MemoListResponse(BaseModel):
+    """Response for listing persistent memos and capacity metadata."""
+
+    enabled: bool
+    max_items: int
+    items: list[MemoSummary] = Field(default_factory=list)
 
 
 class OverviewResponse(BaseModel):
@@ -218,8 +237,9 @@ class OverviewResponse(BaseModel):
     vital_signs: VitalSignsSnapshot | None = None
     subagents: SubagentsSnapshot | None = None
     planner_ui_state: PlannerUiState | None = None
-    open_loops: list[OpenLoopSummary] = Field(default_factory=list)
-    thought_todos: list[ThoughtTodoSummary] = Field(default_factory=list)
+    thoughts: list[ThoughtSummary] = Field(default_factory=list)
+    memos: list[MemoSummary] = Field(default_factory=list)
+    memos_enabled: bool = True
     last_impulse: LastImpulseSnapshot | None = None
 
 

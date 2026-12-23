@@ -1,6 +1,6 @@
 import { ApiError, apiFile } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
-import { typedGet, type EndpointResponse } from '../../lib/typed-api'
+import { typedDelete, typedGet, typedPatch, typedPost, type EndpointResponse } from '../../lib/typed-api'
 import { readTimeline } from '../timeline-data'
 
 export const MONITOR_SAMPLE_MS = 10_000
@@ -51,7 +51,20 @@ export type IssuesPage = EndpointResponse<'GET /api/monitor/issues'>
 export type Issue = IssuesPage['items'][number]
 export type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
   'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'
-  | 'open_loops' | 'thought_todos'>
+  | 'thoughts' | 'memos' | 'memos_enabled'>
+export type Memo = NonNullable<MonitorOverview['memos']>[number]
+
+export function createMemo(content: string) {
+  return typedPost('/api/memos', { content })
+}
+
+export function updateMemo(memoId: number, content: string) {
+  return typedPatch('/api/memos/{memo_id}', { content }, { path: { memo_id: memoId } })
+}
+
+export function deleteMemo(memoId: number) {
+  return typedDelete('/api/memos/{memo_id}', { path: { memo_id: memoId } })
+}
 
 export const statusFeeds = [
   { id: 'hormones', title: '激素', hours: 72, limit: 10, types: 'hormone_triggered,judgment',

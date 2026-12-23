@@ -78,6 +78,7 @@ from .language_package_api import register_language_package_routes
 from .learning_scopes import build_learning_workbench
 from .learning_workbench_api import register_learning_workbench_routes
 from .meme_wiki_api import register_meme_wiki_routes
+from .memo_api import register_memo_routes
 from .memory_graph_api import (
     register_memory_graph_grant_routes,
     register_memory_graph_routes,
@@ -163,6 +164,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     people_affinity = context.stores.people_affinity
     social_ledger = context.stores.social_ledger
     session_settings = context.stores.session_settings
+    memos_store = context.stores.memos
     plugins_dir = context.stores.plugins_dir
     plugin_data_dir = context.stores.plugin_data_dir
     read_models = context.stores.read_models
@@ -624,6 +626,14 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             allows_conversation=allows_inbox_conversation,
             bridge=bridge,
             overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
+            memos_store=memos_store,
+        )
+        register_memo_routes(
+            app,
+            require_ready=require_ready,
+            same_origin=_same_http_origin,
+            store=memos_store,
+            on_change=publish_console,
         )
         register_recall_feedback_routes(
             app,

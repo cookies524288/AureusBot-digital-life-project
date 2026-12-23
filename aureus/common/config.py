@@ -257,6 +257,22 @@ def validate_runtime_config(raw: Mapping[str, Any], source: str) -> RuntimeConfi
             else:
                 migrated["correction_delay_seconds"] = old
         raw = {**raw, "chinese_typo": migrated}
+    heartbeat_raw = raw.get("heartbeat")
+    if isinstance(heartbeat_raw, Mapping):
+        legacy_thought_keys = {
+            "open_loops_enabled": "thoughts_enabled",
+            "open_loops_max_active": "thoughts_max_active",
+            "open_loops_decay_hours": "thoughts_decay_hours",
+        }
+        retired_todo_keys = ("thought_todo_retention_days", "thought_todo_max_pending")
+        if any(key in heartbeat_raw for key in (*legacy_thought_keys, *retired_todo_keys)):
+            migrated_hb = dict(heartbeat_raw)
+            for old_key, new_key in legacy_thought_keys.items():
+                if old_key in migrated_hb:
+                    migrated_hb.setdefault(new_key, migrated_hb.pop(old_key))
+            for retired_key in retired_todo_keys:
+                migrated_hb.pop(retired_key, None)
+            raw = {**raw, "heartbeat": migrated_hb}
     try:
         config = RuntimeConfig.model_validate(raw)
     except ValidationError as error:

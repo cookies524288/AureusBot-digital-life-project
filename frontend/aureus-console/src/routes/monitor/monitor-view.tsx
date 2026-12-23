@@ -1,10 +1,11 @@
-import { Badge, Card, Disclosure, EmptyState, Grid, Inline, ScrollEdge, Stack } from '../../ui'
+import { Card, Disclosure, EmptyState, Grid, Inline, ScrollEdge, Stack } from '../../ui'
 import { useRef, type ReactNode } from 'react'
 import { useOverviewTilt } from '../overview-motion'
 import { formatRecordTime, type TimelinePage } from '../timeline-data'
 import { TimelineItem } from '../timeline-item'
 import { issueLevels, issueSources, type Issue, type MonitorOverview, type StatusFeed } from './monitor-data'
 import { GradientMeter } from './gradient-meter'
+import { MemoCard } from './memo-card'
 import { ImpulsePanel } from '../impulse-panel'
 
 export function IssueCard({ issue }: { issue: Issue }) {
@@ -20,40 +21,13 @@ export function IssueCard({ issue }: { issue: Issue }) {
   </Card>
 }
 
-function StatusCard({ title, label, children, full = false }: {
-  title: string; label: string; children: ReactNode; full?: boolean
+function StatusCard({ title, label, actions, children, full = false }: {
+  title: string; label: string; actions?: ReactNode; children: ReactNode; full?: boolean
 }) {
   return <Card role="region" className={`monitor-card${full ? ' monitor-state' : ''}`} aria-label={label}>
-    <header className="monitor-card-bar"><h2>{title}</h2></header>
+    <header className="monitor-card-bar"><h2>{title}</h2>{actions}</header>
     <div className="monitor-card-body">{children}</div>
   </Card>
-}
-
-type ThoughtTodo = NonNullable<MonitorOverview['thought_todos']>[number]
-
-function TodoRow({ todo }: { todo: ThoughtTodo }) {
-  const intentLabel = todo.intent === 'ask' ? '想问' : '想说'
-  return <Disclosure summary={<><Badge tone={todo.importance >= 4 ? 'accent' : 'neutral'}>
-    {todo.importance} 级 · {intentLabel}</Badge>{' '}{todo.title}</>}>
-    <Stack gap="xs">
-      {todo.thought_excerpt && <p>来源念头{todo.thought_record_id && ` #${todo.thought_record_id}`}：{todo.thought_excerpt}</p>}
-      <p>适用范围：{todo.target ?? '不限会话'}</p>
-      <p>待开口 · <time dateTime={todo.created_at}>{formatRecordTime(todo.created_at)}</time> 创建</p>
-    </Stack>
-  </Disclosure>
-}
-
-const todoPreviewLimit = 3
-
-function TodoCard({ todos }: { todos: ThoughtTodo[] }) {
-  return <StatusCard title={`待办事项 · ${todos.length}`} label="待办事项">
-    {todos.length ? <Stack gap="sm">
-      {todos.slice(0, todoPreviewLimit).map(todo => <TodoRow key={todo.id} todo={todo} />)}
-      {todos.length > todoPreviewLimit && <Disclosure summary={`其余 ${todos.length - todoPreviewLimit} 项`}>
-        <Stack gap="sm">{todos.slice(todoPreviewLimit).map(todo => <TodoRow key={todo.id} todo={todo} />)}</Stack>
-      </Disclosure>}
-    </Stack> : <EmptyState compact title="还没有想说或想问的事。" />}
-  </StatusCard>
 }
 
 export function StatusView({ children }: { children: ReactNode }) {
@@ -81,8 +55,8 @@ export function OverviewCards({ overview }: { overview: MonitorOverview }) {
     <StatusCard title="状态摘要" label="状态摘要" full><div className="monitor-state-lines">
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
-    <ImpulsePanel open_loops={overview.open_loops} />
-    <TodoCard todos={overview.thought_todos ?? []} />
+    <ImpulsePanel thoughts={overview.thoughts} />
+    <MemoCard memos={overview.memos ?? []} enabled={overview.memos_enabled !== false} />
   </>
 }
 

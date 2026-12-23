@@ -18,55 +18,54 @@ class HeartbeatPlanningConfig(BaseModel):
     # 和 SafetyConfig 一样用严格类型：写成字符串或 true/false 的数字直接报错，不悄悄转换。
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    open_loops_enabled: Annotated[
+    thoughts_enabled: Annotated[
         bool,
         meta_field(
-            "自主未完之事",
-            "允许记录并继续推进惦记的事。",
+            "念头",
+            "允许自动记录并继续推进短期念头（来自探索收获、夜间反思与空闲联想）。",
             "heartbeat",
             order=138,
         ),
     ] = True
-    open_loops_max_active: Annotated[
+    thoughts_max_active: Annotated[
         int,
         meta_field(
-            "同时惦记的事上限",
-            "不计入联想待办。超限时放下热情最低、最久未碰的旧条目。",
+            "同时保留念头上限",
+            "超限时放下热情最低、最久未碰的旧念头。",
             "heartbeat",
             order=139,
-            depends_on="heartbeat.open_loops_enabled",
+            depends_on="heartbeat.thoughts_enabled",
         ),
     ] = Field(default=8, ge=1, le=30)
-    open_loops_decay_hours: Annotated[
+    thoughts_decay_hours: Annotated[
         float,
         meta_field(
             "念头热情半衰期（小时）",
-            "经过这么久未推进，念头热情减半。联想待办按保留天数和数量清理。",
+            "经过这么久未推进，念头热情减半；跌破门槛后自动放下。",
             "heartbeat",
             order=140,
-            depends_on="heartbeat.open_loops_enabled",
+            depends_on="heartbeat.thoughts_enabled",
         ),
     ] = Field(default=48.0, ge=1, le=720)
-    thought_todo_retention_days: Annotated[
-        int,
+    memos_enabled: Annotated[
+        bool,
         meta_field(
-            "联想待办保留天数",
-            "从首次创建起算，超过此天数仍未完成的联想待办会被永久删除。",
+            "备忘录",
+            "允许长期记录并手动维护正在推进的事项，不会按时间过期。",
             "heartbeat",
             order=141,
-            depends_on="heartbeat.open_loops_enabled",
         ),
-    ] = Field(default=3, ge=1, le=365)
-    thought_todo_max_pending: Annotated[
+    ] = True
+    memos_max_items: Annotated[
         int,
         meta_field(
-            "未完成联想待办上限",
-            "所有会话和仅供自己回想的待办共用此上限，超出时永久删除最早创建的未完成待办。",
+            "备忘录条数上限",
+            "所有会话共用此上限，超出时自动删除最久未更新的条目。",
             "heartbeat",
             order=142,
-            depends_on="heartbeat.open_loops_enabled",
+            depends_on="heartbeat.memos_enabled",
         ),
-    ] = Field(default=30, ge=1, le=500)
+    ] = Field(default=20, ge=1, le=100)
     impulse_arbiter_enabled: Annotated[
         bool,
         meta_field(

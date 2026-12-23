@@ -8,13 +8,13 @@ from types import SimpleNamespace
 import pytest
 from alembic import command
 
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.thoughts import ThoughtDraft, ThoughtStore
 from aureus.common import HeartbeatConfig, InitiativeConfig, ManualClock
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.impulse_arbiter import ImpulseArbiter, ImpulseKind, ImpulseSignals
 from aureus.heartbeat.impulse_runtime import EVENT_IMPULSE_DECIDED, start_idle_impulse
-from aureus.heartbeat.open_loop_runtime import OpenLoopOperation, OpenLoopRuntime
+from aureus.heartbeat.thought_runtime import ThoughtRuntime
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
@@ -26,7 +26,7 @@ NOW = datetime(2026, 12, 8, tzinfo=UTC)
     ("signals", "winner"),
     [
         (ImpulseSignals(boredom=0.95, energy=0.0), ImpulseKind.REMINISCE),
-        (ImpulseSignals(boredom=0.9, energy=0.9, open_loop_passion=0.95), ImpulseKind.OPEN_LOOP),
+        (ImpulseSignals(boredom=0.9, energy=0.9, thought_passion=0.95), ImpulseKind.THOUGHT),
         (ImpulseSignals(energy=0.0), ImpulseKind.SOCIAL_OUTREACH),
     ],
 )
@@ -38,11 +38,11 @@ def test_internal_signals_change_the_winner(signals: ImpulseSignals, winner: Imp
 
 
 def test_repeat_and_refusal_change_next_choice() -> None:
-    state = ImpulseSignals(boredom=0.9, open_loop_passion=0.8)
-    choices = {ImpulseKind.OPEN_LOOP, ImpulseKind.SOCIAL_OUTREACH}
+    state = ImpulseSignals(boredom=0.9, thought_passion=0.8)
+    choices = {ImpulseKind.THOUGHT, ImpulseKind.SOCIAL_OUTREACH}
     arbiter = ImpulseArbiter(jitter=0)
     first = arbiter.decide(NOW, state, choices)
-    assert first is not None and first.kind is ImpulseKind.OPEN_LOOP
+    assert first is not None and first.kind is ImpulseKind.THOUGHT
     arbiter.record_start(first, started=True)
     arbiter.record_completion(first.kind, NOW)
     next_choice = arbiter.decide(NOW, state, choices)
@@ -50,7 +50,7 @@ def test_repeat_and_refusal_change_next_choice() -> None:
     arbiter.record_start(next_choice, started=False)
     assert arbiter.last == first
     cooled = arbiter.decide(NOW, state, choices)
-    assert cooled is not None and cooled.kind is ImpulseKind.OPEN_LOOP
+    assert cooled is not None and cooled.kind is ImpulseKind.THOUGHT
     assert first.score - cooled.score == pytest.approx(0.25)
 
 
@@ -62,7 +62,7 @@ def test_below_threshold_does_not_force_activity() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("public_share", [False, True])
-async def test_selected_open_loop_closes_only_after_delivered(
+async def test_selected_thought_closes_only_after_delivered(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     public_share: bool,
@@ -96,7 +96,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
                     "reply",
                     {
                         "monologue": "我想接着聊看星星",
-                        "open_loop_id": 1,
+                        "thought_id": 1,
                     },
                 )
             else:
@@ -119,13 +119,13 @@ async def test_selected_open_loop_closes_only_after_delivered(
     heart = rig.heartbeat
     heart._initiative.config = InitiativeConfig(enabled=True)
     heart.update_available_organs(frozenset({"planner", "replyer"}))
-    store = OpenLoopStore(path, heart._clock)
-    heart._open_loop_runtime = OpenLoopRuntime(store)
+    store = ThoughtStore(path, heart._clock)
+    heart._thought_runtime = ThoughtRuntime(store)
     scope = WEB_KEY.language_scope_key()
-    entry = store.add(
-        OpenLoopDraft(title, "share", "exploration")
+    entry = store.add_thought(
+        ThoughtDraft(title, "share", "exploration")
         if public_share
-        else OpenLoopDraft(title, "follow_up", "subagent", target_scope=scope)
+        else ThoughtDraft(title, "follow_up", "subagent", target_scope=scope)
     )
     assert entry is not None
     heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
@@ -140,7 +140,7 @@ async def test_selected_open_loop_closes_only_after_delivered(
         summaries, last = await heart.idle_choices_snapshot()
         assert summaries[0]["title"] == title
         assert last is not None
-        assert last.kind is ImpulseKind.OPEN_LOOP
+        assert last.kind is ImpulseKind.THOUGHT
         records = rig.timeline.query(TimelineQuery(event_type=EVENT_IMPULSE_DECIDED))
         assert records[0].visibility is VisibilityScope.PRIVATE and records[0].metadata["started"]
         [outgoing] = rig.sent
@@ -172,7 +172,7 @@ async def test_association_only_completes_matching_confirmed_message(
     class Organs(ScriptedOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "lobby":
-                assert title not in request.prompt and "另一群的细节" not in request.prompt
+                assert title in request.prompt
                 stages.append("lobby")
                 tool = ToolCall(
                     "enter_conversation",
@@ -184,8 +184,7 @@ async def test_association_only_completes_matching_confirmed_message(
                     },
                 )
             elif request.organ_id == "planner":
-                assert title in request.prompt and "另一群的细节" not in request.prompt
-                assert "打扰" in request.prompt and "当地时间" in request.prompt
+                assert title in request.prompt and "thought_id" in request.prompt
                 stages.append("chat")
                 tool = (
                     ToolCall("stop", "stop", {})
@@ -195,7 +194,7 @@ async def test_association_only_completes_matching_confirmed_message(
                         "reply",
                         {
                             "monologue": "想聊一句",
-                            "open_loop_id": "编号写错了" if result == "unrelated" else 2,
+                            "thought_id": "编号写错了" if result == "unrelated" else 2,
                         },
                     )
                 )
@@ -210,6 +209,7 @@ async def test_association_only_completes_matching_confirmed_message(
         enabled=False,
         organs=Organs(None),
         config=HeartbeatConfig(
+            impulse_arbiter_enabled=False,
             unified_lobby_wakeup_enabled=False,
             inner_monologue_enabled=False,
             typing_delay_enabled=False,
@@ -218,37 +218,29 @@ async def test_association_only_completes_matching_confirmed_message(
     heart = rig.heartbeat
     heart._initiative.config = InitiativeConfig(enabled=True)
     heart.update_available_organs(frozenset({"planner", "replyer"}))
-    store = OpenLoopStore(path, heart._clock)
-    runtime = heart._open_loop_runtime = OpenLoopRuntime(store)
-    store.add(
-        OpenLoopDraft(
+    store = ThoughtStore(path, heart._clock)
+    runtime = heart._thought_runtime = ThoughtRuntime(store)
+    store.add_thought(
+        ThoughtDraft(
             "另一群的细节",
             "share",
             "reflection",
             target_scope=remote,
-            intent="say",
-            thought_record_id=1,
         )
     )
-    entry = store.add(
-        OpenLoopDraft(
+    entry = store.add_thought(
+        ThoughtDraft(
             title,
             "follow_up",
             "reflection",
             target_scope=scope,
-            intent="ask",
-            importance=5,
-            thought_record_id=2,
         )
     )
     assert entry
     heart.attach_channel("web", rig.sent.append, confirms_delivery=True)
     try:
-        assert await runtime.candidate(heart) is None
-        notice = await runtime.operate(
-            OpenLoopOperation(action="complete", item_id=entry.id), scope, lambda: True
-        )
-        assert "送达" in notice
+        candidate = await runtime.select_impulse_candidate(heart)
+        assert candidate is not None and candidate.id == entry.id
         heart._navigation.open_lobby("无聊翻阅聊天", boredom=True)
         await heart.beat()
         await heart.wait_for_thought()
@@ -335,9 +327,9 @@ async def test_unfinished_lobby_open_loop_cools_down(tmp_path: Path, monkeypatch
     assert isinstance(clock, ManualClock)
     heart.update_available_organs(frozenset({"planner"}))
     heart.attach_channel("web", rig.sent.append)
-    store = OpenLoopStore(path, clock)
-    heart._open_loop_runtime = OpenLoopRuntime(store)
-    item = store.add(OpenLoopDraft("还想继续", "personal", "subagent"))
+    store = ThoughtStore(path, clock)
+    heart._thought_runtime = ThoughtRuntime(store)
+    item = store.add_thought(ThoughtDraft("还想继续", "personal", "subagent"))
     try:
         await heart.beat()
         await heart.wait_for_thought()

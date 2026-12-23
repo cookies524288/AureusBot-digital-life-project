@@ -1202,8 +1202,9 @@ def test_overview_before_and_after_the_first_beat(rig: Rig) -> None:
         "built_at": NOW.isoformat(),
         "stale": False,
         "vital_signs": None,
-        "open_loops": [],
-        "thought_todos": [],
+        "thoughts": [],
+        "memos": [],
+        "memos_enabled": False,
         "last_impulse": None,
     }
     rig.heartbeat.cognitive_state = CognitiveState(

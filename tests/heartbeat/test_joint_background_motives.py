@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from aureus.agenda.findings import FindingStore
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.thoughts import ThoughtDraft, ThoughtStore
 from aureus.body import Body
 from aureus.common import (
     BodyConfig,
@@ -21,7 +21,7 @@ from aureus.common.sqlite import read_only_connection, write_transaction
 from aureus.heartbeat import TrustLevel
 from aureus.heartbeat.events import EVENT_EXPLORATION_STARTED
 from aureus.heartbeat.language_curation import LanguageCuration
-from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
+from aureus.heartbeat.thought_runtime import ThoughtRuntime
 from aureus.identity import IdentityEditResult, IdentityLayer
 from aureus.memory import LanguageKind, LanguageProposal, LanguageSample, LanguageStore
 from aureus.organs import OrganRequest, OrganResponse
@@ -103,7 +103,7 @@ async def _prepare(env: ProactiveEnv, findings: FindingStore) -> Search:
     env.inbox.mark_read([original.id])
     heart._last_user_contact = original.perception
     heart._last_user_contact_at = env.clock.now() - timedelta(hours=2)
-    heart._open_loop_runtime = OpenLoopRuntime(OpenLoopStore(env.db_path, env.clock))
+    heart._thought_runtime = ThoughtRuntime(ThoughtStore(env.db_path, env.clock))
     search = Search()
     search.results.clear()
     heart._body = Body(
@@ -143,12 +143,12 @@ async def test_joint_background_motives(tmp_path: Path, valid_finding: bool) -> 
     findings.open()
     try:
         search = await _prepare(env, findings)
-        runtime = heart._open_loop_runtime
+        runtime = heart._thought_runtime
         assert runtime.store
-        curiosity = runtime.store.add(
-            OpenLoopDraft(CURIOSITY, "curiosity", "subagent", passion=1.0)
+        curiosity = runtime.store.add_thought(
+            ThoughtDraft(CURIOSITY, "curiosity", "subagent", passion=1.0)
         )
-        assert curiosity and await runtime.candidate(heart) == curiosity
+        assert curiosity and await runtime.select_impulse_candidate(heart) == curiosity
         scope = OWNER_KEY.language_scope_key()
         evidence = env.timeline.append(
             "message", TOPIC, ActorType.USER, OWNER_KEY.recipient_id, VisibilityScope.USER_ONLY
@@ -185,10 +185,10 @@ async def test_joint_background_motives(tmp_path: Path, valid_finding: bool) -> 
             # Transfer the selected item after selection and before the transactional admission.
             with write_transaction(env.db_path, operation="test.transfer") as db:
                 db.execute("UPDATE open_loops SET target_scope=? WHERE id=?", (scope, curiosity.id))
-            await runtime.start(heart, curiosity)
+            await runtime.start_thought(heart, curiosity)
             assert not heart.is_thinking
-            assert await runtime.candidate(heart) is None
-            [transferred] = await runtime.scoped(scope)
+            assert await runtime.select_impulse_candidate(heart) is None
+            [transferred] = await runtime.scoped_thoughts(scope)
             assert transferred.id == curiosity.id and transferred.target_scope == scope
             finding = (
                 findings.add(1, FINDING, "合成资料", "https://example.org/finding")

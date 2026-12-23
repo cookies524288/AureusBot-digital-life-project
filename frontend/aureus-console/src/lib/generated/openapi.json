@@ -1051,7 +1051,7 @@
       "ImpulseKind": {
         "description": "可参与竞争的空闲行动。",
         "enum": [
-          "open_loop",
+          "thought",
           "social_outreach",
           "boredom_lobby",
           "explore_interest",
@@ -2056,6 +2056,97 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MemoCreateBody": {
+        "additionalProperties": false,
+        "description": "Request body for adding a memo from the console.",
+        "properties": {
+          "content": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "MemoCreateBody",
+        "type": "object"
+      },
+      "MemoListResponse": {
+        "description": "Response for listing persistent memos and capacity metadata.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "max_items": {
+            "title": "Max Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "max_items"
+        ],
+        "title": "MemoListResponse",
+        "type": "object"
+      },
+      "MemoSummary": {
+        "description": "Persistent manually maintained memo displayed in the monitor card.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MemoSummary",
+        "type": "object"
+      },
+      "MemoUpdateBody": {
+        "additionalProperties": false,
+        "description": "Request body for updating a memo from the console.",
+        "properties": {
+          "content": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "MemoUpdateBody",
+        "type": "object"
+      },
       "MemoryBatch": {
         "additionalProperties": false,
         "description": "一次确认过的移除或恢复，只限显式选中的文字记忆。",
@@ -2432,56 +2523,6 @@
         "title": "OkResponse",
         "type": "object"
       },
-      "OpenLoopKind": {
-        "enum": [
-          "follow_up",
-          "curiosity",
-          "share",
-          "personal"
-        ],
-        "type": "string"
-      },
-      "OpenLoopSummary": {
-        "description": "总览显示的未完念头摘要。",
-        "properties": {
-          "due_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Due At"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/OpenLoopKind"
-          },
-          "passion": {
-            "title": "Passion",
-            "type": "number"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "kind",
-          "passion",
-          "due_at"
-        ],
-        "title": "OpenLoopSummary",
-        "type": "object"
-      },
       "OverviewResponse": {
         "description": "总览的核心状态快照。",
         "properties": {
@@ -2527,12 +2568,17 @@
             "title": "Maintenance Paused",
             "type": "boolean"
           },
-          "open_loops": {
+          "memos": {
             "items": {
-              "$ref": "#/components/schemas/OpenLoopSummary"
+              "$ref": "#/components/schemas/MemoSummary"
             },
-            "title": "Open Loops",
+            "title": "Memos",
             "type": "array"
+          },
+          "memos_enabled": {
+            "default": true,
+            "title": "Memos Enabled",
+            "type": "boolean"
           },
           "planner_ui_state": {
             "anyOf": [
@@ -2580,11 +2626,11 @@
             "title": "Thinking",
             "type": "boolean"
           },
-          "thought_todos": {
+          "thoughts": {
             "items": {
-              "$ref": "#/components/schemas/ThoughtTodoSummary"
+              "$ref": "#/components/schemas/ThoughtSummary"
             },
-            "title": "Thought Todos",
+            "title": "Thoughts",
             "type": "array"
           },
           "version": {
@@ -4663,57 +4709,40 @@
         "title": "ThemePackMetadata",
         "type": "object"
       },
-      "ThoughtTodoSummary": {
-        "description": "观察页中当前获准查看的联想待办。",
+      "ThoughtKind": {
+        "enum": [
+          "follow_up",
+          "curiosity",
+          "share",
+          "personal"
+        ],
+        "type": "string"
+      },
+      "ThoughtSummary": {
+        "description": "Short-term active thought summary displayed in overview and monitor cards.",
         "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "importance": {
-            "maximum": 5.0,
-            "minimum": 1.0,
-            "title": "Importance",
-            "type": "integer"
-          },
-          "intent": {
-            "enum": [
-              "say",
-              "ask"
-            ],
-            "title": "Intent",
-            "type": "string"
-          },
-          "target": {
+          "due_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Target"
+            "title": "Due At"
           },
-          "thought_excerpt": {
-            "title": "Thought Excerpt",
-            "type": "string"
+          "id": {
+            "title": "Id",
+            "type": "integer"
           },
-          "thought_record_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thought Record Id"
+          "kind": {
+            "$ref": "#/components/schemas/ThoughtKind"
+          },
+          "passion": {
+            "title": "Passion",
+            "type": "number"
           },
           "title": {
             "title": "Title",
@@ -4723,14 +4752,11 @@
         "required": [
           "id",
           "title",
-          "intent",
-          "importance",
-          "thought_excerpt",
-          "thought_record_id",
-          "created_at",
-          "target"
+          "kind",
+          "passion",
+          "due_at"
         ],
-        "title": "ThoughtTodoSummary",
+        "title": "ThoughtSummary",
         "type": "object"
       },
       "ThreadChange": {
@@ -7456,6 +7482,139 @@
           }
         },
         "summary": "Import Memes"
+      }
+    },
+    "/api/memos": {
+      "get": {
+        "operationId": "list_memos_api_memos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Memos"
+      },
+      "post": {
+        "operationId": "create_memo_api_memos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Memo"
+      }
+    },
+    "/api/memos/{memo_id}": {
+      "delete": {
+        "operationId": "delete_memo_api_memos__memo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memo_id",
+            "required": true,
+            "schema": {
+              "title": "Memo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Memo"
+      },
+      "patch": {
+        "operationId": "update_memo_api_memos__memo_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memo_id",
+            "required": true,
+            "schema": {
+              "title": "Memo Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoUpdateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Memo"
       }
     },
     "/api/models": {

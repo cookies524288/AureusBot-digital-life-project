@@ -7,7 +7,7 @@ from typing import cast
 import pytest
 
 from aureus.agenda.findings import FindingStore
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.thoughts import ThoughtDraft, ThoughtStore
 from aureus.common import HeartbeatConfig, InitiativeConfig
 from aureus.feedback import PROACTIVE_CONTACT, FeedbackStore
 from aureus.feedback.store import PROACTIVE_THREAD_FOLLOWUP, STICKER_FOLLOWUP
@@ -21,8 +21,8 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.heartbeat_idle_tasks import _reflection_to_share
 from aureus.heartbeat.lobby_motives import LobbyMotive, eligible_motive
-from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
+from aureus.heartbeat.thought_runtime import ThoughtRuntime
 from aureus.organs import OrganResponse
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_inbox_attention import _no_names
@@ -100,14 +100,14 @@ async def test_lobby_motive_first_text(
         heart._dialogue_feedback = DialogueFeedback(
             feedback, env.timeline, env.clock, inbox=env.inbox
         )
-        loops = OpenLoopStore(env.db_path, env.clock)
-        heart._open_loop_runtime = OpenLoopRuntime(loops)
+        loops = ThoughtStore(env.db_path, env.clock)
+        heart._thought_runtime = ThoughtRuntime(loops)
         await heart.beat()
         assert not env.sent and not organs.requests
         finding = findings.add(1, "独立观测结果", "天文资料", "https://example.org/sky")
         unrelated = findings.add(1, "无关收获", "观察随笔", "https://example.org/other")
-        todo = loops.add(
-            OpenLoopDraft("分享观测结果", "share", "exploration", detail=f"finding:{finding.id}")
+        todo = loops.add_thought(
+            ThoughtDraft("分享观测结果", "share", "exploration", detail=f"finding:{finding.id}")
         )
         assert todo
         reflection = env.timeline.append(

@@ -348,7 +348,7 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
         if settlement is None:
             return
-        await self._open_loop_runtime.settle_exploration(
+        await self._thought_runtime.settle_exploration(
             self, settlement.open_loop_id, settlement.share
         )
         if not self._focus_memory.remember_action_outcomes:
@@ -811,10 +811,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         if (
             len(confirmed_segments) == len(segments)
             and outcome.plan is not None
-            and (loop_id := outcome.plan.open_loop_id) is not None
+            and (thought_id := outcome.plan.thought_id) is not None
         ):
             scope = target_scope.language_scope_key()
-            self._defer_record(lambda: self._open_loop_runtime.delivered(self, loop_id, scope))
+            self._defer_record(
+                lambda: self._thought_runtime.record_delivered(self, thought_id, scope)
+            )
         if recheck_planned and not recheck_enqueued and len(confirmed_segments) == len(segments):
             recheck_enqueued = True
             self._defer_record(schedule_recheck)

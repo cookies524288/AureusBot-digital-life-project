@@ -100,7 +100,8 @@ from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.initiative_runner import InitiativeTracker
-from aureus.heartbeat.live import LiveEventHub
+from aureus.heartbeat.live import TOPIC_CONSOLE, LiveEvent, LiveEventHub
+from aureus.heartbeat.memo_runtime import MemoRuntime
 from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
 from aureus.heartbeat.perception import MessageRoute, MessageSink, Perception
@@ -356,11 +357,17 @@ class Heartbeat:
         )
         self._boredom_drive = BoredomDriveCoordinator()
         self._associations = AssociativeThoughts()
-        self._open_loop_runtime, self._impulses = heartbeat_rounds.build_idle_choices(
+        self._thought_runtime, self._impulses = heartbeat_rounds.build_idle_choices(
             config,
-            deps.social.open_loops,
+            deps.social.thoughts,
         )
-        self._open_loop_runtime.current_reflections = self._reflection.current_loops
+        self._thought_runtime.current_reflections = self._reflection.current_loops
+        self._memo_runtime = MemoRuntime(
+            deps.social.memos,
+            on_change=lambda: self.live_events.publish(
+                LiveEvent(TOPIC_CONSOLE, {"section": "memos"})
+            ),
+        )
         self._cortisol, self._proactive = heartbeat_assembly.build_proactive(
             deps.core,
             deps.social,
@@ -511,6 +518,7 @@ class Heartbeat:
     set_chat_asset_names = heartbeat_channels.set_chat_asset_names
     enable_qq_actions = heartbeat_channels.enable_qq_actions
     idle_choices_snapshot = heartbeat_rounds.idle_choices_snapshot
+    memos_snapshot = heartbeat_rounds.memos_snapshot
     _qzone_ready = heartbeat_idle_tasks._qzone_ready
     on_social_notice = heartbeat_social.on_social_notice
 

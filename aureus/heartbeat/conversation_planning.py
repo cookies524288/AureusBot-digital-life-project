@@ -31,7 +31,7 @@ from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.interaction_page import ViewedPage, current_page_request
-from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
+from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.packed_recall import ExplicitQueries
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_continuation import PlannerContinuation, QueryBudget
@@ -232,11 +232,18 @@ class ConversationPlanning:
         """提供子代理的实际工具定义给控制台。"""
         return self._subagent.describe_tools(tools)
 
-    def _lobby_tools(self, platforms: tuple[str, ...], *, deletion_only: bool = False):
+    def _lobby_tools(
+        self,
+        platforms: tuple[str, ...],
+        *,
+        deletion_only: bool = False,
+        memos_enabled: bool = False,
+    ):
         qzone = self._capabilities.qzone
         options = PlannerToolOptions(
             subagent=self._config.planner_subagent_enabled,
             chat_rechecks=True,
+            memos=memos_enabled,
             lobby_exploration=(
                 not self._config.roleplay_mode and self._capabilities.exploration_available()
             ),
@@ -253,7 +260,8 @@ class ConversationPlanning:
         tools = tuple(
             tool
             for tool in planner_tools(options, slimming=True)
-            if tool.name in {"stop", "wait", "subagent", "start_exploration", "visit_qzone"}
+            if tool.name
+            in {"stop", "wait", "subagent", "manage_memos", "start_exploration", "visit_qzone"}
         )
         return tools + navigation_tools(platforms, lobby=True)
 
@@ -288,8 +296,8 @@ class ConversationPlanning:
         allowed: Callable[[], bool],
         *,
         system_context: str,
-        open_loop_operation: Callable[[OpenLoopOperation], Awaitable[str]],
-        open_loops_enabled: bool = False,
+        memo_operation: Callable[[MemoOperation], Awaitable[str]] | None = None,
+        memos_enabled: bool = False,
         record_context: PrepareContext | None = None,
         continuation: PlannerContinuation | None = None,
         screen: str = "",
@@ -304,7 +312,11 @@ class ConversationPlanning:
             and (not qzone.config.browse_enabled or qzone.config.max_browses_per_day == 0)
             and await qzone.write_available("delete")
         )
-        tools = self._lobby_tools(platforms, deletion_only=deletion_only)
+        tools = self._lobby_tools(
+            platforms,
+            deletion_only=deletion_only,
+            memos_enabled=memos_enabled and memo_operation is not None,
+        )
         request = OrganRequest(
             self._config.plan_organ,
             prompt,
@@ -321,14 +333,18 @@ class ConversationPlanning:
         async def no_memory(_words: tuple[str, ...], _limit: int | None) -> None:
             return None
 
+        lobby_memo_op = memo_operation if memos_enabled else None
+
         async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
             result = await self._subagent.run(
                 task,
                 request,
-                (),
-                partial(dispatch_planner_tools, operations=PlannerOperations(retrieve=no_memory)),
+                tools,
+                partial(
+                    dispatch_planner_tools,
+                    operations=PlannerOperations(retrieve=no_memory, manage_memos=lobby_memo_op),
+                ),
                 allowed,
-                open_loop_operation=open_loop_operation if open_loops_enabled else None,
                 check_recall=partial(self._recall.require_continuation, continuation),
             )
             return _delegated_result(result, continuation)
@@ -382,7 +398,7 @@ class ConversationPlanning:
                     request,
                     tools,
                     call_lobby,
-                    PlannerOperations(retrieve=no_memory),
+                    PlannerOperations(retrieve=no_memory, manage_memos=lobby_memo_op),
                     policy=PlannerExecutionPolicy(
                         loop_config=PlannerToolLoopConfig(
                             budget_seconds=self._config.planner_tool_budget_seconds,
@@ -537,6 +553,12 @@ class ConversationPlanning:
         if run is not None:
             run.is_planning = True
         try:
+            memo_operation = job.memo_operation
+
+            async def synchronous_memo(operation: MemoOperation) -> str:
+                assert memo_operation is not None
+                return await memo_operation(operation, permissions.foreground_authorized)
+
             foreground = PlannerOperations(
                 retrieve=explicit.retrieve,
                 retrieve_lived=partial(explicit.retrieve, lived=True),
@@ -545,13 +567,9 @@ class ConversationPlanning:
                 session_note=notes.bind(permissions.planning_current)
                 if notes is not None
                 else None,
+                manage_memos=synchronous_memo if memo_operation is not None else None,
                 preview_cleanup=preview_cleanup if options.platform_cleanup else None,
             )
-            loop_operation = job.open_loop_operation
-
-            async def synchronous_loop(operation: OpenLoopOperation) -> str:
-                assert loop_operation is not None
-                return await loop_operation(operation, permissions.foreground_authorized)
 
             async def delegate(task: SubagentRequest) -> SubagentToolResult[_Recall]:
                 child_queries = QueryBudget()
@@ -572,7 +590,6 @@ class ConversationPlanning:
                         ),
                     ),
                     permissions.foreground_authorized,
-                    open_loop_operation=synchronous_loop if loop_operation is not None else None,
                     check_recall=partial(self._recall._require_current_recall, job, recall),
                     call_with_memory=partial(
                         explicit.call_child, self._call, child_queries, recall
@@ -589,9 +606,9 @@ class ConversationPlanning:
                 def delegate_authorized() -> bool:
                     return manager.allows(target)
 
-                async def background_loop(operation: OpenLoopOperation) -> str:
-                    assert loop_operation is not None
-                    return await loop_operation(operation, delegate_authorized)
+                async def background_memo(operation: MemoOperation) -> str:
+                    assert memo_operation is not None
+                    return await memo_operation(operation, delegate_authorized)
 
                 child_options = replace(
                     options, subagent=False, platform_cleanup=False, qq_conversation=None
@@ -609,6 +626,7 @@ class ConversationPlanning:
                         else None,
                         chat_lookup=chat_lookup if child_options.chat_operations else None,
                         session_note=notes.bind(delegate_authorized) if notes is not None else None,
+                        manage_memos=background_memo if memo_operation is not None else None,
                     ),
                 )
 
@@ -619,7 +637,6 @@ class ConversationPlanning:
                         planner_tools(child_options, slimming=True),
                         execute,
                         delegate_authorized,
-                        open_loop_operation=background_loop if loop_operation is not None else None,
                         # The child retains exact sources, not the foreground route stamp.
                         check_recall=partial(self._recall.require_continuation, sources),
                         call_with_memory=partial(

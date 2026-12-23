@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from math import ceil
 from typing import TYPE_CHECKING
 
-from aureus.agenda.open_loops import OpenLoopDraft
+from aureus.agenda.thoughts import ThoughtDraft
 from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar
 from aureus.common.async_cleanup import wait_for_cleanup
@@ -193,7 +193,7 @@ class ReflectionTracker:
             source_ids=tuple(
                 key.removeprefix("memory:") for key in evidence if key.startswith("memory:")
             ),
-            collect_open_loop=host._open_loop_runtime.enabled,
+            collect_open_loop=host._thought_runtime.enabled,
         )
         task = asyncio.current_task()
         if task is not None and task.cancelling():
@@ -268,11 +268,11 @@ class ReflectionTracker:
             },
         )
         self._latest = record
-        store = host._open_loop_runtime.store
+        store = host._thought_runtime.store
         if store is not None and store.enabled and outcome.next_step:
             await asyncio.to_thread(
-                store.add,
-                OpenLoopDraft(
+                store.add_thought,
+                ThoughtDraft(
                     outcome.next_step, "personal", "reflection", thought_record_id=record.id
                 ),
                 authorized=lambda: self.enabled and self._material().current(evidence),

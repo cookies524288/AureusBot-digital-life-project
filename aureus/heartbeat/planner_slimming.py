@@ -15,6 +15,7 @@ CORE_TOOL_NAMES = frozenset(
         "stop",
         "wait",
         "query_memory",
+        "manage_memos",
         "tool_search",
         "read_tool_result",
         "subagent",

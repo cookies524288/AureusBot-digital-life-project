@@ -76,23 +76,25 @@ test('剩余读数和最近活动只出现在状态摘要内', () => {
   expect(markup).not.toContain('生命节律与活力')
 })
 
-test('待办标记重要度、收起来源并保留其余条目', () => {
+test('备忘录展示条数、更新时间和规范的操作按钮', () => {
   const empty = renderToStaticMarkup(<OverviewCards overview={overview} />)
-  expect(empty).toContain('还没有想说或想问的事')
-  const todos = [5, 4, 3, 1].map((importance, index) => ({
-    id: index + 1, title: `事情 ${index + 1}`, intent: index ? 'say' as const : 'ask' as const,
-    importance, thought_record_id: 17, thought_excerpt: '键盘修好了吗',
-    created_at: '2026-12-11T00:00:00Z', target: '群聊 101',
-  }))
-  const markup = renderToStaticMarkup(<OverviewCards overview={{ ...overview, thought_todos: todos }} />)
-  expect(markup).toContain('aria-label="待办事项"')
-  expect(markup).toContain('待办事项 · 4')
-  expect(markup).toMatch(/<summary[^>]*>.*?5 级 · 想问.*?事情 1<\/summary>/)
-  expect(markup).toContain('1 级 · 想说')
-  expect(markup).toContain('其余 1 项')
-  expect(markup).toContain('来源念头 #17：键盘修好了吗')
-  expect(markup).toContain('群聊 101')
-  expect(markup).toContain('待开口')
+  expect(empty).toContain('还没有记下备忘录')
+  expect(empty).toContain('aria-label="新增备忘录"')
+  const memos = [
+    { id: 1, content: '整理插件文档', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T01:00:00Z' },
+    { id: 2, content: '跟进测试修复', created_at: '2026-12-23T00:10:00Z', updated_at: '2026-12-23T02:00:00Z' },
+  ]
+  const markup = renderToStaticMarkup(<OverviewCards overview={{ ...overview, memos, memos_enabled: true }} />)
+  expect(markup).toContain('aria-label="备忘录"')
+  expect(markup).toContain('备忘录 · 2')
+  expect(markup).toContain('整理插件文档')
+  expect(markup).toContain('跟进测试修复')
+  expect(markup).toContain('aria-label="编辑备忘录 #1"')
+  expect(markup).toContain('aria-label="删除备忘录 #1"')
+  expect(markup).toContain('更新于')
+  const disabled = renderToStaticMarkup(<OverviewCards overview={{ ...overview, memos: [], memos_enabled: false }} />)
+  expect(disabled).toContain('备忘录当前未开启')
+  expect(disabled).not.toContain('aria-label="新增备忘录"')
 })
 
 test('观察状态严格读取旧版四接口，局部失败不吞权限错误', async () => {

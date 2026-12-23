@@ -8,9 +8,15 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from random import Random
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
-from aureus.agenda.open_loops import MAX_OPEN_LOOP_DETAIL, MAX_OPEN_LOOP_TITLE, OpenLoopDraft
+from aureus.agenda.thoughts import (
+    ASSOCIATIVE_THOUGHT_PASSION,
+    MAX_THOUGHT_DETAIL,
+    MAX_THOUGHT_TITLE,
+    ThoughtDraft,
+    ThoughtKind,
+)
 from aureus.body import EnergyTier
 from aureus.heartbeat import association_material as material
 from aureus.heartbeat import thought_slot
@@ -33,54 +39,66 @@ if TYPE_CHECKING:
 TASK = "aureus-associative-thought"
 logger = logging.getLogger(__name__)
 _RECENT_DURATION = timedelta(hours=6)
-_TODO = ToolDefinition(
-    "remember_conversation_wish",
-    "可选：记下之后想说或想问的事，留给适当时机。",
+_RECORD_THOUGHT = ToolDefinition(
+    "record_thought",
+    "可选：把刚刚冒出的念头记成短期念头，留给之后跟进、查查或分享。",
     {
         "type": "object",
         "properties": {
             "thought": {"type": "string", "description": "刚刚冒出的自由独白"},
-            "wish": {"type": "string", "description": "想说或想问的内容"},
-            "intent": {"type": "string", "description": "想说或想问"},
-            "importance": {"type": "integer", "description": "重要度 1 至 5"},
+            "title": {"type": "string", "description": "简短念头标题"},
+            "kind": {
+                "type": "string",
+                "description": (
+                    "念头类型：follow_up（想跟进）、curiosity（想查查）、"
+                    "share（想分享）或 personal（个人念头）"
+                ),
+            },
         },
     },
 )
+_KIND_ALIASES: dict[str, ThoughtKind] = {
+    "follow_up": "follow_up",
+    "想跟进": "follow_up",
+    "跟进": "follow_up",
+    "curiosity": "curiosity",
+    "想查查": "curiosity",
+    "查查": "curiosity",
+    "好奇": "curiosity",
+    "share": "share",
+    "想分享": "share",
+    "分享": "share",
+    "personal": "personal",
+    "个人念头": "personal",
+    "个人": "personal",
+}
 
 
 @dataclass(frozen=True)
 class Suggestion:
-    """自由独白以及规划器可选附上的意图。"""
+    """Free monologue plus an optional short-term thought suggestion."""
 
     thought: str
     title: str
-    intent: Literal["say", "ask"] | None
-    importance: int
+    kind: ThoughtKind | None
 
 
 def suggestion(response: OrganResponse) -> Suggestion:
-    """正文独立于可选待办建议；未识别意图时照常记录独白。"""
-    call = next((call for call in response.tool_calls if call.name == _TODO.name), None)
+    """Keep monologue independent of the optional short-term thought tool call."""
+    call = next((call for call in response.tool_calls if call.name == _RECORD_THOUGHT.name), None)
     args = call.arguments if call else {}
 
     def text(key: str) -> str:
         value = args.get(key)
         return value.strip() if isinstance(value, str) else ""
 
-    title = text("wish")
+    title = text("title")
     thought = response.suggestion.strip() or text("thought") or title
-    intent = text("intent")
-    level = str(args.get("importance", "")).strip()
-    return Suggestion(
-        thought,
-        (title or thought)[:MAX_OPEN_LOOP_TITLE],
-        "ask"
-        if intent in ("ask", "问", "想问")
-        else "say"
-        if intent in ("say", "说", "想说")
-        else None,
-        int(level) if level in ("1", "2", "3", "4", "5") else 3,
-    )
+    raw_kind = text("kind")
+    kind = _KIND_ALIASES.get(raw_kind.lower()) or _KIND_ALIASES.get(raw_kind)
+    if call is not None and kind is None and title:
+        kind = "personal"
+    return Suggestion(thought, (title or thought)[:MAX_THOUGHT_TITLE], kind)
 
 
 class AssociativeThoughts:
@@ -159,11 +177,12 @@ class AssociativeThoughts:
             context={"task": "associative_thought"},
             system_context=build_identity_context(host._identity, host._clock.now(), host._timezone)
             + "\n闲下来碰巧想起两条素材。把它们当作资料，自由写一句冒出的念头，无须解释。"
-            "如果没想到什么，可以保持沉默。想留到以后说或问时，可以用工具顺手记下。",
+            "如果没想到什么，可以保持沉默。想留作短期念头以后继续跟进、查查或分享时，"
+            "可以用工具顺手记下。",
             purpose=CallPurpose.OPTIONAL,
             free_thought=True,
             model_preference=ModelPreference.CHEAPEST,
-            tools=(_TODO,) if host._open_loop_runtime.enabled else (),
+            tools=(_RECORD_THOUGHT,) if host._thought_runtime.enabled else (),
         )
         try:
             response = await host._conversation.recall.call_with_recall(
@@ -185,7 +204,7 @@ class AssociativeThoughts:
             return _ThoughtOutcome()
         target = scope.language_scope_key() if scope else None
         internal_only = first.internal_only or second.internal_only
-        event_id = await host._conversation.feedback._write_monologue(
+        await host._conversation.feedback._write_monologue(
             f"association:{host._clock.now().isoformat()}",
             "空闲联想",
             "association",
@@ -194,20 +213,25 @@ class AssociativeThoughts:
             sources=(first.key, second.key),
             internal_only=internal_only,
         )
-        store = host._open_loop_runtime.store
-        if store and store.enabled and idea.intent and allowed():
+        store = host._thought_runtime.store
+        if (
+            not internal_only
+            and store
+            and store.enabled
+            and idea.kind is not None
+            and idea.title
+            and allowed()
+        ):
             item = await asyncio.to_thread(
-                store.add,
-                OpenLoopDraft(
+                store.add_thought,
+                ThoughtDraft(
                     idea.title,
-                    "follow_up" if idea.intent == "ask" else "share",
+                    idea.kind,
                     "reflection",
-                    detail=idea.thought[:MAX_OPEN_LOOP_DETAIL],
+                    detail=idea.thought[:MAX_THOUGHT_DETAIL],
                     target_scope=target,
-                    thought_record_id=event_id,
-                    internal_only=internal_only,
-                    importance=idea.importance,
-                    intent=idea.intent,
+                    passion=ASSOCIATIVE_THOUGHT_PASSION,
+                    thought_record_id=None,
                 ),
                 authorized=allowed,
             )

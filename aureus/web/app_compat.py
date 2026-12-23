@@ -6,6 +6,7 @@ from typing import TypedDict, Unpack
 
 from fastapi import FastAPI
 
+from aureus.agenda.memos import MemoStore
 from aureus.background import JobQueue, ReadModelRegistry
 from aureus.channels import QQAvatars, QQDesktop, WebChannel
 from aureus.common import Clock, LanguageConfig, WebConfig
@@ -114,6 +115,7 @@ class _LegacyOptions(TypedDict, total=False):
     people_attention: InboxAttention | None
     social_ledger: SocialLedger | None
     session_settings: SessionSettingsStore | None
+    memos: MemoStore | None
     workbench_id_backfill: WorkbenchIdBackfill | None
     background_jobs: JobQueue | None
     read_models: ReadModelRegistry | None
@@ -172,6 +174,7 @@ def create_app(
                 people_affinity=options.get("people_affinity"),
                 social_ledger=options.get("social_ledger"),
                 session_settings=options.get("session_settings"),
+                memos=options.get("memos"),
                 plugins_dir=options.get("plugins_dir"),
                 plugin_data_dir=options.get("plugin_data_dir"),
                 background_jobs=options.get("background_jobs"),

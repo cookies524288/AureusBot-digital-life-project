@@ -5,26 +5,26 @@ import { formatRecordTime } from './timeline-data'
 import './impulse-panel.css'
 
 import type { EndpointResponse } from '../lib/typed-api'
-type ImpulseOverview = Pick<EndpointResponse<'GET /api/overview'>, 'open_loops' | 'last_impulse'>
+type ImpulseOverview = Pick<EndpointResponse<'GET /api/overview'>, 'thoughts' | 'last_impulse'>
 
-const loopLabels = { follow_up: '想跟进', curiosity: '想查查', share: '想分享', personal: '个人念头' }
+const thoughtLabels = { follow_up: '想跟进', curiosity: '想查查', share: '想分享', personal: '个人念头' }
 
-export function ImpulsePanel({ open_loops, last_impulse }: ImpulseOverview) {
-  if (!open_loops?.length && !last_impulse) return null
+export function ImpulsePanel({ thoughts, last_impulse }: ImpulseOverview) {
+  if (!thoughts?.length && !last_impulse) return null
   return <OverviewTile className="impulse-panel" label="自主活动">
     <Stack gap="sm">
-      <h2 className="ov-label">正在惦记的事</h2>
+      <h2 className="ov-label">念头</h2>
       <ul className="impulse-items">
-        {(open_loops ?? []).map(loop => {
-          const percent = Math.round(loop.passion * 100)
-          return <li key={loop.id}>
+        {(thoughts ?? []).map(thought => {
+          const percent = Math.round(thought.passion * 100)
+          return <li key={thought.id}>
             <Stack gap="xs">
-              <Inline gap="xs"><strong>{loop.title}</strong><Badge>{loopLabels[loop.kind]}</Badge></Inline>
+              <Inline gap="xs"><strong>{thought.title}</strong><Badge>{thoughtLabels[thought.kind]}</Badge></Inline>
               <Inline gap="xs" wrap={false}>
-                <GradientMeter label={`热情度 · ${loop.title}`} percent={percent} role="meter" />
+                <GradientMeter label={`热情度 · ${thought.title}`} percent={percent} role="meter" />
                 <span>{percent}%</span>
               </Inline>
-              {loop.due_at && <small>计划时间 <time dateTime={loop.due_at}>{formatRecordTime(loop.due_at)}</time></small>}
+              {thought.due_at && <small>计划时间 <time dateTime={thought.due_at}>{formatRecordTime(thought.due_at)}</time></small>}
             </Stack>
           </li>
         })}

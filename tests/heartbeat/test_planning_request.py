@@ -110,7 +110,7 @@ async def test_lobby_authorization_after_continuation_check(
             AsyncMock(),
             lambda: allowed,
             system_context="",
-            open_loop_operation=AsyncMock(),
+            memo_operation=AsyncMock(),
             record_context=record,
         )
     )

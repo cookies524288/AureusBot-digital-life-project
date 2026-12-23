@@ -14,6 +14,9 @@ DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
 RETIRED_OVERRIDES = {
     "heartbeat.planner_steering_max_interrupts": "inbox_debounce_max_restarts",
     "heartbeat.priority_handoff_enabled": "idle_priority_handoff_enabled",
+    "heartbeat.thoughts_enabled": "open_loops_enabled",
+    "heartbeat.thoughts_max_active": "open_loops_max_active",
+    "heartbeat.thoughts_decay_hours": "open_loops_decay_hours",
     "style_guard.intercept_model_errors": "block_upstream_policy_errors",
     "memory.heuristic_max_results": "heuristic_fact_max_results",
     "chinese_typo.correction_delay_seconds": "recall_delay_seconds",
@@ -21,13 +24,11 @@ RETIRED_OVERRIDES = {
 
 
 RETENTION_WARNINGS = {
-    "heartbeat.open_loops_max_active": "减少上限会让普通念头更早被放下，保留记录，不计入联想待办。",
-    "heartbeat.open_loops_decay_hours": "缩短半衰期会让普通念头更早被放下，保留记录。",
-    "heartbeat.thought_todo_retention_days": (
-        "重启后清理时永久删除从首次创建起超期的未完成联想待办，最短保留期为 1 天。"
-    ),
-    "heartbeat.thought_todo_max_pending": (
-        "重启后清理时永久删除最早创建的超额联想待办，所有会话共用，至少留出 1 个位置。"
+    "heartbeat.thoughts_max_active": "减少上限会让旧念头更早被放下，历史记录仍保留。",
+    "heartbeat.thoughts_decay_hours": "缩短半衰期会让念头更早被放下，历史记录仍保留。",
+    "heartbeat.memos_max_items": (
+        "所有会话共用此上限。减少上限会在读取或新增时永久删除"
+        "最久未更新的超额备忘录，至少留出 1 个位置。"
     ),
     "body.sample_retention_days": (
         "正常启动时永久删除超期身体读数，即使停止采样也会清理。最短保留期为 1 天。"
@@ -78,7 +79,8 @@ def protected_reset(key: str) -> bool:
             "heartbeat.associative_thoughts_enabled",
             "heartbeat.broadcast_cognitive_state",
             "heartbeat.identity_changes_in_prompt",
-            "heartbeat.open_loops_enabled",
+            "heartbeat.thoughts_enabled",
+            "heartbeat.memos_enabled",
             "heartbeat.planner_subagent_async_enabled",
             "heartbeat.working_memory_capacity",
             "heartbeat.working_memory_retain",
@@ -239,6 +241,10 @@ def remove_overrides(document: TOMLDocument, keys: set[str]) -> list[str]:
             del table[legacy]
             if field not in table:
                 changed.append(key)
+        if key in {"heartbeat.memos_enabled", "heartbeat.memos_max_items"}:
+            for retired_key in ("thought_todo_retention_days", "thought_todo_max_pending"):
+                if retired_key in table:
+                    del table[retired_key]
         if (
             key == f"heartbeat.{DUEL_COOLDOWN}"
             and f"heartbeat.{FOLLOWUP_COOLDOWN}" not in keys

@@ -46,7 +46,7 @@ class LobbyAction:
 
     kind: Literal["exploration", "qzone"]
     topic: str | None = None
-    open_loop_id: int | None = None
+    thought_id: int | None = None
 
 
 @dataclass(frozen=True)

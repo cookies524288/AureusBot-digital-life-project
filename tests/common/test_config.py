@@ -757,6 +757,25 @@ def test_legacy_priority_handoff_reads_as_new_field(tmp_path: Path, explicit: st
     assert "idle_priority_handoff_enabled" not in heartbeat.model_dump()
 
 
+def test_legacy_open_loops_and_thought_todos_migrate_on_load(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(
+        paths,
+        "[heartbeat]\n"
+        "open_loops_enabled = false\n"
+        "open_loops_max_active = 5\n"
+        "open_loops_decay_hours = 12.0\n"
+        "thought_todo_retention_days = 7\n"
+        "thought_todo_max_pending = 50\n",
+    )
+    heartbeat = load_runtime_config(paths).heartbeat
+    assert heartbeat.thoughts_enabled is False
+    assert heartbeat.thoughts_max_active == 5
+    assert heartbeat.thoughts_decay_hours == 12.0
+    assert heartbeat.memos_enabled is True
+    assert heartbeat.memos_max_items == 20
+
+
 # ---------- [indexing] 自动建索引（D125） ----------
 
 INDEXING_FIELDS = tuple(IndexingConfig.model_fields)

@@ -13,6 +13,7 @@ from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEM
 from aureus.common.memory_exclusions_schema import EXCLUSIONS_SCHEMA
 from aureus.common.owner_grants_schema import OWNER_GRANTS_SCHEMA
 from aureus.common.qq_moderation import MODERATION_SCHEMA
+from aureus.core.memos_schema import MEMOS_OBJECTS
 from aureus.core.open_loops_schema import INTERNAL_THOUGHT_OBJECTS
 
 LEGACY_FOCUS_TABLES = {
@@ -38,6 +39,7 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     ("table", "language_maintenance"): LANGUAGE_MAINTENANCE_SCHEMA,
     **MEDIA_OBJECTS,
     **INTERNAL_THOUGHT_OBJECTS,
+    **MEMOS_OBJECTS,
     ("index", VISIBLE_INCOMING_INDEX): CREATE_VISIBLE_INCOMING_INDEX,
     ("index", "idx_ledger_month_tokens"): (
         "CREATE INDEX idx_ledger_month_tokens "

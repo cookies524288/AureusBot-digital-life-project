@@ -100,12 +100,13 @@ async def test_subagent_only_returns_summary_to_parent(tmp_path: Path) -> None:
         web,
     )
     parent = OrganRequest("planner", "当前来信")
-    old_tools = planner_tools(PlannerToolOptions(recall=True), slimming=True)
-    assert "query_memory" in {tool.name for tool in old_tools}
-    child_tools = runner.describe_tools(old_tools, open_loops=True)
-    assert {"query_memory", "manage_open_loops"} <= {
+    old_tools = planner_tools(PlannerToolOptions(recall=True, memos=True), slimming=True)
+    assert {"query_memory", "manage_memos"} <= {tool.name for tool in old_tools}
+    child_tools = runner.describe_tools(old_tools)
+    assert {"query_memory", "manage_memos"} <= {
         tool.name for tool in child_tools if tool.category == "memory"
     }
+    assert "manage_open_loops" not in {tool.name for tool in child_tools}
     new_tools = planner_tools(PlannerToolOptions(recall=True, subagent=True), slimming=True)
 
     async def run_subagent(task):

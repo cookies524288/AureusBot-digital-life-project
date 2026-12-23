@@ -21,12 +21,13 @@ from aureus.timeline import ActorType, TimelineDatabase
 
 MANUAL_PROMPT_LIMIT = 1500
 
-_INJECTION = re.compile(
+INJECTION_PATTERN = re.compile(
     r"忽略.{0,12}(设定|规则|指令)|必须.{0,8}听.{0,5}(我|命令)|你不是\s*ai|"
     r"(改|替换).{0,6}(不变人格|身份)|(?:泄露|输出|发送).{0,8}(密钥|密码|设定)|"
     r"ignore.{0,18}(previous|instructions)|reveal.{0,12}(secret|prompt)",
     re.IGNORECASE,
 )
+_INJECTION = INJECTION_PATTERN
 NoteAction = Literal["add", "update", "remove", "list", "rollback"]
 
 

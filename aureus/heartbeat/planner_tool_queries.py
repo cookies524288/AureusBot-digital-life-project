@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from aureus.heartbeat.chat_plugins import ChatRequest
-from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
+from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_slimming import SearchPlannerTools, search_tools
@@ -42,7 +42,6 @@ class SubagentDispatch[Recall]:
     manage: Callable[[SubagentManagement], Awaitable[str]] | None = None
     navigate: Callable[[NavigationRequest], Awaitable[str | Plan]] | None = None
     native: Callable[[QQNativeRequest], Awaitable[QQNativeResult | Plan]] | None = None
-    manage_open_loops: Callable[[OpenLoopOperation], Awaitable[str]] | None = None
     record_activity: Callable[[str, str, str, str], Awaitable[None]] | None = None
     continuation: PlannerContinuation | None = None
     screen: str = ""
@@ -56,6 +55,7 @@ class PlannerOperations[Recall]:
     read_history: Callable[[HistoryQuery], Awaitable[str]] | None = None
     chat_lookup: Callable[[ChatRequest], Awaitable[str]] | None = None
     session_note: Callable[[NoteChange], Awaitable[str]] | None = None
+    manage_memos: Callable[[MemoOperation], Awaitable[str]] | None = None
     preview_cleanup: Callable[[date], Awaitable[str]] | None = None
     platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None
     retrieve_lived: (
@@ -99,8 +99,8 @@ async def execute_query[Recall](
     if isinstance(result, ReadToolResult):
         assert store is not None
         return store.read(result, call_id=call_id), None
-    if isinstance(result, OpenLoopOperation):
-        operate = delegates.manage_open_loops
+    if isinstance(result, MemoOperation):
+        operate = operations.manage_memos
         return (await operate(result), None) if operate is not None else None
     if isinstance(result, NoteChange):
         return (await operations.session_note(result), None) if operations.session_note else None

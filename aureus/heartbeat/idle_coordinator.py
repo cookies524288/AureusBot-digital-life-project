@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
 from typing import Any, Literal
 
-from aureus.agenda.open_loops import OpenLoop
+from aureus.agenda.thoughts import Thought
 from aureus.body import EnergyTier
 from aureus.common import Clock, HeartbeatConfig
 from aureus.common.prompt_text import join_prompt
@@ -63,7 +63,7 @@ class IdleCoordinator:
         halted: bool,
         busy: bool,
         cautious: bool,
-        open_loop: OpenLoop | None = None,
+        thought: Thought | None = None,
         admit_curiosity: exploration_runner.CuriosityAdmission | None = None,
         topic: str | None = None,
     ) -> tuple[TimelineRecord, Coroutine[Any, Any, exploration_runner.ExplorationOutcome]] | None:
@@ -75,7 +75,7 @@ class IdleCoordinator:
             halted=halted,
             busy=busy,
             cautious=cautious,
-            open_loop=open_loop,
+            thought=thought,
             admit_curiosity=admit_curiosity,
             topic=topic,
         )

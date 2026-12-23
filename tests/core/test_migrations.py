@@ -1276,6 +1276,14 @@ def test_migration_process_exit_rolls_back_sqlite_ddl_and_allows_retry(
             "NULL, ?, NULL, 'say', 3, 1)",
             (NOW.isoformat(), NOW.isoformat()),
         )
+        database.execute(
+            "INSERT INTO open_loops(title, kind, detail, target_scope, passion, source, status, "
+            "created_at, due_at, last_touched_at, closed_at, intent, importance, "
+            "thought_record_id) "
+            "VALUES ('synthetic-ordinary-thought', 'personal', '', NULL, 0.7, 'reflection', "
+            "'open', ?, NULL, ?, NULL, NULL, 3, NULL)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
 
     before = _database_snapshot(paths.database_file)
     exit_code = 73
@@ -1329,8 +1337,11 @@ migrations.prepare_database(AureusPaths(Path(home)), ManualClock(datetime(2026, 
     with closing(sqlite3.connect(paths.database_file)) as database:
         assert database.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert database.execute(
-            "SELECT title, intent, internal_only FROM open_loops WHERE title = 'synthetic-thought'"
-        ).fetchall() == [("synthetic-thought", "say", 0)]
+            "SELECT title, intent, internal_only FROM open_loops ORDER BY title"
+        ).fetchall() == [("synthetic-ordinary-thought", None, 0)]
+        assert database.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='memos'"
+        ).fetchall() == [("memos",)]
         assert database.execute("SELECT name FROM people WHERE id = 991").fetchall() == [
             ("Synthetic",)
         ]
@@ -2382,3 +2393,49 @@ def test_feedback_response_upgrade_preserves_unlinked_history(
         db.execute("INSERT INTO feedback_responses VALUES (77, 8, 1, NULL)")
     with pytest.raises(ValueError, match="cannot be discarded"):
         command.downgrade(config, previous)
+
+
+def test_migration_0032_creates_memos_and_clears_legacy_thought_todos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0031_feedback_responses")
+    with closing(_database(paths)) as db, db:
+        db.execute(
+            "INSERT INTO open_loops(id, title, kind, detail, target_scope, passion, source, "
+            "status, created_at, due_at, last_touched_at, closed_at, intent, importance, "
+            "thought_record_id, internal_only) "
+            "VALUES (1, 'ordinary-curiosity', 'curiosity', '', NULL, 0.7, 'exploration', "
+            "'open', ?, NULL, ?, NULL, NULL, 3, NULL, 0)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+        db.execute(
+            "INSERT INTO open_loops(id, title, kind, detail, target_scope, passion, source, "
+            "status, created_at, due_at, last_touched_at, closed_at, intent, importance, "
+            "thought_record_id, internal_only) "
+            "VALUES (2, 'legacy-todo', 'share', 'old monologue', NULL, 0.7, 'reflection', "
+            "'open', ?, NULL, ?, NULL, 'say', 4, 1, 0)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+        db.execute(
+            "INSERT INTO findings(interest_id, text, page_title, page_url, created_at, "
+            "open_loop_id) VALUES (NULL, 'finding', 'page', 'https://example.com', ?, 1)",
+            (NOW.isoformat(),),
+        )
+    command.upgrade(config, "0032_memos")
+    with closing(_database(paths)) as db:
+        assert db.execute("SELECT title FROM open_loops").fetchall() == [("ordinary-curiosity",)]
+        assert db.execute("SELECT open_loop_id FROM findings").fetchall() == [(1,)]
+        assert db.execute("SELECT COUNT(*) FROM memos").fetchone() == (0,)
+    command.downgrade(config, "0031_feedback_responses")
+    command.upgrade(config, "0032_memos")
+    with closing(_database(paths)) as db, db:
+        db.execute(
+            "INSERT INTO memos(content, created_at, updated_at) VALUES ('keep memo', ?, ?)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+    with pytest.raises(ValueError, match="备忘录"):
+        command.downgrade(config, "0031_feedback_responses")

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
+from aureus.agenda.memos import MemoStore
 from aureus.background import JobQueue, ReadModelRegistry
 from aureus.channels import QQAvatars, QQDesktop, WebChannel
 from aureus.common import Clock, LanguageConfig, WebConfig
@@ -81,6 +82,7 @@ class WebStoreDeps:
     people_affinity: AffinityBook | None = None
     social_ledger: SocialLedger | None = None
     session_settings: SessionSettingsStore | None = None
+    memos: MemoStore | None = None
     plugins_dir: Path | None = None
     plugin_data_dir: Path | None = None
     background_jobs: JobQueue | None = None

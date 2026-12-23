@@ -343,7 +343,8 @@ class ProactiveCoordinator:
             social=conversation.social_context,
             state=(conversation.dynamic_context, conversation.planner_emotion_context),
             activity=(
-                conversation.open_loops_prompt,
+                conversation.thoughts_prompt,
+                conversation.memos_prompt,
                 conversation.session_context,
                 conversation.activity_context,
             ),

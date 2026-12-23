@@ -22,6 +22,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.interaction_context import interaction_prompt
 from aureus.heartbeat.interaction_page import ViewedPage
 from aureus.heartbeat.lobby_motives import MotiveReview, record_dispatch
+from aureus.heartbeat.memo_runtime import format_memos_prompt
 from aureus.heartbeat.navigation_context import (
     directory_body,
     display_name,
@@ -37,7 +38,6 @@ from aureus.heartbeat.navigation_refresh import (
     note_new_messages,
     unread_fingerprint,
 )
-from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
 from aureus.heartbeat.planner_navigation import (
@@ -66,6 +66,7 @@ from aureus.heartbeat.pseudo_cli_context import DispatchRecorder
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.thought_runtime import format_thoughts_prompt
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
 from aureus.timeline import TimelineQuery, TimelineRecord
 
@@ -596,7 +597,7 @@ class PlannerNavigation:
         self.lobby_due = None
         self.conversation_wait = None
         self.activity_at = self.host._clock.now()
-        self.host._open_loop_runtime.selected = None
+        self.host._thought_runtime.selected = None
         self.motives.offered = None
 
     def _thought_owns_current(self) -> bool:
@@ -768,12 +769,14 @@ class PlannerNavigation:
         self.current = None
         generation = self.window_generation
         strategy = host._current_strategy()
-        loops = host._open_loop_runtime
-        hint = prompt_text(
-            await loops.scoped(None, lobby=True, allows=self.allows),
+        thoughts = host._thought_runtime
+        hint = format_thoughts_prompt(
+            await thoughts.scoped_thoughts(None, lobby=True, allows=self.allows),
             lobby=True,
-            selected=loops.selected,
+            selected=thoughts.selected,
         )
+        memos = host._memo_runtime
+        memos_hint = format_memos_prompt(await memos.list_memos(), timezone=host._timezone)
         soft_hints = await lobby_state(host, now, strategy)
         continuation = self.take_continuation() or PlannerContinuation()
         snapshot = await self.render_lobby(continuation=continuation)
@@ -803,7 +806,11 @@ class PlannerNavigation:
                 interaction_prompt(
                     memory=memories,
                     state=(f"【当前时间】{format_local_time(now, host._timezone)}", *soft_hints),
-                    activity=(hint, self.motives.offered.hint() if self.motives.offered else ""),
+                    activity=(
+                        hint,
+                        memos_hint,
+                        self.motives.offered.hint() if self.motives.offered else "",
+                    ),
                     page=snapshot.full_screen_text,
                     trigger=reason,
                     task="查看目录并决定进入会话、等待或休息。",
@@ -813,13 +820,8 @@ class PlannerNavigation:
                 partial(self.tool, continuation=continuation),
                 lambda: generation == self.window_generation and self._can_act(),
                 system_context=system_context,
-                open_loop_operation=lambda operation: loops.operate(
-                    operation,
-                    None,
-                    self._can_act,
-                    completed=lambda item_id: loops.completed(host, item_id),
-                ),
-                open_loops_enabled=loops.enabled,
+                memo_operation=lambda operation: memos.operate(operation, self._can_act),
+                memos_enabled=memos.enabled,
                 record_context=record_dispatch(self.dispatch.prepare, trace),
                 continuation=continuation,
                 screen=snapshot.full_screen_text,
@@ -854,17 +856,19 @@ class PlannerNavigation:
                 elif await platform.write_available("delete"):
                     await host._maybe_visit_qzone(deletion_only=True)
         else:
-            open_loop = None
-            if action.open_loop_id is not None:
-                rows = await host._open_loop_runtime.scoped(None, lobby=True, allows=self.allows)
-                open_loop = next(
-                    (row for row in rows if row.id == action.open_loop_id and row.explorable),
+            thought = None
+            if action.thought_id is not None:
+                rows = await host._thought_runtime.scoped_thoughts(
+                    None, lobby=True, allows=self.allows
+                )
+                thought = next(
+                    (row for row in rows if row.id == action.thought_id and row.explorable),
                     None,
                 )
-                if open_loop is None or not self._can_act():
-                    self.resume_lobby_action(continuation, "探索事项已不可用。")
+                if thought is None or not self._can_act():
+                    self.resume_lobby_action(continuation, "探索念头已不可用。")
                     return
-            await host._maybe_start_exploration(open_loop=open_loop, topic=action.topic)
+            await host._maybe_start_exploration(thought=thought, topic=action.topic)
         if host._thought is not None:
             thought_slot.set_lobby_continuation(host, host._thought, continuation)
         else:

@@ -125,26 +125,27 @@ TRANSLATIONS: dict[str, str] = {
     "两次身体状态采样之间相隔多少秒。": "Seconds between bodily-state samples.",
     "样本保留期（天）": "Sample retention (days)",
     "身体状态的历史读数保存多少天。": "How many days to retain historical bodily-state readings.",
-    "自主未完之事": "Autonomous open loops",
-    "允许记录并继续推进惦记的事。": "Allow recording and continued progress on things to remember.",
-    "同时惦记的事上限": "Maximum active open loops",
-    "不计入联想待办。超限时放下热情最低、最久未碰的旧条目。": (
-        "Excludes thought to-dos. When over the limit, drop the least enthusiastic item "
-        "not touched for the longest time."
+    "念头": "Thoughts",
+    "允许自动记录并继续推进短期念头（来自探索收获、夜间反思与空闲联想）。": (
+        "Allow automatically recording and pursuing short-term thoughts from exploration "
+        "findings, nightly reflection, and idle associations."
     ),
-    "念头热情半衰期（小时）": "Open-loop enthusiasm half-life (hours)",
-    "经过这么久未推进，念头热情减半。联想待办按保留天数和数量清理。": (
-        "Enthusiasm halves after this long without progress. Thought to-dos have separate "
-        "age and count limits."
+    "同时保留念头上限": "Maximum active thoughts",
+    "超限时放下热情最低、最久未碰的旧念头。": (
+        "When over the limit, drop the least enthusiastic thought untouched for the longest time."
     ),
-    "联想待办保留天数": "Thought to-do retention (days)",
-    "从首次创建起算，超过此天数仍未完成的联想待办会被永久删除。": (
-        "Permanently delete pending thought to-dos older than this many days from initial creation."
+    "念头热情半衰期（小时）": "Thought enthusiasm half-life (hours)",
+    "经过这么久未推进，念头热情减半；跌破门槛后自动放下。": (
+        "Enthusiasm halves after this long without progress; "
+        "thoughts below the threshold are dropped."
     ),
-    "未完成联想待办上限": "Maximum pending thought to-dos",
-    "所有会话和仅供自己回想的待办共用此上限，超出时永久删除最早创建的未完成待办。": (
-        "All sessions and private reminiscences share this limit. Permanently delete the oldest "
-        "pending items by creation time when over the limit."
+    "备忘录": "Memos",
+    "允许长期记录并手动维护正在推进的事项，不会按时间过期。": (
+        "Allow long-term manual notes for ongoing tasks; memos never expire by age."
+    ),
+    "备忘录条数上限": "Maximum memo items",
+    "所有会话共用此上限，超出时自动删除最久未更新的条目。": (
+        "Shared across all sessions. When over the limit, delete the least recently updated memo."
     ),
     "空闲冲动竞争": "Idle-impulse arbitration",
     "按当下状态选择空闲行为，关闭时恢复原有顺序。": (

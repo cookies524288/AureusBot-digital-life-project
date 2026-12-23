@@ -25,7 +25,7 @@ class EffectiveActivity(StrEnum):
     DIARY = "diary"
     REFLECTION = "reflection"
     MEMORY_REMINISCE = "memory_reminisce"
-    OPEN_LOOP = "open_loop"
+    THOUGHT = "thought"
 
 
 _PAGE_SIZE = 200
@@ -48,7 +48,7 @@ _ACTION_LABELS = {
     EffectiveActivity.DIARY: "写完日记",
     EffectiveActivity.REFLECTION: "完成自主反思",
     EffectiveActivity.MEMORY_REMINISCE: "回看旧记忆",
-    EffectiveActivity.OPEN_LOOP: "推进未完之事",
+    EffectiveActivity.THOUGHT: "推进念头",
 }
 
 

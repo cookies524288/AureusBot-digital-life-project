@@ -225,7 +225,7 @@ def test_overview_unified_masonry_layout(
         },
     ]
     impulse = LastImpulseSnapshot(
-        ImpulseKind.OPEN_LOOP,
+        ImpulseKind.THOUGHT,
         "推进未完之事",
         0.78,
         ImpulseKind.REMINISCE,

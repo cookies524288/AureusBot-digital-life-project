@@ -45,7 +45,7 @@ class _ReadToolResultArguments(_ToolArguments):
 
 class _ExploreArguments(_ToolArguments):
     topic: str | None = Field(default=None, min_length=1, max_length=160)
-    open_loop_id: int | None = Field(default=None, gt=0)
+    thought_id: int | None = Field(default=None, gt=0)
 
 
 class _RobotArguments(_ToolArguments):

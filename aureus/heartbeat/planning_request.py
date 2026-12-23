@@ -56,7 +56,8 @@ def _activity_sections(
     timed = trace.timed_chat if trace else None
     activity = [
         job.initiative_note,
-        job.open_loops_prompt,
+        job.thoughts_prompt,
+        job.memos_prompt,
         job.session_context,
         job.activity_context,
         planning._last_tool_summary,

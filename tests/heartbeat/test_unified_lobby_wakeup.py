@@ -56,7 +56,7 @@ async def test_lobby_subagent_finishes_without_conversation_lookup(
         unified_lobby_wakeup_enabled=True,
         planner_subagent_enabled=mode != "disabled",
         planner_subagent_result_max_chars=len(summary),
-        open_loops_enabled=False,
+        thoughts_enabled=False,
     )
     organs = DelegateOrgans(None)
     rig = make_rig([], tmp_path, None, enabled=False, organs=organs, config=config)
@@ -190,9 +190,9 @@ async def test_lobby_view_keeps_zero_unread_platform_entry(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_session_prompt_lists_cross_session_open_loops(tmp_path: Path) -> None:
-    from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
-    from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
+async def test_session_prompt_lists_cross_session_thoughts(tmp_path: Path) -> None:
+    from aureus.agenda.thoughts import ThoughtDraft, ThoughtStore
+    from aureus.heartbeat.thought_runtime import ThoughtRuntime
 
     organs = ScriptedOrgans(None)
     rig = make_rig([], tmp_path, None, enabled=False, organs=organs, config=HeartbeatConfig())
@@ -203,16 +203,16 @@ async def test_session_prompt_lists_cross_session_open_loops(tmp_path: Path) -> 
     database_path = tmp_path / "open-loops.db"
     os.environ["AUREUS_DB_PATH"] = str(database_path)
     command.upgrade(_alembic_config(), "head")
-    store = OpenLoopStore(database_path, clock)
-    store.add(
-        OpenLoopDraft(
+    store = ThoughtStore(database_path, clock)
+    store.add_thought(
+        ThoughtDraft(
             title="跨会话惦记",
             kind="personal",
             target_scope="qq:account:group:other",
             source="subagent",
         )
     )
-    heart._open_loop_runtime = OpenLoopRuntime(store)
+    heart._thought_runtime = ThoughtRuntime(store)
     try:
         assert heart.submit(
             Perception(

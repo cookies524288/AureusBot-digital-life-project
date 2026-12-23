@@ -106,7 +106,7 @@ def reply_plan(arguments: _Arguments) -> Plan | None:
         plan,
         monologue=monologue,
         motive=motive,
-        open_loop_id=data.get("open_loop_id"),
+        thought_id=data.get("thought_id"),
         target_record_id=data.get("target_record_id"),
         followup_seconds=data.get("followup_seconds", 0),
         after_reply=after_reply,

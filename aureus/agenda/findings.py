@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from aureus.agenda.open_loops import OpenLoopStore
 from aureus.agenda.store import parse, stamp
+from aureus.agenda.thoughts import ThoughtStore
 from aureus.common import Clock
 from aureus.common.limits import MAX_FINDING_CHARS
 from aureus.common.sqlite import open_connection, write_transaction
@@ -161,7 +161,7 @@ class FindingStore:
             (stamp(since), after_id),
         ):
             finding = _finding(row)
-            if finding.open_loop_id is None or OpenLoopStore.completed_curiosity(
+            if finding.open_loop_id is None or ThoughtStore.completed_curiosity(
                 connection, finding.open_loop_id
             ):
                 return finding

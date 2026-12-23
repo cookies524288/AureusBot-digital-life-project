@@ -2,11 +2,11 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 200 paths and 231 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 202 paths and 235 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
-[background](#background) · [chat](#chat) · [config](#config) · [crash](#crash) · [history](#history) · [inbox](#inbox) · [keys](#keys) · [live-round](#live-round) · [login](#login) · [logout](#logout) · [marketplace](#marketplace) · [memes](#memes) · [models](#models) · [monitor](#monitor) · [open-config-folder](#open-config-folder) · [organs](#organs) · [overview](#overview) · [password](#password) · [people](#people) · [plugins](#plugins) · [power](#power) · [prompts](#prompts) · [qq-link](#qq-link) · [qq](#qq) · [qzone](#qzone) · [resources](#resources) · [restart](#restart) · [sessions](#sessions) · [settings](#settings) · [shutdown](#shutdown) · [status](#status) · [terminal](#terminal) · [theme-packs](#theme-packs) · [timeline](#timeline) · [webui](#webui)
+[background](#background) · [chat](#chat) · [config](#config) · [crash](#crash) · [history](#history) · [inbox](#inbox) · [keys](#keys) · [live-round](#live-round) · [login](#login) · [logout](#logout) · [marketplace](#marketplace) · [memes](#memes) · [memos](#memos) · [models](#models) · [monitor](#monitor) · [open-config-folder](#open-config-folder) · [organs](#organs) · [overview](#overview) · [password](#password) · [people](#people) · [plugins](#plugins) · [power](#power) · [prompts](#prompts) · [qq-link](#qq-link) · [qq](#qq) · [qzone](#qzone) · [resources](#resources) · [restart](#restart) · [sessions](#sessions) · [settings](#settings) · [shutdown](#shutdown) · [status](#status) · [terminal](#terminal) · [theme-packs](#theme-packs) · [timeline](#timeline) · [webui](#webui)
 
 ## background
 
@@ -107,6 +107,15 @@ A response shown as “unspecified” means the contract does not describe its s
 | `PUT /api/memes/catalog` | `configure_catalog_api_memes_catalog_put` | — | `application/json` `CatalogSettings` | 200 `application/json` `CatalogStatus` |
 | `POST /api/memes/catalog/update` | `update_catalog_api_memes_catalog_update_post` | — | — | 200 `application/json` `CatalogStatus` |
 | `POST /api/memes/import` | `import_memes_api_memes_import_post` | query `format` `json / csv` | — | 200 `application/json` `map<string, integer>` |
+
+## memos
+
+| Method and path | Operation ID | Parameters | Request body | Successful responses |
+|---|---|---|---|---|
+| `GET /api/memos` | `list_memos_api_memos_get` | — | — | 200 `application/json` `MemoListResponse` |
+| `POST /api/memos` | `create_memo_api_memos_post` | — | `application/json` `MemoCreateBody` | 201 `application/json` `MemoSummary` |
+| `DELETE /api/memos/{memo_id}` | `delete_memo_api_memos__memo_id__delete` | path `memo_id` `integer` | — | 204 empty |
+| `PATCH /api/memos/{memo_id}` | `update_memo_api_memos__memo_id__patch` | path `memo_id` `integer` | `application/json` `MemoUpdateBody` | 200 `application/json` `MemoSummary` |
 
 ## models
 

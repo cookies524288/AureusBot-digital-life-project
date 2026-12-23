@@ -11,7 +11,7 @@ from typing import cast
 from aureus.actions.search import SearchProvider
 from aureus.actions.web import WebPage, WebReader
 from aureus.agenda import Finding, FindingStore, InterestStore
-from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoop, OpenLoopDraft
+from aureus.agenda.thoughts import MAX_THOUGHT_TITLE, Thought, ThoughtDraft
 from aureus.attention.action_memory import ActionReceipt, admit_action
 from aureus.attention.focus_memory import FocusMemory
 from aureus.body import EnergyTier
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 _RESTORE_LIMIT = 50
 _MAX_FETCHES = 2
 
-type CuriosityAdmission = Callable[[Connection, OpenLoop], bool]
+type CuriosityAdmission = Callable[[Connection, Thought], bool]
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ class ExplorationSettlement:
     """The committed outcome may differ from the suggestion when a finding write fails."""
 
     open_loop_id: int | None
-    share: OpenLoopDraft | None
+    share: ThoughtDraft | None
     text: str
 
 
@@ -193,7 +193,7 @@ class ExplorationTracker:
         halted: bool,
         busy: bool,
         cautious: bool,
-        open_loop: OpenLoop | None = None,
+        thought: Thought | None = None,
         admit_curiosity: CuriosityAdmission | None = None,
         topic: str | None = None,
     ) -> TimelineRecord | None:
@@ -202,7 +202,7 @@ class ExplorationTracker:
             return None
         try:
             items = (
-                self.interests.active() if self.interests is not None and open_loop is None else []
+                self.interests.active() if self.interests is not None and thought is None else []
             )
             decision = rules.decide(
                 now=now,
@@ -220,7 +220,7 @@ class ExplorationTracker:
                 cautious=cautious,
                 has_search=self.search is not None,
                 has_organ=self.has_organ,
-                curiosity=open_loop is not None,
+                curiosity=thought is not None,
             )
             missing = decision.blocked_by
             if missing in ("no_search", "no_organ") and missing not in self._missing_logged:
@@ -228,11 +228,11 @@ class ExplorationTracker:
                 logger.warning(
                     "%s，不探索", "没配搜索服务" if missing == "no_search" else "没配总结器官"
                 )
-            if open_loop is not None:
-                if not decision.allowed or admit_curiosity is None or not open_loop.explorable:
+            if thought is not None:
+                if not decision.allowed or admit_curiosity is None or not thought.explorable:
                     return None
                 return await wait_for_cleanup(
-                    asyncio.create_task(self._start_curiosity(now, open_loop, admit_curiosity))
+                    asyncio.create_task(self._start_curiosity(now, thought, admit_curiosity))
                 )
             interest_id = decision.interest_id
             return self.start(interest_id, now) if interest_id is not None else None
@@ -241,7 +241,7 @@ class ExplorationTracker:
             return None
 
     async def _start_curiosity(
-        self, now: datetime, item: OpenLoop, allowed: CuriosityAdmission
+        self, now: datetime, item: Thought, allowed: CuriosityAdmission
     ) -> TimelineRecord | None:
         # The timeline writer serializes the last owner check and start with agenda edits.
         def admit(connection: Connection) -> tuple[None, list[PrivateEvent]]:
@@ -359,8 +359,8 @@ class ExplorationTracker:
         share = None
         if finding_id is not None:
             title = f"想分享探索收获：{started.metadata['query']}"
-            share = OpenLoopDraft(
-                title[:MAX_OPEN_LOOP_TITLE],
+            share = ThoughtDraft(
+                title[:MAX_THOUGHT_TITLE],
                 "share",
                 "exploration",
                 detail=f"finding:{finding_id}",

@@ -158,6 +158,7 @@ def open_web(
                     people_affinity=core.affinity,
                     social_ledger=core.heartbeat.social_ledger,
                     session_settings=core.heartbeat.session_settings,
+                    memos=core.memos,
                     plugins_dir=core.paths.plugins_dir,
                     plugin_data_dir=core.paths.plugin_data_dir,
                     background_jobs=core.background.jobs if core.background is not None else None,

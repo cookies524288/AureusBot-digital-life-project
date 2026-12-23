@@ -716,7 +716,8 @@ class ConversationDelivery:
                     ),
                     activity=(
                         job.initiative_note,
-                        job.open_loops_prompt,
+                        job.thoughts_prompt,
+                        job.memos_prompt,
                         job.session_context,
                         job.activity_context,
                         self._feedback._monologue_reference(plan, job.session_scope),

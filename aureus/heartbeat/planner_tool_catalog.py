@@ -11,7 +11,7 @@ from pydantic import BeforeValidator, Field, ValidationError, create_model
 
 from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.heartbeat.chat_plugins import ChatRequest
-from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
+from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.planner_arguments import (
     interest_only_errors,
 )
@@ -105,7 +105,7 @@ _TOOL_NAMES = (
             "web_search",
             "web_read",
             "manage_session_notes",
-            "manage_open_loops",
+            "manage_memos",
             "start_exploration",
             "visit_qzone",
         }
@@ -196,7 +196,8 @@ class PlannerToolOptions:
     qzone_only: bool = False
     subagent: bool = False
     subagent_async: bool = False
-    open_loop_ids: tuple[int, ...] = ()
+    thought_ids: tuple[int, ...] = ()
+    memos: bool = False
     viewport_enabled: bool = False
     lobby_exploration: bool = False
     lobby_qzone: bool = False
@@ -267,7 +268,7 @@ type PlannerToolRequest = (
     | SubagentFinish
     | SubagentWebRequest
     | NavigationRequest
-    | OpenLoopOperation
+    | MemoOperation
     | QQNativeRequest
 )
 
@@ -379,14 +380,14 @@ def planner_tools(
     extras = motive_field(
         () if options.qq_conversation == "group" or options.target_record_ids else lobby_motives
     )
-    if options.open_loop_ids:
-        eligible_ids = {str(item): item for item in options.open_loop_ids}
+    if options.thought_ids:
+        eligible_ids = {str(item): item for item in options.thought_ids}
 
-        def eligible_open_loop(value: object) -> int | None:
+        def eligible_thought(value: object) -> int | None:
             return eligible_ids.get(str(value).strip()) if isinstance(value, (int, str)) else None
 
-        extras["open_loop_id"] = (
-            Annotated[int | None, BeforeValidator(eligible_open_loop)],
+        extras["thought_id"] = (
+            Annotated[int | None, BeforeValidator(eligible_thought)],
             Field(
                 default=None,
                 description="仅当本次发言实际推进这项念头时填写。",
@@ -615,6 +616,21 @@ def planner_tools(
                 brief="建议标记或取消标记机器人",
             )
         )
+    if options.memos:
+
+        def memo_request(arguments: _Arguments) -> MemoOperation | None:
+            return arguments if isinstance(arguments, MemoOperation) else None
+
+        tools.append(
+            PlannerTool(
+                "manage_memos",
+                "管理长期备忘录（全局共用）：list 查看、add 新增、update 更新、"
+                "delete 办完删除。适合记下正在推进的事，不会自动过期。",
+                MemoOperation,
+                memo_request,
+                category="memory",
+            )
+        )
     if options.session_notes:
         tools.append(
             PlannerTool(
@@ -647,7 +663,15 @@ def planner_tools(
             tool
             for tool in tools
             if tool.name
-            in {"reply", "stop", "wait", "robot_mark", "query_memory", "read_merged_forward"}
+            in {
+                "reply",
+                "stop",
+                "wait",
+                "robot_mark",
+                "query_memory",
+                "read_merged_forward",
+                "manage_memos",
+            }
         ]
         tools.append(
             PlannerTool(
@@ -683,7 +707,7 @@ def planner_tools(
 
         def explore(arguments: _Arguments) -> NavigationRequest:
             assert isinstance(arguments, _ExploreArguments)
-            return LobbyAction("exploration", arguments.topic, arguments.open_loop_id)
+            return LobbyAction("exploration", arguments.topic, arguments.thought_id)
 
         tools.append(
             PlannerTool(

@@ -29,6 +29,7 @@ const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
   ['prompts', [queryKeys.prompts, queryKeys.overview]],
   ['people', [queryKeys.people, queryKeys.profiles, queryKeys.overview]],
   ['plugins', [queryKeys.plugins, queryKeys.overview]],
+  ['memos', [queryKeys.overview, queryKeys.monitor]],
   ['recall_tuning', [queryKeys.config, queryKeys.overview]],
 ])
 
@@ -40,7 +41,7 @@ const timelineKeys = [queryKeys.timeline, queryKeys.overview, [...queryKeys.moni
 const topicKeys = new Map<string, readonly QueryKey[]>([
   ['timeline', timelineKeys],
   ['inbox', inboxKeys],
-  ['round', [queryKeys.overview, [...queryKeys.monitor, 'pseudo-cli']]],
+  ['round', [queryKeys.overview, [...queryKeys.monitor, 'status'], [...queryKeys.monitor, 'pseudo-cli']]],
   ['viewport', [[...queryKeys.monitor, 'pseudo-cli']]],
   ['resources', memoryKeys],
   ['resync', [queryKeys.timeline, queryKeys.overview, queryKeys.inbox, queryKeys.sessionSettings, queryKeys.monitor,

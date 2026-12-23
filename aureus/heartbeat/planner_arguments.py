@@ -46,6 +46,8 @@ _INT_FIELDS = frozenset(
         "inbox_id",
         "card",
         "note_id",
+        "memo_id",
+        "thought_id",
         "times",
         "source_id",
         "followup_seconds",
@@ -78,6 +80,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
             "mention_target",
             "mention_user_id",
             "followup_seconds",
+            "thought_id",
             "target_record_id",
             "commit",
             "resolve",
@@ -99,7 +102,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "subagent_status": frozenset({"task_id", "monologue"}),
     "subagent_cancel": frozenset({"task_id", "reason", "monologue"}),
     "scroll_page": frozenset({"direction", "monologue"}),
-    "start_exploration": frozenset({"topic", "open_loop_id", "monologue"}),
+    "start_exploration": frozenset({"topic", "thought_id", "monologue"}),
     "visit_qzone": frozenset({"monologue"}),
     "read_merged_forward": frozenset({"inbox_id", "card", "offset", "path", "monologue"}),
     "read_platform_history": frozenset({"limit", "keyword", "before", "days", "monologue"}),
@@ -107,6 +110,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id", "monologue"}),
     "tool_search": frozenset({"query", "limit", "monologue"}),
     "read_tool_result": frozenset({"result_id", "offset", "limit", "monologue"}),
+    "manage_memos": frozenset({"action", "memo_id", "content", "monologue"}),
     "manage_session_notes": frozenset(
         {"action", "content", "note_id", "reason", "evidence_ref", "monologue"}
     ),

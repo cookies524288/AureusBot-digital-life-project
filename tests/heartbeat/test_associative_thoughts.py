@@ -1,4 +1,4 @@
-"""D375 假时钟、临时词库与真实独白写入路径。"""
+"""D375 假时钟、临时词库与真实独白写入路径；空闲联想接入短期念头（D501）。"""
 
 import asyncio
 import inspect
@@ -9,7 +9,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.memos import MemoStore
+from aureus.agenda.thoughts import ASSOCIATIVE_THOUGHT_PASSION, ThoughtStore
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat import association_material as material
 from aureus.heartbeat import thought_slot
@@ -19,11 +20,11 @@ from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.monologue import GlobalMonologueBuffer
 from aureus.heartbeat.navigation_context import lobby_context
-from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime
+from aureus.heartbeat.thought_runtime import ThoughtRuntime
 from aureus.memory import LanguageKind, LanguageStore, parse_delta
 from aureus.memory.language_store import LanguageContent
 from aureus.organs import ModelPreference, OrganRequest, OrganResponse, ToolCall
-from tests.agenda.test_open_loops import database as database
+from tests.agenda.test_thoughts import database as database
 from tests.heartbeat.test_initiative_flow import Env
 from tests.heartbeat.test_initiative_flow import env as env
 from tests.heartbeat.test_judging_flow import Rig as HeartbeatRig
@@ -52,12 +53,17 @@ def test_suggestion_preserves_unstructured_text() -> None:
     response = OrganResponse(
         "planner",
         text,
-        tool_calls=(
-            ToolCall("remember_conversation_wish", "wish", {"intent": [], "importance": "?"}),
-        ),
+        tool_calls=(ToolCall("record_thought", "thought", {"kind": []}),),
     )
     assert suggestion(response).thought == text
-    assert suggestion(response).intent is None
+    assert suggestion(response).kind is None
+    titled = OrganResponse(
+        "planner",
+        text,
+        tool_calls=(ToolCall("record_thought", "thought", {"title": "再查查那句诗"}),),
+    )
+    assert suggestion(titled).kind == "personal"
+    assert suggestion(titled).title == "再查查那句诗"
     assert suggestion(OrganResponse("planner", "  ")).thought == ""
 
 
@@ -159,13 +165,15 @@ async def test_beat_keeps_association_until_collection(
 
 
 @pytest.mark.asyncio
-async def test_beat_writes_scoped_monologue_and_wish(
+async def test_beat_writes_scoped_monologue_and_short_term_thought(
     env: Env, database: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness, language, route, key = _association_harness(env, database)
     host = harness.heartbeat
-    store = OpenLoopStore(database, env.clock)
-    host._open_loop_runtime.store = store
+    store = ThoughtStore(database, env.clock)
+    memo_store = MemoStore(database, env.clock)
+    host._thought_runtime.store = store
+    host._memo_runtime.store = memo_store
     requests = []
 
     async def planner(request: OrganRequest) -> OrganResponse:
@@ -175,9 +183,9 @@ async def test_beat_writes_scoped_monologue_and_wish(
             "帽檐下也能看星星。",
             tool_calls=(
                 ToolCall(
-                    "remember_conversation_wish",
-                    "wish",
-                    {"intent": "想问", "wish": "问星图画好了吗", "importance": 5},
+                    "record_thought",
+                    "thought",
+                    {"kind": "想跟进", "title": "问星图画好了吗"},
                 ),
             ),
         )
@@ -189,16 +197,24 @@ async def test_beat_writes_scoped_monologue_and_wish(
     [request] = requests
     assert request.model_preference == ModelPreference.CHEAPEST
     assert "钓星星" in request.prompt and "扣帽子" in request.prompt
+    assert [tool.name for tool in request.tools] == ["record_thought"]
     [idea] = harness.records(EVENT_INNER_MONOLOGUE)
     [item] = store.list_active(all_scopes=True)
-    assert item.thought_record_id == idea.id and item.importance == 5 and item.intent == "ask"
+    assert item.thought_record_id is None
+    assert item.source == "reflection"
+    assert item.kind == "follow_up"
+    assert item.title == "问星图画好了吗"
+    assert item.passion == pytest.approx(ASSOCIATIVE_THOUGHT_PASSION)
     assert item.target_scope == idea.metadata["target_scope"] == route.language_scope_key()
+    assert memo_store.list_memos() == ()
+    # Associative thoughts stay visible with source == "reflection" and no reflection ID.
+    visible = await host._thought_runtime.scoped_thoughts(route.language_scope_key())
+    assert [row.id for row in visible] == [item.id]
     recovered = GlobalMonologueBuffer()
     recovered.restore(harness.timeline, env.clock.now(), max_age_seconds=7200)
     assert idea.content in recovered.format_for_replyer(
         env.clock.now(), max_age_seconds=7200, scope=route.language_scope_key()
     )
-    # D432: no cross-session memory isolation; monologues appear in buffer and lobby self-timeline.
     assert idea.content in recovered.format_for_replyer(env.clock.now(), max_age_seconds=7200)
     identity, lobby_text, _ = await lobby_context(host, env.clock.now())
     assert idea.content in lobby_text
@@ -229,16 +245,18 @@ async def test_beat_writes_scoped_monologue_and_wish(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shared_scope", [False, True])
-async def test_unknown_origin_thought_survives_as_internal_only(
+async def test_unknown_origin_association_writes_monologue_without_creating_thought(
     env: Env,
-    database,
+    database: Path,
     monkeypatch: pytest.MonkeyPatch,
     shared_scope: bool,
 ) -> None:
     harness = env.build(heartbeat=HeartbeatConfig(lobby_idle_wakeup_minutes=0))
     host = harness.heartbeat
-    store = OpenLoopStore(database, env.clock)
-    host._open_loop_runtime.store = store
+    store = ThoughtStore(database, env.clock)
+    memo_store = MemoStore(database, env.clock)
+    host._thought_runtime.store = store
+    host._memo_runtime.store = memo_store
     group = ConversationKey("qq", "100", "group", "300")
     host.attach_channel("qq", harness.sent.append)
     scope = group if shared_scope else None
@@ -257,9 +275,9 @@ async def test_unknown_origin_thought_survives_as_internal_only(
             text,
             tool_calls=(
                 ToolCall(
-                    "remember_conversation_wish",
-                    "wish",
-                    {"intent": "想说", "wish": "聊聊望远镜"},
+                    "record_thought",
+                    "thought",
+                    {"kind": "想分享", "title": "聊聊望远镜"},
                 ),
             ),
         )
@@ -268,30 +286,13 @@ async def test_unknown_origin_thought_survives_as_internal_only(
     await host._associations.run(host)
     [idea] = harness.records(EVENT_INNER_MONOLOGUE)
     assert idea.content == text and idea.metadata["internal_only"]
+    assert store.list_active(all_scopes=True) == ()
+    assert memo_store.list_memos() == ()
     recent = GlobalMonologueBuffer()
     recent.restore(harness.timeline, env.clock.now(), max_age_seconds=7200)
-    runtime = OpenLoopRuntime(OpenLoopStore(database, env.clock))
-    [item] = store.list_active(all_scopes=True)
-    assert item.internal_only and item.thought_record_id == idea.id
-    public = store.add(
-        OpenLoopDraft(
-            item.title,
-            item.kind,
-            item.source,
-            intent=item.intent,
-            target_scope=item.target_scope,
-            thought_record_id=48,
-        )
-    )
-    assert public and public.id != item.id
     private = ConversationKey("qq", "100", "private", "400")
     for session in (None, group.language_scope_key(), private.language_scope_key()):
         assert not recent.format_for_replyer(env.clock.now(), max_age_seconds=7200, scope=session)
-        assert item.id not in {row.id for row in await runtime.scoped(session, all_scopes=True)}
-        assert not store.close(item.id, "done", scope=session)
     assert text not in (await lobby_context(host, env.clock.now()))[1]
-    assert item.id not in {row.id for row in await runtime.scoped(None, lobby=True)}
-    observed = await runtime.overview(lambda _: True)
-    assert next(row for row in observed if row["id"] == item.id)["target"] == "仅供自己回想"
-    if shared_scope:
-        assert await runtime.overview(lambda _: False) == []
+    runtime = ThoughtRuntime(store)
+    assert await runtime.overview_thoughts(lambda _: True) == []

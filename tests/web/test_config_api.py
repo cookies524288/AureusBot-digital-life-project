@@ -219,29 +219,33 @@ def test_priority_handoff_settings_restore_legacy_value(rig: ConfigRig, save_fir
     assert legacy not in path.read_text(encoding="utf-8")
 
 
-def test_thought_todo_limits_are_editable_and_validated(rig: ConfigRig) -> None:
+def test_thought_and_memo_limits_are_editable_and_validated(rig: ConfigRig) -> None:
     data = rig.client.get("/api/config").json()
     fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
-    for name, default, maximum in (
-        ("thought_todo_retention_days", 3, 365),
-        ("thought_todo_max_pending", 30, 500),
+    for name, default, maximum, depends in (
+        ("thoughts_max_active", 8, 30, "heartbeat.thoughts_enabled"),
+        ("memos_max_items", 20, 100, "heartbeat.memos_enabled"),
     ):
         assert data["config"]["heartbeat"][name] == default
         field = fields[name]
         assert (field["type"], field["minimum"], field["maximum"]) == ("integer", 1, maximum)
         meta = field["x-aureus-meta"]
         assert meta["tab"] == "heartbeat" and not meta["hidden"]
-        assert meta["effect"] == "restart" and meta["depends_on"] == "heartbeat.open_loops_enabled"
+        assert meta["effect"] == "restart" and meta["depends_on"] == depends
         for invalid in (0, maximum + 1, 1.5):
             response = rig.client.put(
                 "/api/config", json={"changes": {"heartbeat": {name: invalid}}}
             )
             assert response.status_code == 422
-    changes = {"thought_todo_retention_days": 7, "thought_todo_max_pending": 50}
+    changes = {"thoughts_max_active": 12, "memos_max_items": 40, "memos_enabled": False}
     saved = rig.client.put("/api/config", json={"changes": {"heartbeat": changes}})
     assert saved.status_code == 200 and saved.json()["restart_required"]
     config = load_runtime_config(rig.paths).heartbeat
-    assert (config.thought_todo_retention_days, config.thought_todo_max_pending) == (7, 50)
+    assert (config.thoughts_max_active, config.memos_max_items, config.memos_enabled) == (
+        12,
+        40,
+        False,
+    )
 
 
 def test_chat_settings_save_scalars_but_only_report_glossary_size(rig: ConfigRig) -> None:

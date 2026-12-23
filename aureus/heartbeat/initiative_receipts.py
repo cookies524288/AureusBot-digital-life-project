@@ -38,7 +38,7 @@ def note_motive_delivery(
                     record.id,
                     stamp.at,
                 )
-                await self._open_loop_runtime.shared_finding(self, motive.finding_id)
+                await self._thought_runtime.record_shared_finding(self, motive.finding_id)
             await self._timeline.async_append(
                 EVENT_PROACTIVE_SHARED,
                 "已主动分享一条近况。",

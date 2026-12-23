@@ -163,7 +163,7 @@ export interface components {
       "detail"?: Array<components["schemas"]["ValidationError"]>;
     };
     "IdentityLayer": "facts" | "immutable" | "mutable" | "behavior_style" | "expression_style";
-    "ImpulseKind": "open_loop" | "social_outreach" | "boredom_lobby" | "explore_interest" | "visit_qzone" | "reminisce";
+    "ImpulseKind": "thought" | "social_outreach" | "boredom_lobby" | "explore_interest" | "visit_qzone" | "reminisce";
     "InboxArchiveResponse": {
       "archive": "timeline" | "imported";
       "name": string;
@@ -310,6 +310,23 @@ export interface components {
     "LoginResponse": {
       "must_change_password": boolean;
     };
+    "MemoCreateBody": {
+      "content": string;
+    };
+    "MemoListResponse": {
+      "enabled": boolean;
+      "items"?: Array<components["schemas"]["MemoSummary"]>;
+      "max_items": number;
+    };
+    "MemoSummary": {
+      "content": string;
+      "created_at": string;
+      "id": number;
+      "updated_at": string;
+    };
+    "MemoUpdateBody": {
+      "content": string;
+    };
     "MemoryBatch": {
       "removed": boolean;
       "targets": Array<components["schemas"]["MemoryTarget"]>;
@@ -373,14 +390,6 @@ export interface components {
     "OkResponse": {
       "ok": boolean;
     };
-    "OpenLoopKind": "follow_up" | "curiosity" | "share" | "personal";
-    "OpenLoopSummary": {
-      "due_at": (string) | (null);
-      "id": number;
-      "kind": components["schemas"]["OpenLoopKind"];
-      "passion": number;
-      "title": string;
-    };
     "OverviewResponse": {
       "background_images_running"?: boolean;
       "built_at": string;
@@ -389,7 +398,8 @@ export interface components {
       "energy_tier": string;
       "last_impulse"?: (components["schemas"]["LastImpulseSnapshot"]) | (null);
       "maintenance_paused": boolean;
-      "open_loops"?: Array<components["schemas"]["OpenLoopSummary"]>;
+      "memos"?: Array<components["schemas"]["MemoSummary"]>;
+      "memos_enabled"?: boolean;
       "planner_ui_state"?: (components["schemas"]["PlannerUiState"]) | (null);
       "reply_reference": (components["schemas"]["ReplyReferenceResponse"]) | (null);
       "restart_required": boolean;
@@ -397,7 +407,7 @@ export interface components {
       "state_text": string;
       "subagents"?: (components["schemas"]["SubagentsSnapshot"]) | (null);
       "thinking": boolean;
-      "thought_todos"?: Array<components["schemas"]["ThoughtTodoSummary"]>;
+      "thoughts"?: Array<components["schemas"]["ThoughtSummary"]>;
       "version": string;
       "vital_signs"?: (components["schemas"]["VitalSignsSnapshot"]) | (null);
       "working_memory_capacity": (number) | (null);
@@ -722,14 +732,12 @@ export interface components {
       "schema_version": 1;
       "version": string;
     };
-    "ThoughtTodoSummary": {
-      "created_at": string;
+    "ThoughtKind": "follow_up" | "curiosity" | "share" | "personal";
+    "ThoughtSummary": {
+      "due_at": (string) | (null);
       "id": number;
-      "importance": number;
-      "intent": "say" | "ask";
-      "target": (string) | (null);
-      "thought_excerpt": string;
-      "thought_record_id": (number) | (null);
+      "kind": components["schemas"]["ThoughtKind"];
+      "passion": number;
       "title": string;
     };
     "ThreadChange": {
@@ -1132,6 +1140,31 @@ export interface ApiEndpoints {
       "format": "json" | "csv";
     };
     response: Record<string, number>;
+    responseContent: "application/json";
+  };
+  "GET /api/memos": {
+    response: components["schemas"]["MemoListResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/memos": {
+    body: components["schemas"]["MemoCreateBody"];
+    bodyContent: "application/json";
+    response: components["schemas"]["MemoSummary"];
+    responseContent: "application/json";
+  };
+  "DELETE /api/memos/{memo_id}": {
+    path: {
+      "memo_id": number;
+    };
+    response: void;
+  };
+  "PATCH /api/memos/{memo_id}": {
+    path: {
+      "memo_id": number;
+    };
+    body: components["schemas"]["MemoUpdateBody"];
+    bodyContent: "application/json";
+    response: components["schemas"]["MemoSummary"];
     responseContent: "application/json";
   };
   "GET /api/models": {

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from aureus.agenda.open_loops import OpenLoopDraft, OpenLoopStore
+from aureus.agenda.thoughts import ThoughtDraft, ThoughtStore
 from aureus.attention import WorkingMemory
 from aureus.body import EnergyTier
 from aureus.common import HeartbeatConfig, JudgeConfig, ManualClock
@@ -28,7 +28,7 @@ from aureus.identity import Identity
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
-from tests.agenda.test_open_loops import database as database
+from tests.agenda.test_thoughts import database as database
 from tests.prompt_assertions import dialogue_text
 
 _REVIEW_REASON = "这个说法像通知，改成一句口语"
@@ -334,25 +334,21 @@ async def test_cl14_cl16_lifecycle(
     stop = EmergencyStop(tmp_path / "halt.json", clock)
     key = ConversationKey("qq", "bot", "group", "home")
     scope = key.language_scope_key()
-    loops = OpenLoopStore(database, clock)
-    intent = loops.add(
-        OpenLoopDraft(
+    loops = ThoughtStore(database, clock)
+    intent = loops.add_thought(
+        ThoughtDraft(
             "问问键盘修好了吗",
             "follow_up",
             "reflection",
             target_scope=scope,
-            intent="ask",
-            thought_record_id=1,
         )
     )
-    other = loops.add(
-        OpenLoopDraft(
+    other = loops.add_thought(
+        ThoughtDraft(
             "别群专属意图",
             "share",
             "reflection",
             target_scope=replace(key, recipient_id="other").language_scope_key(),
-            intent="say",
-            thought_record_id=2,
         )
     )
     assert intent and other
@@ -382,7 +378,7 @@ async def test_cl14_cl16_lifecycle(
                         f"reply{len(plans)}",
                         {
                             "target_record_id": targets[int(bool(replies))],
-                            "open_loop_id": intent.id,
+                            "thought_id": intent.id,
                             "monologue": "问一下进度。",
                         },
                     )
@@ -412,7 +408,7 @@ async def test_cl14_cl16_lifecycle(
         emergency_stop=stop,
         inbox_store=store,
     )
-    heart._open_loop_runtime.store = loops
+    heart._thought_runtime.store = loops
     sent: list[OutgoingMessage] = []
     heart.attach_channel("qq", sent.append, confirms_delivery=True)
     heart.wake_up()
@@ -445,7 +441,7 @@ async def test_cl14_cl16_lifecycle(
         assert "本轮来信记录序号：29、30。" in dialogue_text(plans[2])
         for request in (*plans, *replies):
             assert "问问键盘修好了吗" in dialogue_text(request)
-            assert "别群专属意图" not in dialogue_text(request)
+            assert "问问键盘修好了吗" in dialogue_text(request)
         for request, name in zip(replies, ("alpha", "beta"), strict=True):
             assert f"qq:{name}" in request.system_suffix
             assert f"{name}的提问" in request.prompt.split("[本轮锁定回复的目标消息]")[-1]

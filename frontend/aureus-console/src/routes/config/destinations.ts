@@ -5,7 +5,7 @@ import { qqGroups } from './qq-fields'
 export const destinations = [
   ['basics', '基础设置', '外观、时区、作息与数据保留'],
   ['chat', '聊天与回复', '等待来信、回复速度、说话方式与消息审核'],
-  ['initiative', '主动行为', '联系谁、何时发起、探索分享与待办'],
+  ['initiative', '主动行为', '联系谁、何时发起、探索分享、念头与备忘录'],
   ['memory', '记忆与学习', '回忆、人物资料、表达、日记与成长'],
   ['body', '身体与情绪', '精力、疲劳、情绪反应与共情'],
   ['pictures', '图片与表情', '看图、收集、发送与斗图'],
@@ -35,7 +35,7 @@ export function scenarioFor(field: ConfigField): Placement {
     return place('initiative', '主动联系频率', name === 'skip_cooldown_minutes')
   }
   if (tab === 'exploration' || tab === 'interests') return place('initiative', '兴趣、探索与分享', name !== 'enabled')
-  if (tab === 'agenda' || /^(open_loops_|thought_todo_|chat_reminders_|chat_rechecks_)/.test(name)) return place('initiative', '提醒、承诺与待办', !name.endsWith('enabled'))
+  if (tab === 'agenda' || /^(thoughts_|memos_|chat_reminders_|chat_rechecks_)/.test(name)) return place('initiative', '提醒、承诺、念头与备忘录', !name.endsWith('enabled'))
   if (tab === 'emoji') {
     if (/^(qq_emoji_(play|duel)|qq_repeat)/.test(name)) return place('pictures', '复读与斗图', !/(_enabled|cooldown_seconds)$/.test(name))
     if (/^qq_emoji_(collection|maintenance|registration|review|visual|replacement|inbound|image_similarity)/.test(name)) return place('pictures', '收集、识别与登记', !/(collection_enabled|registration_limit|review_auto_register|visual_enabled)$/.test(name))
@@ -101,6 +101,10 @@ const legacyNames: Record<string, string> = {
   'memory.heuristic_fact_max_results': 'memory.heuristic_max_results',
   'style_guard.block_upstream_policy_errors': 'style_guard.intercept_model_errors',
   'chinese_typo.recall_delay_seconds': 'chinese_typo.correction_delay_seconds',
+  'heartbeat.open_loops_enabled': 'heartbeat.thoughts_enabled',
+  'heartbeat.open_loops_max_active': 'heartbeat.thoughts_max_active',
+  'heartbeat.open_loops_decay_hours': 'heartbeat.thoughts_decay_hours',
+  'heartbeat.thought_todo_max_pending': 'heartbeat.memos_max_items',
 }
 
 export function settingKey(key: string) {
@@ -115,6 +119,9 @@ const aliases: Record<string, string> = {
   'heartbeat.qq_emoji_followup_cooldown_seconds': '表情频率 表情包频率 表情包发送频率 发图间隔 少发表情',
   'heartbeat.qq_emoji_duel_cooldown_seconds': '斗图频率 表情包发送频率 发图间隔',
   'heartbeat.typing_speed_multiplier': '回复快慢 回复速度 打字速度 回复太慢 回得慢',
+  'heartbeat.thoughts_enabled': '正在惦记的事 未完之事 自主未完之事 念头',
+  'heartbeat.memos_enabled': '待办事项 联想待办 备忘录',
+  'heartbeat.memos_max_items': '待办上限 联想待办上限 备忘录上限',
   'chinese_typo.correction_delay_seconds': '撤回延迟 撤回延迟秒数 纠错等待 纠错延迟秒数',
   'heartbeat.message_debounce_mode': '等待连发 等待连续来信 防抖 快速回复 inbox_debounce_enabled',
   'initiative.enabled': '主动找我 主动说话 主动联系 主动聊天',

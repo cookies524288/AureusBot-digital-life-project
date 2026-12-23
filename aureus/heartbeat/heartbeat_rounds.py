@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from aureus.agenda.open_loops import OpenLoopStore
+from aureus.agenda.thoughts import ThoughtStore
 from aureus.attention import Priority
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat import heartbeat_flow, subagent_callbacks, thought_slot
@@ -47,7 +47,7 @@ from aureus.heartbeat.inbox_attention import (
 from aureus.heartbeat.inbox_projection import effective_message_time, record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.maintainer_commands import local_maintainer
-from aureus.heartbeat.open_loop_runtime import OpenLoopRuntime, prompt_text
+from aureus.heartbeat.memo_runtime import format_memos_prompt
 from aureus.heartbeat.perception import (
     MessageKind,
     Perception,
@@ -57,6 +57,7 @@ from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.reply_strategy import ReplyStrategy, choose_strategy
 from aureus.heartbeat.round_timing import RoundTiming
 from aureus.heartbeat.social_observer import social_scope
+from aureus.heartbeat.thought_runtime import ThoughtRuntime, format_thoughts_prompt
 from aureus.identity import (
     IdentityLayer,
 )
@@ -89,10 +90,10 @@ def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationF
 
 def build_idle_choices(
     config: HeartbeatConfig,
-    store: OpenLoopStore | None,
-) -> tuple[OpenLoopRuntime, IdleImpulseRuntime]:
-    """组装空闲仲裁和未完之事运行状态。"""
-    return OpenLoopRuntime(store), IdleImpulseRuntime(
+    store: ThoughtStore | None,
+) -> tuple[ThoughtRuntime, IdleImpulseRuntime]:
+    """Assemble idle impulse arbitration and short-term thought runtime."""
+    return ThoughtRuntime(store), IdleImpulseRuntime(
         ImpulseArbiter(
             minimum=config.impulse_min_score,
             penalty=config.impulse_repeat_penalty,
@@ -104,8 +105,18 @@ def build_idle_choices(
 async def idle_choices_snapshot(
     self: Heartbeat,
 ) -> tuple[list[dict[str, object]], LastImpulseSnapshot | None]:
-    """给总览提供脱敏未完之事和最近仲裁。"""
-    return await self._open_loop_runtime.overview(self._navigation.allows), self._impulses.last
+    """Project authorized short-term thoughts and the latest impulse decision."""
+    return (
+        await self._thought_runtime.overview_thoughts(self._navigation.allows),
+        self._impulses.last,
+    )
+
+
+async def memos_snapshot(
+    self: Heartbeat,
+) -> tuple[list[dict[str, object]], bool]:
+    """Project persistent memos and their enabled state for the overview."""
+    return await self._memo_runtime.overview_memos(), self._memo_runtime.enabled
 
 
 async def start_round_tasks(
@@ -655,37 +666,33 @@ async def _reply_job(
         job = await asyncio.to_thread(
             with_mention_pull, job, mentions, self._clock.now(), inbox.store
         )
-    loops = self._open_loop_runtime
-    if loops.enabled:
-        records = await loops.scoped(job.session_scope, all_scopes=True)
-        item = loops.selected
+    thoughts = self._thought_runtime
+    if thoughts.enabled:
+        records = await thoughts.scoped_thoughts(job.session_scope, all_scopes=True)
+        item = thoughts.selected
         eligible = tuple(
             record.id
             for record in records
             if job.navigation_call
             and record.target_scope in (None, job.session_scope)
-            and (record.intent or (item and item.id == record.id))
+            and (record.kind != "curiosity" or (item is not None and item.id == record.id))
         )
         job = replace(
             job,
-            open_loops_prompt=prompt_text(
+            thoughts_prompt=format_thoughts_prompt(
                 records,
                 selected=item if item and item.id in eligible else None,
+                has_eligible=bool(eligible),
             ),
-            scoped_thought_context=job.scoped_thought_context
-            or any(
-                record.intent
-                and record.target_scope is not None
-                and record.target_scope == job.session_scope
-                for record in records
-            ),
-            open_loop_ids=eligible,
-            open_loop_operation=lambda operation, allowed: loops.operate(
-                operation,
-                job.session_scope,
-                allowed,
-                completed=lambda item_id: loops.completed(self, item_id),
-            ),
+            thought_ids=eligible,
+        )
+    memos = self._memo_runtime
+    if memos.enabled:
+        memo_items = await memos.list_memos()
+        job = replace(
+            job,
+            memos_prompt=format_memos_prompt(memo_items, timezone=self._timezone),
+            memo_operation=lambda operation, allowed: memos.operate(operation, allowed),
         )
     return job
 

@@ -49,13 +49,13 @@ config_version = 1
 
 # 心跳（设计见 docs/10-decisions.md 的 D41）。下面的值都是默认值，需要改再取消注释。
 [heartbeat]
-# 记录并继续推进最近在惦记的事。
-# open_loops_enabled = true
-# open_loops_max_active = 8
-# open_loops_decay_hours = 48.0
-# Pending thought to-dos are permanently deleted past either limit, by creation time.
-# thought_todo_retention_days = 3
-# thought_todo_max_pending = 30
+# 短期自动念头（来自探索收获、夜间反思与空闲联想），会随热情半衰期淡忘。
+# thoughts_enabled = true
+# thoughts_max_active = 8
+# thoughts_decay_hours = 48.0
+# 长期手动备忘录，所有会话共用；超出上限时自动删除最久未更新的条目。
+# memos_enabled = true
+# memos_max_items = 20
 # 开启后按当前状态竞争空闲任务。关闭可恢复固定顺序。
 # impulse_arbiter_enabled = true
 # impulse_min_score = 0.35

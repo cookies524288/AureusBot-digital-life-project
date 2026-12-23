@@ -16,7 +16,7 @@ from alembic import command
 from aureus.actions.search import SearchResult
 from aureus.actions.web import WebReader
 from aureus.agenda.findings import FindingStore
-from aureus.agenda.open_loops import OpenLoop, OpenLoopDraft, OpenLoopStore
+from aureus.agenda.thoughts import Thought, ThoughtDraft, ThoughtStore
 from aureus.common import (
     BodyConfig,
     DiaryConfig,
@@ -31,8 +31,8 @@ from aureus.heartbeat import Perception, TrustLevel
 from aureus.heartbeat.diary_runner import DiaryTracker
 from aureus.heartbeat.exploration_runner import ExplorationTracker, explore
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.open_loop_runtime import OpenLoopOperation, OpenLoopRuntime
 from aureus.heartbeat.planner_navigation import LobbyAction
+from aureus.heartbeat.thought_runtime import ThoughtRuntime
 from aureus.memory import DiaryBook
 from aureus.organs import (
     CallAttempt,
@@ -884,22 +884,20 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
             "impulse_jitter": 0,
         }
     )
-    store = OpenLoopStore(path, env.clock, max_active=2 if mode == "ordinary" else 1)
-    heart._open_loop_runtime = OpenLoopRuntime(store)
+    store = ThoughtStore(path, env.clock, max_active=2 if mode == "ordinary" else 1)
+    heart._thought_runtime = ThoughtRuntime(store)
     findings = FindingStore(path, env.clock)
     findings.open()
     heart._exploration.findings = findings
     heart.update_available_organs(frozenset({"summarizer"}))
     if mode == "curiosity":
-        registered = await heart._open_loop_runtime.operate(
-            OpenLoopOperation(action="add", title="想查冰下海洋", kind="curiosity"),
-            None,
-            lambda: True,
-        )
-        assert registered.startswith("已登记")
-        [item] = store.list_active()
+        item = store.add_thought(ThoughtDraft("想查冰下海洋", "curiosity", "exploration"))
+        assert item is not None
+        assert [row.id for row in store.list_active()] == [item.id]
     else:
-        item = store.add(OpenLoopDraft("想查冰下海洋", "curiosity", "exploration", passion=0.95))
+        item = store.add_thought(
+            ThoughtDraft("想查冰下海洋", "curiosity", "exploration", passion=0.95)
+        )
         assert item is not None
     if mode == "boring":
         env.summary.summary = '{"interesting": false, "finding": ""}'
@@ -921,7 +919,7 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
         if env.search.release is not None:
             await asyncio.wait_for(env.search.entered.wait(), timeout=3)
             if mode == "dropped":
-                assert store.close(item.id, "dropped", scope=None)
+                assert store.close_thought(item.id, "dropped", scope=None)
             elif mode == "blocked":
                 checker = heart._permissions
                 checker._levels = {**checker._levels, ACTION_READ_WEB: PermissionLevel.FORBIDDEN}
@@ -961,7 +959,7 @@ async def test_curiosity_uses_real_exploration_and_settles_exact_id(
         reliefs = [
             row
             for row in rig.records("boredom_relieved")
-            if row.metadata.get("action") == "open_loop"
+            if row.metadata.get("action") == "thought"
         ]
         assert len(reliefs) == int(closed)
         if mode in {"curiosity", "ordinary"}:
@@ -1010,27 +1008,25 @@ async def test_scoped_curiosity_not_started(
     tracker.begin_beat(env.clock.now())
     await heart._read_body()
     env.search.results.clear()
-    store = OpenLoopStore(path, env.clock)
-    runtime = heart._open_loop_runtime = OpenLoopRuntime(store)
+    store = ThoughtStore(path, env.clock)
+    runtime = heart._thought_runtime = ThoughtRuntime(store)
     scope = ConversationKey("web", "bot", "local", "friend").language_scope_key()
     scoped = [
-        store.add(
-            OpenLoopDraft(f"local {i}", "curiosity", "subagent", target_scope=scope, passion=1.0)
+        store.add_thought(
+            ThoughtDraft(f"local {i}", "curiosity", "subagent", target_scope=scope, passion=1.0)
         )
         for i in range(3)
     ]
     first = scoped[0]
     assert first is not None
-    personal = store.add(OpenLoopDraft("global", "curiosity", "subagent", passion=0.7))
+    personal = store.add_thought(ThoughtDraft("global", "curiosity", "subagent", passion=0.7))
     assert personal is not None
-    assert first in await runtime.scoped(scope)
+    assert first in await runtime.scoped_thoughts(scope)
     if case == "mixed":
-        assert await runtime.candidate(heart) == personal
-        visible = await runtime.scoped(None, lobby=True, allows=heart._navigation.allows)
+        assert await runtime.select_impulse_candidate(heart) == personal
+        visible = await runtime.scoped_thoughts(None, lobby=True, allows=heart._navigation.allows)
         assert personal in visible and first not in visible
-        await heart._navigation.run_lobby_action(
-            LobbyAction("exploration", open_loop_id=personal.id)
-        )
+        await heart._navigation.run_lobby_action(LobbyAction("exploration", thought_id=personal.id))
         assert heart._thought is not None
         await heart.wait_for_thought()
         assert env.search.calls == [(personal.title, 5)]
@@ -1038,24 +1034,23 @@ async def test_scoped_curiosity_not_started(
         return
     if case == "scoped":
         await heart._navigation.run_lobby_action(
-            LobbyAction("exploration", topic="天文", open_loop_id=first.id)
+            LobbyAction("exploration", topic="天文", thought_id=first.id)
         )
-        complete = OpenLoopOperation(action="complete", item_id=first.id)
-        assert "未找到" in await runtime.operate(complete, None, lambda: True)
-        assert "已更新" in await runtime.operate(complete, scope, lambda: True)
+        assert not store.close_thought(first.id, "done", scope=None)
+        assert store.close_thought(first.id, "done", scope=scope)
     elif case in {"arrival", "cancel", "revoke", "priority", "denied"}:
         check = store.current_curiosity
         loop = asyncio.get_running_loop()
         entered, release = asyncio.Event(), threading.Event()
 
-        def paused(connection: sqlite3.Connection, selected: OpenLoop) -> bool:
+        def paused(connection: sqlite3.Connection, selected: Thought) -> bool:
             result = check(connection, selected)
             loop.call_soon_threadsafe(entered.set)
             assert release.wait(5)
             return result
 
         monkeypatch.setattr(store, "current_curiosity", paused)
-        start = asyncio.create_task(heart._maybe_start_exploration(open_loop=personal))
+        start = asyncio.create_task(heart._maybe_start_exploration(thought=personal))
         try:
             await asyncio.wait_for(entered.wait(), timeout=3)
             if case == "arrival":
@@ -1092,7 +1087,7 @@ async def test_scoped_curiosity_not_started(
         elif case == "expired":
             env.clock.advance(timedelta(days=365))
         elif case == "closed":
-            assert store.close(personal.id, "dropped", scope=None)
+            assert store.close_thought(personal.id, "dropped", scope=None)
         elif case in ("changed_scope", "changed_kind"):
             with write_transaction(path, operation="test.transfer") as db:
                 if case == "changed_scope":
@@ -1104,10 +1099,10 @@ async def test_scoped_curiosity_not_started(
         elif case == "disabled":
             store.enabled = False
         elif case == "ordinary":
-            ordinary = store.add(OpenLoopDraft("ordinary", "personal", "subagent"))
+            ordinary = store.add_thought(ThoughtDraft("ordinary", "personal", "subagent"))
             assert ordinary is not None
             personal = ordinary
-        pending = asyncio.create_task(heart._maybe_start_exploration(open_loop=personal))
+        pending = asyncio.create_task(heart._maybe_start_exploration(thought=personal))
         if case == "committed_cancel":
             with pytest.raises(asyncio.CancelledError):
                 await pending

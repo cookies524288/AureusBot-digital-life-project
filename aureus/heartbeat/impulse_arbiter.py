@@ -10,7 +10,7 @@ from random import Random
 class ImpulseKind(StrEnum):
     """可参与竞争的空闲行动。"""
 
-    OPEN_LOOP = "open_loop"
+    THOUGHT = "thought"
     SOCIAL_OUTREACH = "social_outreach"
     BOREDOM_LOBBY = "boredom_lobby"
     EXPLORE_INTEREST = "explore_interest"
@@ -19,7 +19,7 @@ class ImpulseKind(StrEnum):
 
 
 LABELS = {
-    ImpulseKind.OPEN_LOOP: "推进未完之事",
+    ImpulseKind.THOUGHT: "推进念头",
     ImpulseKind.SOCIAL_OUTREACH: "主动联系",
     ImpulseKind.BOREDOM_LOBBY: "进大厅解闷",
     ImpulseKind.EXPLORE_INTEREST: "探索兴趣",
@@ -38,8 +38,8 @@ class ImpulseSignals:
     boredom: float = 0.0
     energy: float = 0.5
     fatigue_high: bool = False
-    open_loop_passion: float = 0.0
-    open_loop_due: datetime | None = None
+    thought_passion: float = 0.0
+    thought_due: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -131,8 +131,8 @@ class ImpulseArbiter:
         return self._penalty * max(0.0, 1.0 - max(now - last, timedelta()) / _REPEAT_WINDOW)
 
 
-def open_loop_priority(now: datetime, passion: float, due_at: datetime | None) -> float:
-    """比较同类条目及它们参与全局竞争时的权重。"""
+def thought_priority(now: datetime, passion: float, due_at: datetime | None) -> float:
+    """比较同类念头及它们参与全局竞争时的权重。"""
     urgency = 0.0
     if due_at is not None:
         urgency = 0.25 * max(0.0, 1.0 - max(due_at - now, timedelta()) / _DUE_WINDOW)
@@ -142,9 +142,9 @@ def open_loop_priority(now: datetime, passion: float, due_at: datetime | None) -
 def _scores(now: datetime, state: ImpulseSignals) -> dict[ImpulseKind, tuple[float, str]]:
     fatigue = float(state.fatigue_high)
     return {
-        ImpulseKind.OPEN_LOOP: (
-            open_loop_priority(now, state.open_loop_passion, state.open_loop_due) - 0.12 * fatigue,
-            "有件事还想继续推进",
+        ImpulseKind.THOUGHT: (
+            thought_priority(now, state.thought_passion, state.thought_due) - 0.12 * fatigue,
+            "有个念头想继续推进",
         ),
         ImpulseKind.SOCIAL_OUTREACH: (
             0.45 + 0.2 * state.boredom - 0.25 * fatigue,

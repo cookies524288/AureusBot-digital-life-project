@@ -54,7 +54,7 @@ class IdleImpulseRuntime:
         """结算动作；仍在等待真实回执时保留观察窗口。"""
         if self._running is None:
             return True
-        kind, baseline, open_loop_id = self._running
+        kind, baseline, thought_id = self._running
         expected = {
             ImpulseKind.SOCIAL_OUTREACH: EffectiveActivity.CHAT_OUTREACH,
             ImpulseKind.EXPLORE_INTEREST: EffectiveActivity.EXPLORE,
@@ -69,16 +69,16 @@ class IdleImpulseRuntime:
                 )
             )
             completed = any(stimulus_action(record) == expected for record in records)
-        elif kind is ImpulseKind.OPEN_LOOP:
-            completed = open_loop_id is not None and open_loop_id == self._completed_loop_id
+        elif kind is ImpulseKind.THOUGHT:
+            completed = thought_id is not None and thought_id == self._completed_loop_id
             if (
                 not completed
                 and heartbeat._navigation.lobby_due is not None
-                and heartbeat._open_loop_runtime.selected is not None
+                and heartbeat._thought_runtime.selected is not None
             ):
                 return False
             self._completed_loop_id = None
-            heartbeat._open_loop_runtime.selected = None
+            heartbeat._thought_runtime.selected = None
         else:
             records = await heartbeat._timeline.async_query(
                 TimelineQuery(
@@ -103,8 +103,8 @@ class IdleImpulseRuntime:
             self.arbiter.defer_retry(kind, now)
         return True
 
-    def record_open_loop_completion(self, item_id: int) -> None:
-        """只接受当前仲裁所选编号的实际完成回执。"""
+    def record_thought_completion(self, item_id: int) -> None:
+        """Accept only the real completion receipt for the selected thought ID."""
         if self._running is not None and self._running[2] == item_id:
             self._completed_loop_id = item_id
 
@@ -114,12 +114,12 @@ class IdleImpulseRuntime:
         *,
         started: bool,
         baseline: int,
-        open_loop_id: int | None = None,
+        thought_id: int | None = None,
     ) -> None:
         """交给仲裁器记录准入结果与时间线边界。"""
         self.arbiter.record_start(decision, started=started)
         if started:
-            self._running = decision.kind, baseline, open_loop_id
+            self._running = decision.kind, baseline, thought_id
 
 
 async def start_idle_impulse(heartbeat: Heartbeat) -> None:
@@ -152,10 +152,10 @@ async def _choose(heartbeat: Heartbeat) -> None:
     now = heartbeat._clock.now()
     reading = heartbeat._reading
     candidates: set[ImpulseKind] = set()
-    loops = heartbeat._open_loop_runtime
-    selected = await loops.candidate(heartbeat)
+    thoughts = heartbeat._thought_runtime
+    selected = await thoughts.select_impulse_candidate(heartbeat)
     if selected is not None:
-        candidates.add(ImpulseKind.OPEN_LOOP)
+        candidates.add(ImpulseKind.THOUGHT)
     initiative = heartbeat._initiative
     if (
         initiative.can_consider
@@ -190,8 +190,8 @@ async def _choose(heartbeat: Heartbeat) -> None:
         boredom=reading.boredom.level if reading and reading.boredom.enabled else 0.0,
         energy=reading.energy.fraction if reading and reading.energy.fraction is not None else 0.5,
         fatigue_high=bool(reading and reading.fatigue.high),
-        open_loop_passion=selected.passion if selected else 0.0,
-        open_loop_due=selected.due_at if selected else None,
+        thought_passion=selected.passion if selected else 0.0,
+        thought_due=selected.due_at if selected else None,
     )
     runtime = heartbeat._impulses
     decision = runtime.arbiter.decide(now, state, candidates)
@@ -201,9 +201,9 @@ async def _choose(heartbeat: Heartbeat) -> None:
     if not _available(heartbeat):
         return
     match decision.kind:
-        case ImpulseKind.OPEN_LOOP:
+        case ImpulseKind.THOUGHT:
             assert selected is not None
-            await loops.start(heartbeat, selected)
+            await thoughts.start_thought(heartbeat, selected)
         case ImpulseKind.SOCIAL_OUTREACH:
             await heartbeat._maybe_start_initiative()
         case ImpulseKind.BOREDOM_LOBBY:
@@ -219,7 +219,7 @@ async def _choose(heartbeat: Heartbeat) -> None:
         decision,
         started=started,
         baseline=baseline,
-        open_loop_id=selected.id if decision.kind is ImpulseKind.OPEN_LOOP and selected else None,
+        thought_id=selected.id if decision.kind is ImpulseKind.THOUGHT and selected else None,
     )
     metadata = asdict(decision)
     metadata["decided_at"] = decision.decided_at.isoformat()

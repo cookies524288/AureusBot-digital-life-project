@@ -377,7 +377,7 @@ export default function Overview() {
           live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
       </div></ScrollEdge></OverviewTile>
       <PlannerUiPanel state={visible?.planner_ui_state} />
-      {visible && <ImpulsePanel open_loops={visible.open_loops} last_impulse={visible.last_impulse} />}
+      {visible && <ImpulsePanel thoughts={visible.thoughts} last_impulse={visible.last_impulse} />}
       <OverviewTile><Inline className="ov-card-head" justify="between" wrap={false}><h2 className="ov-label"><ShellIcon name="timeline" />最近动态</h2><span className="ov-period">近 24 小时
         {!recent.error && <Button variant="ghost" iconOnly data-motion-press="none" className="ov-refresh"
           aria-label="刷新最近动态" title="刷新最近动态" onClick={refreshRecent} disabled={recent.isFetching}><ShellIcon name="refresh" /></Button>}</span></Inline>
