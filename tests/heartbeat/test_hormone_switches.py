@@ -12,6 +12,7 @@ from aureus.people import AffinityBook, AffinityReason
 from tests.heartbeat.test_hormones_flow import Env
 from tests.heartbeat.test_hormones_flow import env as env
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -45,11 +46,12 @@ async def test_direct_switch_controls_next_turn_mood(
         assert (planner.organ_id, replyer.organ_id) == ("planner", "replyer")
         expected = sign * magnitude if enabled and magnitude else 0.0
         for request in (planner, replyer):
-            assert f"心情 {expected:+.2f}" in request.prompt
-            assert (reason in request.prompt) is (expected != 0)
-            assert ("谨慎状态" in request.prompt) is (expected < -0.30)
-            assert ("允许质疑、反驳" in request.prompt) is (kind == "anger" and expected < -0.30)
-            assert ("回复长度上限调整为" in request.prompt) is (kind == "hurt" and expected < -0.30)
+            state = current_state(request)
+            assert f"心情 {expected:+.2f}" in state
+            assert (reason in state) is (expected != 0)
+            assert ("谨慎状态" in state) is (expected < -0.30)
+            assert ("允许质疑、反驳" in state) is (kind == "anger" and expected < -0.30)
+            assert ("回复长度上限调整为" in state) is (kind == "hurt" and expected < -0.30)
 
     assert len(rig.records(EVENT_JUDGMENT)) == 3
     events = rig.records(EVENT_HORMONE_TRIGGERED)

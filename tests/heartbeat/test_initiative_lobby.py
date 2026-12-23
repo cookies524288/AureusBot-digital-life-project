@@ -523,10 +523,24 @@ async def test_one_lobby_for_motives(
         }
         assert [r.context.get("task") for r in env.organs.requests] == ["lobby"] * should_open
         for request in env.organs.requests:
-            assert all(
-                secret not in str(assemble_messages(request))
-                for secret in ("SYNTHETIC_FINDING", "SYNTHETIC_NOTE", "SYNTHETIC_TOPIC")
-            )
+            system, user = assemble_messages(request)
+            assert system["role"] == "system" and user["role"] == "user"
+            for message in (system, user):
+                assert "SYNTHETIC_FINDING" not in message["content"]
+                assert "SYNTHETIC_TOPIC" not in message["content"]
+            assert "SYNTHETIC_NOTE" not in system["content"]
+            # D500 shares valid reflection as memory, independent of the wake-up hint.
+            prompt = user["content"]
+            if source in {"reflection", "together"}:
+                assert prompt.count("SYNTHETIC_NOTE") == 1
+                assert (
+                    prompt.index("【中期记忆】")
+                    < prompt.index("[自主反思]")
+                    < prompt.index("SYNTHETIC_NOTE")
+                    < prompt.index("【当前状态】")
+                )
+            else:
+                assert "SYNTHETIC_NOTE" not in prompt
         assert not env.sent and not env.timeline.query(
             TimelineQuery(event_type=EVENT_PROACTIVE_SHARED)
         )

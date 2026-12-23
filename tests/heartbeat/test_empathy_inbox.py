@@ -28,6 +28,7 @@ from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_empathy_flow import SAD, SAD_CAT, Env
 from tests.heartbeat.test_judging_flow import GOOD_JUDGMENT, GatedReplyer, Rig, ScriptedOrgans
 from tests.planner_fixtures import plan_response
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -174,8 +175,8 @@ async def test_ordinary_dm_intake(env: Env, order: str, direct: bool) -> None:
     await heart.beat()
     await asyncio.wait_for(started.wait(), timeout=3)
     try:
-        [current] = [r.prompt for r in organs.requests if r.organ_id == "replyer"]
-        assert "替对方难过" not in current
+        [current] = [r for r in organs.requests if r.organ_id == "replyer"]
+        assert "替对方难过" not in current_state(current)
         if order != "outcome_first":
             await heart.beat()
             assert len(rig.records(EVENT_JUDGMENT)) == 1
@@ -211,8 +212,9 @@ async def test_ordinary_dm_intake(env: Env, order: str, direct: bool) -> None:
     else:
         assert "低落 0.25" in heart.describe_state()
         await env.say(rig, "后来呢")
-        prompt = [r.prompt for r in organs.requests if r.organ_id == "replyer"][-1]
-        assert "低落" in prompt and "替对方难过" in prompt and "心情 -0.13" in prompt
+        replyer = [r for r in organs.requests if r.organ_id == "replyer"][-1]
+        state = current_state(replyer)
+        assert "低落" in state and "替对方难过" in state and "心情 -0.13" in state
 
 
 async def test_retained_inbox_source_restores_and_recall_removes_effect(env: Env) -> None:
@@ -232,8 +234,9 @@ async def test_retained_inbox_source_restores_and_recall_removes_effect(env: Env
     assert rig.records(EVENT_MESSAGE) == []
     assert store.get_focus_records([source.id])[source.id].content == source.content
     await env.say(rig, "后来呢")
-    prompt = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
-    assert "低落" in prompt and "替对方难过" in prompt and "心情 -0.13" in prompt
+    replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
+    state = current_state(replyer)
+    assert "低落" in state and "替对方难过" in state and "心情 -0.13" in state
     recovered, _, _ = env.build([], inbox_store=store)
     assert "低落 0.25" in recovered.heartbeat.describe_state()
     message = store.get_message_by_id(source.id)

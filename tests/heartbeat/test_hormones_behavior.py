@@ -12,7 +12,7 @@ from aureus.heartbeat import Heartbeat
 from aureus.heartbeat.planner_arguments import MISSING_TOOL_CALLS_FEEDBACK
 from aureus.hormones import HormoneKind, Hormones, HormoneTrigger
 from aureus.identity import Identity
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganRequest, OrganResponse, assemble_messages
 from aureus.people import PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import TimelineDatabase, VisibilityScope
@@ -24,6 +24,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -142,8 +143,9 @@ async def test_retaliation_is_allowed_when_anger_is_high(env: Env) -> None:
     planner = [r for r in rig.organs.requests if r.organ_id == "planner"][-1]
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
     for request in (planner, replyer):
-        assert "允许质疑、反驳" in request.prompt
-        assert "不许辱骂" in request.prompt
+        state = current_state(request)
+        assert "允许质疑、反驳" in state
+        assert "不许辱骂" in state
     [reply] = [m for m in rig.records(EVENT_MESSAGE) if m.actor_type.value == "me"][-1:]
     assert reply.metadata["hormones"]["retaliation"] == "allowed"
 
@@ -165,10 +167,11 @@ async def test_retaliation_is_capped_by_code_not_by_the_model(env: Env) -> None:
 
     replyers = [r for r in rig.organs.requests if r.organ_id == "replyer"]
     # 第一轮还没有怒气；第二、三轮各回击一次，第四轮到了代码里的上限。
-    assert "允许质疑" not in replyers[0].prompt
-    assert "不再回击" not in replyers[2].prompt
-    assert "不再回击" in replyers[3].prompt
-    assert "允许质疑" not in replyers[3].prompt
+    assert "允许质疑" not in current_state(replyers[0])
+    assert "不再回击" not in current_state(replyers[2])
+    capped = current_state(replyers[3])
+    assert "不再回击" in capped
+    assert "允许质疑" not in capped
 
 
 async def test_cold_shoulder_limit_forces_next_valid_decline_to_normal_reply(env: Env) -> None:
@@ -236,8 +239,8 @@ async def test_hurt_shortens_the_reply_by_one_level(env: Env) -> None:
 
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
     # 第一轮判断在第二轮才生效：规划器要长回复，低落把上限降到「中」，回复器只被要求三五句话。
-    assert "三五句话" in replyer.prompt + replyer.system_context
-    assert "可以展开说" not in replyer.prompt + replyer.system_context
+    assert "三五句话" in replyer.prompt
+    assert all("可以展开说" not in message["content"] for message in assemble_messages(replyer))
     [reply] = [m for m in rig.records(EVENT_MESSAGE) if m.actor_type.value == "me"][-1:]
     assert reply.metadata["hormones"]["shorten_reply"] is True
 
@@ -268,7 +271,8 @@ async def test_disabled_hormones_means_no_behaviour_changes(env: Env) -> None:
     await rig.exchange("你这个破 AI")
 
     [replyer] = [r for r in rig.organs.requests if r.organ_id == "replyer"]
-    assert "怒气" not in replyer.prompt
-    assert "允许质疑" not in replyer.prompt
+    state = current_state(replyer)
+    assert "怒气" not in state
+    assert "允许质疑" not in state
     [reply] = [m for m in rig.records(EVENT_MESSAGE) if m.actor_type.value == "me"]
     assert "hormones" not in reply.metadata

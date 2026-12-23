@@ -15,6 +15,7 @@ from aureus.organs import OrganRequest, OrganResponse
 from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans, make_rig
 from tests.heartbeat.test_judging_flow import made as rigs
 from tests.heartbeat.test_tired_reminder import _raise_fatigue
+from tests.prompt_assertions import current_state
 
 __all__ = ["rigs"]
 
@@ -152,7 +153,7 @@ async def test_real_chat_warms_up_planner_replyer_and_overview(
     phrases = {
         request.organ_id
         for request in rig.organs.requests
-        if "当前和对方聊得挺顺" in request.prompt
+        if "当前和对方聊得挺顺" in current_state(request)
     }
     assert phrases == ({"planner", "replyer"} if enabled else set())
     snapshot = heart.vital_signs()
@@ -213,12 +214,13 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
         1 if enabled or not split else 3
     )
     replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
-    assert ("尽量简短一句说完" in replyer.prompt) is enabled
+    assert ("尽量简短一句说完" in current_state(replyer)) is enabled
     assert heart._reading and heart._reading.fatigue.high
     assert [r.organ_id for r in rig.organs.requests] == ["planner", "replyer"]
     for request in rig.organs.requests:
-        assert ("对话题仍有兴致，但精力有限" in request.prompt) is enabled
-        assert "兴致不高" not in request.prompt
+        state = current_state(request)
+        assert ("对话题仍有兴致，但精力有限" in state) is enabled
+        assert "兴致不高" not in state
     snapshot = heart.vital_signs()
     assert snapshot and snapshot.get("flow_high")
     assert snapshot.get("expression_pace") == heart._conversation_pace(KEY)

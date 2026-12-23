@@ -21,6 +21,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -94,7 +95,8 @@ def env(tmp_path: Path) -> Iterator[Env]:
 
 
 def _replyer_context(rig: Rig) -> str:
-    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
+    replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
+    return current_state(replyer)
 
 
 async def test_affinity_appears_in_the_reply_context(env: Env) -> None:

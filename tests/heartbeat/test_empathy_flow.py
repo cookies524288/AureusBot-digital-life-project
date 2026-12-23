@@ -38,6 +38,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -182,14 +183,16 @@ async def test_sad_message_makes_it_sad_and_says_why(env: Env) -> None:
     assert record.metadata["reason"] == "替对方难过"
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
     # 按 D110 改写：原来断言同一轮回复就带上共情和心情，现在只等下一轮。
-    assert "替对方难过" not in replyer.prompt
-    assert "低落" not in replyer.prompt
-    assert "心情 -0.13" not in replyer.prompt
+    state = current_state(replyer)
+    assert "替对方难过" not in state
+    assert "低落" not in state
+    assert "心情 -0.13" not in state
 
     await env.say(rig, "还是很难过")
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
-    assert "低落" in replyer.prompt and "替对方难过" in replyer.prompt
-    assert "心情 -0.13" in replyer.prompt
+    state = current_state(replyer)
+    assert "低落" in state and "替对方难过" in state
+    assert "心情 -0.13" in state
 
 
 async def test_higher_affinity_makes_it_feel_more_than_a_stranger(tmp_path: Path) -> None:
@@ -239,7 +242,7 @@ async def test_empathic_anger_is_felt_but_does_not_start_a_fight(env: Env) -> No
 
     assert "怒气 0.25" in rig.heartbeat.describe_state()
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
-    assert "允许质疑" not in replyer.prompt
+    assert "允许质疑" not in current_state(replyer)
 
 
 async def test_switching_empathy_off_keeps_judgment_and_affinity_working(env: Env) -> None:
@@ -279,9 +282,8 @@ async def test_disabled_affinity_uses_configured_stranger_score(
     [event] = rig.records(EVENT_EMPATHY)
     assert event.metadata["empathy_affinity"] == score
     assert event.metadata["rise"] == pytest.approx(rise)
-    assert "你对用户的好感" not in next(
-        request.prompt for request in rig.organs.requests if request.organ_id == "replyer"
-    )
+    replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
+    assert "你对用户的好感" not in current_state(replyer)
     _, _, reopened = env.build([])
     assert reopened is not None and reopened.history(1) == []
 

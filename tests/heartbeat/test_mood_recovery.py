@@ -16,6 +16,7 @@ from tests.heartbeat import test_mood_flow
 from tests.heartbeat.test_hormones_flow import Env
 from tests.heartbeat.test_hormones_flow import env as env
 from tests.heartbeat.test_judging_flow import NOW
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 mood_env = test_mood_flow.env
@@ -88,7 +89,7 @@ async def test_disable_then_reenable_preserves_decay_and_caution(
     assert expected.valence == pytest.approx(-0.175) and expected.cautious
     assert await off.heartbeat._async_read_mood(None, viewer_is_user=True) == expected
     await off.exchange("while disabled")
-    assert "谨慎状态" in off.organs.requests[-1].prompt
+    assert "谨慎状态" in current_state(off.organs.requests[-1])
     assert len(off.records(EVENT_HORMONE_TRIGGERED)) == 2
     assert await off.heartbeat._async_read_mood(None, viewer_is_user=True) == expected
     await off.heartbeat.shut_down()

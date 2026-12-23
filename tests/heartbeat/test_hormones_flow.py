@@ -24,6 +24,7 @@ from aureus.heartbeat import Heartbeat, MessageRoute, Perception, TrustLevel
 from aureus.hormones import HormoneKind, Hormones
 from aureus.identity import Identity
 from aureus.mood import Mood
+from aureus.organs import assemble_messages
 from aureus.people import AffinityBook, PeopleDirectory
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker
 from aureus.timeline import TimelineDatabase, TimelineQuery, VisibilityScope
@@ -38,6 +39,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -189,11 +191,12 @@ async def test_judgment_affects_only_the_next_round(
     assert ("自身状态仅供参考" in planner.system_context) is state_enabled
     assert ("不参考自身状态" in planner.system_context) is not state_enabled
     assert "【判断前的自身状态】" not in planner.system_context
-    assert "toward_me" not in replyer.prompt
+    assert all("toward_me" not in message["content"] for message in assemble_messages(replyer))
     for request in (planner, replyer):
-        assert "低落 0.40" not in request.prompt
-        assert "心情 -0.20" not in request.prompt
-        assert "回复长度上限调整为：三五句话" not in request.prompt
+        state = current_state(request)
+        assert "低落 0.40" not in state
+        assert "心情 -0.20" not in state
+        assert "回复长度上限调整为：三五句话" not in state
     assert "三五句话" not in replyer.prompt
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(valid)
 
@@ -201,9 +204,10 @@ async def test_judgment_affects_only_the_next_round(
     planner = [request for request in rig.organs.requests if request.organ_id == "planner"][-1]
     replyer = [request for request in rig.organs.requests if request.organ_id == "replyer"][-1]
     for request in (planner, replyer):
-        assert ("低落 0.40" in request.prompt) is valid
-        assert ("心情 -0.20" in request.prompt) is valid
-        assert ("回复长度上限调整为：三五句话" in request.prompt) is valid
+        state = current_state(request)
+        assert ("低落 0.40" in state) is valid
+        assert ("心情 -0.20" in state) is valid
+        assert ("回复长度上限调整为：三五句话" in state) is valid
     assert ("三五句话" in replyer.prompt) is valid
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(valid)
 
@@ -240,7 +244,7 @@ async def test_judgment_uses_adoption_clock_once_without_changing_reply(
     await rig.heartbeat.beat()
     assert rig.replies() == ["好的。"]
     [replyer] = [request for request in organs.requests if request.organ_id == "replyer"]
-    assert "怒气" not in replyer.prompt
+    assert "怒气" not in current_state(replyer)
     [trigger] = rig.records(EVENT_HORMONE_TRIGGERED)
     assert trigger.metadata["kind"] == "anger"
     assert trigger.metadata["triggered_at"] == (NOW + timedelta(seconds=90)).isoformat()
@@ -252,7 +256,7 @@ async def test_judgment_uses_adoption_clock_once_without_changing_reply(
 
     await rig.exchange("还在吗")
     planner = [request for request in organs.requests if request.organ_id == "planner"][-1]
-    assert "怒气" in planner.prompt
+    assert "怒气" in current_state(planner)
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == 1
 
 
@@ -311,7 +315,7 @@ async def test_roleplay_disallows_state_guidance_for_judgment(env: Env) -> None:
     await rig.exchange("你好吗")
     [planner] = [request for request in rig.organs.requests if request.organ_id == "planner"]
     assert "不参考自身状态" in planner.system_context
-    assert "【判断前的自身状态】" not in planner.prompt + planner.system_context
+    assert all("【判断前的自身状态】" not in m["content"] for m in assemble_messages(planner))
 
 
 async def test_levels_are_restored_after_a_restart_and_fade_with_downtime(env: Env) -> None:

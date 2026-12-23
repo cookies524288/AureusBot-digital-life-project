@@ -1,7 +1,7 @@
 """Phase 1 验收 1、4、8（docs/08-roadmap.md 1.13）：走 open_core 完整组装路径，器官用假的，不花钱。
 
 第 2、3、5、6、7 条已有各自的验收文件或子系统测试；这里补齐三条还没走组装路径的：
-1. 预算降低后换便宜模型、回复变短，系统上下文里如实写着档位；
+1. A lower budget selects a cheaper model, shortens replies and reports the current tier.
 4. 别人（模拟通道）不被当成用户，用户的消息先回；确认不了身份的只记录；
 8. 急停后不调用模型、不回复、照常记录；解除后恢复。
 """
@@ -33,6 +33,7 @@ from aureus.organs import (
     assemble_messages,
 )
 from aureus.timeline import TimelineQuery
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -137,7 +138,11 @@ async def test_1_a_lower_budget_means_cheaper_shorter_and_honest(
     assert first.model_preference is ModelPreference.PREFERRED
     assert second.model_preference is ModelPreference.CHEAPEST
     assert "长度：一两句话。" in second.prompt
-    assert "低电量" in second.prompt  # 被问起时有事实可说
+    assert "正常档" in current_state(first)
+    state = current_state(second)
+    assert "低电量档" in state
+    assert "今日额度 7 token，已用 6，还剩 1" in state
+    assert "优先用最便宜的模型" in state
 
 
 # ---------- 验收 4、5：别人不被当成用户；用户先回 ----------

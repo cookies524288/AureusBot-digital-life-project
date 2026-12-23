@@ -1,7 +1,7 @@
 """1.12 验收（docs/08-roadmap.md，D65）：扮演模式开关前后，同样的输入走两条路径。
 
 走 open_core 组装路径，器官用假的，不花钱。关着：有真实的身体状态摘要、有样本；
-开着：系统上下文里只有一段固定提示词，没有真实数字，也不记样本；安全检查照常。
+In roleplay, a fixed note replaces body readings. Sampling stops and safety checks apply.
 """
 
 import textwrap
@@ -17,7 +17,8 @@ from aureus.common import AureusPaths, ManualClock, shutdown_logging
 from aureus.core.runtime import Core, open_core
 from aureus.heartbeat import MessageKind, OutgoingMessage, Perception, TrustLevel, VisibilityScope
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE
-from aureus.organs import CallAttempt, FakeReplyer, OrganRequest, OrganResponse
+from aureus.organs import CallAttempt, FakeReplyer, OrganRequest, OrganResponse, assemble_messages
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -112,9 +113,11 @@ async def test_off_uses_the_real_body_state_and_records_samples(
     clock = ManualClock(START)
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
         await chat(core, clock, "你好")
-    context = requests[0].prompt
+    context = current_state(requests[0])
     assert BODY_HEADER in context
-    assert ROLEPLAY_NOTE not in context
+    assert all(
+        ROLEPLAY_NOTE not in message["content"] for message in assemble_messages(requests[0])
+    )
     assert sample_count(paths) >= 1
 
 
@@ -125,10 +128,10 @@ async def test_on_replaces_the_body_state_with_the_fixed_note(
     clock = ManualClock(START)
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
         await chat(core, clock, "你好")
-    context = requests[0].prompt
-    assert ROLEPLAY_NOTE in context
-    assert BODY_HEADER not in context
-    assert "精力 " not in context  # 没有真实的精力读数
+    assert ROLEPLAY_NOTE in current_state(requests[0])
+    for message in assemble_messages(requests[0]):
+        assert BODY_HEADER not in message["content"]
+        assert "精力 " not in message["content"]
     assert sample_count(paths) == 0
 
 
@@ -149,7 +152,7 @@ async def test_on_does_not_tell_it_how_long_it_was_stopped(
     clock.advance(timedelta(hours=3))
     with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
         await chat(core, clock, "在吗")
-    assert "停机期间" not in requests[-1].prompt
+    assert all("停机期间" not in message["content"] for message in assemble_messages(requests[-1]))
 
 
 async def test_the_monthly_limit_still_rejects_in_roleplay_mode(

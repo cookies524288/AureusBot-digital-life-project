@@ -36,6 +36,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -118,7 +119,8 @@ def env(tmp_path: Path) -> Iterator[Env]:
 
 
 def _context(rig: Rig) -> str:
-    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
+    replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
+    return current_state(replyer)
 
 
 async def test_failures_make_it_cautious_and_success_with_time_recovers(env: Env) -> None:

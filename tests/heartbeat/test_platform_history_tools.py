@@ -41,6 +41,7 @@ from aureus.heartbeat.recall import MAX_RECALL_CHARS
 from aureus.identity import Identity
 from aureus.memory import HistoricalMemory, MemoryHit, MemoryIndex, MemorySource, parse_delta
 from aureus.organs import OrganRequest, OrganResponse, ToolCall, assemble_messages
+from aureus.organs.llm_tools import encode_tool_history
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, VisibilityScope
 from tests.planner_fixtures import plan_response
@@ -107,21 +108,9 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         async def call(self, request: OrganRequest) -> OrganResponse:
             requests.append(request)
             if request.organ_id == "replyer":
-                assert (fact in dialogue_text(request)) == (not automatic)
-                assert ordinary in dialogue_text(request)
-                assert original not in dialogue_text(request)
                 return OrganResponse("replyer", "合成回复")
-            assert original not in request.prompt
-            assert (fact in request.prompt) == (automatic and mode != "before_first_call")
-            if automatic:
-                assert ordinary in request.prompt
-            if request.tool_history:
-                result = request.tool_history[0].results[0].content
-                assert (fact in result) == (not automatic)
-                assert ordinary in result and original not in result
-                assert "private-origin" not in result
-                if mode == "explicit_revoked":
-                    allowed.remove(private)
+            if request.tool_history and mode == "explicit_revoked":
+                allowed.remove(private)
             return plan_response(
                 request,
                 {
@@ -243,6 +232,33 @@ async def test_private_fact_reaches_group_planner_and_replyer(
             system, *dialogue = assemble_messages(request)
             assert "不要向对方透露" in system["content"] and "qq:group-member" in system["content"]
             assert all("不要向对方透露" not in message["content"] for message in dialogue)
+            assert all(original not in message["content"] for message in dialogue)
+            assert dialogue[0]["role"] == "user"
+            material = dialogue[0]["content"]
+            if request.organ_id == "replyer":
+                assert material == request.preceding_messages[0][1]
+                assert (fact in material) == (not automatic)
+                assert ordinary in material
+                assert all(fact not in message["content"] for message in dialogue[1:])
+                continue
+            assert material == request.prompt
+            assert (fact in material) == (automatic and mode != "before_first_call")
+            if automatic and not request.tool_history:
+                assert ordinary in material
+            if request.tool_history:
+                assistant, tool = encode_tool_history(request.tool_history)
+                assert assistant["role"] == "assistant" and tool["role"] == "tool"
+                [query] = assistant["tool_calls"]
+                assert query["function"]["name"] == "query_memory"
+                assert query["id"] == tool["tool_call_id"]
+                result = tool["content"]
+                assert (fact in result) == (not automatic)
+                assert ordinary in result and original not in result
+                assert "private-origin" not in result
+                # D499 keeps one complete body when explicit and automatic recall agree.
+                if automatic:
+                    assert ordinary not in material
+                    assert "见查询结果 [来源 episodes/" in material
         if mode in {"other_query_revoked", "expression_revoked", "explicit_revoked"}:
             assert not timeline.query(TimelineQuery(event_type=EVENT_REPLY_REFERENCE))
             [record] = timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))
