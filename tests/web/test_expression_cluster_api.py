@@ -126,6 +126,9 @@ def test_cluster_requests_require_ready_and_do_not_infer_grants(
         response = client.get(CLUSTERS, params={"allowed_entry_keys": keys["可见甲"]})
         assert response.headers["cache-control"] == "no-store"
         assert response.json() == {"items": [], "total": 0, "next_offset": None}
+        assert client.get(CLUSTERS + "/grants", params={"entry_key": keys["可见甲"]}).json() == {
+            "enabled": False
+        }
         assert client.get(DETAIL, params={"location": "f" * 64}).status_code == 404
         assert client.post(CLUSTERS).status_code == 405
 

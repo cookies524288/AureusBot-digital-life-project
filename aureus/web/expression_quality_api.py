@@ -3,19 +3,21 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import TypedDict
 
 from aureus.common import Clock, SystemClock
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.language_runner import learning_evidence_available
 from aureus.memory import ExpressionQualityAction, ExpressionQualityStatus, LanguageStore
+from aureus.memory.expression_quality import ExpressionQualityRecord, ExpressionRescuePreview
 from aureus.timeline import TimelineDatabase
 
 from .resource_api import DEFAULT_SIZE, MAX_SIZE
@@ -26,6 +28,35 @@ _LOCAL_LABELS = {
     '["terminal","local"]': "本机终端",
 }
 _NO_STORE = {"Cache-Control": "no-store"}
+
+
+@dataclass(frozen=True)
+class LabeledExpressionQualityRecord(ExpressionQualityRecord):
+    """A reviewable record with its currently authorized label."""
+
+    source_label: str
+
+
+class ExpressionQualitySource(TypedDict):
+    """One currently visible source filter."""
+
+    key: str
+    label: str
+
+
+class ExpressionQualityPage(TypedDict):
+    """The filtered review log and available source choices."""
+
+    enabled: bool
+    items: list[LabeledExpressionQualityRecord]
+    total: int
+    sources: list[ExpressionQualitySource]
+
+
+class ExpressionQualityReceipt(TypedDict):
+    """Confirmation identifies the affected language entry."""
+
+    entry_key: str
 
 
 class QualityOperation(BaseModel):
@@ -70,7 +101,7 @@ def register_expression_quality_routes(
             timeline, inbox, scope, key, record_id
         )
 
-    @app.get(_PATH)
+    @app.get(_PATH, response_model=ExpressionQualityPage)
     async def browse(
         token: Annotated[str, Depends(require_ready)],
         offset: Annotated[int, Query(ge=0)] = 0,
@@ -112,7 +143,9 @@ def register_expression_quality_routes(
             headers=_NO_STORE,
         )
 
-    @app.post(_PATH + "/{identifier}")
+    @app.post(
+        _PATH + "/{identifier}", response_model=ExpressionRescuePreview | ExpressionQualityReceipt
+    )
     async def maintain(
         identifier: int,
         request: Request,

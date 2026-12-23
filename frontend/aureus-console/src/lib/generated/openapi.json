@@ -872,6 +872,60 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ClusterGrantAcknowledgement": {
+        "additionalProperties": false,
+        "description": "An empty JSON object acknowledges the update.",
+        "properties": {},
+        "title": "ClusterGrantAcknowledgement",
+        "type": "object"
+      },
+      "ClusterGrantDisabled": {
+        "description": "Display grants are unavailable in this configuration.",
+        "properties": {
+          "enabled": {
+            "const": false,
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "ClusterGrantDisabled",
+        "type": "object"
+      },
+      "ClusterGrantSelection": {
+        "description": "A saved grant may outlive the selected version.",
+        "properties": {
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "granted": {
+            "title": "Granted",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "enabled",
+          "version",
+          "granted"
+        ],
+        "title": "ClusterGrantSelection",
+        "type": "object"
+      },
       "ConfirmedMemory": {
         "additionalProperties": false,
         "description": "Identity and version from the visible text catalog.",
@@ -2245,6 +2299,218 @@
         "title": "ExperienceResponse",
         "type": "object"
       },
+      "ExpressionBackfillJob": {
+        "description": "Only committed writes count towards the result.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "writing",
+              "written",
+              "unchanged",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "written"
+        ],
+        "title": "ExpressionBackfillJob",
+        "type": "object"
+      },
+      "ExpressionBackfillStarted": {
+        "description": "The accepted batch identifier.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ExpressionBackfillStarted",
+        "type": "object"
+      },
+      "ExpressionBackfillState": {
+        "description": "Public status of an owned maintenance run.",
+        "properties": {
+          "state": {
+            "enum": [
+              "running",
+              "writing",
+              "written",
+              "unchanged",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "ExpressionBackfillState",
+        "type": "object"
+      },
+      "ExpressionClusterDetail": {
+        "description": "A visible slice of the selected resource cluster.",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ExpressionClusterMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "members",
+          "total",
+          "offset",
+          "limit",
+          "next_offset"
+        ],
+        "title": "ExpressionClusterDetail",
+        "type": "object"
+      },
+      "ExpressionClusterMember": {
+        "description": "The two text fields granted for resource display.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "detail"
+        ],
+        "title": "ExpressionClusterMember",
+        "type": "object"
+      },
+      "ExpressionClusterSummary": {
+        "description": "One visible resource cluster with its opaque locator.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "number",
+          "count",
+          "title"
+        ],
+        "title": "ExpressionClusterSummary",
+        "type": "object"
+      },
+      "ExpressionClusters": {
+        "description": "Counts and results after applying resource grants.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExpressionClusterSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "ExpressionClusters",
+        "type": "object"
+      },
+      "ExpressionEmbeddingFingerprint": {
+        "description": "Unmeasured spaces omit the dimension.",
+        "properties": {
+          "dimension": {
+            "title": "Dimension",
+            "type": "integer"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash"
+        ],
+        "title": "ExpressionEmbeddingFingerprint",
+        "type": "object"
+      },
       "ExpressionFields": {
         "additionalProperties": false,
         "description": "表达正文和创建来源；来源更正由专门的授权流程处理。",
@@ -2363,6 +2629,88 @@
         "title": "ExpressionQualityAction",
         "type": "string"
       },
+      "ExpressionQualityPage": {
+        "description": "The filtered review log and available source choices.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LabeledExpressionQualityRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ExpressionQualitySource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "sources"
+        ],
+        "title": "ExpressionQualityPage",
+        "type": "object"
+      },
+      "ExpressionQualityReason": {
+        "description": "将模型的结构化结论映射为简短原因，不存储其自由文本。",
+        "enum": [
+          "matched",
+          "mismatch",
+          "too_specific",
+          "no_route",
+          "blocked",
+          "failed",
+          "invalid"
+        ],
+        "title": "ExpressionQualityReason",
+        "type": "string"
+      },
+      "ExpressionQualityReceipt": {
+        "description": "Confirmation identifies the affected language entry.",
+        "properties": {
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_key"
+        ],
+        "title": "ExpressionQualityReceipt",
+        "type": "object"
+      },
+      "ExpressionQualitySource": {
+        "description": "One currently visible source filter.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ExpressionQualitySource",
+        "type": "object"
+      },
       "ExpressionQualityStatus": {
         "description": "模型检查结果，与人工审核结论分开。",
         "enum": [
@@ -2373,6 +2721,40 @@
         "title": "ExpressionQualityStatus",
         "type": "string"
       },
+      "ExpressionRescuePreview": {
+        "description": "挽回或撤回的确切原条目及确认时需匹配的版本。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "text",
+          "detail",
+          "version"
+        ],
+        "title": "ExpressionRescuePreview",
+        "type": "object"
+      },
       "ExpressionReviewStatus": {
         "description": "表达方式的人工审核结论，与启用状态分别保存。",
         "enum": [
@@ -2382,6 +2764,68 @@
         ],
         "title": "ExpressionReviewStatus",
         "type": "string"
+      },
+      "ExpressionVectorSpace": {
+        "description": "Current coverage in one saved or active space.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "established": {
+            "title": "Established",
+            "type": "integer"
+          },
+          "space": {
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space",
+          "available",
+          "established",
+          "eligible"
+        ],
+        "title": "ExpressionVectorSpace",
+        "type": "object"
+      },
+      "ExpressionVectorSpaces": {
+        "description": "Resource coverage with a job visible only to its owner.",
+        "properties": {
+          "batch_limit": {
+            "title": "Batch Limit",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExpressionVectorSpace"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpressionBackfillJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "batch_limit",
+          "job"
+        ],
+        "title": "ExpressionVectorSpaces",
+        "type": "object"
       },
       "ExtractText": {
         "additionalProperties": false,
@@ -4178,6 +4622,71 @@
         "type": "string"
       },
       "JsonValue": {},
+      "LabeledExpressionQualityRecord": {
+        "description": "A reviewable record with its currently authorized label.",
+        "properties": {
+          "actions": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ExpressionQualityReason"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source_label": {
+            "title": "Source Label",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExpressionQualityStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "text",
+          "detail",
+          "status",
+          "reason",
+          "recorded_at",
+          "actions",
+          "source_label"
+        ],
+        "title": "LabeledExpressionQualityRecord",
+        "type": "object"
+      },
       "LanguageBatch": {
         "description": "整批目标编号。",
         "properties": {
@@ -10342,6 +10851,380 @@
         "title": "VitalSignsSnapshot",
         "type": "object"
       },
+      "WorkbenchCluster": {
+        "description": "原工作台簇及其成员的响应字段。",
+        "properties": {
+          "cluster_id": {
+            "title": "Cluster Id",
+            "type": "integer"
+          },
+          "embedding_profile_marker": {
+            "title": "Embedding Profile Marker",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbenchMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "situation": {
+            "title": "Situation",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "embedding_profile_marker",
+          "cluster_id",
+          "situation",
+          "size",
+          "members"
+        ],
+        "title": "WorkbenchCluster",
+        "type": "object"
+      },
+      "WorkbenchClusterList": {
+        "description": "Shared expression groups with the legacy index placeholders.",
+        "properties": {
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbenchCluster"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "embedding_dimension": {
+            "title": "Embedding Dimension",
+            "type": "null"
+          },
+          "embedding_model": {
+            "title": "Embedding Model",
+            "type": "null"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "null"
+          },
+          "index_exists": {
+            "title": "Index Exists",
+            "type": "boolean"
+          },
+          "index_path": {
+            "title": "Index Path",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total_clusters": {
+            "title": "Total Clusters",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "null"
+          }
+        },
+        "required": [
+          "success",
+          "index_exists",
+          "index_path",
+          "generated_at",
+          "updated_at",
+          "embedding_model",
+          "embedding_dimension",
+          "sample_count",
+          "total_clusters",
+          "offset",
+          "limit",
+          "next_offset",
+          "clusters"
+        ],
+        "title": "WorkbenchClusterList",
+        "type": "object"
+      },
+      "WorkbenchClusterMembers": {
+        "description": "The same page appears in the nested cluster and the legacy data field.",
+        "properties": {
+          "cluster": {
+            "$ref": "#/components/schemas/WorkbenchCluster"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbenchMember"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total_members": {
+            "title": "Total Members",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "cluster",
+          "data",
+          "total_members",
+          "offset",
+          "limit",
+          "next_offset"
+        ],
+        "title": "WorkbenchClusterMembers",
+        "type": "object"
+      },
+      "WorkbenchMember": {
+        "description": "原工作台簇成员的响应字段。",
+        "properties": {
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Id"
+          },
+          "chat_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Name"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "modified_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai",
+                  "user"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified By"
+          },
+          "situation": {
+            "title": "Situation",
+            "type": "string"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "situation",
+          "style",
+          "count",
+          "chat_id",
+          "chat_name",
+          "checked",
+          "modified_by"
+        ],
+        "title": "WorkbenchMember",
+        "type": "object"
+      },
+      "WorkbenchVectorProgress": {
+        "description": "Coverage and current availability of expression indexing.",
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "disabled",
+              "unconfigured",
+              "waiting_profile",
+              "running",
+              "pending",
+              "completed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "completed",
+          "total",
+          "percent"
+        ],
+        "title": "WorkbenchVectorProgress",
+        "type": "object"
+      },
+      "WorkbenchVectorSpace": {
+        "description": "Workbench metadata for one expression vector space.",
+        "properties": {
+          "can_delete": {
+            "const": false,
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "embedding_fingerprint": {
+            "$ref": "#/components/schemas/ExpressionEmbeddingFingerprint"
+          },
+          "last_used_at": {
+            "title": "Last Used At",
+            "type": "null"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "space_id": {
+            "title": "Space Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "syncing",
+              "active",
+              "saved"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "vector_count": {
+            "title": "Vector Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "space_id",
+          "embedding_fingerprint",
+          "state",
+          "can_delete",
+          "vector_count",
+          "size_bytes",
+          "last_used_at"
+        ],
+        "title": "WorkbenchVectorSpace",
+        "type": "object"
+      },
+      "WorkbenchVectorSpaces": {
+        "description": "Only an active model supplies a target space.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbenchVectorSpace"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "syncing",
+              "failed",
+              "ready",
+              "empty"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "target_space_id": {
+            "title": "Target Space Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "success",
+          "state",
+          "items"
+        ],
+        "title": "WorkbenchVectorSpaces",
+        "type": "object"
+      },
       "_Confirmation": {
         "additionalProperties": false,
         "properties": {
@@ -15422,7 +16305,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionClusters"
+                }
               }
             },
             "description": "Successful Response"
@@ -15483,7 +16368,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionClusterDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -15522,7 +16409,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ClusterGrantDisabled"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ClusterGrantSelection"
+                    }
+                  ],
+                  "title": "Response Selection Api Resources Learning Clusters Grants Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -15546,7 +16443,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterGrantAcknowledgement"
+                }
               }
             },
             "description": "Successful Response"
@@ -15811,7 +16710,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionQualityPage"
+                }
               }
             },
             "description": "Successful Response"
@@ -15858,7 +16759,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExpressionRescuePreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ExpressionQualityReceipt"
+                    }
+                  ],
+                  "title": "Response Maintain Api Resources Learning Quality  Identifier  Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -15938,7 +16849,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionVectorSpaces"
+                }
               }
             },
             "description": "Successful Response"
@@ -15964,7 +16877,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionBackfillStarted"
+                }
               }
             },
             "description": "Successful Response"
@@ -16001,7 +16916,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionBackfillState"
+                }
               }
             },
             "description": "Successful Response"
@@ -20164,7 +21081,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchClusterList"
+                }
               }
             },
             "description": "Successful Response"
@@ -20234,7 +21153,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchClusterMembers"
+                }
               }
             },
             "description": "Successful Response"
@@ -20650,7 +21571,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchVectorSpaces"
+                }
               }
             },
             "description": "Successful Response"
@@ -20686,7 +21609,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchVectorProgress"
+                }
               }
             },
             "description": "Successful Response"

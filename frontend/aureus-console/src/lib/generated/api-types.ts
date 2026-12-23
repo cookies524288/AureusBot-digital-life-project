@@ -154,6 +154,15 @@ export interface components {
       "new_password": string;
       "old_password": string;
     };
+    "ClusterGrantAcknowledgement": Record<string, never>;
+    "ClusterGrantDisabled": {
+      "enabled": false;
+    };
+    "ClusterGrantSelection": {
+      "enabled": true;
+      "granted": boolean;
+      "version": (string) | (null);
+    };
     "ConfirmedMemory": {
       "entry_id": number;
       "kind": "live" | "history" | "summary" | "summary_delta";
@@ -374,6 +383,43 @@ export interface components {
       "text": string;
       "timeline_id": (number) | (null);
     };
+    "ExpressionBackfillJob": {
+      "id": string;
+      "state": "running" | "writing" | "written" | "unchanged" | "failed" | "cancelled";
+      "written": number;
+    };
+    "ExpressionBackfillStarted": {
+      "id": string;
+    };
+    "ExpressionBackfillState": {
+      "state": "running" | "writing" | "written" | "unchanged" | "failed" | "cancelled";
+    };
+    "ExpressionClusterDetail": {
+      "limit": number;
+      "members": Array<components["schemas"]["ExpressionClusterMember"]>;
+      "next_offset": (number) | (null);
+      "offset": number;
+      "total": number;
+    };
+    "ExpressionClusterMember": {
+      "detail": string;
+      "text": string;
+    };
+    "ExpressionClusterSummary": {
+      "count": number;
+      "location": string;
+      "number": number;
+      "title": string;
+    };
+    "ExpressionClusters": {
+      "items": Array<components["schemas"]["ExpressionClusterSummary"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
+    "ExpressionEmbeddingFingerprint": {
+      "dimension"?: number;
+      "hash": string;
+    };
     "ExpressionFields": {
       "chat_id"?: (string) | (null);
       "is_enabled"?: (boolean) | (null);
@@ -391,8 +437,40 @@ export interface components {
       "version": 1;
     };
     "ExpressionQualityAction": "rescued" | "withdrawn";
+    "ExpressionQualityPage": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["LabeledExpressionQualityRecord"]>;
+      "sources": Array<components["schemas"]["ExpressionQualitySource"]>;
+      "total": number;
+    };
+    "ExpressionQualityReason": "matched" | "mismatch" | "too_specific" | "no_route" | "blocked" | "failed" | "invalid";
+    "ExpressionQualityReceipt": {
+      "entry_key": string;
+    };
+    "ExpressionQualitySource": {
+      "key": string;
+      "label": string;
+    };
     "ExpressionQualityStatus": "passed" | "rejected" | "error";
+    "ExpressionRescuePreview": {
+      "detail": string;
+      "id": number;
+      "scope": string;
+      "text": string;
+      "version": string;
+    };
     "ExpressionReviewStatus": "pending" | "approved" | "rejected";
+    "ExpressionVectorSpace": {
+      "available": boolean;
+      "eligible": number;
+      "established": number;
+      "space": string;
+    };
+    "ExpressionVectorSpaces": {
+      "batch_limit": number;
+      "items": Array<components["schemas"]["ExpressionVectorSpace"]>;
+      "job": (components["schemas"]["ExpressionBackfillJob"]) | (null);
+    };
     "ExtractText": {
       "kind": components["schemas"]["LanguageKind"];
       "text": string;
@@ -655,6 +733,17 @@ export interface components {
     };
     "JargonStatus": "candidate" | "confirmed" | "non_jargon";
     "JsonValue": unknown;
+    "LabeledExpressionQualityRecord": {
+      "actions": Array<[string, string]>;
+      "detail": string;
+      "id": number;
+      "reason": components["schemas"]["ExpressionQualityReason"];
+      "recorded_at": string;
+      "scope": string;
+      "source_label": string;
+      "status": components["schemas"]["ExpressionQualityStatus"];
+      "text": string;
+    };
     "LanguageBatch": {
       "chat_id"?: (string) | (null);
       "ids"?: (Array<number>) | (null);
@@ -1623,6 +1712,68 @@ export interface components {
       "month_remaining"?: (number) | (null);
       "optional_ceiling"?: (number) | (null);
     };
+    "WorkbenchCluster": {
+      "cluster_id": number;
+      "embedding_profile_marker": string;
+      "members": Array<components["schemas"]["WorkbenchMember"]>;
+      "situation": string;
+      "size": number;
+    };
+    "WorkbenchClusterList": {
+      "clusters": Array<components["schemas"]["WorkbenchCluster"]>;
+      "embedding_dimension": null;
+      "embedding_model": null;
+      "generated_at": null;
+      "index_exists": boolean;
+      "index_path": string;
+      "limit": number;
+      "next_offset": (number) | (null);
+      "offset": number;
+      "sample_count": number;
+      "success": true;
+      "total_clusters": number;
+      "updated_at": null;
+    };
+    "WorkbenchClusterMembers": {
+      "cluster": components["schemas"]["WorkbenchCluster"];
+      "data": Array<components["schemas"]["WorkbenchMember"]>;
+      "limit": number;
+      "next_offset": (number) | (null);
+      "offset": number;
+      "success": true;
+      "total_members": number;
+    };
+    "WorkbenchMember": {
+      "chat_id": (string) | (null);
+      "chat_name": (string) | (null);
+      "checked": boolean;
+      "count": number;
+      "id": number;
+      "modified_by": ("ai" | "user") | (null);
+      "situation": string;
+      "style": string;
+    };
+    "WorkbenchVectorProgress": {
+      "completed": number;
+      "percent": number;
+      "status": "disabled" | "unconfigured" | "waiting_profile" | "running" | "pending" | "completed";
+      "total": number;
+    };
+    "WorkbenchVectorSpace": {
+      "can_delete": false;
+      "embedding_fingerprint": components["schemas"]["ExpressionEmbeddingFingerprint"];
+      "last_used_at": null;
+      "size_bytes": number;
+      "space_id": string;
+      "state": "syncing" | "active" | "saved";
+      "vector_count": number;
+    };
+    "WorkbenchVectorSpaces": {
+      "items": Array<components["schemas"]["WorkbenchVectorSpace"]>;
+      "state": "syncing" | "failed" | "ready" | "empty";
+      "success": true;
+      "target_space_id"?: string;
+    };
     "_Confirmation": {
       "password": string;
       "proposal_id": string;
@@ -2409,7 +2560,7 @@ export interface ApiEndpoints {
       "limit"?: number;
       "offset"?: number;
     };
-    response: unknown;
+    response: components["schemas"]["ExpressionClusters"];
     responseContent: "application/json";
   };
   "GET /api/resources/learning/clusters/detail": {
@@ -2418,18 +2569,18 @@ export interface ApiEndpoints {
       "location"?: string;
       "offset"?: number;
     };
-    response: unknown;
+    response: components["schemas"]["ExpressionClusterDetail"];
     responseContent: "application/json";
   };
   "GET /api/resources/learning/clusters/grants": {
     query: {
       "entry_key": string;
     };
-    response: unknown;
+    response: (components["schemas"]["ClusterGrantDisabled"]) | (components["schemas"]["ClusterGrantSelection"]);
     responseContent: "application/json";
   };
   "PUT /api/resources/learning/clusters/grants": {
-    response: unknown;
+    response: components["schemas"]["ClusterGrantAcknowledgement"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/learning/jargon/classification": {
@@ -2468,7 +2619,7 @@ export interface ApiEndpoints {
       "start"?: (string) | (null);
       "status"?: (components["schemas"]["ExpressionQualityStatus"]) | (null);
     };
-    response: unknown;
+    response: components["schemas"]["ExpressionQualityPage"];
     responseContent: "application/json";
   };
   "POST /api/resources/learning/quality/{identifier}": {
@@ -2477,7 +2628,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["QualityOperation"];
     bodyContent: "application/json";
-    response: unknown;
+    response: (components["schemas"]["ExpressionRescuePreview"]) | (components["schemas"]["ExpressionQualityReceipt"]);
     responseContent: "application/json";
   };
   "GET /api/resources/learning/scope": {
@@ -2491,20 +2642,20 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/resources/learning/vector-spaces": {
-    response: unknown;
+    response: components["schemas"]["ExpressionVectorSpaces"];
     responseContent: "application/json";
   };
   "POST /api/resources/learning/vector-spaces/backfill": {
     body: components["schemas"]["StartBackfill"];
     bodyContent: "application/json";
-    response: unknown;
+    response: components["schemas"]["ExpressionBackfillStarted"];
     responseContent: "application/json";
   };
   "DELETE /api/resources/learning/vector-spaces/backfill/{job}": {
     path: {
       "job": string;
     };
-    response: unknown;
+    response: components["schemas"]["ExpressionBackfillState"];
     responseContent: "application/json";
   };
   "GET /api/resources/media": {
@@ -3136,7 +3287,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "search"?: string;
     };
-    response: unknown;
+    response: components["schemas"]["WorkbenchClusterList"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/clusters/{cluster_id}/members": {
@@ -3148,7 +3299,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "profile_marker": string;
     };
-    response: unknown;
+    response: components["schemas"]["WorkbenchClusterMembers"];
     responseContent: "application/json";
   };
   "POST /api/webui/expression/export": {
@@ -3201,7 +3352,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/webui/expression/runtime/vectors/spaces": {
-    response: unknown;
+    response: components["schemas"]["WorkbenchVectorSpaces"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/stats/summary": {
@@ -3209,7 +3360,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/webui/expression/vector-build-progress": {
-    response: unknown;
+    response: components["schemas"]["WorkbenchVectorProgress"];
     responseContent: "application/json";
   };
   "DELETE /api/webui/expression/{identifier}": {

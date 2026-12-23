@@ -245,6 +245,13 @@ def test_workbench_without_index_filters_before_paging_and_rechecks_members(tmp_
         with TestClient(app) as client:
             client.cookies.set(SESSION_COOKIE, rig.web.sessions.create())
             assert not client.get(CLUSTERS).json()["index_exists"]
+            assert client.get(VECTORS).json() == {"success": True, "state": "empty", "items": []}
+            assert client.get(PROGRESS).json() == {
+                "status": "disabled",
+                "completed": 0,
+                "total": 0,
+                "percent": 0,
+            }
             keys = [
                 rig.language.add_entry(EXPRESSION, LanguageContent(style, situation))
                 for style, situation in (
@@ -389,6 +396,7 @@ def test_workbench_vector_progress_reads_live_coverage_and_actual_build(workbenc
     assert spaces["success"] and spaces["target_space_id"] == ACTIVE
     current, previous = spaces["items"]
     assert current["vector_count"] == current["size_bytes"] == 0
+    assert current["embedding_fingerprint"] == {"hash": ACTIVE}
     assert previous == {
         "space_id": PREVIOUS,
         "state": "saved",

@@ -3,11 +3,12 @@
 import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NotRequired
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import TypedDict
 
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.heartbeat.expression_recall import EXPRESSION_MAINTENANCE_BATCH, ExpressionRecall
@@ -18,6 +19,80 @@ from .core_bridge import Bridge, SameLoopBridge
 _PATH = "/api/resources/learning/vector-spaces"
 _WORKBENCH = "/api/webui/expression"
 _NO_STORE = {"Cache-Control": "no-store"}
+
+
+class ExpressionVectorSpace(TypedDict):
+    """Current coverage in one saved or active space."""
+
+    space: str
+    available: bool
+    established: int
+    eligible: int
+
+
+class ExpressionBackfillStarted(TypedDict):
+    """The accepted batch identifier."""
+
+    id: str
+
+
+class ExpressionBackfillState(TypedDict):
+    """Public status of an owned maintenance run."""
+
+    state: Literal["running", "writing", "written", "unchanged", "failed", "cancelled"]
+
+
+class ExpressionBackfillJob(ExpressionBackfillStarted, ExpressionBackfillState):
+    """Only committed writes count towards the result."""
+
+    written: int
+
+
+class ExpressionVectorSpaces(TypedDict):
+    """Resource coverage with a job visible only to its owner."""
+
+    items: list[ExpressionVectorSpace]
+    batch_limit: int
+    job: ExpressionBackfillJob | None
+
+
+class ExpressionEmbeddingFingerprint(TypedDict):
+    """Unmeasured spaces omit the dimension."""
+
+    hash: str
+    dimension: NotRequired[int]
+
+
+class WorkbenchVectorSpace(TypedDict):
+    """Workbench metadata for one expression vector space."""
+
+    space_id: str
+    embedding_fingerprint: ExpressionEmbeddingFingerprint
+    state: Literal["syncing", "active", "saved"]
+    can_delete: Literal[False]
+    vector_count: int
+    size_bytes: int
+    last_used_at: None
+
+
+class WorkbenchVectorSpaces(TypedDict):
+    """Only an active model supplies a target space."""
+
+    success: Literal[True]
+    state: Literal["syncing", "failed", "ready", "empty"]
+    items: list[WorkbenchVectorSpace]
+    target_space_id: NotRequired[str]
+
+
+class WorkbenchVectorProgress(TypedDict):
+    """Coverage and current availability of expression indexing."""
+
+    status: Literal[
+        "disabled", "unconfigured", "waiting_profile", "running", "pending", "completed"
+    ]
+    completed: int
+    total: int
+    percent: int
 
 
 class StartBackfill(BaseModel):
@@ -102,7 +177,7 @@ def register_expression_vector_routes(
             raise HTTPException(409, "模型路线或来源授权已变更，请刷新。", headers=_NO_STORE)
         return active, rows
 
-    @app.get(_PATH)
+    @app.get(_PATH, response_model=ExpressionVectorSpaces)
     async def list_spaces(token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         active, rows = await read_spaces(token)
         run = await maintenance_run()
@@ -132,7 +207,7 @@ def register_expression_vector_routes(
             raise HTTPException(403, "请从当前网页访问学习资料。", headers=_NO_STORE)
         return await read_spaces(token)
 
-    @app.get(_WORKBENCH + "/runtime/vectors/spaces")
+    @app.get(_WORKBENCH + "/runtime/vectors/spaces", response_model=WorkbenchVectorSpaces)
     async def workbench_list(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
@@ -174,7 +249,7 @@ def register_expression_vector_routes(
             result["target_space_id"] = active
         return JSONResponse(result, headers=_NO_STORE)
 
-    @app.get(_WORKBENCH + "/vector-build-progress")
+    @app.get(_WORKBENCH + "/vector-build-progress", response_model=WorkbenchVectorProgress)
     async def workbench_progress(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
@@ -211,7 +286,7 @@ def register_expression_vector_routes(
             headers=_NO_STORE,
         )
 
-    @app.post(_PATH + "/backfill", status_code=202)
+    @app.post(_PATH + "/backfill", status_code=202, response_model=ExpressionBackfillStarted)
     async def start(
         body: StartBackfill, request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> JSONResponse:
@@ -258,7 +333,7 @@ def register_expression_vector_routes(
             raise HTTPException(409, "正在补建或所选空间已变更，请刷新。", headers=_NO_STORE)
         return JSONResponse({"id": run.id}, status_code=202, headers=_NO_STORE)
 
-    @app.delete(_PATH + "/backfill/{job}")
+    @app.delete(_PATH + "/backfill/{job}", response_model=ExpressionBackfillState)
     async def cancel(
         job: str, request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> JSONResponse:

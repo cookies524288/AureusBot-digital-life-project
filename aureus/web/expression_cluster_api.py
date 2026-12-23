@@ -8,11 +8,12 @@ import re
 import sqlite3
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from typing_extensions import TypedDict
 
 from aureus.memory import (
     ExpressionClusterStore,
@@ -42,6 +43,60 @@ WORKBENCH_MEMBER_PAGE_SIZE = 100
 type DisplayScopes = Callable[[], Awaitable[frozenset[str]]]
 
 
+class ExpressionClusterSummary(TypedDict):
+    """One visible resource cluster with its opaque locator."""
+
+    location: str
+    number: int
+    count: int
+    title: str
+
+
+class ExpressionClusters(TypedDict):
+    """Counts and results after applying resource grants."""
+
+    items: list[ExpressionClusterSummary]
+    total: int
+    next_offset: int | None
+
+
+class ExpressionClusterMember(TypedDict):
+    """The two text fields granted for resource display."""
+
+    text: str
+    detail: str
+
+
+class ExpressionClusterDetail(TypedDict):
+    """A visible slice of the selected resource cluster."""
+
+    members: list[ExpressionClusterMember]
+    total: int
+    offset: int
+    limit: int
+    next_offset: int | None
+
+
+class ClusterGrantDisabled(TypedDict):
+    """Display grants are unavailable in this configuration."""
+
+    enabled: Literal[False]
+
+
+class ClusterGrantSelection(TypedDict):
+    """A saved grant may outlive the selected version."""
+
+    enabled: Literal[True]
+    version: str | None
+    granted: bool
+
+
+class ClusterGrantAcknowledgement(BaseModel):
+    """An empty JSON object acknowledges the update."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class WorkbenchMember(TypedDict):
     """原工作台簇成员的响应字段。"""
 
@@ -63,6 +118,36 @@ class WorkbenchCluster(TypedDict):
     situation: str
     size: int
     members: list[WorkbenchMember]
+
+
+class WorkbenchClusterList(TypedDict):
+    """Shared expression groups with the legacy index placeholders."""
+
+    success: Literal[True]
+    index_exists: bool
+    index_path: str
+    generated_at: None
+    updated_at: None
+    embedding_model: None
+    embedding_dimension: None
+    sample_count: int
+    total_clusters: int
+    offset: int
+    limit: int
+    next_offset: int | None
+    clusters: list[WorkbenchCluster]
+
+
+class WorkbenchClusterMembers(TypedDict):
+    """The same page appears in the nested cluster and the legacy data field."""
+
+    success: Literal[True]
+    cluster: WorkbenchCluster
+    data: list[WorkbenchMember]
+    total_members: int
+    offset: int
+    limit: int
+    next_offset: int | None
 
 
 @dataclass(frozen=True)
@@ -167,7 +252,7 @@ def register_expression_cluster_routes(
             raise HTTPException(409, "表达簇可见范围已变更，请刷新。", headers=_NO_STORE)
         return clusters
 
-    @app.get(_PATH)
+    @app.get(_PATH, response_model=ExpressionClusters)
     async def read_clusters(
         token: Annotated[str, Depends(require_ready)],
         offset: Annotated[int, Query(ge=0)] = 0,
@@ -191,7 +276,7 @@ def register_expression_cluster_routes(
             headers=_NO_STORE,
         )
 
-    @app.get(_PATH + "/detail")
+    @app.get(_PATH + "/detail", response_model=ExpressionClusterDetail)
     async def read_detail(
         token: Annotated[str, Depends(require_ready)],
         location: str = "",
@@ -303,7 +388,7 @@ def register_expression_cluster_routes(
             raise HTTPException(409, "表达簇可见范围已变更，请刷新。", headers=_NO_STORE)
         return projected
 
-    @app.get(_WORKBENCH)
+    @app.get(_WORKBENCH, response_model=WorkbenchClusterList)
     async def workbench_list(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
@@ -336,7 +421,7 @@ def register_expression_cluster_routes(
             headers=_NO_STORE,
         )
 
-    @app.get(_WORKBENCH + "/{cluster_id}/members")
+    @app.get(_WORKBENCH + "/{cluster_id}/members", response_model=WorkbenchClusterMembers)
     async def workbench_members(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
@@ -389,7 +474,7 @@ def register_expression_cluster_grants(
     async def is_active(token: str) -> bool:
         return await asyncio.to_thread(active, token)
 
-    @app.get(_PATH + "/grants")
+    @app.get(_PATH + "/grants", response_model=ClusterGrantDisabled | ClusterGrantSelection)
     async def selection(
         token: Annotated[str, Depends(require_ready)],
         entry_key: Annotated[str, Query(min_length=1, max_length=4096)],
@@ -410,7 +495,7 @@ def register_expression_cluster_grants(
             {"enabled": True, "version": version, "granted": saved}, headers=_NO_STORE
         )
 
-    @app.put(_PATH + "/grants")
+    @app.put(_PATH + "/grants", response_model=ClusterGrantAcknowledgement)
     async def update(
         request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> JSONResponse:

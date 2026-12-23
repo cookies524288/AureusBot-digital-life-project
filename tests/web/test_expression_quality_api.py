@@ -122,6 +122,17 @@ def test_rescue_preserves_rejection_and_cannot_expand_scope(tmp_path: Path) -> N
                 ENDPOINT, params={"limit": 1, "status": "rejected", "start": "2026-11-24"}
             )
             assert first.json()["total"] == 4 and len(first.json()["items"]) == 1
+            assert set(first.json()["items"][0]) == {
+                "id",
+                "scope",
+                "text",
+                "detail",
+                "status",
+                "reason",
+                "recorded_at",
+                "actions",
+                "source_label",
+            }
             last = client.get(ENDPOINT, params={"offset": 3, "limit": 1}).json()
             assert last["items"][0]["scope"] == scope
             assert client.get(ENDPOINT, params={"end": "2026-11-23"}).json()["total"] == 0
@@ -134,6 +145,7 @@ def test_rescue_preserves_rejection_and_cannot_expand_scope(tmp_path: Path) -> N
             rescue = {"action": "rescued"}
             assert client.post(target, json=rescue).status_code == 403
             preview = client.post(target, json=rescue, headers=headers).json()
+            assert set(preview) == {"id", "scope", "text", "detail", "version"}
             assert preview["scope"] == scope
             assert not store.entries(LanguageKind.EXPRESSION)
             assert (
@@ -163,6 +175,7 @@ def test_rescue_preserves_rejection_and_cannot_expand_scope(tmp_path: Path) -> N
             assert response.status_code == 200
             assert client.post(target, headers=headers, json=confirmation).status_code == 409
             entry_key = response.json()["entry_key"]
+            assert response.json() == {"entry_key": entry_key}
             allowed.remove("10")
             assert service.language_targets_for_maintenance(
                 LanguageKind.EXPRESSION,

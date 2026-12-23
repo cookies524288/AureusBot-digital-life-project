@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Cluster grants](../../aureus/web/expression_cluster_api.py) omit selections when disabled and return `{}` on update. [Vector spaces](../../aureus/web/expression_vector_api.py) omit unmeasured dimensions and an inactive target. A backfill starts with HTTP 202 and a job ID. [Quality checks](../../aureus/web/expression_quality_api.py) distinguish rescue previews from operation receipts.
+
 Memory owns the [emoji material format](../../aureus/memory/emoji_package.py) and both [language formats](../../aureus/memory/language_package.py). Web returns the encoded bytes as named JSON attachments with `no-store`. Language imports distinguish a preview digest from saved and skipped totals. [Text learning](../../aureus/web/text_learning.py) reports prepared chunks and candidates separately.
 
 [Resource catalogs](../../aureus/web/resource_contracts.py) keep source-dependent `counts` and the original `HistoricalRecord` evidence. [Picture and media responses](../../aureus/web/media_resource_contracts.py) distinguish archived rows from inbox references. A missing vector leaves an inbox picture visible with a nullable ID. `vector_coverage` carries route statistics, a separately registered callback’s JSON object, or null. The original image endpoint serves PNG, JPEG, GIF, WebP, BMP and TIFF with `nosniff`.
