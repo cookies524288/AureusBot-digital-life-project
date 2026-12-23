@@ -104,3 +104,17 @@ R129 measured production sources at `a9b572fcd`. The [register](evidence/round12
 R130 at `ab93f2a79`. `core.runtime.open_core` assembles `Heartbeat.from_deps`. Only `heartbeat.main_loop` imports the observer and state from Core. The package initializer re-exports these two definitions from `cognitive_layer`. Construction passes the original clock and feedback. Injecting the observer would change both construction paths. Moving only the value type would keep the observer dependency and require migrating the Web readers. The narrow export retains both paths with no additional imports. In fresh processes import `open_core` and `Heartbeat` in each order, assert both Core exports are identical to their definition objects, then call `web.schema_app.build_schema_app().openapi()`. Both processes produced 202 paths, exit 0.
 
 With only contract 3 from `pyproject.toml` in a temporary package, `channels.adapter` importing `heartbeat.messages` passed `lint-imports --no-cache` (1 kept, exit 0). Adding `heartbeat.driver` importing `channels.adapter` failed at driver line 1 (1 broken, expected exit 1). D311 passed. No new import rule or private-path migration was needed.
+
+### R131 · Binding report
+
+Parent `28e07c7c4`. Run `uv run --no-sync python scripts/check_backend_guardrails.py --report-bindings`. The report traces explicit imports, re-exports, aliases, nested classes and static and class wrappers without executing production modules. Count each assigned name. Dynamic `setattr`, wildcard imports, custom decorators and runtime branch selection still require review. The default CLI, `scan`, `snapshot` and `check` keep their existing semantics.
+
+| Owner | Direct definitions | External bindings | Public bindings |
+|---|---:|---:|---:|
+| QQChannel | 30 | 1 | 1 |
+| Heartbeat | 18 | 173 | 47 |
+| ExpressionIndexBuild | 13 | 1 | 0 |
+| ExpressionVectorIndex | 26 | 2 | 0 |
+| PeopleDirectory | 29 | 6 | 6 |
+
+All 31 removed bindings came from R119's local group. The remaining 173 retained source and wrapper form. Fixtures cover a new external binding at 40 methods, a rejected 41st direct method, threshold neighbors, shadowing, ordinary descriptors, re-export cycles and extra thought-slot writes. D312 reported zero violations with empty allowances. Navigation is 770 lines and timeline registration has 9 arguments in a 427-line file after R128. Both export checks, Ruff format and lint, Pyright, D311 and all eleven contracts passed. D77 accepted the reporting scope.

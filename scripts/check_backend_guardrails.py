@@ -6,7 +6,7 @@ import argparse
 import ast
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -86,8 +86,172 @@ class Structure(ast.NodeVisitor):
         self.scope.pop()
 
 
+@dataclass(frozen=True)
+class _Reference:
+    symbol: str
+    kind: str = "method"
+
+
+@dataclass(frozen=True)
+class _Binding:
+    name: str
+    line: int
+    source: _Reference
+
+
+@dataclass
+class _BindingReport:
+    """Resolve class assignments after indexing all production function definitions."""
+
+    functions: dict[str, tuple[str, int]] = field(default_factory=dict)
+    aliases: dict[str, _Reference] = field(default_factory=dict)
+    classes: list[tuple[Measurement, list[_Binding]]] = field(default_factory=list)
+
+    def _resolve(self, binding: _Binding) -> _Binding:
+        source = binding.source
+        seen: set[str] = set()
+        while source.symbol in self.aliases and source.symbol not in seen:
+            seen.add(source.symbol)
+            alias = self.aliases[source.symbol]
+            kind = alias.kind if source.kind == "method" else source.kind
+            source = _Reference(alias.symbol, kind)
+        return _Binding(binding.name, binding.line, source)
+
+    def show(self) -> None:
+        """List only cross-module functions, keeping each compatibility alias visible."""
+        total = 0
+        for owner, candidates in self.classes:
+            resolved = map(self._resolve, candidates)
+            bindings = [
+                binding
+                for binding in resolved
+                if (source := self.functions.get(binding.source.symbol)) and source[0] != owner.path
+            ]
+            if not bindings:
+                continue
+            total += len(bindings)
+            public = sum(not binding.name.startswith("_") for binding in bindings)
+            print(
+                f"[backend-bindings] {owner.path}:{owner.line} {owner.symbol} "
+                f"direct_methods={owner.value} bound_functions={len(bindings)} "
+                f"public_bindings={public}"
+            )
+            for binding in bindings:
+                path, line = self.functions[binding.source.symbol]
+                print(
+                    f"  {owner.path}:{binding.line} {owner.symbol}.{binding.name} "
+                    f"[{binding.source.kind}] <- {path}:{line} {binding.source.symbol}"
+                )
+        print(f"[backend-bindings] total={total}")
+
+
+class _BindingStructure(Structure):
+    """Follow explicit imports and aliases without importing or executing production code."""
+
+    def __init__(self, path: str, report: _BindingReport) -> None:
+        super().__init__(path)
+        module = Path(path).with_suffix("")
+        self.module = ".".join(module.parent.parts if module.name == "__init__" else module.parts)
+        self.report = report
+        self.enclosing: dict[str, _Reference] = {}
+        self.names = self.enclosing
+        self.bindings: list[_Binding] = []
+
+    def visit_Module(self, node: ast.Module) -> None:
+        """Keep explicit re-exports for callers that import via a package entry point."""
+        self.generic_visit(node)
+        for name, reference in self.names.items():
+            symbol = f"{self.module}.{name}"
+            if symbol != reference.symbol:
+                self.report.aliases[symbol] = reference
+
+    def visit_Import(self, node: ast.Import) -> None:
+        """An unaliased dotted import binds its first component."""
+        for alias in node.names:
+            name = alias.asname or alias.name.partition(".")[0]
+            self.names[name] = _Reference(alias.name if alias.asname else name)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        """Resolve relative imports against the source package, including __init__.py."""
+        package = Path(self.path).parts[: -node.level] if node.level else ()
+        module = (*package, node.module) if node.module else package
+        for alias in node.names:
+            self.names[alias.asname or alias.name] = _Reference(".".join((*module, alias.name)))
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        """Nested classes see enclosing functions and globals, not outer class attributes."""
+        outer_names, outer_bindings = self.names, self.bindings
+        self.names, self.bindings = self.enclosing.copy(), []
+        super().visit_ClassDef(node)
+        if self.bindings:
+            self.report.classes.append((self.measurements[-1], self.bindings))
+        self.names, self.bindings = outer_names, outer_bindings
+        self.names.pop(node.name, None)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.names.pop(node.name, None)
+        if not self.scope and not any(
+            ast.unparse(decorator).split(".")[-1] in ("property", "cached_property")
+            for decorator in node.decorator_list
+        ):
+            symbol = f"{self.module}.{node.name}"
+            self.report.functions[symbol] = self.path, node.lineno
+            self.names[node.name] = _Reference(symbol)
+        outer_names, enclosing = self.names, self.enclosing
+        self.names = self.enclosing = enclosing.copy()
+        for argument in ast.iter_child_nodes(node.args):
+            if isinstance(argument, ast.arg):
+                self.names.pop(argument.arg, None)
+        super()._visit_function(node)
+        self.names, self.enclosing = outer_names, enclosing
+
+    def _reference(self, value: ast.expr) -> _Reference | None:
+        if isinstance(value, ast.Name):
+            return self.names.get(value.id)
+        if isinstance(value, ast.Attribute):
+            base = self._reference(value.value)
+            return _Reference(f"{base.symbol}.{value.attr}") if base else None
+        if (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id in ("staticmethod", "classmethod")
+            and len(value.args) == 1
+            and not value.keywords
+        ):
+            source = self._reference(value.args[0])
+            return _Reference(source.symbol, value.func.id) if source else None
+        return None
+
+    def _assign(self, targets: list[ast.expr], value: ast.expr) -> None:
+        source = self._reference(value)
+        for target in targets:
+            if not isinstance(target, ast.Name):
+                continue
+            if not self.scope:
+                self.report.functions.pop(f"{self.module}.{target.id}", None)
+            if source is None:
+                self.names.pop(target.id, None)
+                continue
+            self.names[target.id] = source
+            if self.scope and isinstance(self.scope[-1], ast.ClassDef):
+                self.bindings.append(_Binding(target.id, target.lineno, source))
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        """Track one binding for each name in a chained assignment."""
+        self._assign(node.targets, node.value)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        """A bare annotation does not bind a value."""
+        if node.value is not None:
+            self._assign([node.target], node.value)
+
+
 def scan(root: Path) -> list[Measurement]:
     """收集高于阈值的生产代码测量项。"""
+    return _scan(root, None)
+
+
+def _scan(root: Path, report: _BindingReport | None) -> list[Measurement]:
     source = root / "aureus"
     if not source.is_dir():
         raise ValueError(f"找不到生产代码目录 {source}")
@@ -96,7 +260,7 @@ def scan(root: Path) -> list[Measurement]:
     for path in sorted(paths):
         name = path.relative_to(root).as_posix()
         text = path.read_text(encoding="utf-8")
-        visitor = Structure(name)
+        visitor = Structure(name) if report is None else _BindingStructure(name, report)
         visitor.visit(ast.parse(text, filename=name))
         file_size = Measurement(
             "files", name, 1, "", text.count("\n") + bool(text and not text.endswith("\n"))
@@ -164,10 +328,18 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--update-baseline", action="store_true")
+    parser.add_argument(
+        "--report-bindings", action="store_true", help="列出类体跨模块函数绑定及来源，仅供审查"
+    )
     options = parser.parse_args(arguments)
     path = options.baseline or options.root / BASELINE_PATH
     try:
-        items = scan(options.root)
+        if options.report_bindings:
+            report = _BindingReport()
+            items = _scan(options.root, report)
+            report.show()
+        else:
+            items = scan(options.root)
         if options.update_baseline:
             path.write_text(
                 json.dumps(snapshot(items), ensure_ascii=False, indent=2, sort_keys=True) + "\n",

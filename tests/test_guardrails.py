@@ -3,6 +3,8 @@
 import ast
 from pathlib import Path
 
+import pytest
+
 from scripts.check import build_checks
 from scripts.check_backend_guardrails import THRESHOLDS, Measurement, check, main, scan, snapshot
 from scripts.check_docs_hygiene import check_docs_hygiene
@@ -65,6 +67,23 @@ def test_thought_slot_guard_examples() -> None:
     assert _thought_slot_errors("aureus/heartbeat/thought_slot.py", source) == []
 
 
+def test_thought_slot_only_allows_one_heartbeat_initializer() -> None:
+    path = "aureus/heartbeat/main_loop.py"
+    source = """class Heartbeat:
+    def __init__(self):
+        self._thought = None
+        self._thought = None
+    def reset(self):
+        self._thought = None
+"""
+    assert _thought_slot_errors(path, source) == [
+        f"{path}:4 直接写入或删除 _thought",
+        f"{path}:6 直接写入或删除 _thought",
+    ]
+    other = "aureus/heartbeat/other.py"
+    assert _thought_slot_errors(other, source)[0] == f"{other}:3 直接写入或删除 _thought"
+
+
 def test_only_thought_slot_owns_thought_tasks() -> None:
     root = Path(__file__).resolve().parents[1]
     errors = []
@@ -104,17 +123,23 @@ def test_document_guardrails_accept_clean_docs(tmp_path: Path) -> None:
     assert check_docs_hygiene(tmp_path) == []
 
 
-def test_backend_guardrails_reject_new_large_files_classes_and_functions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+def test_backend_guardrails_enforce_file_class_and_function_limits(
+    tmp_path: Path, offset: int
+) -> None:
     source = tmp_path / "aureus"
     source.mkdir()
     lines = source / "large.py"
-    lines.write_text("\n" * 901, encoding="utf-8")
-    methods = "\n".join(f"    def method_{index}(self): pass" for index in range(41))
-    params = ", ".join(f"value_{index}" for index in range(13))
+    lines.write_text("\n" * (899 + offset) + "pass", encoding="utf-8")
+    methods = "\n".join(f"    def method_{index}(self): pass" for index in range(40 + offset))
+    params = ", ".join(f"value_{index}" for index in range(12 + offset))
     target = source / "structure.py"
     target.write_text(f"class Large:\n{methods}\ndef too_wide({params}): pass\n", encoding="utf-8")
     baseline = {"thresholds": THRESHOLDS, "files": {}, "classes": {}, "functions": {}}
     errors, _ = check(scan(tmp_path), baseline)
+    if offset <= 0:
+        assert errors == []
+        return
     assert len(errors) == 3
     assert any("max_file_lines=901" in error for error in errors)
     assert any("Large max_class_methods=41" in error for error in errors)
@@ -143,10 +168,13 @@ def test_backend_guardrails_ratcheting_allows_reduction_and_rejects_growth(tmp_p
     assert len(reductions) == 1 and "可删除基线项" in reductions[0]
 
 
-def test_backend_argument_counts_handle_receivers_and_nested_scopes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+def test_backend_argument_counts_handle_receivers_and_nested_scopes(
+    tmp_path: Path, offset: int
+) -> None:
     source = tmp_path / "aureus"
     source.mkdir()
-    params = ", ".join(f"value_{index}" for index in range(11))
+    params = ", ".join(f"value_{index}" for index in range(11 + offset))
     (source / "methods.py").write_text(
         f"""class Example:
     def instance(self, /, {params}, *args, keyword, **kwargs): pass
@@ -159,10 +187,156 @@ def test_backend_argument_counts_handle_receivers_and_nested_scopes(tmp_path: Pa
 """,
         encoding="utf-8",
     )
-    assert snapshot(scan(tmp_path))["functions"] == {
-        "aureus/methods.py::Example.static": 13,
-        "aureus/methods.py::Example.parent.local": 13,
-    }
+    expected = {}
+    if offset >= 0:
+        expected["aureus/methods.py::Example.static"] = 13 + offset
+        expected["aureus/methods.py::Example.parent.local"] = 13 + offset
+    if offset > 0:
+        expected["aureus/methods.py::Example.instance"] = 13
+        expected["aureus/methods.py::Example.constructor"] = 13
+    assert snapshot(scan(tmp_path))["functions"] == expected
+
+
+def test_binding_report_resolves_only_cross_module_functions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    package = tmp_path / "aureus" / "sample"
+    package.mkdir(parents=True)
+    (package / "operations.py").write_text(
+        """LIMIT = 1
+def run(self): pass
+async def create(cls): pass
+class Descriptor:
+    def __get__(self, instance, owner): pass
+descriptor = Descriptor()
+def replaced(): pass
+replaced = property(replaced)
+@property
+def decorated(): pass
+raise AssertionError('Production code must never execute during review')
+""",
+        encoding="utf-8",
+    )
+    (package / "host.py").write_text(
+        """from . import operations as ops
+from .operations import create as factory, LIMIT
+import aureus.sample.operations as imported
+import aureus.sample.operations
+alias = ops.run
+def local(self): pass
+class Host:
+    run = ops.run
+    _compat = run
+    build = classmethod(factory)
+    start: object = staticmethod(imported.run)
+    answer = ops.LIMIT
+    limit = LIMIT
+    descriptor = ops.descriptor
+    property_value = property(ops.run)
+    imported_property = ops.decorated
+    replaced = ops.replaced
+    local_alias = local
+    missing = ops.unknown
+    factory = 7
+    shadowed = factory
+    @staticmethod
+    def direct():
+        assignment = ops.run
+        def nested(): pass
+    class Child:
+        execute = alias
+        another = aureus.sample.operations.run
+        @classmethod
+        async def own(cls): pass
+def make(ops, *alias, **imported):
+    class Inner:
+        shadowed = ops.run
+        positional = alias
+        keyword = imported.run
+        first = second = factory
+""",
+        encoding="utf-8",
+    )
+    arguments = ["--root", str(tmp_path), "--baseline", str(tmp_path / "baseline.json")]
+    assert main([*arguments, "--update-baseline"]) == 0
+    assert main([*arguments, "--report-bindings"]) == 0
+    output = capsys.readouterr().out
+    assert "Host direct_methods=1 bound_functions=4 public_bindings=3" in output
+    assert "Host.Child direct_methods=1 bound_functions=2 public_bindings=2" in output
+    assert "make.Inner direct_methods=0 bound_functions=2 public_bindings=2" in output
+    assert "[backend-bindings] total=8" in output
+    run = "aureus/sample/operations.py:2 aureus.sample.operations.run"
+    create = "aureus/sample/operations.py:3 aureus.sample.operations.create"
+    assert f"aureus/sample/host.py:8 Host.run [method] <- {run}" in output
+    assert f"Host._compat [method] <- {run}" in output
+    assert f"Host.build [classmethod] <- {create}" in output
+    assert f"Host.start [staticmethod] <- {run}" in output
+    assert f"Host.Child.execute [method] <- {run}" in output
+    assert f"Host.Child.another [method] <- {run}" in output
+    assert f"make.Inner.first [method] <- {create}" in output
+    assert f"make.Inner.second [method] <- {create}" in output
+
+
+def test_binding_report_follows_explicit_reexports_and_stops_at_cycles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "aureus"
+    source.mkdir()
+    (source / "operations.py").write_text(
+        "def execute(self): pass\nlegacy = execute\n", encoding="utf-8"
+    )
+    (source / "__init__.py").write_text(
+        "from .operations import legacy as exported\nfrom .other import loop\n", encoding="utf-8"
+    )
+    (source / "other.py").write_text("from . import loop\n", encoding="utf-8")
+    (source / "owner.py").write_text(
+        "from aureus import exported, loop\nclass Owner:\n    run = exported\n    cycle = loop\n",
+        encoding="utf-8",
+    )
+    arguments = ["--root", str(tmp_path), "--baseline", str(tmp_path / "baseline.json")]
+    assert main([*arguments, "--update-baseline", "--report-bindings"]) == 0
+    output = capsys.readouterr().out
+    assert "Owner.run [method] <- aureus/operations.py:1 aureus.operations.execute" in output
+    assert "[backend-bindings] total=1" in output
+
+
+def test_new_binding_is_visible_only_on_request_and_does_not_consume_direct_method_limit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "aureus"
+    source.mkdir()
+    (source / "work.py").write_text("def perform(self): pass", encoding="utf-8")
+    owner = source / "owner.py"
+    methods = "\n".join(f"    def method_{index}(self): pass" for index in range(40))
+    initial = f"from aureus import work\nclass Owner:\n{methods}\n"
+    owner.write_text(initial, encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    arguments = ["--root", str(tmp_path), "--baseline", str(baseline)]
+    review = [*arguments, "--report-bindings"]
+    assert main([*arguments, "--update-baseline"]) == 0
+    original = baseline.read_bytes()
+    assert main(review) == 0
+    assert "[backend-bindings] total=0" in capsys.readouterr().out
+
+    changed = initial + "    delegated = work.perform\n"
+    owner.write_text(changed, encoding="utf-8")
+    assert scan(tmp_path) == []
+    assert main(arguments) == 0
+    assert capsys.readouterr().out == "[backend-guardrails] 后端结构检查通过。\n"
+    assert main(review) == 0
+    output = capsys.readouterr().out
+    assert "Owner direct_methods=40 bound_functions=1 public_bindings=1" in output
+    assert "Owner.delegated [method] <- aureus/work.py:1 aureus.work.perform" in output
+    assert main([*review, "--update-baseline"]) == 0
+    assert baseline.read_bytes() == original
+
+    owner.write_text(changed + "    def extra(self): pass\n", encoding="utf-8")
+    assert main(arguments) == 1
+    error = capsys.readouterr().err
+    assert "Owner max_class_methods=41" in error
+    assert main(review) == 1
+    assert capsys.readouterr().err == error
+    assert baseline.read_bytes() == original
 
 
 def test_backend_cli_excludes_test_files_and_only_refreshes_explicitly(tmp_path: Path) -> None:
