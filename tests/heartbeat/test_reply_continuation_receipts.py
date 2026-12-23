@@ -5,9 +5,15 @@ from pathlib import Path
 
 import pytest
 
+from aureus.common import InitiativeConfig
+from aureus.heartbeat.events import EVENT_REPLY_DELIVERED, EVENT_REPLY_DELIVERY_FAILED
+from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.planner_navigation import EnterPlatformConversation
+from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
-from tests.heartbeat.test_lobby_release_h05 import _add_dm, _FollowupOrgans, _make_qq_env
+from aureus.timeline import TimelineQuery
+from tests.heartbeat.test_lobby_release_h05 import OTHER_KEY, _add_dm, _FollowupOrgans, _make_qq_env
 from tests.heartbeat.test_residence import (
     Organs,
     finish_round,
@@ -55,6 +61,7 @@ async def test_patrol_waits_for_last_receipt_without_residence(
         await finish_round(heart)
         nav = heart._navigation
         current = nav.current
+        generation = nav.window_generation
         assert current and not heart._residence_waiting_for_delivery()
         heart.on_inbox_message(save(store, "2", "普通未读"))
         await heart.beat()
@@ -71,7 +78,13 @@ async def test_patrol_waits_for_last_receipt_without_residence(
             final.confirm_delivery()
         else:
             final.report_delivery_failure("模拟未送达")
+            final.confirm_delivery()
         await heart.flush_channel_records()
+        delivered = heart._timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
+        failed = heart._timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERY_FAILED))
+        assert sorted(row.metadata["segment"] for row in delivered) == ([1, 2] if accepted else [1])
+        assert [row.metadata["segment"] for row in failed] == ([] if accepted else [2])
+        assert nav.window_generation == generation
         assert (nav.pending_entry is not None) == accepted
         assert (nav.current is not None) == accepted
         if accepted:
@@ -79,6 +92,33 @@ async def test_patrol_waits_for_last_receipt_without_residence(
             await heart.wait_for_thought()
             assert len(organs.plans) == 2
             assert organs.plans[-1].tool_history[-1].calls[-1].call_id == "answer"
+
+
+@pytest.mark.parametrize("limit", ["planner_max_rounds", "planner_max_total_calls"])
+async def test_confirmed_reply_respects_exhausted_budget(tmp_path: Path, limit: str) -> None:
+    organs = _ReplyOnce()
+    config = immediate_config(**{limit: 1})
+    async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
+        heart,
+        store,
+        _,
+        sent,
+    ):
+        heart.on_inbox_message(save(store, "1", "第一条", mentioned=True))
+        await finish_round(heart)
+        [message] = sent
+        assert message.confirm_delivery
+        nav = heart._navigation
+        generation = nav.window_generation
+        message.confirm_delivery()
+        message.confirm_delivery()
+        await heart.flush_channel_records()
+        [delivered] = heart._timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
+        assert delivered.metadata["segment"] == 1
+        assert nav.current is nav.pending_entry is nav.continuation is None
+        assert nav.window_generation == generation
+        await heart.beat()
+        assert len(organs.plans) == 1 and sent == [message]
 
 
 @pytest.mark.parametrize("preempt", ["same", "other", "clear", "revoked", "late", "disabled"])
@@ -155,6 +195,54 @@ async def test_same_group_reentry_during_inbox_read_owns_the_window(
         assert nav.current and nav.window_generation == generation + 1
         assert nav.pending_entry is nav.continuation is None
         assert len(organs.plans) == 1
+
+
+@pytest.mark.parametrize("window", ["same", "other", "qq"])
+async def test_deferred_wait_belongs_to_original_window(tmp_path: Path, window: str) -> None:
+    class WaitingOrgans(_FollowupOrgans):
+        async def call(self, request: OrganRequest) -> OrganResponse:
+            if request.context.get("task") == "plan":
+                reply = ToolCall("reply", "answer", {"monologue": "我先打个招呼。"})
+                wait = ToolCall("wait", "pause", {"seconds": 5})
+                return OrganResponse("planner", "", tool_calls=(reply, wait))
+            return await super().call(request)
+
+    heart, store, chat, _, _, sent, closables = _make_qq_env(tmp_path, WaitingOrgans())
+    try:
+        nav = heart._navigation
+        if window == "qq":
+            heart.on_inbox_message(_add_dm(store, "original"))
+        else:
+            heart.attach_channel("web", sent.append, confirms_delivery=True)
+            heart._initiative.config = InitiativeConfig(enabled=True)
+            nav.pending_entry = EnterPlatformConversation(
+                PlatformConversationEntry(WEB_KEY, "网页"), 12
+            )
+        await finish_round(heart)
+        [message] = sent
+        assert message.confirm_delivery and nav.current
+        generation = nav.window_generation
+        message.confirm_delivery()
+        assert nav.conversation_wait is None and not chat.has_timed_items()
+        nav.current = None
+        key = WEB_KEY if window == "same" else OTHER_KEY
+        replacement = PlatformConversationEntry(key, "新窗口")
+        nav.current = replacement
+        assert nav.window_generation > generation
+        assert nav.wait_conversation(key, 30)
+        waiting = nav.conversation_wait
+        nav.pages.page_index = 2
+        nav.pages.page_anchor = 23
+        await heart.flush_channel_records()
+        assert nav.current is replacement and nav.conversation_wait is waiting
+        assert nav.pages.page_index == 2 and nav.pages.page_anchor == 23
+        assert chat.has_timed_items() == (window == "qq")
+        if window == "qq":
+            assert chat.remaining() == 5
+    finally:
+        await heart.shut_down()
+        for item in closables:
+            item.close()
 
 
 async def test_diary_finishes_before_confirmed_reply_resumes(tmp_path: Path) -> None:

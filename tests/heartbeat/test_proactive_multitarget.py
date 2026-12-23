@@ -79,21 +79,27 @@ async def test_cl24_lifecycle(env: Env, mode: str) -> None:
 
 
 @pytest.mark.parametrize("hard", [False, True])
-@pytest.mark.parametrize("stage", ["planning", "handoff", "other"])
+@pytest.mark.parametrize("stage", ["planning", "handoff", "other", "shared_source", "no_source"])
 async def test_legacy_outreach_obeys_destination_clear(
     env: Env, monkeypatch: pytest.MonkeyPatch, hard: bool, stage: str
 ) -> None:
     rig = env.build(due_reminder=True, body=BodyConfig(sleep_enabled=False, boredom_enabled=False))
     heart = rig.heartbeat
-    await rig.exchange("早先的消息")
-    rig.sent.clear()
+    if stage == "no_source":
+        # Supply only the destination. A prior turn would also populate shared working memory.
+        heart._last_user_contact = Perception(
+            "terminal", "local", "早先的消息", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+        )
+    else:
+        await rig.exchange("早先的消息")
+        rig.sent.clear()
     destination = heart._last_user_contact
     assert destination and destination.channel == "terminal"
     source = (
         Perception(
             "web", "local", "/clear_soft", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
         )
-        if stage == "other"
+        if stage in {"other", "shared_source", "no_source"}
         else destination
     )
     # Use both legacy scheduling branches. The Env fixture defaults to direct scheduling.
@@ -104,7 +110,19 @@ async def test_legacy_outreach_obeys_destination_clear(
     await heart.beat()
     try:
         await asyncio.wait_for(env.organs.started.wait(), timeout=5)
-        if stage != "handoff":
+        if stage in {"shared_source", "no_source"}:
+            thought = heart._thought
+            assert thought and thought.initiative and not thought.task.done()
+            conversation = thought.initiative.conversation
+            revision = conversation.working_revision
+            assert (revision is not None) == (stage == "shared_source")
+            assert heart._conversation.context.working_current(revision)
+            assert env.organs.requests[-1].context["task"] == "initiative_plan"
+            assert ("早先的消息" in env.organs.requests[-1].prompt) == (stage == "shared_source")
+            await clear_working_memory(heart, source, before_id=None, hard=hard)
+            assert heart._thought is thought and not thought.task.cancelling()
+            assert heart._conversation.context.working_current(revision) == (stage == "no_source")
+        elif stage == "planning":
             await clear_working_memory(heart, source, before_id=None, hard=hard)
     finally:
         release.set()
@@ -121,13 +139,27 @@ async def test_legacy_outreach_obeys_destination_clear(
                 return result
 
             patch.setattr(heart._initiative, "record_message", clear_after_record)
+        elif stage == "other":
+            # D433 clears the Web queue while the adopted terminal reply is still pending.
+            patch.setattr(heart._reply_outbox, "_deliver_due", lambda *_: None)
         await heart._collect_finished_thought()
-        await heart.flush_channel_records()
+    if stage == "other":
+        assert heart._reply_outbox.pending and not rig.sent
+        await clear_working_memory(heart, source, before_id=None, hard=hard)
+        assert heart._reply_outbox.pending and not rig.records("initiative_considered")
+        heart._reply_outbox.deliver_due()
+    await heart.flush_channel_records()
     [considered] = rig.records("initiative_considered")
-    assert considered.metadata["sent"] is (stage == "other")
-    assert len(rig.sent) == heart._initiative.state.contacts_today == int(stage == "other")
+    if stage == "shared_source":
+        assert considered.metadata["failure"] == "待续话题或记忆来源已变化，本次不主动联系。"
+        assert not any(r.context.get("task") == "initiative_reply" for r in env.organs.requests)
+    should_send = stage in {"other", "no_source"}
+    assert considered.metadata["sent"] is should_send
+    assert len(rig.sent) == heart._initiative.state.contacts_today == int(should_send)
     assert not heart._reply_outbox.pending
-    if stage != "other":
+    if should_send:
+        assert rig.sent[0].channel == destination.channel
+    else:
         env.clock.advance(timedelta(hours=8))
         await heart._initiative.begin_beat(env.clock.now())
         assert await heart._maybe_start_initiative(forced_reasons=("新的独立原因",))
@@ -135,6 +167,7 @@ async def test_legacy_outreach_obeys_destination_clear(
         await heart._collect_finished_thought()
         await heart.flush_channel_records()
         assert len(rig.sent) == 1 and heart._initiative.state.contacts_today == 1
+        assert rig.sent[0].channel == destination.channel
 
 
 async def test_quiet_group_never_uses_the_legacy_scheduler(env: Env) -> None:

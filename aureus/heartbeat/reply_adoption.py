@@ -254,11 +254,18 @@ async def wait_in_conversation(
     trace: _RoundTrace | None,
     *,
     answered: bool = False,
+    window_generation: int | None = None,
 ) -> bool:
     """Register a wait with the active navigation window or the host's chat scheduler."""
     if trace is not None and trace.is_timed_recheck:
         return False
     if target.route is None or not target.route.message_id:
+        # A deferred local wait owns the original window, even on same-key reentry.
+        if (
+            window_generation is not None
+            and self._navigation.window_generation != window_generation
+        ):
+            return False
         return self._navigation.wait_conversation(social_scope(target), seconds)
     if (chat := self._conversation.chat_plugins) is not None:
         return await chat.recheck("wait", target, seconds, answered=answered)
