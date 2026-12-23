@@ -631,12 +631,14 @@ async def _reply_job(
             ),
             viewport_render=partial(pages.render_page, current=current),
             viewport_navigate=partial(pages.navigate_page, current=current),
-            viewport_record_context=partial(self._navigation.dispatch.prepare, private_offer=True)
-            if initiative_note
-            else self._navigation.dispatch.prepare,
+            viewport_record_context=self._navigation.dispatch.prepare,
             focus_target_records=tuple(heard.record for heard in job.target_candidates),
         )
         pages.review_page(page)
+    else:
+        job = replace(
+            job, viewport_record_context=partial(self._navigation.dispatch.prepare, target_key=key)
+        )
     if not callback and changes == tuple(self._live_identity_changes):
         self._live_identity_changes.clear()
     inbox = self._platform_inbox

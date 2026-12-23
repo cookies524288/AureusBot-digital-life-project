@@ -87,6 +87,7 @@ class PseudoCliSnapshot:
     pending_newer_count: int
     layers: tuple[str, ...] = ()
     request: RequestOrigin | None = None
+    page_kind: Literal["lobby", "conversation", "qzone", "idle"] | None = None
 
     def with_request_from(self, previous: "PseudoCliSnapshot") -> "PseudoCliSnapshot":
         """Refresh only the current viewport, keeping the last request intact."""
@@ -134,6 +135,7 @@ def render_lobby_cli(
         False,
         0,
         layers,
+        page_kind="lobby",
     )
 
 
@@ -183,4 +185,5 @@ def render_conversation_cli(
         page.has_newer,
         page.pending_newer_count,
         layers,
+        page_kind="conversation",
     )

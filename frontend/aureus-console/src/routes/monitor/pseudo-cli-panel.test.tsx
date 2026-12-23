@@ -92,7 +92,9 @@ test('当前视野和已发出请求的来源、时间及结果独立显示', ()
     request_source: '大厅 / 网页 / 会话甲 · 第 2 页', request_started_at: '2026-12-08T11:30:00+08:00',
     request_status: 'failed' }} />)
   expect(html).toContain('测试群')
-  expect(html).toContain('最近发出的 Planner 请求（已脱敏）')
+  expect(html).toContain('最近发出的 Planner 请求')
+  expect(html).not.toContain('已脱敏')
+  expect(html).toContain('仅供已登录的维护者查看')
   expect(html).toContain('大厅 / 网页 / 会话甲 · 第 2 页 · 调用失败')
   expect(html).toContain('2026-12-08T11:30:00+08:00')
   expect(html).toContain(snapshot.updated_at)
@@ -100,4 +102,17 @@ test('当前视野和已发出请求的来源、时间及结果独立显示', ()
   const cleared = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot, model_context_text: '' }} />)
   expect(cleared).not.toContain('真实上下文')
   expect(cleared).toContain('暂无可显示的已发出请求')
+})
+
+test('图片按派发顺序提供键盘入口，先展示纯文本，不提前加载图片', () => {
+  const html = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...snapshot,
+    model_context_text: '【system】\n身份原文\n【user】\n<script>合成私聊</script>\n图甲\n图乙',
+    request_images: ['图甲', '图乙'].map((label, index) => ({
+      label, position: index + 1, image_ref: 'synthetic-' + index, mime: 'image/png',
+    })),
+  }} />)
+  expect(html).toContain('身份原文\n【user】\n&lt;script&gt;合成私聊&lt;/script&gt;')
+  expect(html.indexOf('查看图片 1 · 图甲')).toBeGreaterThan(0)
+  expect(html.indexOf('查看图片 2 · 图乙')).toBeGreaterThan(html.indexOf('查看图片 1 · 图甲'))
+  expect(html).not.toMatch(/<img|synthetic-|<script>/)
 })

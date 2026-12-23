@@ -84,11 +84,10 @@ def _render_system_parts(
     return static, suffix
 
 
-def _render_messages(
-    request: OrganRequest, prompts: PromptStore | None
+def render_messages(
+    request: OrganRequest, overrides: Mapping[str, Template]
 ) -> tuple[list[dict[str, str]], str, str]:
     """Render dialogue and its cache boundaries from one template snapshot (D90, D434)."""
-    overrides = prompts.snapshot() if prompts is not None else {}
     static, suffix = _render_system_parts(request, overrides)
     system = "\n\n".join(part for part in (static, suffix) if part)
     messages = [
@@ -106,7 +105,7 @@ def assemble_messages(
     request: OrganRequest, prompts: PromptStore | None = None
 ) -> list[dict[str, str]]:
     """预览与实际发送共用消息顺序、角色和模板快照（D90）。"""
-    messages, _, _ = _render_messages(request, prompts)
+    messages, _, _ = render_messages(request, prompts.snapshot() if prompts else {})
     return messages
 
 
@@ -264,7 +263,9 @@ class LLMOrgan:
             not media or media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp")
         ):
             raise OrganCallError(self.organ_id, ["没有可识别的图片"])
-        messages, static_system, system_suffix = _render_messages(request, self._prompts)
+        messages, static_system, system_suffix = render_messages(
+            request, self._prompts.snapshot() if self._prompts else {}
+        )
         failures: list[str] = []
         attempts: list[CallAttempt] = []
         skipped = 0
@@ -394,7 +395,7 @@ class LLMOrgan:
                 images_sent = len(request.vision_images)
                 parts: list[dict[str, Any]] = []
                 for number, image in enumerate(request.vision_images, 1):
-                    label = f"[图片 {number}/{images_sent} · {image.source_label}]"
+                    label = image.label(number, images_sent)
                     encoded = base64.b64encode(image.data).decode("ascii")
                     parts.extend(
                         (
@@ -444,6 +445,10 @@ class LLMOrgan:
                 if self.organ_id == "voice":
                     assert media is not None
                     kwargs["file"] = _SpeechFile(media)
+                elif request.observe_dispatch is not None:
+                    request.observe_dispatch(
+                        kwargs["messages"], kwargs.get("tools"), request.vision_images[:images_sent]
+                    )
                 try:
                     result = await self._complete_request(
                         route,

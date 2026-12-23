@@ -187,6 +187,8 @@ class ConversationRecall:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
         visible = visible_memory_keys(request)
         shown = natural.union(visible).difference(remembered) if remembered is not None else set()
+        if prepare_context is not None:
+            request = replace(request)
         publish = prepare_context(request) if prepare_context else None
         outcome: DispatchStatus = "failed"
         sent = False
@@ -204,6 +206,8 @@ class ConversationRecall:
             sent = rejection.sent
             raise
         finally:
+            if publish is not None:
+                request.observe_dispatch = None
             if sent and on_dispatch is not None:
                 on_dispatch()
             if sent and publish is not None:

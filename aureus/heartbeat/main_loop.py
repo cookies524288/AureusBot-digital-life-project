@@ -16,6 +16,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime
+from functools import partial
 from typing import Any, cast
 
 from aureus.actions.web import WebReader
@@ -135,10 +136,7 @@ from aureus.identity import (
     Identity,
     IdentityLayer,
 )
-from aureus.organs import (
-    OrganRequest,
-    OrganResponse,
-)
+from aureus.organs import OrganRequest, OrganResponse
 from aureus.organs.context_window import ContextAllowance
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
@@ -509,13 +507,16 @@ class Heartbeat:
     async def _call_organ(self, request: OrganRequest) -> OrganResponse:
         """在安全网关检查和记账之前选择实际承担该任务的器官。"""
         task = request.context.get("task")
-        if task == "emoji":
-            organ = resolve_task_organ("replyer", task, self._available_organs)
-        else:
-            organ = resolve_task_organ(request.organ_id, task, self._available_organs)
+        role = "replyer" if task == "emoji" else request.organ_id
+        organ = resolve_task_organ(role, task, self._available_organs)
         if organ != request.organ_id:
             request = replace(request, organ_id=organ)
-        return await observed_organ_call(self._organs, request)
+        call = partial(observed_organ_call, self._organs)
+        if task in ("initiative_plan", "qzone_visit"):
+            return await self._conversation.recall.call_with_recall(
+                request, call, set(), None, prepare_context=self._navigation.dispatch.prepare
+            )
+        return await call(request)
 
     @property
     def expression_recall(self) -> ExpressionRecall | None:
@@ -572,10 +573,8 @@ class Heartbeat:
         """此刻回复会带多少条最近对话，与实际回复共用档位和压力降档规则（D84）。"""
         return self._current_strategy().message_limit
 
-    def set_pseudo_cli_snapshot(self, snapshot) -> None:
-        """更新心跳当前视野并发布轻量观察事件。"""
-        focus_runtime.set_pseudo_cli_snapshot(self, snapshot)
-
+    set_pseudo_cli_snapshot = focus_runtime.set_pseudo_cli_snapshot
+    pseudo_cli_image = focus_runtime.pseudo_cli_image
     pseudo_cli_snapshot = focus_runtime.pseudo_cli_snapshot
     language_learning_status = heartbeat_learning.language_learning_status
 

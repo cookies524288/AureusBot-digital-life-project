@@ -1,17 +1,162 @@
 """观察页伪 CLI 快照只读接口。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from aureus.common import HeartbeatConfig
 from aureus.common.sqlite import write_transaction
-from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
-from aureus.heartbeat.pseudo_cli_context import RequestOrigin
+from aureus.heartbeat.heartbeat_navigation import WEB_KEY
+from aureus.heartbeat.platform_directory import PlatformConversationEntry
+from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot, ViewportPage
+from aureus.heartbeat.pseudo_cli_context import RequestOrigin, idle_snapshot
+from aureus.organs import OrganCallCancelled, OrganCallError, OrganRequest, OrganResponse
+from aureus.safety import CallRejectedError
 from aureus.timeline import ActorType
+from tests.heartbeat.test_main_loop import said
+from tests.heartbeat.test_qzone_idle_replay import space_rig as space_rig
 from tests.heartbeat.test_recall_flow import MemoryEnv
+from tests.organs.test_prompt_cache_transport import PlannerTransport
 from tests.web.test_timeline_api import Rig
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scene", "outcome"),
+    [
+        ("plan", "completed"),
+        ("lobby", "completed"),
+        ("initiative_plan", "completed"),
+        ("qzone_visit", "completed"),
+        ("plan", "failed"),
+        ("plan", "cancelled"),
+        ("plan", "fallback"),
+    ],
+)
+async def test_monitor_matches_attempted_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, space_rig: Any, scene: str, outcome: str
+) -> None:
+    harness, planner, _, _ = space_rig
+    heart = harness.heartbeat
+    navigation = heart._navigation
+    platform = heart._conversation.qzone
+    wire = PlannerTransport(tmp_path, harness.clock, outcome)
+    monkeypatch.setattr(planner, "call", wire.organ.process)
+    heart.attach_channel("web", harness.sent.append)
+    lobby = replace(idle_snapshot(harness.clock.now()), mode="lobby", layers=("大厅",))
+    heart.set_pseudo_cli_snapshot(lobby)
+    if scene == "plan":
+        navigation.current = PlatformConversationEntry(WEB_KEY, "web")
+        navigation.pages.render_page(
+            ViewportPage("房间", 0, 1, False, False, 0, None, ()), "聊天", ()
+        )
+    elif scene == "initiative_plan":
+        job = SimpleNamespace(destination=said("主动联系"), display_name="合成对象")
+        monkeypatch.setattr(heart, "_thought", SimpleNamespace(initiative=job))
+    elif scene == "qzone_visit":
+        platform.authorize_visit()
+        heart.set_pseudo_cli_snapshot(replace(lobby, page_kind="qzone", layers=("QQ", "QQ 空间")))
+    request = wire.request(scene)
+
+    async def run() -> None:
+        if scene in {"qzone_visit", "initiative_plan"}:
+            await heart._call_organ(request)
+        else:
+            await heart._conversation.recall.call_with_recall(
+                request, heart._call_organ, set(), None, prepare_context=navigation.dispatch.prepare
+            )
+
+    if outcome in {"failed", "cancelled"}:
+        with pytest.raises(OrganCallCancelled if outcome == "cancelled" else OrganCallError):
+            await run()
+    else:
+        await run()
+    expected, images = wire.expected()
+    assert request.observe_dispatch is None
+    previous = heart.pseudo_cli_snapshot()
+    assert previous.request and previous.model_context_text == expected
+    if scene == "qzone_visit":
+        platform.finish_visit()
+    if scene == "initiative_plan":
+        monkeypatch.setattr(heart, "_thought", None)
+    navigation.current = None
+    heart.set_pseudo_cli_snapshot(lobby.with_request_from(previous))
+    path = "/api/monitor/pseudo-cli"
+    fast = path + "?include_memory=false"
+    prefix = path + "/images/"
+    rig = Rig(tmp_path)
+
+    async def fail_memory(*args: object) -> None:
+        pytest.fail("The monitor fast path must not query live memory")
+
+    monkeypatch.setattr(rig.heartbeat, "pseudo_cli_snapshot", heart.pseudo_cli_snapshot)
+    monkeypatch.setattr(rig.heartbeat, "pseudo_cli_image", heart.pseudo_cli_image)
+    monkeypatch.setattr(rig.heartbeat, "pseudo_cli_memory_snapshot", fail_memory)
+    try:
+        assert rig.client.get(fast).status_code == 401
+        if images:
+            assert rig.client.get(prefix + previous.request.images[0].image_ref).status_code == 401
+        rig.log_in()
+        response = rig.client.get(fast)
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        snapshot = response.json()
+        assert snapshot["page_kind"] == "lobby" and snapshot["model_context_text"] == expected
+        source = {
+            "plan": "房间",
+            "qzone_visit": "QQ 空间",
+            "initiative_plan": "合成对象",
+            "lobby": "大厅",
+        }
+        assert source[scene] in snapshot["request_source"]
+        assert snapshot["request_status"] == ("completed" if outcome == "fallback" else outcome)
+        refs = snapshot["request_images"]
+        assert len({item["image_ref"] for item in refs}) == len(images)
+        for i, (item, (label, mime, data)) in enumerate(zip(refs, images, strict=True), 1):
+            assert (item["position"], item["label"], item["mime"]) == (i, label, mime)
+            file = rig.client.get(prefix + item["image_ref"])
+            assert file.headers["cache-control"] == "no-store"
+            assert file.headers["content-type"] == mime and file.content == data
+        assert rig.client.get(prefix + "unknown").status_code == 404
+
+        async def refuse(_: OrganRequest) -> OrganResponse:
+            raise CallRejectedError("planner", "declined")
+
+        with pytest.raises(CallRejectedError):
+            await heart._conversation.recall.call_with_recall(
+                request, refuse, set(), None, prepare_context=navigation.dispatch.prepare
+            )
+        assert rig.client.get(fast).json() == snapshot
+        late = navigation.dispatch.prepare(OrganRequest("planner", "late"))
+        assert late
+        if scene == "qzone_visit":
+            monkeypatch.setattr(
+                platform, "config", platform.config.model_copy(update={"browse_enabled": False})
+            )
+        elif scene == "initiative_plan":
+            heart.detach_channel("terminal")
+        elif scene == "plan":
+            heart.detach_channel("web")
+        else:
+            replacement = navigation.dispatch.prepare(OrganRequest("planner", "新请求"))
+            assert replacement
+            replacement("completed")
+            late("completed")
+            assert rig.client.get(fast).json()["model_context_text"].endswith("新请求")
+        for item in refs:
+            expired = rig.client.get(prefix + item["image_ref"])
+            assert expired.status_code == 404 and expired.headers["cache-control"] == "no-store"
+        if scene != "lobby":
+            assert not rig.client.get(fast).json()["model_context_text"]
+        heart.set_pseudo_cli_snapshot(None)
+        late("completed")
+        cleared = rig.client.get(fast).json()
+        assert not cleared["model_context_text"] and not cleared["request_images"]
+    finally:
+        rig.close()
 
 
 @pytest.mark.asyncio

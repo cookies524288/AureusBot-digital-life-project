@@ -114,6 +114,9 @@ class FakeHeartbeat:
     def pseudo_cli_snapshot(self):
         return self.pseudo_snapshot
 
+    def pseudo_cli_image(self, image_ref: str) -> None:
+        return None
+
     async def selected_timeline_record(self, identifier: int) -> TimelineRecord | None:
         return None
 

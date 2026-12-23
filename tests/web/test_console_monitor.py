@@ -9,6 +9,8 @@ import httpx
 import pytest
 
 from aureus.web.server import SESSION_COOKIE
+from tests.heartbeat.test_judging_flow import make_rig
+from tests.organs.test_prompt_cache_transport import PlannerTransport
 from tests.web.test_console_browser import (
     CONSOLE_ROOT,
     _console_browser,
@@ -18,6 +20,7 @@ from tests.web.test_console_browser import (
 )
 from tests.web.test_console_monitor_candidate import INSTRUMENT, _monitor_service
 from tests.web.test_server import GOOD
+from tests.web.test_timeline_api import FakeHeartbeat
 
 pytestmark = pytest.mark.browser
 
@@ -26,6 +29,108 @@ pytestmark = pytest.mark.browser
 def built_monitor_console() -> None:
     assert (CONSOLE_ROOT / "index.html").is_file()
     assert any((CONSOLE_ROOT / "assets").glob("monitor-*.js"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("width", [390, 1280])
+async def test_monitor_matches_attempted_input(
+    tmp_path: Path, built_monitor_console: None, width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aureus.heartbeat.pseudo_cli_context import idle_snapshot
+
+    rig = make_rig([], tmp_path, None, enabled=False)
+    heart = rig.heartbeat
+    wire = PlannerTransport(tmp_path, heart._clock)
+    heart.set_pseudo_cli_snapshot(idle_snapshot(heart._clock.now()))
+    try:
+        await heart._conversation.recall.call_with_recall(
+            wire.request("lobby"),
+            wire.organ.process,
+            set(),
+            None,
+            prepare_context=heart._navigation.dispatch.prepare,
+        )
+        expected, images = wire.expected()
+        monkeypatch.setattr(
+            FakeHeartbeat, "pseudo_cli_snapshot", lambda _: heart.pseudo_cli_snapshot()
+        )
+        monkeypatch.setattr(
+            FakeHeartbeat, "pseudo_cli_image", lambda _, ref: heart.pseudo_cli_image(ref)
+        )
+        with (
+            _monitor_service(tmp_path) as (origin, _, _),
+            _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+            httpx.Client(base_url=origin, trust_env=False) as client,
+        ):
+            assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+            browser.command(
+                "Network.setCookie",
+                url=origin,
+                name=SESSION_COOKIE,
+                value=client.cookies[SESSION_COOKIE],
+            )
+            browser.command(
+                "Page.addScriptToEvaluateOnNewDocument",
+                source=INSTRUMENT
+                + """
+window.copies = []; window.failCopy = false;
+Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => {
+  if (failCopy) throw Error('rejected');
+  copies.push(value);
+}}});
+window.released = [];
+const revoke = URL.revokeObjectURL;
+URL.revokeObjectURL = url => { released.push(url); revoke.call(URL, url); };
+""",
+            )
+            _navigate(browser, "/monitor")
+            shown = _evaluate(
+                browser,
+                """
+await wait(() => text('最近发出的 Planner 请求') && text('原文末尾'), '请求正文');
+const screen = await wait(() => document.querySelector(
+  '.console-route:not([inert]) .monitor-pseudo-cli-screen'), '终端可交互');
+if (copies.length || monitorReads.some(url => url.includes('/images/') ||
+    url.includes('include_memory=true'))) throw Error('首次展示时不应加载图片、记忆或复制');
+if (screen.querySelector('script') || screen.scrollWidth > screen.clientWidth + 1 ||
+    document.documentElement.scrollWidth > innerWidth) throw Error('纯文本或换行异常');
+const copy = document.querySelector('button[aria-label="复制上下文"]');
+copy.click(); await wait(() => text('已复制'), '复制成功');
+window.failCopy = true; copy.click(); await wait(() => text('复制失败'), '明确显示失败');
+if (copies.length !== 1) throw Error('重复写入剪贴板');
+const summary = screen.querySelector('.monitor-request-image summary');
+summary.focus(); if (summary !== document.activeElement) throw Error('图片不可聚焦');
+summary.click();
+const preview = () => screen.querySelector('img');
+const img = await wait(() => preview()?.naturalWidth && preview(), '按需读取图片');
+if (monitorReads.filter(url => url.includes('/images/')).length !== 1) throw Error('多读了图片');
+const bytes = await (await fetch(img.src)).arrayBuffer();
+const rendered = [screen.querySelector('pre').textContent, copies[0], img.alt,
+  [...new Uint8Array(bytes)]];
+summary.click(); await wait(() => released.length === 1 && !preview(), '释放图片');
+return rendered;
+""",
+            )
+            assert shown == [expected, expected, images[0][0], list(images[0][2])]
+            heart.set_pseudo_cli_snapshot(None)
+            _evaluate(
+                browser,
+                """
+document.querySelector('.monitor-request-image summary').click();
+await wait(() => text('该请求的图片已失效'), '拒绝过期图片');
+document.querySelector('button[aria-label="刷新状态"]').click();
+await wait(() => text('暂无可显示的已发出请求'), '清空请求');
+if (text('原文末尾') || text('复制失败') || document.querySelector('.monitor-request-image') ||
+    !document.querySelector('button[aria-label="复制上下文"]').disabled) {
+  throw Error('残留已清空的内容');
+}
+""",
+            )
+        assert len(wire.received) == 1
+    finally:
+        await heart.shut_down()
+        rig.timeline.close()
+        rig.ledger.close()
 
 
 @pytest.mark.parametrize("width", [390, 1280])
@@ -60,7 +165,7 @@ window.fetch = async (input, options) => {
   }
   if (pathname !== '/api/monitor/pseudo-cli') return realRead(input, options);
   const snapshot = await (await realRead(input, options)).json();
-  snapshot.model_context_text = '已脱敏的历史请求';
+  snapshot.model_context_text = '合成的历史请求';
   snapshot.request_started_at = '2026-11-30T14:30:00Z';
   snapshot.request_status = 'completed';
   snapshot.full_screen_text = '当前界面新内容';
@@ -86,7 +191,7 @@ window.fetch = async (input, options) => {
         _evaluate(
             browser,
             """
-await wait(() => text('已脱敏的历史请求') && text('瞬时记忆 · 当前视野'), '首次读取');
+await wait(() => text('合成的历史请求') && text('瞬时记忆 · 当前视野'), '首次读取');
 if (expanded) throw Error('首屏读取了实时记忆');
 const summary = await wait(() => document.querySelector(
   '.console-route:not([inert]) .monitor-inspection > details:last-child > summary'), '折叠入口');
@@ -107,7 +212,7 @@ if (summary !== document.activeElement) throw Error('无法聚焦记忆入口');
             browser,
             """
 await wait(() => text('尚未生成摘要') && text('独立反思内容'), '键盘展开');
-if (text('长文末尾') || !text('已脱敏的历史请求')) throw Error('请求和实时状态混合');
+if (text('长文末尾') || !text('合成的历史请求')) throw Error('请求和实时状态混合');
 document.querySelector('.monitor-memory-thread summary').click();
 await wait(() => text('长文末尾') && text('尝试回复') && text('未确认'), '分组与长文');
 if (document.documentElement.scrollWidth > innerWidth ||

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Protocol
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
 from aureus import __version__
 from aureus.attention.experience import FocusChangedError
@@ -23,7 +23,9 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.heartbeat_observation import VitalSignsReading
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.pseudo_cli_context import idle_snapshot
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
+from aureus.organs import VisionImage
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -491,6 +493,10 @@ class HeartbeatView(Protocol):
         """最近一次注入模型的伪 CLI 屏幕快照。"""
         ...
 
+    def pseudo_cli_image(self, image_ref: str) -> VisionImage | None:
+        """Look up a submitted image on the authorized core snapshot."""
+        ...
+
     async def selected_timeline_record(self, identifier: int) -> TimelineRecord | None:
         """Return a still-visible, selected timeline source."""
         ...
@@ -737,9 +743,11 @@ def register_timeline_routes(
     )
     async def pseudo_cli(
         _token: Annotated[str, Depends(require_ready)],
+        response: Response,
         include_memory: bool = True,
         memory_before: str | None = None,
     ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
         if memory_before is not None and (
             not include_memory or not re.fullmatch("[0-9a-f]{32}", memory_before)
         ):
@@ -756,24 +764,7 @@ def register_timeline_routes(
             )
         except FocusChangedError as error:
             raise HTTPException(409, detail="记忆已更新，请从最新一页重新查看。") from error
-        if snapshot is None:
-            return {
-                "mode": "idle",
-                "updated_at": clock.now().isoformat(),
-                "active_scope": None,
-                "page_index": 0,
-                "has_older": False,
-                "has_newer": False,
-                "pending_newer_count": 0,
-                "title_bar": "【当前界面】待机中",
-                "body_text": "[待机中 · 等待新来信或下次大厅巡检]",
-                "status_bar": "当前没有活动界面。",
-                "full_screen_text": "【当前界面】待机中\n[待机中 · 等待新来信或下次大厅巡检]",
-                "model_context_text": "",
-                "tools_by_category": {},
-                "working_memory": memory,
-                "layers": ["待机"],
-            }
+        snapshot = snapshot or idle_snapshot(clock.now())
         tools = {
             "发声与互动": "communicate",
             "窗口与翻页": "navigation",
@@ -787,19 +778,15 @@ def register_timeline_routes(
             ]
             for label, key in tools.items()
         }
-        layers = (
-            list(snapshot.layers)
-            if snapshot.layers
-            else (
-                ["大厅", snapshot.active_scope]
-                if snapshot.mode == "in_conversation" and snapshot.active_scope
-                else ["大厅"]
-                if snapshot.mode == "lobby"
-                else ["待机"]
-            )
-        )
+        layers = list(snapshot.layers)
+        if not layers:
+            layers = ["待机"] if snapshot.mode == "idle" else ["大厅"]
+            if snapshot.mode == "in_conversation" and snapshot.active_scope:
+                layers.append(snapshot.active_scope)
         return {
             "mode": snapshot.mode,
+            "page_kind": snapshot.page_kind
+            or ("conversation" if snapshot.mode == "in_conversation" else snapshot.mode),
             "updated_at": snapshot.updated_at.isoformat(),
             "active_scope": snapshot.active_scope,
             "page_index": snapshot.page_index,
@@ -814,10 +801,27 @@ def register_timeline_routes(
             "request_source": snapshot.request.source if snapshot.request else "",
             "request_started_at": snapshot.request.started_at if snapshot.request else None,
             "request_status": snapshot.request.status if snapshot.request else None,
-            "tools_by_category": rendered_tools,
+            "request_images": snapshot.request.images if snapshot.request else [],
+            "tools_by_category": rendered_tools if snapshot.mode != "idle" else {},
             "layers": layers,
             "working_memory": memory,
         }
+
+    @app.get(
+        "/api/monitor/pseudo-cli/images/{image_ref}",
+        response_class=Response,
+        responses={200: {"content": {"image/*": {}}}},
+    )
+    async def pseudo_cli_image(
+        _token: Annotated[str, Depends(require_ready)], image_ref: str
+    ) -> Response:
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        image = await bridge.run(
+            lambda: heartbeat.pseudo_cli_image(image_ref), name="heartbeat.pseudo_cli_image"
+        )
+        if image is None:
+            raise HTTPException(404, detail="该请求的图片已失效。", headers=headers)
+        return Response(image.data, media_type=image.mime, headers=headers)
 
     @app.get("/api/live-round")
     async def live_round(

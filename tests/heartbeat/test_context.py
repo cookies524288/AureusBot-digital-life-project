@@ -238,7 +238,7 @@ def test_system_context_for_the_user_is_unchanged_by_the_new_argument() -> None:
     assert "不是你的用户" not in context
 
 
-def test_pseudo_cli_strips_persona_intro_and_growth_keeps_first_person() -> None:
+def test_pseudo_cli_keeps_persona_intro_and_growth_keeps_first_person() -> None:
     from aureus.heartbeat.context import build_identity_context
     from aureus.heartbeat.persona_growth import build_prompt
     from aureus.heartbeat.pseudo_cli_context import model_context_text
@@ -251,8 +251,8 @@ def test_pseudo_cli_strips_persona_intro_and_growth_keeps_first_person() -> None
         system_context=build_identity_context(identity, NOW, CHINA),
     )
     projected = model_context_text(request)
-    assert "以下是你的自述：" not in projected
-    assert "我是小绿。" not in projected
+    assert "以下是你的自述：" in projected
+    assert "我是小绿。" in projected
     assert "人设内容是你的自设，改写时请保持第一人称（“我”）。" in build_prompt("", identity)
 
 

@@ -602,10 +602,20 @@ class PseudoCliToolResponse(BaseModel):
     brief: str
 
 
+class PlannerImageResponse(BaseModel):
+    """One submitted image, available only while its originating request remains current."""
+
+    position: int
+    label: str
+    mime: str
+    image_ref: str
+
+
 class PseudoCliSnapshotResponse(BaseModel):
     """观察页使用的 Planner 伪 CLI 屏幕快照。"""
 
     mode: Literal["lobby", "in_conversation", "idle"]
+    page_kind: Literal["lobby", "conversation", "qzone", "idle"] | None = None
     updated_at: datetime
     active_scope: str | None
     page_index: int
@@ -620,6 +630,7 @@ class PseudoCliSnapshotResponse(BaseModel):
     request_source: str = ""
     request_started_at: datetime | None = None
     request_status: Literal["completed", "failed", "cancelled"] | None = None
+    request_images: list[PlannerImageResponse] = Field(default_factory=list)
     tools_by_category: dict[str, list[PseudoCliToolResponse]]
     working_memory: PseudoCliWorkingMemoryResponse
     layers: list[str] = Field(default_factory=list)

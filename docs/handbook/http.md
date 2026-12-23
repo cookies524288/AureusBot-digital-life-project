@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 199 paths and 230 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 200 paths and 231 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -124,6 +124,7 @@ A response shown as “unspecified” means the contract does not describe its s
 |---|---|---|---|---|
 | `GET /api/monitor/issues` | `issues_api_monitor_issues_get` | query `hours`? `integer`, query `level`? `string / error / warn`, query `source`? `string / model / channel / background / startup`, query `limit`? `integer` | — | 200 `application/json` `MonitorIssuesResponse` |
 | `GET /api/monitor/pseudo-cli` | `pseudo_cli_api_monitor_pseudo_cli_get` | query `include_memory`? `boolean`, query `memory_before`? `string / null` | — | 200 `application/json` `PseudoCliSnapshotResponse` |
+| `GET /api/monitor/pseudo-cli/images/{image_ref}` | `pseudo_cli_image_api_monitor_pseudo_cli_images__image_ref__get` | path `image_ref` `string` | — | 200 `image/*` `unspecified` |
 
 ## open-config-folder
 

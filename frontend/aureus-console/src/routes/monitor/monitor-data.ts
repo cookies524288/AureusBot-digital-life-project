@@ -1,4 +1,4 @@
-import { ApiError } from '../../lib/api'
+import { ApiError, apiFile } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 import { readTimeline } from '../timeline-data'
@@ -24,7 +24,15 @@ export interface IssueFilter {
 }
 
 export type PseudoCliSnapshot = EndpointResponse<'GET /api/monitor/pseudo-cli'>
+export type RequestImage = NonNullable<PseudoCliSnapshot['request_images']>[number]
 export type LiveMemory = PseudoCliSnapshot['working_memory']
+
+export async function readRequestImage(ref: string, signal: AbortSignal): Promise<Blob> {
+  const auth = getAuth()
+  const file = await apiFile('/api/monitor/pseudo-cli/images/' + encodeURIComponent(ref), { signal })
+  ensureCurrent(signal, auth)
+  return file
+}
 
 export async function readMemory(signal: AbortSignal, before?: string): Promise<LiveMemory> {
   const auth = getAuth()

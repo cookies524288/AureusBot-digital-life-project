@@ -177,6 +177,10 @@
 }
 .monitor-terminal-screen {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xs);
+  overflow-wrap: anywhere;
+  color: var(--mat-terminal-text);
   min-width: 0;
   max-height: 34rem;
   overflow: auto;
@@ -184,6 +188,8 @@
   padding: var(--space-md);
   background: var(--mat-terminal-bg);
 }
+.monitor-terminal-origin { font-size: var(--text-caption); }
+.monitor-request-image img { display: block; max-width: 100%; max-height: 24rem; }
 .monitor-terminal-screen pre {
   margin: 0;
   color: var(--mat-terminal-text);

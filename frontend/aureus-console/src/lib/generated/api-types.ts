@@ -410,6 +410,12 @@ export interface components {
       "confirmed_count": number;
       "targets": Array<components["schemas"]["ConfirmedMemory"]>;
     };
+    "PlannerImageResponse": {
+      "image_ref": string;
+      "label": string;
+      "mime": string;
+      "position": number;
+    };
     "PlannerToolGroup": {
       "mode": components["schemas"]["PlannerToolMode"];
       "tools": Array<components["schemas"]["PlannerToolResponse"]>;
@@ -487,7 +493,9 @@ export interface components {
       "mode": "lobby" | "in_conversation" | "idle";
       "model_context_text": string;
       "page_index": number;
+      "page_kind"?: ("lobby" | "conversation" | "qzone" | "idle") | (null);
       "pending_newer_count": number;
+      "request_images"?: Array<components["schemas"]["PlannerImageResponse"]>;
       "request_source"?: string;
       "request_started_at"?: (string) | (null);
       "request_status"?: ("completed" | "failed" | "cancelled") | (null);
@@ -1163,6 +1171,13 @@ export interface ApiEndpoints {
     };
     response: components["schemas"]["PseudoCliSnapshotResponse"];
     responseContent: "application/json";
+  };
+  "GET /api/monitor/pseudo-cli/images/{image_ref}": {
+    path: {
+      "image_ref": string;
+    };
+    response: Blob;
+    responseContent: "image/*";
   };
   "POST /api/open-config-folder": {
     response: Record<string, boolean>;

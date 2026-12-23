@@ -186,7 +186,9 @@ async def test_actual_reply_offer_and_selection(
         assert organs.offered == expected
         if expected:
             snapshot = heart.pseudo_cli_snapshot()
-            assert snapshot and snapshot.model_context_text == "本轮包含私聊素材，省略请求正文。"
+            assert snapshot and snapshot.request and snapshot.request.key == key
+            for message in assemble_messages(plan):
+                assert message["content"] in snapshot.model_context_text
         for category in ("finding", "reflection", "topic"):
             assert (f"PRIVATE_{category.upper()}" in private) == (category in expected)
         if case == "expired":

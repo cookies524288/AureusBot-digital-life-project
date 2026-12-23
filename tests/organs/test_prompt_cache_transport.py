@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +15,8 @@ import httpx
 import pytest
 from loguru import logger
 
+from aureus.common.clock import Clock
+from aureus.common.prompt_text import PromptTemplate
 from aureus.organs.api_keys import KeyResolver
 from aureus.organs.http_transport import _chat_kwargs, _is_official_openai_endpoint
 from aureus.organs.interface import (
@@ -21,11 +26,14 @@ from aureus.organs.interface import (
     ToolDefinition,
     ToolExchange,
     ToolResult,
+    VisionImage,
 )
 from aureus.organs.llm_organ import LLMOrgan, assemble_messages
 from aureus.organs.llm_tools import encode_tool_history
 from aureus.organs.llm_usage import extract_usage
 from aureus.organs.model_config import ModelsConfig, ProviderProtocol
+from aureus.organs.prompts import PromptStore
+from tests.organs.test_llm_adapter import make_image_bytes
 
 
 def _make_config(
@@ -66,6 +74,102 @@ def _keys() -> KeyResolver:
 
 def _json_response(body: dict[str, Any], request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=body, request=request)
+
+
+class PlannerTransport:
+    """Independent, offline comparison against the actual OpenAI-compatible payload."""
+
+    def __init__(self, path: Path, clock: Clock, outcome: str = "completed") -> None:
+        self.received: list[dict[str, Any]] = []
+        self.outcome = outcome
+        self.persona = PromptTemplate("fixture_persona", "合成身份", "默认身份")
+        self.store = PromptStore(path / "fixture.toml", [self.persona])
+        self.store.write(self.persona.key, "发出时的身份与人格")
+        config = _make_config("openai", "text", base_url="http://127.0.0.1:8001/v1")
+        text = config.routes_for("planner")[0]
+        vision = replace(
+            text,
+            model=text.model.model_copy(
+                update={"name": "image", "identifier": "image", "vision": True}
+            ),
+        )
+        self.organ = LLMOrgan(
+            "planner",
+            (vision, text) if outcome == "fallback" else (vision,),
+            _keys(),
+            clock=clock,
+            transport=httpx.MockTransport(self._respond),
+            token_counter=lambda _: 1,
+            prompts=self.store,
+        )
+
+    def _respond(self, request: httpx.Request) -> httpx.Response:
+        self.received.append(json.loads(request.content))
+        self.store.write(self.persona.key, "返回前已变更")
+        if self.outcome == "cancelled":
+            raise asyncio.CancelledError
+        if self.outcome == "failed" or (self.outcome == "fallback" and len(self.received) == 1):
+            return httpx.Response(503, json={"error": "synthetic failure"})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]}
+        )
+
+    def request(self, task: str) -> OrganRequest:
+        return OrganRequest(
+            "planner",
+            "【短期记忆】\n合成私聊 <script>示例</script>\n" + "长" * 5000 + "\n原文末尾",
+            context={"task": task},
+            system_context=self.persona.fill(),
+            system_suffix="合成发言人",
+            preceding_messages=(("user", "前文"), ("assistant", "已回复")),
+            vision_images=(
+                VisionImage(make_image_bytes("PNG"), "image/png", 1, "合成图甲"),
+                VisionImage(make_image_bytes("JPEG"), "image/jpeg", 2, "合成图乙"),
+            ),
+            tools=(
+                ToolDefinition(
+                    "read",
+                    "读取原件",
+                    {"type": "object", "properties": {"id": {"type": "integer"}}},
+                ),
+            ),
+            tool_history=(
+                ToolExchange(
+                    (ToolCall("read", "read-01", {"id": 21}),),
+                    (ToolResult("read-01", "【片段】\n合成结果"),),
+                ),
+            ),
+        )
+
+    def expected(self) -> tuple[str, list[tuple[str, str, bytes]]]:
+        payload = self.received[-1]
+        system, first, reply, user, assistant, result = payload["messages"]
+        assert system == {"role": "system", "content": "发出时的身份与人格\n\n合成发言人"}
+        assert first == {"role": "user", "content": "前文"}
+        assert reply == {"role": "assistant", "content": "已回复"}
+        assert [user["role"], assistant["role"], result["role"]] == ["user", "assistant", "tool"]
+        assert assistant["tool_calls"][0]["id"] == result["tool_call_id"] == "read-01"
+        content = user["content"]
+        images = []
+        if self.outcome == "fallback":
+            assert [body["model"] for body in self.received] == ["image", "text"]
+            assert self.received[0]["messages"][3]["content"][2]["type"] == "image_url"
+            assert isinstance(content, str)
+        else:
+            assert len(self.received) == 1 and len(content) == 5
+            for index in (1, 3):
+                image = content[index + 1]["image_url"]["url"]
+                mime, data = image.removeprefix("data:").split(";base64,")
+                images.append((content[index]["text"], mime, base64.b64decode(data)))
+            content = "\n".join([content[0]["text"], images[0][0], images[1][0]])
+        text = (
+            f"【system】\n{system['content']}\n\n【user】\n前文\n\n【assistant】\n已回复\n\n"
+            f"【user】\n{content}\n\n【assistant】\n"
+            f"{json.dumps(assistant['tool_calls'], ensure_ascii=False)}"
+            f"\n\n【tool · read-01】\n{result['content']}\n\n【tools】\n"
+            f"{json.dumps(payload['tools'], ensure_ascii=False)}"
+        )
+        return text, images
 
 
 @pytest.mark.asyncio

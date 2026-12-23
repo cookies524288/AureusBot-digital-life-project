@@ -124,7 +124,7 @@ async def test_recent_originals_survive_dispatch_and_monitor(
         assert snapshot and snapshot.request and snapshot.request.status == "completed"
         [user] = [msg for msg in assemble_messages(dispatched[-1]) if msg["role"] == "user"]
         assert user["content"] in snapshot.model_context_text
-        assert "温和。" not in snapshot.model_context_text
+        assert "温和。" in snapshot.model_context_text
     finally:
         await heart.shut_down()
         rig.ledger.close()

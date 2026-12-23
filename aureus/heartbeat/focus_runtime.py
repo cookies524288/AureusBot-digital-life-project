@@ -21,6 +21,7 @@ from aureus.timeline.focus_memory import FocusItemKey
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.organs import VisionImage
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +128,7 @@ async def selected_timeline_record(self: Heartbeat, identifier: int) -> Timeline
 async def pseudo_cli_memory_snapshot(
     self: Heartbeat, before: str | None = None
 ) -> dict[str, object]:
-    """Inspect the live memory layers independently of the redacted dispatch record."""
+    """Inspect live memory independently of the last dispatch."""
     monologues = await self._timeline.async_query(
         TimelineQuery(event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3)
     )
@@ -277,6 +278,8 @@ async def record_focus_rule_message(self: Heartbeat, record: TimelineRecord) -> 
 
 def set_pseudo_cli_snapshot(self: Heartbeat, snapshot: Any) -> None:
     """设置最近一次模型视野并发布更新。"""
+    if snapshot is None:
+        self._navigation.dispatch.clear()
     self._pseudo_cli_snapshot = snapshot
     self._publish_pseudo_cli_change()
 
@@ -289,10 +292,15 @@ def working_memory_capacity(self: Heartbeat) -> int | None:
 def pseudo_cli_snapshot(self: Heartbeat):
     """返回最近一次由心跳构造的模型视野快照。"""
     page = self._pseudo_cli_snapshot
-    if page and page.request and page.request.key and not self._navigation.allows(page.request.key):
+    if page and page.request and not self._navigation.dispatch.available(page.request):
         page = replace(page, model_context_text="", request=None)
         self._pseudo_cli_snapshot = page
     return page
+
+
+def pseudo_cli_image(self: Heartbeat, image_ref: str) -> VisionImage | None:
+    """Read only the bytes submitted on the last still-authorized attempt."""
+    return self._navigation.dispatch.image(image_ref)
 
 
 async def working_memory_focus(self: Heartbeat) -> tuple[int, int | None] | None:

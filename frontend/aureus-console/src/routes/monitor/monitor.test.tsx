@@ -5,7 +5,7 @@ import { ApiError } from '../../lib/api'
 import * as auth from '../../lib/auth'
 import { createConsoleQueryClient } from '../../lib/query'
 import { initialIssueFilter, issueNotices, monitorKeys, readIssues, readMonitorFeed, readMonitorOverview,
-  readPseudoCli, statusFeeds, type Issue, type MonitorOverview } from './monitor-data'
+  readPseudoCli, readRequestImage, statusFeeds, type Issue, type MonitorOverview } from './monitor-data'
 import { IssueCard, OverviewCards } from './monitor-view'
 import { monitorDestination } from './paths'
 
@@ -163,6 +163,22 @@ test('伪 CLI 丢弃取消后仍然返回的上下文', async () => {
   const result = readPseudoCli(controller.signal)
   controller.abort()
   await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+})
+
+test.each(['完成', '取消', '会话变更', '过期'])('请求图片校验当前会话和有效引用，处理%s', async state => {
+  const controller = new AbortController()
+  const file = new Blob(['合成图片'], { type: 'image/png' })
+  const fetch = vi.fn().mockResolvedValue(state === '过期' ? new Response(null, { status: 404 }) : new Response(file))
+  vi.stubGlobal('fetch', fetch)
+  const result = readRequestImage('fake/ref?', controller.signal)
+  if (state === '取消') controller.abort()
+  if (state === '会话变更') vi.spyOn(auth, 'getAuth').mockReturnValue({ mode: 'login' })
+  expect(fetch).toHaveBeenCalledWith('/api/monitor/pseudo-cli/images/fake%2Fref%3F', expect.objectContaining({
+    signal: controller.signal, credentials: 'same-origin', cache: 'no-store',
+  }))
+  if (state === '完成') expect(await (await result).text()).toBe('合成图片')
+  else if (state === '过期') await expect(result).rejects.toMatchObject({ status: 404 })
+  else await expect(result).rejects.toMatchObject({ name: 'AbortError' })
 })
 
 test('日志请求使用真实筛选并按完整筛选隔离缓存，拒绝保留旧数据', async () => {

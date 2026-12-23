@@ -659,14 +659,16 @@ async def test_j12_dispatched_request_survives_denial_until_clear_or_revocation(
             await run("cancelled", OrganCallCancelled([]))
         current = heart.pseudo_cli_snapshot()
         assert current and current.title_bar == "B" and current.request == original.request
-        assert current.model_context_text == "first request"
+        system = assemble_messages(OrganRequest("planner", "first request"))[0]["content"]
+        assert current.model_context_text == f"【system】\n{system}\n\n【user】\nfirst request"
         late = navigation.dispatch.prepare(OrganRequest("planner", "late"))
         assert late
         with pytest.raises(CallRejectedError):
             await run("sent failure", CallRejectedError("planner", "audit", sent=True))
         late("completed")
         current = heart.pseudo_cli_snapshot()
-        assert current and current.request and current.model_context_text == "sent failure"
+        assert current and current.request
+        assert current.model_context_text == f"【system】\n{system}\n\n【user】\nsent failure"
         assert current.request.started_at == clock.now() and "room B" in current.request.source
         assert current.request.status == "failed"
         await run("new request")

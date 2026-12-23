@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, Protocol
@@ -78,6 +78,15 @@ class VisionImage:
     mime: str
     record_id: int
     source_label: str
+
+    def label(self, position: int, total: int) -> str:
+        """The text part immediately preceding the submitted image."""
+        return f"[图片 {position}/{total} · {self.source_label}]"
+
+
+type DispatchObserver = Callable[
+    [list[dict[str, Any]], list[dict[str, Any]] | None, tuple[VisionImage, ...]], None
+]
 
 
 RERANKER = "reranker"
@@ -158,6 +167,10 @@ class OrganRequest:
     vision_images: tuple[VisionImage, ...] = field(default=(), repr=False)
     rerank: RerankRequest | None = None
     free_thought: bool = False
+    # Optional, scoped to one call. Never pass provider credentials or transport headers.
+    observe_dispatch: DispatchObserver | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True)

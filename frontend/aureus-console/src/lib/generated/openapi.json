@@ -2679,6 +2679,35 @@
         "title": "PermanentRemoval",
         "type": "object"
       },
+      "PlannerImageResponse": {
+        "description": "One submitted image, available only while its originating request remains current.",
+        "properties": {
+          "image_ref": {
+            "title": "Image Ref",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "label",
+          "mime",
+          "image_ref"
+        ],
+        "title": "PlannerImageResponse",
+        "type": "object"
+      },
       "PlannerToolGroup": {
         "description": "按规划器界面聚合工具。",
         "properties": {
@@ -3192,9 +3221,33 @@
             "title": "Page Index",
             "type": "integer"
           },
+          "page_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lobby",
+                  "conversation",
+                  "qzone",
+                  "idle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Kind"
+          },
           "pending_newer_count": {
             "title": "Pending Newer Count",
             "type": "integer"
+          },
+          "request_images": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerImageResponse"
+            },
+            "title": "Request Images",
+            "type": "array"
           },
           "request_source": {
             "default": "",
@@ -7662,6 +7715,41 @@
           }
         },
         "summary": "Pseudo Cli"
+      }
+    },
+    "/api/monitor/pseudo-cli/images/{image_ref}": {
+      "get": {
+        "operationId": "pseudo_cli_image_api_monitor_pseudo_cli_images__image_ref__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_ref",
+            "required": true,
+            "schema": {
+              "title": "Image Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pseudo Cli Image"
       }
     },
     "/api/open-config-folder": {
