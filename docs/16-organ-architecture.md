@@ -4,7 +4,7 @@
 >
 > This document is an early Phase 0.5 design draft. The current organ and bodily-signal designs are in [Subsystems](03-subsystems.md) and [Bodily Signals](04-body-signals.md); implementation progress is in the [Roadmap](08-roadmap.md).
 
-> The [D499 memory model](02-architecture.md#memory-across-four-time-scales) describes current memory ownership. The [D500 interaction design](02-architecture.md#shared-interaction-context) specifies the planned input for the Planner and Replyer. Timing estimates and other early prototypes below remain illustrative.
+> The [D499 memory model](02-architecture.md#memory-across-four-time-scales) describes current memory ownership. The [D500 interaction design](02-architecture.md#shared-interaction-context) defines the common input order for the Planner and Replyer. Timing estimates and other early prototypes below remain illustrative.
 
 ## 1. Core Philosophy
 
@@ -342,7 +342,7 @@ A typical one-second heartbeat cycle:
    └─ Write to the global workspace
 
 5️⃣ Planner Invocation ~ 200–500ms ⭐ Most expensive
-   ├─ Assemble the shared context (D500 design)
+   ├─ Assemble the shared context (D500)
    │  ├─ Identity and role rules
    │  ├─ Mid-term summary and reflection, short-term experience, long-term recall
    │  ├─ Current state

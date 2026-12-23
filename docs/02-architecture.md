@@ -107,7 +107,7 @@ Aureus shares one history of experience across conversations. Each time scale an
 
 | Time scale | Question | What the system uses | What it preserves |
 |---|---|---|---|
-| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and tool results | The live scene determines legal targets. The separate dispatch snapshot records what reached the Planner, subject to D487 redaction until 3.275 |
+| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and tool results | The live scene determines legal targets. The authenticated dispatch snapshot records what reached the Planner independently of later page changes |
 | Short-term | What did I just see, say or do? | Selected conversations, Qzone observations and settled actions with a bounded continuation of recent activity | Actor, time, source and outcome. Up to five new originals from one thread and visit share a slot. The default window has 50 groups with the newest 20 protected |
 | Mid-term | What has been happening recently? | One rolling summary updated during idle time from older groups, including actions in quiet periods | Compressed context with archived source references. Reflection remains a separately checked interpretation |
 | Long-term | What can a later cue bring back? | Local episodes, imported knowledge, supported conversation facts and paragraphs, profiles and relationships | Search by topic or retrieve personal episodes by local calendar day. Corrections can replace a claim while preserving what happened |
@@ -131,7 +131,7 @@ Capacity pressure reduces access to exact wording. A topic or time cue can resto
 
 ### Shared interaction context
 
-**Approved design for [3.275](tasks/3.275.md), pending implementation.** [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) defines how the Planner and Replyer read the four time scales above. The D499 runtime still uses separate assembly paths and a redacted Planner snapshot. Track the transition in the [roadmap](08-roadmap.md).
+[D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) defines how the Planner and Replyer read the four time scales above. See the [implementation and offline evidence](tasks/3.275.md).
 
 The system needs to distinguish a remembered remark from a message on screen, a current intention from a confirmed action and a personal interpretation from an observed fact. Keep the information that changes least near the beginning. Place the immediate scene and decision together near the end. This reading order leaves the storage and learning paths unchanged.
 
@@ -157,7 +157,7 @@ Chat, the lobby, Qzone, proactive contact and timed review use the same section 
 
 Use `【短期记忆】` before `[精选消息]` under every budget. Preserve `【仅保留本轮或最近消息】` only for a reduced page and `【QQ 动作可选消息记录编号】` for eligible QQ actions. Being visible, supporting a native action and being a legal reply target are independent properties. A new platform supplies them through the [page contract](tasks/3.275.md#3-one-page-across-interactions).
 
-The authenticated monitor will show the full attempted Planner input separately from the live page and current memory. Destination changes do not suppress acquired memory. [Disclosure and action checks](06-safety.md#shared-memory-and-disclosure) apply to what may be shared or done. See [fitting](15-model-management.md#interaction-context-fitting) and the [offline acceptance matrix](tasks/3.275.md#tests).
+The authenticated monitor separates the last attempted Planner input, the live page and current memory. The request keeps the resolved roles, instructions, persona, private material, tools and image positions. Only its submitted media remain available through temporary, access-checked references. Destination changes do not suppress acquired memory. [Disclosure and action checks](06-safety.md#shared-memory-and-disclosure) apply to what may be shared or done. See [fitting](15-model-management.md#interaction-context-fitting) and the [offline acceptance matrix](tasks/3.275.md#tests).
 
 ---
 

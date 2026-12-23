@@ -157,7 +157,7 @@ Keep original QQ chat messages in the inbox under D360. Refer to the source stor
 - Record a "time rewind" event when restoring from a snapshot;
 - Support retrieving one record by sequence number and exact JSON-type-and-value queries on top-level metadata scalars; filter before applying the result limit (D78).
 
-An audit entry establishes what was recorded. An action receipt determines which outcome it supports. Attention and memory each select eligible material independently. D440 restricts subsequent model access to safe activity fields.
+An audit entry establishes what was recorded. An action receipt determines which outcome it supports. Attention and memory each select eligible material independently. Under D500 the model may recall validated action details and their outcomes. A raw audit body cannot establish an outcome or restore a cleared source.
 
 **First introduced**: Phase 0; diary in Phase 2.
 
@@ -224,7 +224,7 @@ D448 withholds affected automatic profiles from current context while superseded
 
 ## Heartbeat `heartbeat`
 
-**Interaction context ownership (D500, planned in [3.275](tasks/3.275.md)).** Heartbeat assembles the [shared interaction context](02-architecture.md#shared-interaction-context). Attention supplies a frozen selection, rolling text and distinct reflection. Memory and People supply relevant, attributed evidence. Navigation and the platform own current page data. Planning owns the legal reply set and requested action. The channel rechecks the exact target before execution. The organ renders the fitted input and reports any attempted dispatch. Renderers never write memory or grant permissions.
+**Interaction context ownership (D500, [3.275](tasks/3.275.md)).** Heartbeat assembles the [shared interaction context](02-architecture.md#shared-interaction-context). Attention supplies a frozen selection, rolling text and distinct reflection. Memory and People supply relevant, attributed evidence. Navigation and the platform own current page data. Planning owns the legal reply set and requested action. The channel rechecks the exact target before execution. The organ renders the fitted input and reports any attempted dispatch. Renderers never write memory or grant permissions.
 
 **Round 6** · [R71](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/R71.md) preserves judgment for due explicit reminders under fatigue. [R77](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/R77.md) routes eligible early motives through the unified lobby. Both retain normal permission and receipt rules.
 
@@ -397,7 +397,7 @@ Model and runtime configuration are written only to files and take effect after 
 
 ## Observatory `monitor` (tool)
 
-**Planned inspection boundary.** [3.275](tasks/3.275.md#6-monitor-and-http-contract) separates the last attempted main Planner input, the current page and live memory. Capture resolved parts at dispatch. The authenticated console can inspect and copy the complete text and inspect matching media. Reading the monitor must never trigger recall, reinforce a memory or persist private requests.
+**Inspection boundary.** [3.275](tasks/3.275.md#6-monitor-and-http-contract) separates the last attempted main Planner input, the current page and live memory. Capture resolved parts at dispatch. The authenticated console can inspect and copy the complete text and inspect matching media. Reading the monitor must never trigger recall, reinforce a memory or persist private requests.
 
 **In one sentence**: Let the user see inside at any time.
 
