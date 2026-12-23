@@ -1,6 +1,6 @@
 # Phase 3 · Round 9 · Worker readiness, recoverable data and concurrent memo edits
 
-Status: In Progress · P1 · R114–R118
+Status: R114–R116 reviewed · R117–R118 behavior pending maintainer decisions · P1
 
 Design: [D502 and D501](../10-decisions.md), D28, D31, D280, D381, D392, D432. See the [round register](README.md#phase-3-governance).
 
@@ -95,7 +95,8 @@ Pass a real absent value through the fixture. The current helper can substitute 
 - [x] R114. The [health tests](../../tests/host/test_health.py), [host probes](../../tests/host/test_supervisor.py) and [release tests](../../tests/test_release_gate.py) cover the matrix below.
 - [x] R115. [Controlled saves and restores](../../tests/core/test_export_media.py) compare the untouched rows and the actual archive reader.
 - [x] R116. [Recovery](../../tests/core/test_import_recovery.py), [third-home restore](../../tests/core/test_export_media.py) and [CLI](../../tests/cli/test_portability_commands.py) covered both revision checks and interrupted replacement.
-- [ ] Attach the two-client and tool race results plus the capacity decision and monitor tests.
+- [x] R117–R118 observations. See the writer matrix and [retention tests](../../tests/agenda/test_memos.py) below.
+- [ ] Apply Q2 and Q3 after the maintainer decides. Recheck conflict handling, draft preservation, confirmation and the selected capacity trigger.
 - [ ] Run the [shared checks](README.md#verification-and-evidence) for changed Python, HTTP and console surfaces.
 
 ## Known Pitfalls
@@ -130,6 +131,20 @@ D77 passed. Shared verification reads the copy without mutating availability. Co
 
 ### R116 · Replacement and recovery
 
-Parent `07366594f`. A future target revision committed only in WAL stopped both backup modes before displacement. CLI checks returned 1 and preserved the target. An unsupported incoming revision and a separately injected incompatible backup also failed before replacement. A valid backup restored the old identity, timeline, availability flags and original bytes to a third home. Physical corruption required explicit backup opt-out. Locked, oversized, plugin-conflict and database-free cases passed.
+`07366594f` → `3c54a6faf`. A future target revision committed only in WAL stopped both backup modes before displacement. CLI checks returned 1 and preserved the target. An unsupported incoming revision and a separately injected incompatible backup also failed before replacement. A valid backup restored the old identity, timeline, availability flags and original bytes to a third home. Physical corruption required explicit backup opt-out. Locked, oversized, plugin-conflict and database-free cases passed.
 
 D77 passed. Each attempted placement is recorded before its first rename. Interruptions after displacing or installing a database restored the original and allowed retry. A second interruption during restoration kept the displaced database with its journals and reported the recovery path. The R115 six-file command passed 97 on an isolated copy using the project interpreter. The implementation run including `tests/test_portability.py` passed 110. Both exited 0 with zero skips. Ruff format, lint, Pyright and 11 import contracts passed. D312 still reports the three R122/R125 findings. Repeat on the integrated candidate in J04.
+
+### R117 · Conflicting edits
+
+Parent `3c54a6faf`. D77 accepted the reproduction. The conflict and editor requirements remain open under Q2. In a temporary [Web fixture](../../tests/web/test_memo_api.py) with a manual clock, let clients A and B list one memo. Keep A's ID and draft. Apply B's change before A's request. Repeat with a [tool operation](../../aureus/heartbeat/memo_runtime.py) on the same store. Inspect the row and change events after each request.
+
+| Interleaving | Observed result |
+|---|---|
+| B edits, then A submits an older draft | PATCH 200 replaces B's text. Both writes commit. |
+| B edits, then A confirms an earlier deletion | DELETE 204 removes B's version. |
+| B edits and restores the original text without advancing the clock | The original text and time match again. The old editor can still write. |
+| Web and tool take turns updating one ID | The later operation wins in either order. Both paths lack a revision check. |
+| Delete the row or evict it first | PATCH and DELETE return 404 with no further change notification. |
+
+Use this sequence for J06. A passing CRUD test covers today's requests only. The protected-write and draft-retention assertions depend on the chosen revision contract.
