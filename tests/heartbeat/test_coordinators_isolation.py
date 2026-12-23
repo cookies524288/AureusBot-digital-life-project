@@ -154,7 +154,12 @@ async def test_proactive_decline_does_not_call_reply_organ() -> None:
         config,
         UTC,
         AttentionDriftConfig(),
-        reply=InitiativeReplyDeps(call=call, reply_instructions=Mock(), finish_reply=finish_reply),
+        reply=InitiativeReplyDeps(
+            call=call,
+            reply_instructions=Mock(),
+            finish_reply=finish_reply,
+            memory_current=AsyncMock(return_value=True),
+        ),
         people=None,
         agenda=None,
         ledger=None,

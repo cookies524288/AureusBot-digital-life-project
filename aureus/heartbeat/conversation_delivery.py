@@ -47,22 +47,19 @@ from aureus.heartbeat.conversation_round import (
     _time_phase,
     _trace_action,
 )
-from aureus.heartbeat.dialogue_format import (
-    DialogueText,
-    _dialogue_line,
-    qq_record_author,
-    viewport_messages,
-)
 from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
+from aureus.heartbeat.inbox_projection import reply_handle
+from aureus.heartbeat.interaction_page import reply_page
 from aureus.heartbeat.perception import (
     QQChatAction,
 )
+from aureus.heartbeat.planner_budget import PlannerBudget
+from aureus.heartbeat.planner_limits import effective_limits
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
 )
@@ -71,7 +68,7 @@ from aureus.heartbeat.planning import (
     Plan,
     clean_text,
 )
-from aureus.heartbeat.prompt_sources import distinct_request, visible_prompt_hits
+from aureus.heartbeat.prompt_sources import visible_prompt_hits
 from aureus.heartbeat.quote_distance import inbox_quote_distance, should_quote
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
@@ -167,6 +164,8 @@ class ConversationDelivery:
         capabilities: ConversationCapabilities,
     ) -> None:
         self._attention_drift = core.attention_drift
+        self._context_allowances = core.context_allowances
+        self._prompts = core.prompts
         self._call = core.call
         self._clock = core.clock
         self._config = core.config
@@ -500,6 +499,13 @@ class ConversationDelivery:
             return
         logger.warning("表情选择取消后 %.1f 秒仍未停止，忽略其结果", wait_seconds)
 
+    def _reply_budget(self, memory: str) -> PlannerBudget:
+        """Use the Replyer route with its own reserve and no Planner-only tools."""
+        allowance = self._context_allowances.get(self._config.reply_organ)
+        return PlannerBudget(
+            *effective_limits(0, None, allowance), background=(memory,), prompts=self._prompts
+        )
+
     async def qzone_reply(
         self,
         source: str,
@@ -508,6 +514,8 @@ class ConversationDelivery:
         system_context: str,
         working_context: str,
         strategy: ReplyStrategy,
+        state: str = "",
+        activity: str = "",
     ) -> _ThoughtOutcome:
         """Compose one public draft without creating a chat job or consuming user reserves."""
         sentinel = _REVIEW_SENTINEL_PREFIX + uuid4().hex
@@ -530,10 +538,17 @@ class ConversationDelivery:
                 ]
             ),
             attention_drift=build_attention_drift_block(self._attention_drift),
-            working=ReplyWorkingContext(stable=working_context),
+            working=ReplyWorkingContext(
+                memory=working_context,
+                state=(state,),
+                activity=(activity,),
+                trigger="已选定 QQ 空间发言材料。",
+                task="根据所选材料和意图起草公开发言。",
+            ),
             intent=ReplyIntent(text=intent, review_sentinel=sentinel, length=strategy.length_limit),
         )
         try:
+            request = self._reply_budget(working_context).fit(request, None)
             response = await self._call(
                 replace(
                     request,
@@ -654,58 +669,7 @@ class ConversationDelivery:
             natural_chars=self._recall.natural_recall_chars,
         )
         used_expressions: list[str] = []
-        messages = (
-            viewport_messages(
-                DialogueText(
-                    job.viewport.snapshot.body_text or "当前页没有消息。",
-                    job.viewport.page.messages if job.viewport.page else (),
-                ),
-                job.messages,
-                job.user_name,
-                self._timezone,
-                # An explicit scroll replaces the admitted page for Replyer.
-                displayed=(
-                    job.viewport_page.messages
-                    if job.viewport_page is not None and job.viewport.page is job.viewport_page
-                    else None
-                ),
-            )
-            if job.viewport is not None
-            else job.messages
-        )
-        if job.viewport is not None and (
-            plan.target_record_id is not None
-            or (
-                job.target_candidates
-                and {reply_handle(record) for record in job.messages} != job.reply_targets.keys()
-            )
-        ):
-            # Refer to captions already displayed on this page. A target scrolled
-            # out of view still needs its complete material in the reply request.
-            page = job.viewport.page
-            displayed = {
-                (record_source_kind(row), row.id): row for row in (page.messages if page else ())
-            }
-            targets = []
-            for record in job.messages:
-                content = record.content
-                row = displayed.get((record_source_kind(record), record.id))
-                if row is not None and row == record:
-                    reference = f"[来信编号 m{row.id}]"
-                    line = _dialogue_line(row, job.user_name, self._timezone)
-                    if f"{reference} {line}" in job.viewport.snapshot.body_text:
-                        content = reference
-                author = (
-                    qq_record_author(record)
-                    if record.metadata.get("channel") == "qq"
-                    else record.actor_id or "未知发言人"
-                )
-                targets.append(f"- {author}：{content}")
-            focus = "\n".join(targets)
-            messages = DialogueText(
-                f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}",
-                [*(messages.records if isinstance(messages, DialogueText) else ()), *job.messages],
-            )
+        messages = reply_page(job, plan, self._timezone)
         people_context = ""
         if job.person_id is not None and job.messages:
             limit = MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0)
@@ -741,16 +705,29 @@ class ConversationDelivery:
                 system_suffix=job.contact_context,
                 attention_drift=build_attention_drift_block(self._attention_drift),
                 working=ReplyWorkingContext(
-                    stable=join_prompt(
-                        [job.working_context, job.open_loops_prompt, job.session_context]
+                    memory=job.working_context,
+                    state=(
+                        job.dynamic_context,
+                        job.replyer_emotion_context,
+                        job.expression.interest_hint(),
+                        job.expression.replyer_hint(self._config.max_reply_messages)
+                        if self._config.split_reply_enabled or job.expression.affect.fatigue_high
+                        else "",
                     ),
-                    volatile=join_prompt(
-                        [
-                            job.activity_context,
-                            await self._context.reply_social_context(job, recall),
-                        ]
+                    activity=(
+                        job.initiative_note,
+                        job.open_loops_prompt,
+                        job.session_context,
+                        job.activity_context,
+                        self._feedback._monologue_reference(plan, job.session_scope),
                     ),
-                    inner_monologue=self._feedback._monologue_reference(plan, job.session_scope),
+                    supplement=await self._reply_image_updates(job),
+                    fresh=not (
+                        job.navigation_opened
+                        or job.planner_continuation
+                        or job.subagent_callback_text
+                        or (job.round_trace and job.round_trace.is_timed_recheck)
+                    ),
                 ),
                 intent=ReplyIntent(
                     text="" if plan.monologue else plan.intent,
@@ -760,6 +737,7 @@ class ConversationDelivery:
                 ),
                 references=ReplyReferences(
                     recall=recall_text,
+                    social=await self._context.reply_social_context(job, recall),
                     jargon=jargon,
                     expressions=expressions,
                     people_context=people_context,
@@ -770,32 +748,18 @@ class ConversationDelivery:
             purpose=job.call_purpose,
             model_preference=job.strategy.model_preference,
         )
-        request = replace(
-            request,
-            prompt=join_prompt(
-                [
-                    job.dynamic_context,
-                    job.replyer_emotion_context,
-                    job.expression.interest_hint(),
-                    job.expression.replyer_hint(self._config.max_reply_messages)
-                    if self._config.split_reply_enabled or job.expression.affect.fatigue_high
-                    else "",
-                    request.prompt,
-                ]
-            ),
-        )
-        request = distinct_request(request, hits)
-        hits = visible_prompt_hits(
-            (request.prompt, *(text for _, text in request.preceding_messages)), hits
-        )
-        recall.track(hits)
         emoji_task = self._start_emoji_selection(job, plan)
         handed_off = False
         try:
             try:
-                if updates := await self._reply_image_updates(job):
-                    request = replace(request, prompt=join_prompt([updates, request.prompt]))
                 request = await self._context._with_vision(job, request)
+                budget = self._reply_budget(job.working_context)
+                budget.natural = tuple(hits)
+                request = budget.fit(request, None)
+                hits = visible_prompt_hits(
+                    (request.prompt, *(text for _, text in request.preceding_messages)), hits
+                )
+                recall.track(hits)
                 await self._recall._require_current_recall(job, recall)
                 response = await self._call(request)
             except _SummaryRecallChangedError:

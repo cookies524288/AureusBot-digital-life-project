@@ -2,10 +2,10 @@
 
 from collections.abc import Sequence
 from datetime import datetime, tzinfo
+from typing import Self, cast
 
+from aureus.common.prompt_text import PromptText
 from aureus.common.qq_names import normalize_qq_name, qq_sender_label
-from aureus.common.web_identity import WEB_CHANNEL_NAME
-from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.timeline import ActorType, TimelineRecord
 
 
@@ -14,11 +14,19 @@ class DialogueText(str):
 
     records: tuple[TimelineRecord, ...]
 
-    def __new__(cls, text: str, records: Sequence[TimelineRecord]) -> "DialogueText":
+    def __new__(cls, text: str, records: Sequence[TimelineRecord]) -> Self:
         """Keep the source IDs and version separate from potentially untrusted prose."""
         value = super().__new__(cls, text)
         value.records = tuple(records)
         return value
+
+
+class DialoguePage(PromptText):
+    """Keep page controls, templates and complete originals separately addressable."""
+
+    def __new__(cls, lines: Sequence[str]) -> Self:
+        """Retain the template leaves for per-request overrides and reductions."""
+        return cast(Self, super().__new__(cls, "\n".join(lines), parts=lines, separator="\n"))
 
 
 def planning_trigger(
@@ -26,7 +34,7 @@ def planning_trigger(
 ) -> str:
     """按真实来信时间说明本轮因何触发。"""
     if is_recheck:
-        return "【本轮触发原因】定时回看。"
+        return "定时回看。"
     if navigation_opened:
         note = (
             messages[-1].content
@@ -41,8 +49,8 @@ def planning_trigger(
     if latest is not None:
         age = (now - latest).total_seconds()
         if age >= 120:
-            return f"【本轮触发原因】距今约 {int(age // 60)} 分钟前的未读消息。"
-    return "【本轮触发原因】收到新消息。"
+            return f"距今约 {int(age // 60)} 分钟前的未读消息。"
+    return "收到新消息。"
 
 
 def qq_record_author(record: TimelineRecord) -> str:
@@ -149,39 +157,3 @@ def _dialogue_lines(
             "\n".join(_dialogue_line(record, user_name, timezone) for record in records), records
         )
     )
-
-
-def viewport_messages(
-    body: str,
-    records: Sequence[TimelineRecord],
-    user_name: str,
-    timezone: tzinfo | None,
-    *,
-    displayed: Sequence[TimelineRecord] | None = None,
-) -> str:
-    """Supplement the admitted Web batch only on its original page."""
-    included = list(body.records) if isinstance(body, DialogueText) else []
-    if (
-        displayed is not None
-        and records
-        and records[-1].metadata.get("channel") == WEB_CHANNEL_NAME
-    ):
-        visible = {row.id for row in displayed}
-        missing = [
-            row
-            for row in records
-            if row.id > 0 and row.id not in visible and row.actor_type is ActorType.USER
-        ]
-        if missing:
-            included.extend(missing)
-            body += "\n\n[本轮未在当前页显示的来信]\n" + _dialogue_lines(
-                missing, user_name, timezone
-            )
-    notices = [record for record in records if reply_handle(record) < 0]
-    if not notices:
-        return DialogueText(body, included)
-    lines = "\n".join(
-        f"候选记录 {reply_handle(row)} {_dialogue_line(row, user_name, timezone)}"
-        for row in notices
-    )
-    return DialogueText(f"{body}\n\n[本轮通知]\n{lines}", [*included, *notices])

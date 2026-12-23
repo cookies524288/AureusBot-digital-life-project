@@ -30,6 +30,7 @@ from aureus.heartbeat.conversation_round import (
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.history_retention import CleanupPreview
+from aureus.heartbeat.interaction_page import ViewedPage, current_page_request
 from aureus.heartbeat.open_loop_runtime import OpenLoopOperation
 from aureus.heartbeat.packed_recall import ExplicitQueries
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -312,7 +313,7 @@ class ConversationPlanning:
             system_context=join_prompt(
                 [
                     system_context,
-                    "你正在聊天软件大厅。查看目录并决定进入会话、等待或休息。",
+                    "你正在聊天软件大厅。",
                 ]
             ),
         )
@@ -333,6 +334,26 @@ class ConversationPlanning:
             return _delegated_result(result, continuation)
 
         continuation = continuation or PlannerContinuation()
+        budget = PlannerBudget(
+            resolve_limits=partial(
+                planner_limits, self._config, self._context_allowances, request.organ_id
+            ),
+            prompts=self._prompts,
+            screen=screen,
+            background=background,
+        )
+        directory = screen
+
+        async def open_directory(operation: NavigationRequest) -> str | Plan:
+            nonlocal directory
+            result = await navigation(operation)
+            if isinstance(result, ViewedPage) and isinstance(result.page, str):
+                directory = result.page
+                budget.screen = directory
+            return result
+
+        async def refresh(current: OrganRequest) -> OrganRequest:
+            return current_page_request(current, screen, directory, directory)
 
         async def call_lobby(current: OrganRequest) -> OrganResponse:
             nonlocal continuation
@@ -374,24 +395,14 @@ class ConversationPlanning:
                             preview_chars=self._config.tool_result_preview_chars,
                             compact=False,
                         ),
-                        context_budget=PlannerBudget(
-                            resolve_limits=partial(
-                                planner_limits,
-                                self._config,
-                                self._context_allowances,
-                                request.organ_id,
-                            ),
-                            prompts=self._prompts,
-                            screen=screen,
-                            background=background,
-                        ),
+                        context_budget=budget,
                         with_monologue=False,
                     ),
                     still_authorized=allowed,
+                    prepare_request=refresh,
                     subagent_dispatch=SubagentDispatch(
-                        navigate=navigation,
+                        navigate=open_directory,
                         continuation=continuation,
-                        screen=screen,
                         run=delegate if self._config.planner_subagent_enabled else None,
                         record_activity=partial(self._record_tool_activity, "大厅"),
                     ),
@@ -681,7 +692,7 @@ class ConversationPlanning:
                     if job.viewport is not None:
                         job.viewport.snapshot = viewport_snapshot
                         job.viewport.page = page
-                    return HistoryToolText(viewport_snapshot.full_screen_text)
+                    return ViewedPage(viewport_snapshot.full_screen_text, page)
                 if job.navigation_call is None:
                     raise RuntimeError("当前规划器没有导航入口")
                 return await job.navigation_call(request)
@@ -698,7 +709,6 @@ class ConversationPlanning:
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
                     continuation=carry if job.navigation_call is not None else None,
-                    screen=assembled.screen,
                     native=permissions.native.run if permissions.native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,

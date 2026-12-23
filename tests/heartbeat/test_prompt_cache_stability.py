@@ -274,8 +274,9 @@ async def test_focus_memory_tiered_context_and_slow_to_fast_planner_prefix(tmp_p
             UTC,
             include_instructions=False,
             material=PlanSections(
-                prefix_sections=(curated, "【会话注意事项】不要刷屏"),
-                volatile_before_new=(activity, "时间：t1"),
+                memory=curated,
+                activity=("【会话注意事项】不要刷屏", activity),
+                state=("时间：t1",),
             ),
         )
         p2 = build_plan_prompt(
@@ -285,19 +286,20 @@ async def test_focus_memory_tiered_context_and_slow_to_fast_planner_prefix(tmp_p
             UTC,
             include_instructions=False,
             material=PlanSections(
-                prefix_sections=(curated, "【会话注意事项】不要刷屏"),
-                volatile_before_new=('{"自我轨迹": ["changed"]}', "时间：t2"),
+                memory=curated,
+                activity=("【会话注意事项】不要刷屏", '{"自我轨迹": ["changed"]}'),
+                state=("时间：t2",),
             ),
         )
-        # Everything through the append-only history block is an identical prefix.
+        # Dynamic state and the live page follow the common memory prefix.
         history_marker = "[12-19 04:00] 你：嗨"
-        idx1 = p1.index(history_marker) + len(history_marker)
-        idx2 = p2.index(history_marker) + len(history_marker)
+        idx1 = p1.index("【当前状态】")
+        idx2 = p2.index("【当前状态】")
         assert p1[:idx1] == p2[:idx2]
         assert (
             p1.index("精选消息")
-            < p1.index(history_marker)
             < p1.index("自我轨迹")
+            < p1.index(history_marker)
             < p1.index("第一条")
         )
     finally:

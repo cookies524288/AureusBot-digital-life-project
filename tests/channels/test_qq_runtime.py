@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import socket
 import sys
 from base64 import b64encode
@@ -343,8 +344,21 @@ def capture_language_requests(log_file: str, browse_inbox: bool = False) -> None
                             ToolCall(list_tool, "synthetic_list_inbox", {"only_unread": True}),
                         ),
                     )
-                result = json.loads(request.tool_history[-1].results[0].content)
-                unread = [row for row in result["conversations"] if row["unread_count"]]
+                page = request.prompt.split("【当前页面信息】", 1)[1].split("【本轮触发原因】")[0]
+                unread = [
+                    {
+                        "platform": "qq",
+                        "kind": kind,
+                        "recipient_id": recipient,
+                        "unread_count": int(count),
+                        "temporary_group_id": temporary,
+                    }
+                    for kind, recipient, count, temporary in re.findall(
+                        r"\[(private|group)\] \(([^)]+)\) 未读 ([1-9][0-9]*)"
+                        r"(?: · 临时群 temporary_group_id=(\S+))?",
+                        page,
+                    )
+                ]
                 if not unread:
                     return OrganResponse(
                         self.organ_id,

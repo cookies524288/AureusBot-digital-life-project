@@ -275,7 +275,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
             text = dialogue_text(request)
             assert "记得先确认地点" in text
             assert "选定对象后才有的新想法" not in text
-            assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in text
+            assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in request.system_context
             assert "滚动小结：约过周末碰面、别群的私事" in text
             assert "发言者 阿明（群名片：阿明本群）（账号 owner）" in text
             assert "发言者 小雨（群名片：小雨本群）（账号 visitor）" in text

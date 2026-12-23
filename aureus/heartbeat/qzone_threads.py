@@ -116,11 +116,14 @@ class _FeedText(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.parts: list[str] = []
+        self.images: list[str] = []
         self.hidden = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in ("script", "style"):
             self.hidden = True
+        if tag == "img" and not self.hidden:
+            self.images.append(dict(attrs).get("alt") or "")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in ("script", "style"):
@@ -133,12 +136,21 @@ class _FeedText(HTMLParser):
 
 def feed_text(row: Row) -> str:
     """Prefer structured detail content over the feed's HTML summary."""
-    if isinstance(row.get("content"), str):
-        return row["content"].strip()
     parser = _FeedText()
     parser.feed(str(row.get("html") or ""))
     parser.close()
-    return " ".join(" ".join(parser.parts).split())
+    text = row.get("content")
+    text = text.strip() if isinstance(text, str) else " ".join(" ".join(parser.parts).split())
+    images = row.get("images")
+    captions = parser.images
+    if isinstance(images, list) and images:
+        captions = [item.get("caption") if isinstance(item, dict) else None for item in images]
+    for index, caption in enumerate(captions, start=1):
+        label = f"[图片 {index}]"
+        if isinstance(caption, str) and caption.strip():
+            label += " " + caption.strip()
+        text = f"{text} {label}".strip()
+    return text
 
 
 def _message(row: Row, parent: Row | None, feed_id: str, owner: str, me: str) -> Row | None:
@@ -361,7 +373,8 @@ def record_page(
         key = feed["id"]
         previous = connection.execute(
             "SELECT author_account_id,commented_by_me,NOT EXISTS ("
-            "SELECT 1 FROM qzone_messages WHERE feed_id=? AND message_id=''),published_at "
+            "SELECT 1 FROM qzone_messages WHERE feed_id=? AND message_id=''),"
+            "published_at,liked_by_me "
             "FROM qzone_feeds WHERE feed_id=?",
             (key, key),
         ).fetchone()
@@ -450,7 +463,7 @@ def record_page(
                         },
                     )
                 )
-        visible.append(feed)
+        visible.append({**feed, "liked_by_me": bool(previous and previous[4])})
     return ViewedPage(
         visible, _bind_observations(connection, me, events, legacy_ids, recorded, lived)
     )

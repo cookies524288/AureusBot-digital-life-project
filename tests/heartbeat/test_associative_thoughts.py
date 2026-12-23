@@ -200,9 +200,9 @@ async def test_beat_writes_scoped_monologue_and_wish(
     )
     # D432: no cross-session memory isolation; monologues appear in buffer and lobby self-timeline.
     assert idea.content in recovered.format_for_replyer(env.clock.now(), max_age_seconds=7200)
-    lobby_text = (await lobby_context(host, env.clock.now()))[1]
+    identity, lobby_text, _ = await lobby_context(host, env.clock.now())
     assert idea.content in lobby_text
-    assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in lobby_text
+    assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in identity
     env.clock.advance(timedelta(minutes=1))
     host._associations.maybe_start(host)
     assert host._thought is None

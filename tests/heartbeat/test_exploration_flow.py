@@ -55,6 +55,7 @@ from aureus.timeline import (
 from tests.heartbeat.test_initiative_flow import SKIP, InitiativeOrgans, finish, submit
 from tests.heartbeat.test_interests_flow import InterestEnv
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL, NOW, Rig
+from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
 FINDING = "木星的卫星有冰下海洋。"
@@ -819,10 +820,12 @@ async def test_recent_findings_only_enter_user_private_context(
     assert env.summary.requests
     for request in env.summary.requests:
         private = trust is TrustLevel.VERIFIED_USER and visibility is VisibilityScope.USER_ONLY
-        assert (FINDING in request.prompt) is private
-        assert ("天文" in request.prompt) is private
-        assert ("较新收获" in request.prompt) is private
-        assert "最早收获" not in request.prompt
+        content = dialogue_text(request)
+        assert (FINDING in content) is private
+        assert ("天文" in content) is private
+        assert ("较新收获" in content) is private
+        assert "最早收获" not in content
+        assert FINDING not in request.system_context + request.system_suffix
 
 
 async def test_contact_profile_cannot_receive_findings_with_user_trust(env: ExplorationEnv) -> None:
@@ -844,7 +847,8 @@ async def test_contact_profile_cannot_receive_findings_with_user_trust(env: Expl
     await finish(rig)
     assert env.summary.requests
     assert all(
-        FINDING not in r.system_context and '"interest"' not in r.prompt
+        FINDING not in r.system_context + r.system_suffix + dialogue_text(r)
+        and '"interest"' not in dialogue_text(r)
         for r in env.summary.requests
     )
 

@@ -120,12 +120,13 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
         [exchange] = second.tool_history
         result = exchange.results[0].content
         if directory:
-            [entry] = json.loads(result)["conversations"]
-            assert entry["last_message_preview"] == _MARKER
+            assert "内容见当前页面信息" in result
+            assert _MARKER in second.prompt
             name, arguments = "web_list_conversations", "limit=1"
         else:
             limited, reply = later
-            assert _MARKER in result and _MARKER in dialogue_text(reply)
+            assert "内容见当前页面信息" in result
+            assert _MARKER in second.prompt and _MARKER in dialogue_text(reply)
             assert reply.context["task"] == "reply"
             diagnostic = limited.tool_history[-1].results[0].content
             assert diagnostic == "本轮翻页次数已到上限。"
@@ -148,7 +149,7 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
         assert reply.context["task"] == "reply"
         for request in (plan, reply):
             text = dialogue_text(request)
-            assert _CONTROL in text and "请勿将私聊" in text
+            assert _CONTROL in text and "请勿将私聊" in request.system_context
             assert _MARKER not in text
 
         [event] = [
@@ -356,7 +357,7 @@ async def test_cl09_lifecycle(
         await _collect_finished_thought(heart)
         nav = heart._navigation
         carry = nav.continuation
-        assert carry is not None and _MARKER in _history(organs.requests[-1])
+        assert carry is not None and _MARKER in organs.requests[-1].prompt
         assert carry.local_ids.issuperset(row.id for row in rows)
         release = asyncio.Event()
 
@@ -420,7 +421,7 @@ async def test_cl09_qq_uses_one_batch_for_both_pages(
         await heart.beat()
         await heart.wait_for_thought()
         await _collect_finished_thought(heart)
-        assert _MARKER in _history(script.requests[-1])
+        assert _MARKER in script.requests[-1].prompt
         carry = nav.continuation
         assert carry and carry.history_ids == set(range(first.id, latest.id + 1))
         if withdraw != "none":

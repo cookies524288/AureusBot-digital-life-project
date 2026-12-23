@@ -148,7 +148,7 @@ class Experience:
                 row["observation_id"] = self.subject_key[1]
         elif summary:
             row["type"] = self.kind
-        if self.message_id and not summary:
+        if self.message_id:
             row["message_id"] = self.message_id
         return row if summary else FocusRow(self, row)
 

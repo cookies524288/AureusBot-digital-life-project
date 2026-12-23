@@ -10,6 +10,7 @@ from PIL import Image
 
 from aureus.attention.focus_memory import FocusContext
 from aureus.common.prompt_text import PromptText, render_prompt
+from aureus.heartbeat.dialogue_format import DialoguePage, DialogueText
 from aureus.heartbeat.planner_arguments import normalize_tool_arguments
 from aureus.heartbeat.planner_continuation import QueryBudget
 from aureus.heartbeat.planner_focus import compact_focus, fragment_focus
@@ -195,15 +196,27 @@ class PlannerBudget:
             )
         return replace(request, tool_history=tuple(reversed(history)))
 
+    @staticmethod
+    def _revise(request: OrganRequest, changes: dict[int, str]) -> OrganRequest:
+        """Keep Replyer role history intact when optional memory is compacted."""
+        preceding = tuple(
+            (role, revised)
+            for role, text in request.preceding_messages
+            if (revised := _rewrite(text, changes))
+        )
+        return replace(
+            request, prompt=_rewrite(request.prompt, changes), preceding_messages=preceding
+        )
+
     def _trim_background(self, request: OrganRequest, target: int) -> OrganRequest:
         optional = {id(item): "" for item in (*self._background, self.brief) if item}
-        stripped = replace(request, prompt=_rewrite(request.prompt, optional))
+        stripped = self._revise(request, optional)
         focus = next((part for part in self._background if isinstance(part, FocusContext)), None)
         if focus is not None:
             compact = compact_focus(focus, target - self.estimate(stripped))
             if compact:
                 optional[id(focus)] = compact
-                candidate = replace(request, prompt=_rewrite(request.prompt, optional))
+                candidate = self._revise(request, optional)
                 # Replacing a shared block can affect several positions in the assembled input.
                 protected = focus.summary or (focus.rows and focus.retain)
                 if protected or self.estimate(candidate) <= target:
@@ -214,7 +227,7 @@ class PlannerBudget:
         if self._current_jargon:
             # Keep the original leaves for PlannerMaterial.select and the same protected focus.
             del optional[id(self._current_jargon)]
-            preferred = replace(request, prompt=_rewrite(request.prompt, optional))
+            preferred = self._revise(request, optional)
             if self.estimate(preferred) <= target:
                 return preferred
             reduced = self._trim_dialogue(preferred)
@@ -312,9 +325,9 @@ class PlannerBudget:
                 estimate = self.estimate(candidate := distinct(request))
             if estimate > self.limit:
                 logger.warning(
-                    "必要规划指令超出输入上限，已停止调用。估计 %d，上限 %d。", estimate, self.limit
+                    "必要上下文超出输入上限，已停止调用。估计 %d，上限 %d。", estimate, self.limit
                 )
-                raise OrganCallError(request.organ_id, ["必要规划材料超出安全输入上限。"])
+                raise OrganCallError(request.organ_id, ["必要上下文超出安全输入上限。"])
         if estimate > self.target:
             logger.info(
                 "保留必要指令、本轮来信和工具证据，规划输入估计 %d，超过目标 %d。",
@@ -337,6 +350,7 @@ class PlannerBudget:
             if len(part) > 200
             and (
                 id(part) in bodies
+                or isinstance(part, DialogueText)
                 or (
                     isinstance(part, PromptText)
                     and part.template
@@ -357,6 +371,8 @@ class PlannerBudget:
                 instruction = f"调用 read_tool_result，result_id={handle}，offset=80 继续"
             targets = "、".join(map(str, self._targets))
             label = f"本轮可回复的 target_record_id：{targets}。" if targets else ""
+            if isinstance(self.screen, DialoguePage):
+                label = ""
             fragments[id(part)] = (
                 f"{label}【正文片段，共 {len(body)} 字，{instruction}】\n"
                 f"{body[:80]}…\n【正文末尾】{body[-80:]}"

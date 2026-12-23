@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 
 from aureus.actions.web import WebPage
 from aureus.attention import build_working_memory_summary_request
-from aureus.attention.focus_memory import build_focus_select_request
+from aureus.attention.experience import SummaryText
+from aureus.attention.focus_memory import FocusContext, build_focus_select_request
 from aureus.common import AttentionDriftConfig, JudgeConfig
 from aureus.common.language_prompts import (
     LANGUAGE_EXPRESSION_ITEM,
@@ -94,7 +95,7 @@ _CONDITIONAL = {
         "空闲时，获准的同会话消息满一批或静默 1 小时后，可由已启用的总结器官提取。"
         "白天整理成功后至少间隔 1 小时，夜间不受此限制。"
     ),
-    "working_memory_summary": "工作记忆达到容量时由 utils 按来源分区压缩；预览只显示一份模拟分区。",
+    "working_memory_summary": "由 utils 将各来源的短期记忆压缩成一条滚动摘要。",
     "initiative_plan": "有历史时附对话，没有历史时显示首次联系提示。",
     "initiative_reply": "仅在主动规划决定开口时使用；无长度设置时使用短回复。",
     "image_description": "实际请求会附上来信图片；预览不读取或发送图片。",
@@ -170,7 +171,7 @@ def build_prompt_scenes(
     scenes: list[PromptScene] = []
     drift_config = attention_drift or AttentionDriftConfig()
 
-    def dynamic_context(task: str, rich: bool, contact: bool) -> str:
+    def dynamic_context(*, rich: bool = False, contact: bool = False) -> tuple[str, ...]:
         # Keep volatile sample material in the same role as the live conversation (D434).
         dynamic = ["【当前时间】〔当前时间〕"]
         if rich:
@@ -192,11 +193,9 @@ def build_prompt_scenes(
             dynamic.extend(["〔人际状态〕", "〔当前日程〕"])
             if not contact:
                 dynamic.append("〔兴趣和最近收获〕")
-        if task == "initiative_reply":
-            dynamic.append("〔主动联系触发原因〕")
         if rich:
             dynamic.extend(["〔当前心情〕", "〔激素状态和行为说明〕"])
-        return join_prompt(dynamic)
+        return tuple(dynamic)
 
     def add(
         task: str,
@@ -205,7 +204,6 @@ def build_prompt_scenes(
         prompt: str | OrganRequest,
         system: str = "",
         *,
-        rich: bool = False,
         contact: bool = False,
     ) -> None:
         if task not in tasks:
@@ -216,11 +214,8 @@ def build_prompt_scenes(
             else OrganRequest(organ, prompt, system_context=system)
         )
         if task in _CONVERSATION_TASKS:
-            dynamic = dynamic_context(task, rich, contact)
-            parts = [request.prompt, dynamic] if task == "plan" else [dynamic, request.prompt]
             request = replace(
                 request,
-                prompt=join_prompt(parts),
                 system_suffix=build_contact_context(
                     identity, "〔联系人账号〕" if contact else None
                 ),
@@ -288,14 +283,30 @@ def build_prompt_scenes(
         )
         contact_options = PlannerToolOptions(agenda=True, recall=True)
         reference_options = PlannerToolOptions(recall=True, expressions=True)
-        plan_material = PlanSections(jargon=jargon, heuristic_recall=automatic)
+        simple = dynamic_context()
+        rich = dynamic_context(rich=True)
+        stranger = dynamic_context(rich=True, contact=True)
+        memory = FocusContext(
+            "",
+            [{"record_id": 1, "time": now.isoformat(), "speaker": user, "content": "〔精选消息〕"}],
+            summary=SummaryText("〔滚动摘要〕", "〔自主反思〕", "ready", 1, now, 1),
+        ).with_prefix(separator="\n", timezone=UTC)
+        plan_material = PlanSections(jargon=jargon, heuristic_recall=automatic, state=simple)
+        working = ReplyWorkingContext(state=simple)
         plan_review = PlanReview(judgment_instruction=instruction)
         plan_input = _NUMBERED_INPUT if instruction else _INPUT
         add(
             "plan",
             "plan",
             "回应规划",
-            build_plan_prompt([], plan_input, user, include_instructions=False, review=plan_review),
+            build_plan_prompt(
+                [],
+                plan_input,
+                user,
+                include_instructions=False,
+                review=plan_review,
+                material=PlanSections(state=simple),
+            ),
             plan_system(PlannerToolOptions(), judgment_instruction=instruction),
         )
         add(
@@ -308,6 +319,7 @@ def build_prompt_scenes(
                 user,
                 include_instructions=False,
                 review=PlanReview(reason="〔再审理由〕"),
+                material=PlanSections(state=simple),
             ),
             plan_system(PlannerToolOptions()),
         )
@@ -322,10 +334,9 @@ def build_prompt_scenes(
                 include_instructions=False,
                 options=full_options,
                 review=plan_review,
-                material=plan_material,
+                material=replace(plan_material, memory=memory, state=rich),
             ),
             plan_system(full_options, judgment_instruction=instruction),
-            rich=True,
         )
         add(
             "plan",
@@ -337,10 +348,10 @@ def build_prompt_scenes(
                 user,
                 include_instructions=False,
                 options=contact_options,
+                material=PlanSections(state=stranger),
                 review=plan_review,
             ),
             plan_system(contact_options, judgment_instruction=instruction),
-            rich=True,
             contact=True,
         )
         incoming = [sample(3, ActorType.PERSON, _INPUT)]
@@ -369,6 +380,7 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
+                working=working,
             ),
         )
         add(
@@ -383,13 +395,12 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
-                working=ReplyWorkingContext(stable="〔工作记忆〕"),
+                working=ReplyWorkingContext(memory=memory, state=rich),
                 intent=ReplyIntent(length=_LENGTH),
                 references=ReplyReferences(
                     recall=automatic, jargon=jargon, expressions=expression, people_context=people
                 ),
             ),
-            rich=True,
         )
         add(
             "reply",
@@ -403,11 +414,11 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
+                working=replace(working, state=rich),
                 intent=replace(planned, length=_LENGTH),
                 references=planned_references,
                 with_splits=True,
             ),
-            rich=True,
         )
         add(
             "reply",
@@ -421,10 +432,10 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
+                working=replace(working, state=stranger),
                 intent=planned,
                 with_splits=True,
             ),
-            rich=True,
             contact=True,
         )
         add(
@@ -454,6 +465,7 @@ def build_prompt_scenes(
                 UTC,
                 system_context=replyer_identity,
                 attention_drift=drift,
+                working=working,
                 intent=replace(planned, length=_LENGTH),
                 references=planned_references,
                 with_splits=True,
@@ -463,15 +475,21 @@ def build_prompt_scenes(
             "initiative_plan",
             "initiative_plan",
             "主动规划",
-            build_initiative_plan_prompt(_HISTORY, user, ["〔主动联系原因〕"]),
+            build_initiative_plan_prompt(
+                _HISTORY,
+                user,
+                ["〔主动联系原因〕"],
+                material=PlanSections(memory=memory, state=rich),
+            ),
             planner_identity,
-            rich=True,
         )
         add(
             "initiative_plan",
             "initiative_first",
             "主动规划 · 无历史",
-            build_initiative_plan_prompt([], user, ["〔主动联系原因〕"]),
+            build_initiative_plan_prompt(
+                [], user, ["〔主动联系原因〕"], material=PlanSections(state=simple)
+            ),
             planner_identity,
         )
         add(
@@ -479,16 +497,26 @@ def build_prompt_scenes(
             "initiative_reply",
             "主动发言",
             build_initiative_reply_prompt(
-                _HISTORY, user, intent=_INTENT, length=_LENGTH, with_splits=True
+                _HISTORY,
+                user,
+                intent=_INTENT,
+                length=_LENGTH,
+                with_splits=True,
+                material=PlanSections(memory=memory, state=rich, trigger="〔主动联系触发原因〕"),
             ),
             replyer_system_context(replyer_identity, drift_config),
-            rich=True,
         )
         add(
             "initiative_reply",
             "initiative_reply_first",
             "主动发言 · 无历史",
-            build_initiative_reply_prompt([], user, intent=_INTENT, with_splits=True),
+            build_initiative_reply_prompt(
+                [],
+                user,
+                intent=_INTENT,
+                with_splits=True,
+                material=PlanSections(state=simple, trigger="〔主动联系触发原因〕"),
+            ),
             replyer_system_context(replyer_identity, drift_config),
         )
     if "exploration_summary" in tasks:

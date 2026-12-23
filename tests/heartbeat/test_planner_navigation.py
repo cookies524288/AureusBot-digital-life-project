@@ -1,6 +1,5 @@
 """大厅工具通过实际心跳打开零未读会话并返回。"""
 
-import json
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -101,16 +100,16 @@ async def test_browse_another_qq_chat_from_returned_lobby(tmp_path: Path, kind: 
         assert "qq_list_conversations" in tools and "leave_conversation" not in tools
         assert "只看不发言" in tools["enter_conversation"]
     receipt = listed.tool_history[-1].results[0].content
-    assert receipt.index('"screen"') < receipt.index('"conversations"')
-    directory = json.loads(receipt)
-    assert directory["screen"].splitlines()[0] == r"【当前界面】大厅\QQ"
+    assert "内容见当前页面信息" in receipt
+    _assert_dynamic_title(listed, r"【当前界面】大厅\QQ")
+    assert "甲群 [group] (1)" in listed.prompt
     assert returned.tool_history[-1].calls[0].name == "leave_conversation"
-    assert "【当前界面】大厅（会话选择菜单）" in returned.tool_history[-1].results[0].content
+    assert "【当前界面】大厅（会话选择菜单）" in returned.prompt
     target = "群聊「乙群」" if kind == "group" else "私聊「乙友」"
     for request, label in ((first, "群聊「甲群」(1)"), (second, f"{target}(2)")):
         title = rf"【当前界面】大厅\QQ\{label}"
         _assert_dynamic_title(request, title)
-        assert title in request.tool_history[-1].results[0].content
+        assert title not in request.tool_history[-1].results[0].content
         tools = {tool.name: tool.description for tool in request.tools}
         assert "enter_conversation" not in tools
         leave = tools["leave_conversation"]
@@ -123,15 +122,20 @@ async def test_browse_another_qq_chat_from_returned_lobby(tmp_path: Path, kind: 
 
 
 @pytest.mark.asyncio
-async def test_compact_incoming_window_keeps_location(tmp_path: Path) -> None:
+@pytest.mark.parametrize("older", [True, False])
+async def test_compact_incoming_window_keeps_location(tmp_path: Path, older: bool) -> None:
     organs = Organs()
     organs.reply = False
     config = immediate_config(planner_context_max_tokens=1)
     async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
+        if older:
+            old = save(store, "123", "更早的消息")
+            store.mark_read([old.id])
         heart.on_inbox_message(save(store, "123", "打招呼", mentioned=True))
         await finish_round(heart)
         [request] = organs.plans
-        assert "【仅保留本轮或最近消息】" in request.prompt
+        assert ("【仅保留本轮或最近消息】" in request.prompt) is older
+        assert "打招呼" in request.prompt and "更早的消息" not in request.prompt
         _assert_dynamic_title(request, r"【当前界面】大厅\QQ\群聊「会话 123」(123)")
         assert not sent
 
@@ -250,7 +254,7 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                 elif len(stages) == 1 and not request.tool_history:
                     action = ToolCall("web_list_conversations", "list", {})
                 elif len(stages) == 1:
-                    assert '"unread_count": 0' in request.tool_history[-1].results[0].content
+                    assert "[private] (local) 未读 0" in request.prompt
                     action = ToolCall(
                         "enter_conversation",
                         "open",
@@ -266,7 +270,7 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                         "enter_conversation",
                         "leave_conversation",
                     ]
-                    assert "【收件箱】" in request.tool_history[-1].results[0].content
+                    assert "【收件箱】" in request.prompt
                     action = ToolCall("stop", "stop", {})
                 if action.name != "web_list_conversations":
                     stages.append(action.name)
@@ -274,7 +278,7 @@ async def test_wait_enter_empty_web_and_leave(tmp_path: Path) -> None:
                 assert "leave_conversation" in names
                 assert "enter_conversation" not in names
                 assert request.tool_history[-1].calls[0].call_id == "open"
-                assert "scroll_page" in request.tool_history[-1].results[0].content
+                assert "scroll_page" in names
                 assert "你刚打开了这个聊天窗口" in request.prompt
                 action = ToolCall("leave_conversation", "leave", {})
                 stages.append(action.name)
@@ -359,7 +363,7 @@ async def test_navigation_continues_with_one_budget_and_history(
                 )
             else:
                 assert number == 8
-                assert "scroll_page" in request.tool_history[-1].results[0].content
+                assert "scroll_page" in {tool.name for tool in request.tools}
                 if ending == "wait":
                     action = ToolCall("wait", "wait", {"seconds": 10})
                 else:
@@ -705,8 +709,9 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
                         tool_calls=(ToolCall("scroll_page", "back", {"direction": "older"}),),
                     )
                 older = request.tool_history[-1].results[0].content
-                assert "旧页样本" in older
-                assert r"【当前界面】大厅\网页\私聊「阿明」(local)" in older
+                assert "内容见当前页面信息" in older
+                assert "旧页样本" in request.prompt
+                assert r"【当前界面】大厅\网页\私聊「阿明」(local)" in request.prompt
                 rig.timeline.append(
                     "message", "规划途中入箱", ActorType.USER, metadata={"channel": "web"}
                 )
@@ -744,13 +749,15 @@ async def test_reply_uses_last_planner_page_when_live_window_moves(
         assert all("第一条消息///第二条消息" not in message["content"] for message in dialogue)
         assert "本轮表达提示" not in system["content"]
         assert dialogue[-1]["role"] == "user"
-        prompt = dialogue[-1]["content"]
+        prompt = "\n".join(message["content"] for message in dialogue)
         assert prompt.index("本轮表达提示") < prompt.index("旧页样本0")
         snapshot = heart.pseudo_cli_snapshot()
         assert snapshot is not None
-        assert "当前页面消息见下方伪 CLI 窗口" in snapshot.model_context_text
+        assert "【当前页面信息】" in snapshot.model_context_text
         assert "scroll_page" in snapshot.model_context_text
-        assert "最新页的目标" not in request.prompt and "规划途中入箱" not in request.prompt
+        page = request.prompt.split("【当前页面信息】")[1]
+        assert "[页外原文]" in page and page.count("最新页的目标") == 1
+        assert "规划途中入箱" not in request.prompt
     finally:
         await heart.shut_down()
         rig.timeline.close()

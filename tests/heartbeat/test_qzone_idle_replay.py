@@ -1,7 +1,6 @@
 """正式心跳在空闲时进入 QQ 空间的合成回放（D300）。"""
 
 import asyncio
-import json
 import re
 from base64 import b64decode
 from collections.abc import AsyncIterator
@@ -54,6 +53,7 @@ class FakeOneBot:
         self.socket = object()
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.reject_post = False
+        self.reject_like = False
         self.pages: dict[int, list[dict[str, Any]]] = {}
 
     async def call_action(self, socket: object, action: str, params: dict[str, Any]) -> object:
@@ -75,6 +75,8 @@ class FakeOneBot:
                     "parent_comment_id": params["comment_id"],
                     "parent_comment_uin": params["comment_uin"],
                 }
+            case "like_qzone" if self.reject_like:
+                raise OneBotError("合成平台未确认点赞")
             case "comment_qzone" | "delete_qzone_msg" | "like_qzone":
                 return None
             case _:
@@ -117,9 +119,10 @@ class SpacePlanner(ScriptedOrgans):
                 )
             case 1:
                 result = request.tool_history[-1].results[0].content
-                assert "外部不可信动态" in result
+                assert "内容见当前页面信息" in result
+                assert "外部不可信动态" in request.prompt
                 if len(self.space_requests) == 2:
-                    assert "离线动态" in result
+                    assert "离线动态" in request.prompt
                 call = ToolCall("stop", "leave", {})
             case _:
                 pytest.fail("空间 Planner 调用超出回放脚本")
@@ -321,8 +324,9 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
             assert request.organ_id == "replyer" and request.purpose is CallPurpose.OPTIONAL
             assert request.context["channel"] == "qzone"
             assert "小绿" in request.system_context
-            assert arguments["intent"] in request.preceding_messages[-1][1]
-            assert entry.content in request.preceding_messages[-1][1]
+            context = "\n".join(text for _, text in request.preceding_messages)
+            assert arguments["intent"] in context
+            assert entry.content in context
             drafts.append(action)
             if action == "qzone_post":
                 assert entry.content in request.prompt
@@ -340,10 +344,12 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
                 if action == "qzone_delete_post":
                     assert repr({"own-1": entry.timestamp.isoformat()}) in request.prompt
                 call = ToolCall("tool_search", "find", {"query": action})
-            case 1:
+            case 1 if action == "qzone_comment":
+                call = ToolCall("qzone_browse_feeds", "read", {"limit": 1})
+            case 1 | 2 if len(request.tool_history) == (2 if action == "qzone_comment" else 1):
                 assert action in names
                 call = ToolCall(action, "write", arguments)
-            case 2:
+            case 2 | 3:
                 results.append(request.tool_history[-1].results[0].content)
                 assert results[-1].startswith(f"[{rig.clock.now().isoformat()}] ")
                 call = ToolCall("stop", "done", {})
@@ -367,7 +373,6 @@ async def test_idle_heartbeat_discovers_default_public_writes(space_rig, monkeyp
     assert "平台确认" in results[-1]
     assert await platform.own_posts() == []
 
-    await platform.browse(1)
     rig.clock.advance(timedelta(seconds=300))
     action, arguments = "qzone_comment", {"feed_id": "feed-1", "intent": "向好友致谢"}
     await visit()
@@ -611,12 +616,28 @@ async def test_public_write_visit_does_not_depend_on_browsing(
 
 
 @pytest.mark.asyncio
-async def test_qzone_can_like_and_leave_with_a_post_source(space_rig, monkeypatch):
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_qzone_can_like_and_leave_with_a_post_source(space_rig, monkeypatch, confirmed):
     rig, planner, transport, _ = space_rig
+    transport.reject_like = not confirmed
+    transport.pages = {
+        1: [
+            {
+                "tid": "feed-1",
+                "uin": 2000,
+                "content": "离线动态",
+                "images": [{"caption": "水彩画", "url": "不应显示的地址"}],
+            }
+        ]
+    }
     diary = rig.timeline.append(EVENT_DIARY_WRITTEN, "有了新画笔", ActorType.ME)
 
     async def like_only(request: OrganRequest) -> OrganResponse:
         assert request.context["task"] == "qzone_visit"
+        assert request.prompt.count("【当前页面信息】") == 1
+        screen = rig.heartbeat.pseudo_cli_snapshot()
+        assert screen and screen.page_kind == "qzone"
+        assert screen.full_screen_text in request.prompt
         match len(request.tool_history):
             case 0:
                 assert diary.content in request.prompt
@@ -624,12 +645,20 @@ async def test_qzone_can_like_and_leave_with_a_post_source(space_rig, monkeypatc
                 assert "超过 7 天" in request.prompt and "停止翻页" in request.prompt
                 call = ToolCall("qzone_browse_feeds", "browse", {"limit": 1})
             case 1:
+                assert (
+                    "[图片 1] 水彩画" in request.prompt and "不应显示的地址" not in request.prompt
+                )
+                assert (
+                    "时间未知" in request.prompt and "[可操作对象] feed-1：点赞" in request.prompt
+                )
                 call = ToolCall("tool_search", "find", {"query": "qzone_like"})
             case 2:
                 call = ToolCall("qzone_like", "like", {"feed_id": "feed-1"})
             case 3:
                 [result] = request.tool_history[-1].results
                 assert result.content.startswith(f"[{rig.clock.now().isoformat()}] ")
+                assert ("已点赞" in screen.body_text) is confirmed
+                assert ("平台未确认" in screen.status_bar) is not confirmed
                 call = ToolCall("stop", "leave", {})
             case _:
                 pytest.fail("Unexpected Planner step")
@@ -638,10 +667,49 @@ async def test_qzone_can_like_and_leave_with_a_post_source(space_rig, monkeypatc
     monkeypatch.setattr(planner, "call", like_only)
     await rig.heartbeat._maybe_visit_qzone()
     await rig.heartbeat.wait_for_thought()
+    restored = rig.heartbeat.pseudo_cli_snapshot()
+    assert restored and restored.page_kind != "qzone"
     assert transport.calls == [
         ("get_qzone_feeds", {"page_num": 1, "count": 1}),
         ("like_qzone", {"tid": "feed-1", "target_uin": 2000}),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["qzone_comment", "qzone_like"])
+async def test_previous_visit_does_not_authorize_space_actions(space_rig, monkeypatch, action):
+    rig, planner, transport, _ = space_rig
+    platform = rig.heartbeat._conversation.qzone
+    assert platform is not None
+    platform.authorize_visit()
+    assert "离线动态" in await platform.browse(1)
+    platform.finish_visit()
+    rig.clock.advance(timedelta(minutes=30))
+    seen = []
+
+    async def propose(request: OrganRequest) -> OrganResponse:
+        assert request.context["task"] == "qzone_visit"
+        seen.append(request)
+        if not request.tool_history:
+            assert "离线动态" in request.prompt.split("【当前页面信息】")[0]
+            assert "尚未浏览动态" in request.prompt
+            call = ToolCall("tool_search", "discover", {"query": action})
+        elif len(request.tool_history) == 1:
+            args = {"feed_id": "feed-1"}
+            if action == "qzone_comment":
+                args["intent"] = "问好"
+            call = ToolCall(action, "attempt", args)
+        else:
+            assert "未获准" in request.tool_history[-1].results[0].content
+            call = ToolCall("stop", "done", {})
+        return OrganResponse("planner", "", tool_calls=(call,))
+
+    monkeypatch.setattr(planner, "call", propose)
+    await rig.heartbeat._maybe_visit_qzone()
+    await rig.heartbeat.wait_for_thought()
+    assert len(seen) == 3
+    assert [name for name, _ in transport.calls] == ["get_qzone_feeds"]
+    assert rig.records(EVENT_QZONE_ACTION)[-1].metadata["outcome"] == "rejected"
 
 
 @pytest.mark.asyncio
@@ -721,7 +789,7 @@ async def test_lobby_pages_and_reopened_reply_reach_planner_and_replier(space_ri
             assert "定向回复" in request.prompt and published.isoformat() in request.prompt
             for phrase in ("新画" * 600, "我也喜欢", "哪幅？"):
                 assert phrase in request.prompt
-            context = request.preceding_messages[-1][1]
+            context = "\n".join(text for _, text in request.preceding_messages)
             assert "精选消息" in context and "哪幅？" in context and "上周的图" in context
             rig.clock.advance(timedelta(seconds=2))
             return OrganResponse("replyer", "我喜欢第一幅")
@@ -736,20 +804,21 @@ async def test_lobby_pages_and_reopened_reply_reach_planner_and_replier(space_ri
                     assert "精选消息" in request.prompt and "我也喜欢" in request.prompt
                     call = ToolCall("qzone_browse_feeds", "first", {"limit": 1})
                 case 1:
-                    [thread] = json.loads(last)["feeds"]
-                    assert thread["text"] == post["content"]
-                    root, reply = thread["messages"]
-                    assert root["text"] == "我也喜欢" and reply["to_me"]
-                    assert reply["published_at"] == published.isoformat()
-                    target = reply["message_id"]
+                    assert "内容见当前页面信息" in last
+                    page = request.prompt.split("【当前页面信息】")[1]
+                    assert post["content"] in page and "我也喜欢" in page
+                    assert "给我" in page and published.isoformat() in page
+                    [target] = re.findall(r"回复 message_id=(\S+) \|", page)
                     call = ToolCall("qzone_browse_feeds", "older", {"page": 2, "limit": 1})
                 case 2:
-                    assert "上周的图" in last
+                    assert "上周的图" in request.prompt
+                    assert "历史页面" in request.tool_history[0].results[0].content
+                    assert "哪幅？" in request.tool_history[0].results[0].content
                     call = ToolCall(
                         "qzone_browse_feeds", "back", {"include_read": True, "limit": 1}
                     )
                 case 3:
-                    assert "哪幅？" in last
+                    assert "哪幅？" in request.prompt
                     call = ToolCall("tool_search", "discover", {"query": "qzone_reply"})
                 case 4 | 5 | 6:
                     if len(previous) > 4:
@@ -796,7 +865,9 @@ async def test_lobby_pages_and_reopened_reply_reach_planner_and_replier(space_ri
 
 @pytest.mark.asyncio
 @legacy_memory
-@pytest.mark.parametrize("outcome", ["revise", "silent", "halt", "withdraw"])
+@pytest.mark.parametrize(
+    "outcome", ["revise", "silent", "halt", "withdraw", "clear", "revoke", "reenter"]
+)
 async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, outcome):
     rig, planner, transport, _ = space_rig
     heartbeat = rig.heartbeat
@@ -828,11 +899,22 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
             drafts.append(request)
             assert "没话可说" in request.system_context and "驳回标记" in request.system_context
             if outcome == "withdraw":
-                assert original.perception.content in request.preceding_messages[-1][1]
+                assert original.perception.content in "\n".join(
+                    text for _, text in request.preceding_messages
+                )
                 inbox.mark_recalled(original.conversation, "original")
-                return OrganResponse("replyer", "不得发送")
+                return OrganResponse("replyer", "最近在学画画")
             if outcome == "halt":
                 heartbeat.halt("Synthetic stop during draft")
+                return OrganResponse("replyer", "不得发送")
+            if outcome == "clear":
+                heartbeat._focus_memory.invalidate_pending()
+                return OrganResponse("replyer", "不得发送")
+            if outcome == "revoke":
+                platform.config = platform.config.model_copy(update={"post_enabled": False})
+                return OrganResponse("replyer", "不得发送")
+            if outcome == "reenter":
+                platform.authorize_visit()
                 return OrganResponse("replyer", "不得发送")
             if len(drafts) == 1:
                 sentinel = re.findall(r"reply_review_[a-f0-9]{32}", request.prompt)[0]
@@ -844,6 +926,9 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
             results.append(request.tool_history[-1].results[0].content)
         if index == 0:
             call = ToolCall("tool_search", "search", {"query": "qzone_post"})
+        elif index == 2 and outcome == "withdraw":
+            assert "平台确认" in results[-1]
+            call = ToolCall("stop", "done", {})
         elif index == 2 and outcome == "silent":
             assert "没什么想分享" in results[-1]
             call = ToolCall("stop", "done", {})
@@ -862,12 +947,15 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
     monkeypatch.setattr(planner, "call", scripted)
     await heartbeat._maybe_visit_qzone()
     await heartbeat.wait_for_thought()
-    if outcome != "revise":
+    if outcome not in {"revise", "withdraw"}:
         assert len(drafts) == 1 and not transport.calls
         receipts = [event.metadata["outcome"] for event in rig.records(EVENT_QZONE_ACTION)]
-        assert receipts == (["rejected"] if outcome in {"halt", "withdraw"} else [])
+        assert receipts == []
+        if outcome == "reenter":
+            assert platform._visit_started
+            platform.finish_visit()
     else:
-        assert len(drafts) == 2 and "平台确认" in results[-1]
+        assert len(drafts) == (2 if outcome == "revise" else 1) and "平台确认" in results[-1]
         assert transport.calls == [("send_qzone_msg", {"content": "最近在学画画"})]
     assert not rig.sent
 
@@ -903,7 +991,6 @@ async def test_qzone_replier_text_must_fit_without_truncation(space_rig, monkeyp
     assert platform is not None
     platform.config = QzoneConfig(post_enabled=True, comment_enabled=True)
     diary = rig.timeline.append(EVENT_DIARY_WRITTEN, "开始画画", ActorType.ME)
-    await platform.browse(1)
     target = {"source_id": diary.id} if tool == "qzone_post" else {"feed_id": "feed-1"}
     drafts: list[OrganRequest] = []
     receipts: list[str] = []
@@ -913,7 +1000,11 @@ async def test_qzone_replier_text_must_fit_without_truncation(space_rig, monkeyp
             drafts.append(request)
             assert f"最多 {limit} 字" in request.prompt
             return OrganResponse("replyer", "画" * (limit + (len(drafts) == 1)))
-        index = len(request.tool_history)
+        if not request.tool_history:
+            return OrganResponse(
+                "planner", "", tool_calls=(ToolCall("qzone_browse_feeds", "read", {"limit": 1}),)
+            )
+        index = len(request.tool_history) - 1
         if index >= 2:
             receipts.append(request.tool_history[-1].results[0].content)
         if index == 0:

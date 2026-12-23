@@ -153,7 +153,7 @@ class PlannerContinuation:
                 last,
                 results=(
                     *last.results[:-1],
-                    replace(result, content=f"{content}\n{screen}"),
+                    replace(result, content=f"{content}\n{screen}" if screen else content),
                 ),
             ),
         )

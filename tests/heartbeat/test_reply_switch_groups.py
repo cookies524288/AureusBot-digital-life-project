@@ -127,7 +127,10 @@ async def test_confirm_reply_then_visit_another_group(
         assert "回复已送达" in acknowledged.results[0].content
         assert lobby.context["task"] == "lobby"
         assert "qq 未读" in lobby.prompt and "暂停自主翻阅" not in lobby.prompt
-        assert "乙群" in directory.tool_history[-1].results[0].content
+        page = directory.prompt.split("【当前页面信息】")[1].split("【本轮触发原因】")[0]
+        assert f"乙群 [group] ({destination})" in page
+        assert directory.tool_history[-1].calls[0].call_id == "list"
+        assert directory.tool_history[-1].results[0].content == "已打开页面，内容见当前页面信息。"
         assert "群聊「乙群」" in target.prompt
         assert [call.call_id for step in target.tool_history for call in step.calls] == [
             "ack",

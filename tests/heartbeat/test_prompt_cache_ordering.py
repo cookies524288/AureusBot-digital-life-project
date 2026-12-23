@@ -41,7 +41,7 @@ def test_reply_without_viewport_keeps_references_before_each_new_message() -> No
             "阿明",
             UTC,
             system_context="固定身份",
-            working=ReplyWorkingContext(stable="稳定摘要", volatile="本轮自我轨迹"),
+            working=ReplyWorkingContext(memory="稳定摘要", activity=("本轮自我轨迹",)),
             references=ReplyReferences(recall="召回参考"),
             intent=ReplyIntent(review_sentinel=sentinel),
         )
@@ -49,17 +49,17 @@ def test_reply_without_viewport_keeps_references_before_each_new_message() -> No
         assert [row["role"] for row in messages] == [
             "system",
             "user",
-            "assistant",
             "user",
+            "assistant",
             "user",
             "user",
             "user",
         ]
         expected = (
             "固定身份",
+            "稳定摘要",
             "上一句",
             "上次回复",
-            "稳定摘要",
             marker,
             "补充来信",
             f"</{sentinel}>",
@@ -67,11 +67,11 @@ def test_reply_without_viewport_keeps_references_before_each_new_message() -> No
         for row, text in zip(messages, expected, strict=True):
             assert text in row["content"]
             assert sum(other["content"].count(text) for other in messages) == 1
-        references = messages[3]["content"]
+        references = messages[1]["content"]
         assert (
             references.index("稳定摘要")
-            < references.index("本轮自我轨迹")
             < references.index("召回参考")
+            < references.index("本轮自我轨迹")
         )
         prefixes.append(messages[:4])
     assert prefixes[0] == prefixes[1]
@@ -130,7 +130,12 @@ async def test_planner_and_replyer_share_ordered_context_and_current_screen(tmp_
                     )
                 )
                 if name == "planner":
-                    assert prompt_text.count(snapshot.full_screen_text) == 1
+                    assert prompt_text.count(snapshot.title_bar) == 1
+                    marker_label = "刚收到、还没回复的消息：\n"
+                    assert prompt_text.count(marker_label) == 1
+                    assert prompt_text.split(marker_label)[1].splitlines()[0].endswith(marker)
+                    assert prompt_text.replace(marker_label, "").count(snapshot.body_text) == 1
+                    assert prompt_text.count(snapshot.status_bar) == 1
                 else:
                     assert prompt_text.count(snapshot.body_text) == 1
                     assert "[窗口与翻页]" not in prompt_text
@@ -151,7 +156,7 @@ async def test_planner_and_replyer_share_ordered_context_and_current_screen(tmp_
                     assert request.system_context in wire
                     assert request.preceding_messages
                     prefix = request.system_context
-                    assert "【当前时间】" in request.prompt
+                    assert "【当前时间】" in request.preceding_messages[0][1]
                 assert "别处约定的原文" in wire
                 assert prefix == prefixes.setdefault(name, prefix), name
             await heart.beat()

@@ -869,7 +869,11 @@ async def test_window_expires_into_immediate_selection(tmp_path: Path) -> None:
                 if not request.tool_history:
                     query = ToolCall("qq_list_conversations", "list", {"kind": "group"})
                     return OrganResponse("planner", "", tool_calls=(query,))
-                assert "other" in request.tool_history[-1].results[0].content
+                page = request.prompt.split("【当前页面信息】")[1].split("【本轮触发原因】")[0]
+                assert "会话 other [group] (other)" in page
+                [listing] = request.tool_history
+                assert listing.calls[0].call_id == "list"
+                assert listing.results[0].content == "已打开页面，内容见当前页面信息。"
                 self.selections += 1
                 action = ToolCall(
                     "enter_conversation",

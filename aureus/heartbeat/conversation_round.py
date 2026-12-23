@@ -83,7 +83,6 @@ from aureus.organs import (
     CallPurpose,
     OrganRequest,
     OrganResponse,
-    join_prompt,
 )
 from aureus.people.social_ledger import SocialEdge, TopicThread
 from aureus.timeline import (
@@ -336,6 +335,7 @@ class RoundViewport:
 
     snapshot: PseudoCliSnapshot
     page: ViewportPage | None = None
+    scrolled: bool = False
 
 
 @dataclass(frozen=True)
@@ -374,6 +374,7 @@ class _ReplyJob:
     contact_context: str = ""
     working_revision: int | None = None
     dynamic_context: str = ""
+    initiative_note: str = ""
     planner_emotion_context: str = ""
     replyer_emotion_context: str = ""
     social_context: str = ""
@@ -815,16 +816,6 @@ def _organ_request(
     purpose: CallPurpose | None = None,
 ) -> OrganRequest:
     """规划和回复共用的请求格式；主动联系显式传 OPTIONAL（D76）。"""
-    if task in {"initiative_plan", "initiative_reply"}:
-        emotion = (
-            job.planner_emotion_context
-            if task == "initiative_plan"
-            else job.replyer_emotion_context
-        )
-        working = join_prompt(
-            [part for part in (job.working_context, job.activity_context) if part], "\n"
-        )
-        prompt = join_prompt([working, job.dynamic_context, emotion, prompt])
     return OrganRequest(
         organ_id=organ_id,
         prompt=prompt,

@@ -13,10 +13,7 @@ from aureus.attention import WorkingMemory
 from aureus.attention.experience import WorkingRevision
 from aureus.attention.focus_memory import FocusMemory
 from aureus.body import Body, BodyReading
-from aureus.common import (
-    PeopleConfig,
-    VisionConfig,
-)
+from aureus.common import PeopleConfig, VisionConfig
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import conversation_identity, interest_changes
 from aureus.heartbeat.body_summary import ROLEPLAY_NOTE, describe_body_state
@@ -35,17 +32,10 @@ from aureus.heartbeat.conversation_deps import (
     ConversationSocialDeps,
 )
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
-from aureus.heartbeat.conversation_round import (
-    _Heard,
-    _ReplyJob,
-    _RoundRecall,
-    _RoundTrace,
-)
+from aureus.heartbeat.conversation_round import _Heard, _ReplyJob, _RoundRecall, _RoundTrace
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
-from aureus.heartbeat.events import (
-    EVENT_MESSAGE,
-)
+from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
@@ -56,33 +46,20 @@ from aureus.heartbeat.people_context import (
     format_people_context_group,
     format_social_context,
 )
-from aureus.heartbeat.perception import (
-    Perception,
-    TrustLevel,
-)
+from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planner_continuation import RecallEvidence
-from aureus.heartbeat.planning import (
-    Plan,
-)
+from aureus.heartbeat.planning import Plan
+from aureus.heartbeat.prompt_sources import dialogue_records
 from aureus.heartbeat.pseudo_cli import ViewportPage
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.vision_selection import visible_images
-from aureus.hormones import (
-    HormoneTrigger,
-)
+from aureus.hormones import HormoneTrigger
 from aureus.identity import Identity, IdentityLayer
 from aureus.mood import MoodReading
-from aureus.organs import (
-    OrganRequest,
-    join_prompt,
-)
+from aureus.organs import OrganRequest, join_prompt
 from aureus.people.social_ledger import TopicThread
-from aureus.timeline import (
-    TimelineQuery,
-    TimelineRecord,
-    VisibilityScope,
-)
+from aureus.timeline import TimelineQuery, TimelineRecord, VisibilityScope
 
 if TYPE_CHECKING:
     from aureus.heartbeat.reflection_runtime import ReflectionTracker
@@ -161,17 +138,15 @@ class ConversationContext:
         history = self.platform_history
         return history is None or history.allows is None or history.permits(key)
 
-    async def working_revision(self, *, public: bool = False) -> int | None:
-        """Public drafting still needs the full history cursor, including withdrawals."""
+    async def working_revision(self) -> int | None:
+        """Use the same acquired-memory cursor across all destinations."""
         generation = self._focus_memory.view_generation if self._focus_memory else 0
         if self.inbox_store is None:
             return WorkingRevision(generation, 0).encode() if self._focus_memory else None
-        inbox = self.inbox_store
-        read = inbox.global_history_revision if public else inbox.working_memory_revision
-        cursor = await asyncio.to_thread(read)
+        cursor = await asyncio.to_thread(self.inbox_store.working_memory_revision)
         return WorkingRevision(generation, cursor).encode()
 
-    def working_current(self, revision: int | None, *, public: bool = False) -> bool:
+    def working_current(self, revision: int | None) -> bool:
         """Check both the exclusion cursor and the lifetime of the frozen view."""
         if revision is None:
             return True
@@ -180,8 +155,15 @@ class ConversationContext:
             return False
         if self.inbox_store is None:
             return not cursor
-        exclusions = self.inbox_store.exclusions
-        return exclusions.current(cursor) if public else exclusions.working_current(cursor)
+        return self.inbox_store.exclusions.working_current(cursor)
+
+    async def initiative_current(self, job: _ReplyJob) -> bool:
+        """Revalidate acquired evidence before planning, drafting and sending an initiative."""
+        if job.reflection_id is not None and not (
+            self.reflections and await self.reflections.snapshot_current(job.reflection_id)
+        ):
+            return False
+        return self.working_current(job.working_revision)
 
     async def _working_context(
         self,
@@ -603,6 +585,7 @@ class ConversationContext:
             viewport_page=(
                 material.viewport_page if isinstance(material.viewport_page, ViewportPage) else None
             ),
+            initiative_note=initiative_note,
             dynamic_context=join_prompt(
                 [
                     part
@@ -615,7 +598,6 @@ class ConversationContext:
                         affinity_state,
                         agenda_state,
                         interests_state,
-                        initiative_note,
                     )
                     if part
                 ]
@@ -694,6 +676,13 @@ class ConversationContext:
         ):
             return request
         selected = await job.vision_selection
+        # The opening image window may be wider than the text window. An explicit
+        # scroll changes the scene, leaving only the new page and admitted supplements.
+        if job.viewport and job.viewport.scrolled:
+            visible = {
+                row.metadata.get("inbox_message_id") for row in dialogue_records(request.prompt)
+            }
+            selected = tuple(item for item in selected if item.inbox_id in visible)
         if not selected:
             return request
         images = await asyncio.to_thread(

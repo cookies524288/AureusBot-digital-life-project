@@ -13,15 +13,21 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Literal
 
-from aureus.common.prompt_text import join_prompt
 from aureus.common.time_format import format_local_time
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import thought_slot
 from aureus.heartbeat.conversation_round import _RoundTrace
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
+from aureus.heartbeat.interaction_context import interaction_prompt
+from aureus.heartbeat.interaction_page import ViewedPage
 from aureus.heartbeat.lobby_motives import MotiveReview, record_dispatch
-from aureus.heartbeat.navigation_context import lobby_context, lobby_state
+from aureus.heartbeat.navigation_context import (
+    directory_body,
+    display_name,
+    lobby_context,
+    lobby_state,
+)
 from aureus.heartbeat.navigation_enter import ENTERED_TASK as ENTERED_TASK
 from aureus.heartbeat.navigation_enter import WEB_KEY as WEB_KEY
 from aureus.heartbeat.navigation_enter import destination, enter
@@ -33,7 +39,7 @@ from aureus.heartbeat.navigation_refresh import (
 )
 from aureus.heartbeat.open_loop_runtime import prompt_text
 from aureus.heartbeat.perception import Perception
-from aureus.heartbeat.planner_continuation import PlannerContinuation
+from aureus.heartbeat.planner_continuation import PlannerContinuation, RecallEvidence
 from aureus.heartbeat.planner_navigation import (
     EnterPlatformConversation,
     LeaveConversation,
@@ -60,7 +66,6 @@ from aureus.heartbeat.pseudo_cli_context import DispatchRecorder
 from aureus.heartbeat.qq_native_actions import QQNativePlatform
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.heartbeat.social_observer import social_scope
-from aureus.heartbeat.tool_result_store import HistoryToolText
 from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
 from aureus.timeline import TimelineQuery, TimelineRecord
 
@@ -75,11 +80,6 @@ _LOBBY_TITLE = "【当前界面】大厅（会话选择菜单）"
 
 def _platform_title(platform: str) -> str:
     return f"【当前界面】大厅\\{platform_layer_label(platform)}"
-
-
-def _display_name(name: str) -> str:
-    """Keep external names on one line without introducing extra path levels."""
-    return " ".join(name.splitlines()).replace("\\", "＼")
 
 
 class PlannerNavigation:
@@ -348,7 +348,7 @@ class PlannerNavigation:
             f"{row.platform} {row.unread_total} 条、{row.groups + row.private} 个会话"
             f"（群聊 {row.groups}、私聊 {row.private}）"
             + (
-                "，@你/特别关心：" + "、".join(map(_display_name, row.priority))
+                "，@你/特别关心：" + "、".join(map(display_name, row.priority))
                 if row.priority
                 else ""
             )
@@ -360,7 +360,7 @@ class PlannerNavigation:
             name = entry.display_name if entry and entry.key == key else key.recipient_id
             kind = "群聊" if key.kind == "group" else "私聊"
             platform = _platform_title(key.platform)
-            current = f"{platform}\\{kind}「{_display_name(name)}」({key.recipient_id})"
+            current = f"{platform}\\{kind}「{display_name(name)}」({key.recipient_id})"
         total = sum(row.unread_total for row in rows)
         return f"{current} ｜ 其他会话未读：共 {total} 条 {counts}"
 
@@ -411,12 +411,19 @@ class PlannerNavigation:
             return "该平台当前不可用。"
         if not self._can_browse(request.platform, continuation=continuation):
             return "当前不能自主翻阅收件箱。"
+        current = self.window_check()
         directory = await self.directory.list_platform_conversations(request.platform)
+        if (
+            not current()
+            or not self._can_act()
+            or not self._can_browse(request.platform, continuation=continuation)
+        ):
+            return "当前会话目录已失效。"
         if isinstance(request, ListPlatformConversations):
             rows = self._render_platform_directory(request, directory)
             snapshot = self.host.pseudo_cli_snapshot()
             assert snapshot is not None
-            return HistoryToolText(
+            return ViewedPage(
                 json.dumps(
                     {
                         "screen": snapshot.full_screen_text,
@@ -424,7 +431,8 @@ class PlannerNavigation:
                         "notices": directory.notices,
                     },
                     ensure_ascii=False,
-                )
+                ),
+                snapshot.full_screen_text,
             )
         if self.hops >= self.host._config.planner_max_lobby_hops:
             return "已达到连续换房上限，请在当前窗口选择其他操作。"
@@ -477,18 +485,7 @@ class PlannerNavigation:
             )
             and (not search.only_unread or item.unread_count)
         ][: search.limit]
-        rows = [
-            f"{_display_name(str(entry['display_name']))} [{entry['kind']}] "
-            f"({entry['recipient_id']}) 未读 {entry['unread_count']}"
-            + (
-                f" · 会话亲和度 {entry['conversation_affinity']}"
-                if "conversation_affinity" in entry
-                else ""
-            )
-            for entry in entries
-        ]
-        rows.extend(directory.notices)
-        body = "\n".join(rows) if rows else "当前没有可用会话。"
+        body = directory_body(entries, directory.notices)
         tools = host._conversation.planning._lobby_tools(self.platforms())
         snapshot = render_lobby_cli(
             f"{_platform_title(platform)}\n【{platform} 收件箱 · 会话列表】",
@@ -652,18 +649,24 @@ class PlannerNavigation:
             if browsing
             else {}
         )
-        if background and (self.current is not None or self._lobby_directory is not None):
-            snapshot = host.pseudo_cli_snapshot()
+        snapshot = host.pseudo_cli_snapshot()
+        if background and (
+            self.current is not None
+            or self._lobby_directory is not None
+            or (snapshot and snapshot.page_kind == "qzone")
+        ):
             assert snapshot is not None
             return snapshot
         platforms = self.platforms()
         rows = ["【收件箱】"]
         if not browsing:
             rows.append("当前暂停自主翻阅收件箱。")
+        elif not platforms:
+            rows.append("当前没有可用会话。")
         for platform in platforms if browsing else ():
             row = overview.get(platform)
             count = row.unread_total if row is not None else 0
-            priority = "、".join(map(_display_name, row.priority)) if row is not None else ""
+            priority = "、".join(map(display_name, row.priority)) if row is not None else ""
             rows.append(
                 f"{platform} 未读 {count} 条" + (f" · 优先提醒：{priority}" if priority else "")
             )
@@ -774,7 +777,8 @@ class PlannerNavigation:
         soft_hints = await lobby_state(host, now, strategy)
         continuation = self.take_continuation() or PlannerContinuation()
         snapshot = await self.render_lobby(continuation=continuation)
-        system_context, memories, revision = await lobby_context(host, now)
+        reflection = await host._reflection.snapshot()
+        system_context, memories, revision = await lobby_context(host, now, reflection=reflection)
         if (
             host._priority_inbox_pending
             or host._pending
@@ -787,30 +791,27 @@ class PlannerNavigation:
             return
         if continuation.working_revision is None:
             continuation = replace(continuation, working_revision=revision)
+        if reflection[0] is not None:
+            proof = RecallEvidence("大厅", None, (), reflection_id=reflection[0])
+            if proof not in continuation.recall:
+                continuation = replace(continuation, recall=(*continuation.recall, proof))
         trace = _RoundTrace(0)
 
         thought_slot.start(
             host,
             host._conversation.planning.plan_lobby(
-                join_prompt(
-                    [
-                        part
-                        for part in (
-                            memories,
-                            hint,
-                            f"【当前时间】{format_local_time(now, host._timezone)}",
-                            *soft_hints,
-                            snapshot.full_screen_text,
-                            f"大厅触发原因：{reason}",
-                            self.motives.offered.hint() if self.motives.offered else "",
-                        )
-                        if part
-                    ]
+                interaction_prompt(
+                    memory=memories,
+                    state=(f"【当前时间】{format_local_time(now, host._timezone)}", *soft_hints),
+                    activity=(hint, self.motives.offered.hint() if self.motives.offered else ""),
+                    page=snapshot.full_screen_text,
+                    trigger=reason,
+                    task="查看目录并决定进入会话、等待或休息。",
                 ),
                 self.platforms(),
                 strategy,
                 partial(self.tool, continuation=continuation),
-                self._can_act,
+                lambda: generation == self.window_generation and self._can_act(),
                 system_context=system_context,
                 open_loop_operation=lambda operation: loops.operate(
                     operation,

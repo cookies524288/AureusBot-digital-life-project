@@ -270,7 +270,8 @@ async def test_initiative_has_honest_reasons_optional_calls_and_expectation(env:
         system, prompt = assemble_messages(request, prompts)
         assert "你的名字叫小绿。" in system["content"]
         assert "刚查过星图" in prompt["content"]
-        assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in prompt["content"]
+        assert system["content"].count("请勿将私聊或其他会话中的隐私内容泄露到当前会话") == 1
+        assert prompt["content"].count("答应的事到期了：#1 提醒看星星") == 1
         assert request.system_suffix == ""
         assert "称呼对方" not in request.system_context
     [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
@@ -1005,3 +1006,48 @@ async def test_unavailable_state_blocks_initiative_for_this_beat(
     assert rig.heartbeat.is_thinking
     await finish(rig)
     assert rig.records(EVENT_INITIATIVE_CONSIDERED)[-1].metadata["sent"] is True
+
+
+@pytest.mark.parametrize("after", ["plan", "reply"])
+@pytest.mark.parametrize("evidence", ["focus", "reflection"])
+async def test_initiative_revalidates_acquired_evidence(
+    env: Env, monkeypatch: pytest.MonkeyPatch, after: str, evidence: str
+) -> None:
+    rig = env.build(due_reminder=True)
+    await rig.exchange("你好")
+    heart = rig.heartbeat
+    rig.sent.clear()
+    env.organs.requests.clear()
+    current = True
+
+    async def snapshot() -> tuple[int, str]:
+        return 73, "我可能太着急了。"
+
+    async def valid(identifier: int) -> bool:
+        assert identifier == 73
+        return current
+
+    if evidence == "reflection":
+        monkeypatch.setattr(heart._reflection, "snapshot", snapshot)
+        monkeypatch.setattr(heart._reflection, "snapshot_current", valid)
+    await heart._focus_memory.record_activity(
+        "action", "刚才看过星图", scope_label="另一会话", now=env.clock.now()
+    )
+    original = env.organs.call
+
+    async def dispatch(request: OrganRequest) -> OrganResponse:
+        nonlocal current
+        result = await original(request)
+        if request.context.get("task") == f"initiative_{after}":
+            if evidence == "focus":
+                heart._focus_memory.invalidate_observations()
+            else:
+                current = False
+        return result
+
+    monkeypatch.setattr(env.organs, "call", dispatch)
+    await consider(env, rig)
+    assert len(env.organs.requests) == (1 if after == "plan" else 2)
+    assert not rig.sent
+    [considered] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    assert not considered.metadata["sent"]

@@ -74,7 +74,7 @@ class NavigationPages:
             return "本轮翻页次数已到上限。"
         key = self.navigation.current.key
         old = await self.conversation_page(key) if direction == "older" else None
-        if not current():
+        if not current() or not self.navigation._can_act() or not self.navigation.allows(key):
             return "当前会话不可用。"
         self.page_hops += 1
         if old is not None and old.has_older:
@@ -96,7 +96,7 @@ class NavigationPages:
                 self.page_anchor = self._platform_anchors[self.page_index - 1]
             self.last_scroll_note = "已回到最新页" if not self.page_index else "已翻到较新一页"
         page = await self.conversation_page(key)
-        if not current():
+        if not current() or not self.navigation._can_act() or not self.navigation.allows(key):
             return "当前会话不可用。"
         self.review_page(page)
         return page, self.render_page(page, self.title, self.tools)

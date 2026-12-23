@@ -312,7 +312,7 @@ async def test_the_request_carries_persona_wakeup_history_and_new_message(
     assert request.organ_id == "replyer"
     assert "我是小绿。" in request.system_context
     assert "【表达风格】\n句子短。" in request.system_context
-    assert "第一次醒来" in request.prompt
+    assert "第一次醒来" in dialogue_text(request)
     history, new = dialogue_text(request).split("刚收到、还没回复的消息：", 1)
     assert "阿明：早" in history
     assert any(line.endswith("] 你：嗯。") for line in history.splitlines())
@@ -344,7 +344,7 @@ async def test_history_is_limited_and_excludes_other_visibility(factory: Factory
     assert "群里的话" not in prompt
     # Planner/Replyer 对话材料只保留当前窗口。更早内容可能由 focus 精选后进入独立记忆层。
     assert "第2句" in prompt
-    history, separator, curated = prompt.partition("[精选消息]")
+    curated, separator, history = prompt.partition("【当前页面信息】")
     assert separator and "第2句" in history and "第1句" not in history
     assert "第1句" in curated
 

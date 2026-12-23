@@ -20,9 +20,7 @@ from functools import partial
 from typing import Any, cast
 
 from aureus.actions.web import WebReader
-from aureus.attention import (
-    Inbox,
-)
+from aureus.attention import Inbox
 from aureus.attention.focus_memory import FocusMemory
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.body import BodyReading, EnergyTier
@@ -67,19 +65,12 @@ from aureus.heartbeat.associative_thoughts import AssociativeThoughts
 from aureus.heartbeat.background_tasks import IndexLifecycle
 from aureus.heartbeat.boredom_drive import BoredomDriveCoordinator
 from aureus.heartbeat.boredom_stimulation import BoredomStimulation
-from aureus.heartbeat.conversation import (
-    _Heard,
-    _PendingJudgment,
-    _Thought,
-)
+from aureus.heartbeat.conversation import _Heard, _PendingJudgment, _Thought
 from aureus.heartbeat.debounce import MessageDebouncer
 from aureus.heartbeat.deps import HeartbeatDeps, LegacyHeartbeatOptions, group_legacy_options
 from aureus.heartbeat.dialogue_feedback import DialogueFeedback
 from aureus.heartbeat.downtime import Downtime
-from aureus.heartbeat.emoji_followups import (
-    FollowupPolicy,
-    StickerFollowups,
-)
+from aureus.heartbeat.emoji_followups import FollowupPolicy, StickerFollowups
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.empathy import EmpathyFocus
@@ -91,9 +82,7 @@ from aureus.heartbeat.heartbeat_lifecycle import (
 from aureus.heartbeat.heartbeat_lifecycle import (
     SHUTDOWN_REQUESTED as SHUTDOWN_REQUESTED,
 )
-from aureus.heartbeat.heartbeat_lifecycle import (
-    _Phase,
-)
+from aureus.heartbeat.heartbeat_lifecycle import _Phase
 from aureus.heartbeat.heartbeat_observation import (
     TASK_IDLE as TASK_IDLE,
 )
@@ -107,45 +96,30 @@ from aureus.heartbeat.heuristic_recall import impression_allowed
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.idle_coordinator import IdleCoordinator
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
-from aureus.heartbeat.inbox_attention import (
-    InboxAttention,
-)
+from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.initiative_runner import InitiativeTracker
 from aureus.heartbeat.live import LiveEventHub
 from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
 from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
-from aureus.heartbeat.perception import (
-    MessageRoute,
-    MessageSink,
-    Perception,
-)
+from aureus.heartbeat.perception import MessageRoute, MessageSink, Perception
 from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.qq_social import QQSocialReceipts
 from aureus.heartbeat.quote_distance import QuoteReceipts
 from aureus.heartbeat.recall import MemoryTracker
 from aureus.heartbeat.reflection_runtime import ReflectionTracker
-from aureus.heartbeat.reply_outbox import (
-    ReplyOutbox,
-)
+from aureus.heartbeat.reply_outbox import ReplyOutbox
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
 from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
-from aureus.identity import (
-    Identity,
-    IdentityLayer,
-)
+from aureus.identity import Identity, IdentityLayer
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.organs.context_window import ContextAllowance
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
-from aureus.safety import (
-    HaltStatus,
-)
-from aureus.timeline import (
-    VisibilityScope,
-)
+from aureus.safety import HaltStatus
+from aureus.timeline import VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
 
 logger = logging.getLogger(__name__)
@@ -398,6 +372,8 @@ class Heartbeat:
                 call=self._call_organ,
                 reply_instructions=self._conversation.delivery.reply_instructions,
                 finish_reply=self._conversation._finish_reply,
+                memory_current=self._conversation.context.initiative_current,
+                prompts=deps.core.prompts,
             ),
             context_allowances=self._context_allowances,
         )

@@ -15,13 +15,8 @@ from aureus.heartbeat.conversation_round import (
     _ReplyJob,
     _RoundRecall,
 )
-from aureus.heartbeat.dialogue_format import (
-    DialogueText,
-    _dialogue_line,
-    planning_trigger,
-    viewport_messages,
-)
-from aureus.heartbeat.inbox_projection import reply_handle
+from aureus.heartbeat.dialogue_format import planning_trigger
+from aureus.heartbeat.interaction_page import ConversationPage
 from aureus.heartbeat.packed_recall import PlannerMaterial
 from aureus.heartbeat.planner_budget import PlannerBudget
 from aureus.heartbeat.planner_limits import planner_limits
@@ -29,6 +24,7 @@ from aureus.heartbeat.planner_session_notes import PlannerSessionNotes
 from aureus.heartbeat.planner_slimming import PlannerSlimmingConfig, tool_directory
 from aureus.heartbeat.planner_tools import PlannerExecutionPolicy, PlannerToolLoopConfig
 from aureus.heartbeat.planning_permissions import PlanningPermissions
+from aureus.heartbeat.prompt_sources import _rewrite
 from aureus.heartbeat.subagent_tools import subagent_guidance
 from aureus.memory.language_matching import message_text, normalize
 from aureus.organs import OrganRequest, join_prompt
@@ -51,47 +47,23 @@ class PlanningRequest:
     prepare: Callable[[OrganRequest], Awaitable[OrganRequest]]
 
 
-def _volatile_sections(
+def _activity_sections(
     planning: ConversationPlanning,
     job: _ReplyJob,
     permissions: PlanningPermissions,
-    social_context: str,
-    *,
-    viewport_mode: bool,
-    judgment: str,
-) -> list[str]:
+) -> tuple[str, ...]:
     trace = job.round_trace
     timed = trace.timed_chat if trace else None
-    volatile_sections = [
-        part
-        for part in (
-            job.activity_context,
-            planning._last_tool_summary,
-            social_context,
-            job.subagent_callback_text,
-            permissions.native.target_guide(plus_one=permissions.plus_one)
-            if permissions.native is not None
-            else "",
-        )
-        if part
+    activity = [
+        job.initiative_note,
+        job.open_loops_prompt,
+        job.session_context,
+        job.activity_context,
+        planning._last_tool_summary,
+        job.subagent_callback_text,
     ]
-    if viewport_mode and job.viewport_page is not None and job.reply_targets:
-        identifiers = "、".join(map(str, job.reply_targets))
-        volatile_sections.append(
-            f"本轮来信记录序号：{identifiers}。"
-            "本轮可回复的 target_record_id 限以上编号（按到达顺序），通知保留负号。"
-        )
-        displayed = {reply_handle(row) for row in job.viewport_page.messages}
-        for row in job.messages:
-            handle = reply_handle(row)
-            if handle > 0 and handle in job.reply_targets and handle not in displayed:
-                line = _dialogue_line(row, job.user_name, planning._timezone)
-                volatile_sections.append(DialogueText(f"候选记录 {handle} {line}", [row]))
-    elif judgment and job.viewport_page is not None:
-        identifiers = "、".join(str(row.id) for row in job.messages)
-        volatile_sections.append(f"本轮来信记录序号：{identifiers}。")
     if mention_prompt := _mention_pull_prompt(job):
-        volatile_sections.append(mention_prompt)
+        activity.append(mention_prompt)
         if trace is not None:
             trace.mention_pull = job.mention_pull
             trace.other_mention_count = job.other_mention_count
@@ -101,19 +73,19 @@ def _volatile_sections(
             "wait": "之前决定等待，现在到点回看",
             "followup": "上次回复已送达，现检查有无新内容",
         }[timed.kind if timed is not None else "wait"]
-        volatile_sections.append(
+        activity.append(
             f"\n【定时回看，并非新来信】{cause}。仅当有值得补充的新内容时才开口，"
             "不重复上次答复；可以沉默，不能自行再排回看。"
         )
         if timed and timed.kind == "reminder" and timed.note:
-            volatile_sections.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
+            activity.append("意图：" + json.dumps(timed.note, ensure_ascii=False))
     if trace and trace.owner_nudge:
         trace.used_platform_history = True
-        volatile_sections.append(
+        activity.append(
             "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
             + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
         )
-    return volatile_sections
+    return tuple(activity)
 
 
 def _current_jargon(job: _ReplyJob, proposed: _RoundRecall) -> bool:
@@ -127,30 +99,6 @@ def _current_jargon(job: _ReplyJob, proposed: _RoundRecall) -> bool:
             if any(term in text for term in terms):
                 return True
     return False
-
-
-def _compact_screen(job: _ReplyJob) -> str:
-    assert job.viewport_render and job.viewport_page
-    page = job.viewport_page
-    handles = (
-        job.reply_targets.keys()
-        if job.reply_targets
-        else {row.id for row in job.messages if row.metadata.get("channel") == "web"}
-    )
-    current = tuple(row for row in page.messages if reply_handle(row) in handles)
-    retained = current or page.messages[-2:]
-    reduced = job.viewport_render(replace(page, messages=retained), job.navigation_title, ())
-    return DialogueText(
-        "\n".join(
-            [
-                reduced.title_bar,
-                "【仅保留本轮或最近消息】",
-                reduced.body_text,
-                reduced.status_bar,
-            ],
-        ),
-        retained,
-    )
 
 
 def _execution_policy(
@@ -199,7 +147,7 @@ async def build_planning_request(
     review_reason: str,
     reviewed_monologue: str,
 ) -> PlanningRequest:
-    """Freeze plan material once and attach current images and the brief before every fit."""
+    """Freeze memory and the brief once, then refresh the page and images before every fit."""
     options, tools = permissions.options, permissions.tools
     defer_tools = planning._config.planner_deferred_tools_enabled
     visible_tools = tuple(tool for tool in tools if not (defer_tools and tool.deferred))
@@ -227,71 +175,77 @@ async def build_planning_request(
     # A review must render the last page reached by this round's scrolls.
     if review_reason and job.viewport is not None and job.viewport.page is not None:
         job = replace(job, viewport_page=job.viewport.page)
-    page_text = ""
-    if job.viewport_page is not None and job.viewport_render is not None:
-        screen = job.viewport_render(job.viewport_page, job.navigation_title, visible_tools)
-        page_text = DialogueText(screen.full_screen_text, job.viewport_page.messages)
-        if job.viewport is not None:
-            job.viewport.snapshot = screen
-            job.viewport.page = job.viewport_page
-    viewport_mode = bool(page_text)
+    fresh = not (
+        review_reason
+        or permissions.is_recheck
+        or job.planner_continuation
+        or job.subagent_callback_text
+        or job.navigation_opened
+    )
+    pages = ConversationPage(
+        job, permissions, planning._timezone, visible_tools, judgment, fresh=fresh
+    )
+    page_text = pages.screen
     notes = None
     if options.session_notes:
         assert planning._session_settings is not None
         notes = PlannerSessionNotes(
             planning._session_settings, job.session_scope, job.messages, planning._call
         )
-    slow_sections = [
-        part for part in (job.working_context, job.open_loops_prompt, job.session_context) if part
-    ]
-    volatile_sections = _volatile_sections(
-        planning, job, permissions, social_context, viewport_mode=viewport_mode, judgment=judgment
+    continuation = job.planner_continuation
+    if review_reason:
+        trigger = "回复器退回了上一份草稿，请重新判断。"
+    elif continuation and continuation.reply_delivered:
+        trigger = "上一条回复已送达，继续处理尚未完成的事，并非新来信。"
+    elif job.subagent_callback_text:
+        trigger = "委派的任务有了结果。"
+    elif continuation and not (job.navigation_opened or permissions.is_recheck):
+        trigger = "继续处理上次操作后尚未完成的事。"
+    else:
+        trigger = planning_trigger(
+            job.messages, planning._clock.now(), job.navigation_opened, permissions.is_recheck
+        )
+    native = permissions.native
+    guide = native.target_guide(plus_one=permissions.plus_one) if native and not page_text else ""
+    sections = context.PlanSections(
+        memory=job.working_context,
+        state=(
+            job.dynamic_context,
+            job.planner_emotion_context,
+            job.expression.interest_hint(),
+        ),
+        activity=_activity_sections(planning, job, permissions),
+        jargon=jargon,
+        heuristic_recall=heuristic_recall,
+        social=social_context,
+        trigger=trigger,
+        guide=guide,
+        fresh=fresh,
     )
-    prompt = context.build_plan_prompt(
-        () if viewport_mode else job.history,
-        viewport_messages(
-            "当前页面消息见下方伪 CLI 窗口。",
-            job.messages,
+
+    def render(material: context.PlanSections) -> str:
+        return context.build_plan_prompt(
+            () if page_text else job.history,
+            page_text or job.messages,
             job.user_name,
             planning._timezone,
-            displayed=job.viewport_page.messages if job.viewport_page else (),
+            options=options,
+            material=material,
+            review=context.PlanReview(
+                reason=review_reason, monologue=reviewed_monologue, judgment_instruction=judgment
+            ),
+            tools=visible_tools,
+            with_monologue=with_monologue,
+            include_instructions=False,
+            target_record_ids=tuple(job.reply_targets),
         )
-        if viewport_mode
-        else job.messages,
-        job.user_name,
-        planning._timezone,
-        options=options,
-        material=context.PlanSections(
-            prefix_sections=tuple(slow_sections),
-            volatile_before_new=tuple(volatile_sections),
-            jargon=jargon,
-            heuristic_recall=heuristic_recall,
-        ),
-        review=context.PlanReview(
-            reason=review_reason, monologue=reviewed_monologue, judgment_instruction=judgment
-        ),
-        tools=visible_tools,
-        with_monologue=with_monologue,
-        include_instructions=False,
-        target_record_ids=tuple(job.reply_targets),
-    )
-    trigger = planning_trigger(
-        job.messages, planning._clock.now(), job.navigation_opened, permissions.is_recheck
-    )
+
+    prompt = render(sections)
     request = _organ_request(
         job,
         organ_id=organ_id,
         task="plan",
-        prompt=join_prompt(
-            [
-                prompt,
-                job.dynamic_context,
-                job.planner_emotion_context,
-                job.expression.interest_hint(),
-                page_text,
-                trigger,
-            ]
-        ),
+        prompt=prompt,
         system_context=planner_context,
         system_suffix=job.contact_context,
     )
@@ -303,11 +257,8 @@ async def build_planning_request(
         ),
         prompts=planning._prompts,
         screen=page_text,
-        compact_screen=partial(_compact_screen, job) if page_text else None,
-        bodies=(
-            job.subagent_callback_text,
-            *(part for part in volatile_sections if part.startswith("候选记录 ")),
-        ),
+        compact_screen=pages.compact if page_text else None,
+        bodies=(job.subagent_callback_text,),
         targets=tuple(job.reply_targets),
         current_jargon=current_jargon,
         background=(
@@ -320,12 +271,19 @@ async def build_planning_request(
     )
     budget.natural = tuple(initial_hits)
     material = PlannerMaterial(proposed, heuristic_recall, initial_hits, jargon, social_context)
+    prepared: str | None = None
 
     async def prepare_request(request: OrganRequest) -> OrganRequest:
-        request = await planning._context._with_vision(job, request)
-        request = await material.append_brief(job, request, planning._recall)
-        budget.brief = material.brief or ""
-        return request
+        nonlocal prepared
+        if prepared is None:
+            # Keep the first profile read inside the authorized and interruptible tool loop.
+            brief = await planning._recall.brief_profiles(job, proposed, len(heuristic_recall))
+            material.brief = budget.brief = brief
+            prepared = render(replace(sections, brief=brief)) if brief else prompt
+        if prepared is not prompt:
+            request = replace(request, prompt=_rewrite(request.prompt, {id(prompt): prepared}))
+        request = pages.refresh(request, budget)
+        return await planning._context._with_vision(job, request)
 
     return PlanningRequest(
         job=job,

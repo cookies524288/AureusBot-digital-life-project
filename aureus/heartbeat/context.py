@@ -19,6 +19,7 @@ from aureus.common.language_prompts import LANGUAGE_PLANNER_EXPRESSION_INTENT
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import context_templates as templates
 from aureus.heartbeat.dialogue_format import (
+    DialoguePage,
     DialogueText,
     _dialogue_line,
     _dialogue_lines,
@@ -26,6 +27,12 @@ from aureus.heartbeat.dialogue_format import (
 )
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.inbox_projection import reply_handle
+from aureus.heartbeat.interaction_context import (
+    interaction_material,
+    interaction_page,
+    interaction_prompt,
+    interaction_task,
+)
 from aureus.heartbeat.planner_session_notes import note_evidence_ref
 from aureus.heartbeat.planner_slimming import estimate_tokens, trim_history
 from aureus.heartbeat.planner_tools import PlannerTool, PlannerToolOptions, planner_tools
@@ -330,31 +337,17 @@ def prompt_speakers(
     ]
 
 
-def _dialogue_sections(
-    history: Sequence[TimelineRecord] | str,
-    new_messages: Sequence[TimelineRecord] | str,
-    user_name: str,
-    timezone: tzinfo | None,
-) -> list[str]:
-    """之前的对话和刚收到的消息，各成一段。"""
-    if not new_messages:
-        raise ValueError("没有要回复的消息")
-    parts: list[str] = []
-    if history:
-        parts.append(templates.HISTORY.fill(history=_dialogue_lines(history, user_name, timezone)))
-    parts.append(
-        templates.NEW_MESSAGES.fill(messages=_dialogue_lines(new_messages, user_name, timezone))
-    )
-    return parts
-
-
 @dataclass(frozen=True, kw_only=True)
 class ReplyWorkingContext:
-    """Stable working memory precedes per-turn activity and inner monologue (D434)."""
+    """Attach active context and supplemental captions to the corresponding scene."""
 
-    stable: str = ""
-    volatile: str = ""
-    inner_monologue: str = ""
+    memory: str = ""
+    state: tuple[str, ...] = ()
+    activity: tuple[str, ...] = ()
+    supplement: str = ""
+    trigger: str = "已决定回复当前对话。"
+    task: str = "请按系统说明自然回复。"
+    fresh: bool = True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -373,6 +366,7 @@ class ReplyReferences:
 
     recall: str = ""
     people_context: str = ""
+    social: str = ""
     jargon: str = ""
     expressions: str = ""
 
@@ -426,44 +420,42 @@ def build_reply_request(
         )
         for record in (() if viewport else history)
     ]
-    context = [
-        part
-        for part in (
-            working.stable,
-            working.volatile,
-            working.inner_monologue,
+    activity = list(working.activity)
+    if intent.text:
+        activity.append(templates.INTENT.fill(intent=_one_line(intent.text)))
+    if intent.plan_reason:
+        activity.append(templates.REPLY_PLAN_REASON.fill(reason=_one_line(intent.plan_reason)))
+    material = interaction_material(
+        memory=working.memory,
+        recall=(
             references.recall,
             references.people_context,
+            references.social,
             references.jargon,
             references.expressions,
-        )
-        if part
-    ]
-    if intent.text:
-        context.append(templates.INTENT.fill(intent=_one_line(intent.text)))
-    if intent.plan_reason:
-        context.append(templates.REPLY_PLAN_REASON.fill(reason=_one_line(intent.plan_reason)))
-    if context:
-        dialogue.append(("user", join_prompt(context)))
+        ),
+        state=working.state,
+        activity=activity,
+    )
     if not isinstance(new_messages, str):
-        dialogue.extend(
-            (
-                "user",
-                templates.NEW_MESSAGES.fill(
-                    messages=_dialogue_lines((record,), user_name, timezone)
-                ),
+        for record in new_messages:
+            body = _dialogue_lines((record,), user_name, timezone)
+            dialogue.append(
+                ("user", templates.NEW_MESSAGES.fill(messages=body) if working.fresh else body)
             )
-            for record in new_messages
-        )
-    parts: list[str] = []
-    if viewport:
-        parts.append(viewport)
+        first_role, first = dialogue[0]
+        if first_role == "user":
+            dialogue[0] = (first_role, interaction_page(first))
+        else:
+            dialogue.insert(0, ("user", interaction_page("[页面内容]")))
+    if material:
+        dialogue.insert(0, ("user", material))
+    parts: list[str] = [working.task]
     if intent.length is not None:
         parts.append(_length_text(intent.length))
     if intent.review_sentinel:
         parts.append(templates.REPLY_REVIEW_SENTINEL.fill(sentinel=intent.review_sentinel))
-    if not parts:
-        parts.append("请按系统说明自然回复。")
+
     system_parts = [
         part
         for part in (
@@ -477,7 +469,17 @@ def build_reply_request(
     ]
     return OrganRequest(
         organ_id,
-        join_prompt(parts),
+        join_prompt(
+            [
+                part
+                for part in (
+                    interaction_page(viewport) if viewport else "",
+                    working.supplement,
+                    interaction_task(working.trigger, join_prompt(parts)),
+                )
+                if part
+            ]
+        ),
         system_context=join_prompt(system_parts),
         system_suffix=system_suffix,
         preceding_messages=tuple(dialogue),
@@ -488,8 +490,14 @@ def build_reply_request(
 class PlanSections:
     """Keep original evidence leaves for identity-based dispatch checks after fitting."""
 
-    prefix_sections: tuple[str, ...] = ()
-    volatile_before_new: tuple[str, ...] = ()
+    memory: str = ""
+    social: str = ""
+    brief: str = ""
+    state: tuple[str, ...] = ()
+    activity: tuple[str, ...] = ()
+    guide: str = ""
+    trigger: str = ""
+    fresh: bool = True
     jargon: str = ""
     heuristic_recall: str = ""
 
@@ -526,7 +534,7 @@ def build_plan_prompt(
         user_name: 怎么称呼用户。
         timezone: 显示用的时区；不给就用这台电脑设置的时区。
         options: Capability switches for the available tools and evidence labels.
-        material: Stable and volatile context, jargon and heuristic recall in D434 order.
+        material: Typed memory, recall, state, activity, page controls and trigger (D500).
         review: Incoming judgment instructions and any prior Replyer veto.
         tools: 本轮工具目录；未提供时按前面的能力选项生成（预览）。
         target_record_ids: 允许选择的本批时间线编号，不是平台消息号。
@@ -540,6 +548,9 @@ def build_plan_prompt(
     Raises:
         ValueError: 没有要回复的消息。
     """
+    viewport = isinstance(new_messages, (DialogueText, DialoguePage))
+    if not new_messages:
+        raise ValueError("没有要回复的消息")
     if (
         target_record_ids or options.session_notes or review.judgment_instruction
     ) and not isinstance(new_messages, str):
@@ -558,15 +569,18 @@ def build_plan_prompt(
             lines.append(line)
             included.append(record)
         new_messages = DialogueText("\n".join(lines), included)
-    parts = _dialogue_sections((), new_messages, user_name, timezone)
-    if material.jargon:
-        parts.append(material.jargon)
+    if not new_messages:
+        raise ValueError("没有可回复的目标消息")
+    body = _dialogue_lines(new_messages, user_name, timezone)
+    if material.fresh and not viewport and not review.reason:
+        body = templates.NEW_MESSAGES.fill(messages=body)
+    activity = list(material.activity)
     if review.reason:
-        parts.append(templates.PLAN_REVIEW_REASON.fill(reason=_one_line(review.reason)))
+        activity.append(templates.PLAN_REVIEW_REASON.fill(reason=_one_line(review.reason)))
         if review.monologue:
-            parts.append(f"【刚才想表达的意思】\n{_one_line(review.monologue)}")
-    if material.heuristic_recall:
-        parts.append(material.heuristic_recall)
+            activity.append(f"【刚才想表达的意思】\n{_one_line(review.monologue)}")
+    trigger = material.trigger or ("回复器请求再审。" if review.reason else "收到新消息。")
+    task = ["请判断下一步行动，决定是否回应。"]
     if include_instructions:
         if tools is None:
             tools = planner_tools(
@@ -579,7 +593,7 @@ def build_plan_prompt(
                 ),
                 slimming=True,
             )
-        parts.append(
+        task.append(
             build_plan_static_instructions(
                 tools=tools,
                 options=options,
@@ -587,22 +601,28 @@ def build_plan_prompt(
                 judgment_instruction=review.judgment_instruction,
             )
         )
-    slow = [part for part in material.prefix_sections if part]
-    volatile = [part for part in material.volatile_before_new if part]
+
+    def assemble(previous: str = "") -> str:
+        return interaction_prompt(
+            memory=material.memory,
+            recall=(material.heuristic_recall, material.brief, material.social, material.jargon),
+            state=material.state,
+            activity=activity,
+            page=join_prompt([part for part in (previous, body, material.guide) if part]),
+            trigger=trigger,
+            task=join_prompt(task),
+        )
+
     if context_max_tokens is not None and not isinstance(history, str):
-        reserved = join_prompt([*slow, *volatile, *parts])
-        available = context_max_tokens - estimate_tokens(reserved)
+        available = context_max_tokens - estimate_tokens(assemble())
         history = trim_history(
             history, lambda record: _dialogue_line(record, user_name, timezone), available
         )
-    ordered: list[str] = [*slow]
     if history:
-        ordered.append(
+        return assemble(
             templates.HISTORY.fill(history=_dialogue_lines(history, user_name, timezone))
         )
-    ordered.extend(volatile)
-    ordered.extend(parts)
-    return join_prompt(ordered)
+    return assemble()
 
 
 def build_exploration_prompt(interest: str, page: WebPage) -> tuple[str, str]:
@@ -663,17 +683,21 @@ def build_initiative_plan_prompt(
     user_name: str,
     reasons: Sequence[str],
     timezone: tzinfo | None = None,
+    *,
+    material: PlanSections = PlanSections(),
 ) -> str:
     """无人发话时考虑要不要主动联系，只能用代码给出的真实原因（D76）。"""
-    return join_prompt(
-        [
-            _initiative_history(history, user_name, timezone),
-            templates.INITIATIVE_REASON.fill(
-                user=_one_line(user_name),
-                reasons="\n".join(_one_line(reason) for reason in reasons),
-            ),
-            templates.INITIATIVE_FORMAT.fill(),
-        ]
+    return interaction_prompt(
+        memory=material.memory,
+        recall=(material.social,),
+        state=material.state,
+        activity=material.activity,
+        page=_initiative_history(history, user_name, timezone),
+        trigger=templates.INITIATIVE_REASON.fill(
+            user=_one_line(user_name),
+            reasons="\n".join(_one_line(reason) for reason in reasons),
+        ),
+        task=templates.INITIATIVE_FORMAT.fill(),
     )
 
 
@@ -691,14 +715,22 @@ def build_initiative_reply_prompt(
     *,
     length: ReplyLength | str | None = None,
     with_splits: bool = False,
+    material: PlanSections = PlanSections(),
 ) -> str:
     """主动开口的回复提示词，不伪造一条刚收到的用户消息（D76）。"""
     parts = [
-        _initiative_history(history, user_name, timezone),
         templates.INITIATIVE_INTENT.fill(intent=_one_line(intent)),
         _length_text(length or ReplyLength.SHORT),
         templates.REPLY_INSTRUCTION.fill(),
     ]
     if with_splits:
         parts.append(templates.REPLY_SPLITS.fill())
-    return join_prompt(parts)
+    return interaction_prompt(
+        memory=material.memory,
+        recall=(material.social,),
+        state=material.state,
+        activity=material.activity,
+        page=_initiative_history(history, user_name, timezone),
+        trigger=material.trigger or "已决定主动联系对方。",
+        task=join_prompt(parts),
+    )

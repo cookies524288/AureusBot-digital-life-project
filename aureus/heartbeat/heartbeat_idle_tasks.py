@@ -17,17 +17,20 @@ from aureus.heartbeat import persona_growth_runner as growth
 from aureus.heartbeat.context import build_identity_context
 from aureus.heartbeat.conversation import _ReplyJob, _ThoughtOutcome
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.navigation_context import lobby_context
+from aureus.heartbeat.navigation_context import lobby_context, lobby_state
 from aureus.heartbeat.nightly_material import NightlySources
 from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.planner_tool_catalog import PlannerTool
 from aureus.heartbeat.proactive_candidates import (
     ProactiveCandidate,
     TargetKind,
     platform_candidates,
 )
+from aureus.heartbeat.pseudo_cli_context import idle_snapshot
+from aureus.heartbeat.qzone_interaction import SpaceScreen, VisitContext
 from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
 from aureus.organs import (
@@ -479,12 +482,28 @@ async def _maybe_visit_qzone(
     # Replier, with the same thinking deadline as chat. A late draft cannot be sent.
     deadline = asyncio.timeout(self._config.thought_deadline_seconds or None)
     working_revision: int | None = None
+    navigation = self._navigation
+    window = navigation.window_check()
+    account, config = platform.qq.account_id, platform.config
+    generation = platform._visit_generation
+    can_read = platform._can_read()
+    reflection: tuple[int | None, str] = (None, "")
+    state = ""
+
+    async def evidence_current() -> bool:
+        return reflection[0] is None or await self._reflection.snapshot_current(reflection[0])
 
     def visit_allowed() -> bool:
         return (
             not deadline.expired()
             and allowed()
-            and self._conversation.context.working_current(working_revision, public=True)
+            and window()
+            and self._conversation.qzone is platform
+            and platform._visit_generation == generation
+            and platform.qq.account_id == account
+            and platform.config == config
+            and (platform._can_read() if can_read else platform._can_write("delete"))
+            and self._conversation.context.working_current(working_revision)
         )
 
     def write_allowed() -> bool:
@@ -498,18 +517,15 @@ async def _maybe_visit_qzone(
         )
 
     async def compose(source: str, intent: str) -> _ThoughtOutcome:
-        nonlocal working_revision
         if self._config.reply_organ not in self._available_organs:
             return _ThoughtOutcome(notice="回复器不可用，未发布。")
         memories = ""
         if platform.focus_memory is not None:
-            if working_revision is None:
-                working_revision = await self._conversation.context.working_revision(public=True)
-            layers = await platform.focus_memory.context(
-                self._config.focus_activity_retain, public=True
+            summary, selected = await platform.focus_memory.context(
+                self._config.focus_activity_retain, reflection_text=reflection[1]
             )
-            memories = "\n\n".join(filter(None, layers))
-        if not write_allowed():
+            memories = selected.with_prefix(summary, separator="\n\n", timezone=self._timezone)
+        if not await evidence_current() or not write_allowed():
             return _ThoughtOutcome(notice="公开发言未获准。")
         return await self._conversation.delivery.qzone_reply(
             source,
@@ -522,18 +538,45 @@ async def _maybe_visit_qzone(
                 contact_account="QQ空间",
             ),
             working_context=memories,
+            state=state,
             strategy=strategy,
         )
 
     async def visit() -> None:
-        nonlocal working_revision
+        nonlocal working_revision, generation, reflection, state
+        reflection = await self._reflection.snapshot()
         system, memories, working_revision = await lobby_context(
-            self, self._clock.now(), public=True
+            self, self._clock.now(), reflection=reflection
         )
+        state = "\n".join(filter(None, await lobby_state(self, self._clock.now(), strategy)))
         if not visit_allowed():
             return
         self._impulses.last_qzone_visit = self._clock.now()
         platform.authorize_visit()
+        generation = platform._visit_generation
+        previous = self.pseudo_cli_snapshot() or idle_snapshot(self._clock.now())
+
+        def display(screen: SpaceScreen, tools: tuple[PlannerTool, ...]) -> None:
+            snapshot = replace(
+                previous,
+                updated_at=self._clock.now(),
+                page_kind="qzone",
+                title_bar=screen.title,
+                body_text=screen.body,
+                status_bar=screen.status,
+                full_screen_text=screen.text,
+                page_index=screen.page - 1,
+                has_older=screen.more,
+                has_newer=screen.page > 1,
+                pending_newer_count=0,
+                tools_by_category=navigation.pages.group_tools(tools),
+                layers=("QQ", "QQ空间"),
+                active_scope="QQ空间",
+            )
+            self.set_pseudo_cli_snapshot(
+                snapshot.with_request_from(self.pseudo_cli_snapshot() or previous)
+            )
+
         try:
             await self._idle.visit_qzone(
                 platform,
@@ -546,9 +589,14 @@ async def _maybe_visit_qzone(
                 record_monologue=self._conversation.record_platform_monologue,
                 allowed=visit_allowed,
                 write_allowed=write_allowed,
+                context=VisitContext(state, evidence_current, display),
             )
         finally:
-            platform.finish_visit()
+            if platform._visit_generation == generation:
+                platform.finish_visit()
+                latest = self.pseudo_cli_snapshot()
+                if window() and latest is not None and latest.page_kind == "qzone":
+                    self.set_pseudo_cli_snapshot(previous.with_request_from(latest))
 
     async def run() -> _ThoughtOutcome:
         try:

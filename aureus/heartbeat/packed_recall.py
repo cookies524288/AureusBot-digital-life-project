@@ -6,7 +6,6 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from functools import partial
 
 from aureus.common import MemoryConfig
-from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat.conversation_deps import OrganCall
 from aureus.heartbeat.conversation_recall import ConversationRecall
 from aureus.heartbeat.conversation_recall_status import RecallStatus
@@ -56,17 +55,7 @@ class PlannerMaterial:
     hits: Sequence[MemoryHit]
     jargon: str
     social: str
-    brief: str | None = None
-
-    async def append_brief(
-        self, job: _ReplyJob, request: OrganRequest, recall: ConversationRecall
-    ) -> OrganRequest:
-        """Freeze bytes once (D434). Retained versions are rechecked when actually used."""
-        if self.brief is None:
-            self.brief = await recall.brief_profiles(job, self.proposed, len(self.natural))
-        if not self.brief:
-            return request
-        return replace(request, prompt=join_prompt([request.prompt, self.brief]))
+    brief: str = ""
 
     def select(self, prompt: str, draft: _RoundRecall) -> PackedRecall:
         """Match producer-owned leaves, including nested templates rebuilt during packing."""

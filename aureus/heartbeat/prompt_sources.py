@@ -13,6 +13,7 @@ from aureus.attention.focus_memory import FocusContext, focus_record_key
 from aureus.attention.working_memory import speaker_fields
 from aureus.common.prompt_text import PromptText, join_prompt
 from aureus.heartbeat.dialogue_format import DialogueText
+from aureus.heartbeat.interaction_context import Section
 from aureus.heartbeat.tool_result_store import MemorySpan, MemoryToolText
 from aureus.memory import MemoryHit
 from aureus.organs import OrganRequest, ToolExchange
@@ -28,7 +29,12 @@ def _rewrite(text: str, replacements: dict[int, str]) -> str:
         return replacements[id(text)]
     if not isinstance(text, PromptText) or not text.parts:
         return text
-    return join_prompt([_rewrite(part, replacements) for part in text.parts], text.separator)
+    parts = [_rewrite(part, replacements) for part in text.parts]
+    if all(before is after for before, after in zip(text.parts, parts, strict=True)):
+        return text
+    if isinstance(text, Section):
+        return Section(text.heading, parts[1:])
+    return join_prompt([part for part in parts if part], text.separator)
 
 
 def _sections(text: str) -> Iterator[str]:
@@ -37,6 +43,14 @@ def _sections(text: str) -> Iterator[str]:
             yield from _sections(part)
     elif text:
         yield text
+
+
+def dialogue_records(text: str) -> Iterator[TimelineRecord]:
+    """Only complete originals retain their source links, including editable message templates."""
+    for part in _sections(text):
+        for value in part.values.values() if isinstance(part, PromptText) else (part,):
+            if isinstance(value, DialogueText):
+                yield from value.records
 
 
 def visible_prompt_hits(texts: Sequence[str], hits: Sequence[MemoryHit]) -> tuple[MemoryHit, ...]:
@@ -195,9 +209,7 @@ def distinct_request(
     live: dict[ExperienceKey, _Original] = {
         focus_record_key(record): _Original.live(record)
         for part in leaves
-        for section in (part.values.values() if isinstance(part, PromptText) else (part,))
-        if isinstance(section, DialogueText)
-        for record in section.records
+        for record in dialogue_records(part)
         if not record.metadata.get("reply_segments")
     }
     replacements: dict[int, str] = {}

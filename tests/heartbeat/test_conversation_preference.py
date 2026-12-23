@@ -64,11 +64,10 @@ async def test_quiet_lobby_lists_preferred_conversation_before_limit(
                 assert ("优先考虑亲和度高的会话" in request.prompt) is enabled
                 action = ToolCall("qq_list_conversations", "list", {"limit": 1})
             else:
-                result = json.loads(request.tool_history[-1].results[0].content)
-                [entry] = result["conversations"]
-                assert entry.get("conversation_affinity") == (10 if enabled else None)
-                assert ("会话亲和度 10" in result["screen"]) is enabled
-                listed.append(entry["recipient_id"])
+                page = request.prompt.split("【当前页面信息】")[1]
+                [entry] = [line for line in page.splitlines() if ") 未读 " in line]
+                assert ("会话亲和度 10" in entry) is enabled
+                listed.append(entry.split(") 未读 ")[0].rsplit("(", 1)[1])
                 action = ToolCall("stop", "rest", {})
             return OrganResponse("planner", "", tool_calls=(action,))
 

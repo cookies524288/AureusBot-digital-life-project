@@ -165,10 +165,9 @@ async def test_actual_reply_offer_and_selection(
         await _lobby_beats(heart, 1)
         [lobby] = organs.requests
         assert lobby.context["task"] == "lobby"
-        assert all(
-            secret not in str(assemble_messages(lobby))
-            for secret in ("PRIVATE_FINDING", "PRIVATE_REFLECTION", "PRIVATE_TOPIC")
-        )
+        lobby_text = str(assemble_messages(lobby))
+        assert "PRIVATE_FINDING" not in lobby_text and "PRIVATE_TOPIC" not in lobby_text
+        assert ("PRIVATE_REFLECTION" in lobby_text) == (case == "reflection")
         [finding] = findings.recent(1)
         if case == "revoked":
             assert findings.mark_shared(finding.id, 999, env.clock.now())

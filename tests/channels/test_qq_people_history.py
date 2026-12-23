@@ -237,7 +237,11 @@ async def test_verified_qq_recalls_imported_person_after_restart(
             assert ("喜欢观星" in prompt) is is_contact
             assert ("一起绘过星图" in prompt) is is_contact
             _, heading, handoff = prompt.partition("【本次回复的内心独白】\n")
-            assert heading and handoff.split("\n\n", 1)[0].splitlines()[-1] == "我想回应消息"
+            assert (
+                heading
+                and handoff.split("【当前页面信息】", 1)[0].strip().splitlines()[-1]
+                == "我想回应消息"
+            )
             for text in (plan["prompt"], prompt):
                 assert any(
                     f"消息 {number}]" in line and f"账号 {sender}" in line and QUESTION in line

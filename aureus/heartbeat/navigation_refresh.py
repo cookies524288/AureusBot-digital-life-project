@@ -24,7 +24,11 @@ def note_new_messages(navigation: PlannerNavigation, key: ConversationKey, count
     snapshot = host.pseudo_cli_snapshot()
     entry = navigation.current
     directory = navigation._lobby_directory
-    if snapshot is None or (entry is not None and entry.key != key):
+    if (
+        snapshot is None
+        or snapshot.page_kind == "qzone"
+        or (entry is not None and entry.key != key)
+    ):
         return
     if entry is not None and snapshot.mode != "in_conversation":
         return
@@ -61,7 +65,14 @@ def note_new_messages(navigation: PlannerNavigation, key: ConversationKey, count
             rows = await navigation.directory.list_platform_conversations(
                 directory.platform, read_roster=False
             )
-            if navigation.current is None and navigation._lobby_directory is directory:
+            view = host.pseudo_cli_snapshot()
+            if (
+                current()
+                and navigation.current is None
+                and navigation._lobby_directory is directory
+                and view is not None
+                and view.page_kind != "qzone"
+            ):
                 navigation._render_platform_directory(directory, rows)
         else:
             await navigation.render_lobby(background=True)
@@ -96,6 +107,7 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
         or navigation.current.key != key
         or navigation.pages.page_index
         or current is None
+        or current.page_kind == "qzone"
         or current.mode != "in_conversation"
         or not navigation.allows(key)
     ):

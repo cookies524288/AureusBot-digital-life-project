@@ -11,9 +11,9 @@ from aureus.body import BodyReading, EnergyTier
 from aureus.common import AttentionDriftConfig, HeartbeatConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.context import (
+    PlanSections,
     build_initiative_plan_prompt,
     build_initiative_reply_prompt,
-    join_prompt,
     replyer_system_context,
 )
 from aureus.heartbeat.conversation_round import (
@@ -32,12 +32,12 @@ from aureus.heartbeat.initiative import (
 from aureus.heartbeat.initiative_runner import InitiativeSend, InitiativeTracker
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.planner_budget import PlannerBudget
-from aureus.heartbeat.planner_limits import planner_limits
+from aureus.heartbeat.planner_limits import effective_limits, planner_limits
 from aureus.heartbeat.planning import InitiativePlan, parse_initiative_plan
 from aureus.heartbeat.proactive_candidates import ProactiveCandidate
 from aureus.heartbeat.social_observer import social_scope
 from aureus.mood import MoodReading
-from aureus.organs import CallPurpose, OrganRequest, OrganResponse
+from aureus.organs import CallPurpose, OrganRequest, OrganResponse, PromptStore
 from aureus.organs.context_window import ContextAllowance
 from aureus.people import AffinityBook, PeopleDirectory
 from aureus.people.social_ledger import THREAD_URGENT_IN, SocialLedger, TopicThread
@@ -45,7 +45,7 @@ from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
 logger = logging.getLogger(__name__)
-_TOPIC_CHANGED = "待续话题已变化，本次不主动联系。"
+_PROPOSAL_CHANGED = "待续话题或记忆来源已变化，本次不主动联系。"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,6 +55,8 @@ class InitiativeReplyDeps:
     call: Callable[[OrganRequest], Awaitable[OrganResponse]]
     reply_instructions: Callable[[_ReplyJob], str]
     finish_reply: Callable[[_ReplyJob, _ThoughtOutcome, OrganResponse], Awaitable[_ThoughtOutcome]]
+    memory_current: Callable[[_ReplyJob], Awaitable[bool]]
+    prompts: PromptStore | None = None
 
 
 class ProactiveCoordinator:
@@ -271,7 +273,9 @@ class ProactiveCoordinator:
     async def _proposal_current(self, job: _InitiativeJob) -> bool:
         """A reason can be used even when the independent social context budget is zero."""
         threads = (*job.followup_threads, *job.conversation.social_threads)
-        return await self.topics_current(tuple(dict.fromkeys(threads)))
+        if not await self.topics_current(tuple(dict.fromkeys(threads))):
+            return False
+        return await self._reply.memory_current(job.conversation)
 
     def contact_decision(
         self,
@@ -334,14 +338,24 @@ class ProactiveCoordinator:
     ) -> _ThoughtOutcome:
         """后台只问器官，不写状态；任何失败都朝不打扰的方向倒。"""
         conversation = job.conversation
-        shared = (conversation.social_context, conversation.session_context)
+        material = PlanSections(
+            memory=conversation.working_context,
+            social=conversation.social_context,
+            state=(conversation.dynamic_context, conversation.planner_emotion_context),
+            activity=(
+                conversation.open_loops_prompt,
+                conversation.session_context,
+                conversation.activity_context,
+            ),
+        )
         plan: InitiativePlan | None = None
         try:
             if not await self._proposal_current(job):
-                return _ThoughtOutcome(notice=_TOPIC_CHANGED)
+                return _ThoughtOutcome(notice=_PROPOSAL_CHANGED)
             budget = PlannerBudget(
                 *planner_limits(self._config, self._context_allowances, self._config.plan_organ),
                 background=(conversation.working_context, conversation.activity_context),
+                prompts=self._reply.prompts,
             )
             response = await self._reply.call(
                 budget.fit(
@@ -354,8 +368,9 @@ class ProactiveCoordinator:
                             job.display_name or conversation.user_name,
                             job.reasons,
                             self._timezone,
+                            material=material,
                         ),
-                        system_context=join_prompt([conversation.full_context, *shared], ""),
+                        system_context=conversation.full_context,
                         system_suffix=conversation.contact_context,
                         purpose=CallPurpose.OPTIONAL,
                     ),
@@ -372,33 +387,40 @@ class ProactiveCoordinator:
             ):
                 return _ThoughtOutcome(initiative_plan=plan, notice="反思来源或分享权限已变化")
             if not await self._proposal_current(job):
-                return _ThoughtOutcome(initiative_plan=plan, notice=_TOPIC_CHANGED)
-            response = await self._reply.call(
-                _organ_request(
-                    conversation,
-                    organ_id=self._config.reply_organ,
-                    task="initiative_reply",
-                    prompt=join_prompt(
-                        [
-                            _opening(job),
-                            build_initiative_reply_prompt(
-                                conversation.history,
-                                conversation.user_name,
-                                self._timezone,
-                                plan.intent,
-                                length=conversation.strategy.length_limit,
-                                with_splits=self._config.split_reply_enabled,
-                            ),
-                        ]
-                    ),
-                    system_context=replyer_system_context(
-                        join_prompt([self._reply.reply_instructions(conversation), *shared], ""),
-                        self._attention_drift,
-                    ),
-                    system_suffix=conversation.contact_context,
-                    purpose=CallPurpose.OPTIONAL,
-                )
+                return _ThoughtOutcome(initiative_plan=plan, notice=_PROPOSAL_CHANGED)
+            route = self._config.reply_organ
+            allowance = self._context_allowances.get(route) if self._context_allowances else None
+            budget = PlannerBudget(
+                *effective_limits(0, None, allowance),
+                background=(conversation.working_context, conversation.activity_context),
+                prompts=self._reply.prompts,
             )
+            request = _organ_request(
+                conversation,
+                organ_id=route,
+                task="initiative_reply",
+                prompt=build_initiative_reply_prompt(
+                    conversation.history,
+                    conversation.user_name,
+                    self._timezone,
+                    plan.intent,
+                    length=conversation.strategy.length_limit,
+                    with_splits=self._config.split_reply_enabled,
+                    material=replace(
+                        material,
+                        state=(conversation.dynamic_context, conversation.replyer_emotion_context),
+                        activity=(*material.activity, _opening(job)),
+                        trigger=conversation.initiative_note,
+                    ),
+                ),
+                system_context=replyer_system_context(
+                    self._reply.reply_instructions(conversation),
+                    self._attention_drift,
+                ),
+                system_suffix=conversation.contact_context,
+                purpose=CallPurpose.OPTIONAL,
+            )
+            response = await self._reply.call(budget.fit(request, None))
             if not response.suggestion.strip():
                 return _ThoughtOutcome(initiative_plan=plan, notice="回复器返回空内容")
             return await self._reply.finish_reply(
@@ -432,7 +454,7 @@ class ProactiveCoordinator:
                 and not failure
                 and not await self._proposal_current(job)
             ):
-                failure = _TOPIC_CHANGED
+                failure = _PROPOSAL_CHANGED
             await self._tracker.complete(
                 {
                     "reasons": list(job.reasons),
