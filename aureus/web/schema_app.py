@@ -23,10 +23,10 @@ from .app_context import WebAppContext, WebCoreDeps, WebFeatureFlags, WebService
 from .auth import LoginLimiter, PasswordStore, WebAuth
 from .config_files import ConfigService
 from .core_bridge import SameLoopBridge
+from .heartbeat_view import HeartbeatView
 from .server import create_app_from_context
 from .session import SessionStore
 from .settings import SettingsService
-from .timeline_api import HeartbeatView
 
 
 def _unavailable(*_args: object) -> Never:

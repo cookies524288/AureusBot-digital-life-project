@@ -77,6 +77,7 @@ from .inbox_retention_api import register_inbox_retention_routes
 from .language_package_api import register_language_package_routes
 from .learning_scopes import build_learning_workbench
 from .learning_workbench_api import register_learning_workbench_routes
+from .live_round_api import register_live_round_route
 from .meme_wiki_api import register_meme_wiki_routes
 from .memo_api import register_memo_routes
 from .memory_graph_api import (
@@ -90,10 +91,12 @@ from .memory_lifecycle_api import (
 )
 from .memory_transfer_api import register_memory_transfer_routes
 from .monitor_api import register_monitor_routes
+from .overview_api import register_overview_route
 from .people_api import PeopleServices, ThreadSources, register_people_routes
 from .plugin_ui import register_plugin_manifest_routes
 from .profile_sources import ProfileSources
 from .prompt_api import register_prompt_routes
+from .pseudo_cli_api import register_pseudo_cli_routes
 from .recall_feedback_api import register_recall_feedback_routes
 from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
@@ -620,13 +623,32 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             clock=clock,
             visibility=channel.user_visibility,
             require_ready=require_ready,
-            restart_required=lambda: config_files.restart_required if config_files else False,
-            maintenance_paused=maintenance_paused,
             recall_feedback_enabled=recall_feedback_enabled,
             allows_conversation=allows_inbox_conversation,
             bridge=bridge,
+        )
+        register_overview_route(
+            app,
+            timeline=timeline,
+            heartbeat=heartbeat,
+            clock=clock,
+            require_ready=require_ready,
+            bridge=bridge,
+            restart_required=lambda: config_files.restart_required if config_files else False,
+            maintenance_paused=maintenance_paused,
+            allows_conversation=allows_inbox_conversation,
             overview_snapshot_cache_enabled=overview_snapshot_cache_enabled,
             memos_store=memos_store,
+        )
+        register_pseudo_cli_routes(
+            app, heartbeat=heartbeat, clock=clock, require_ready=require_ready, bridge=bridge
+        )
+        register_live_round_route(
+            app,
+            heartbeat=heartbeat,
+            require_ready=require_ready,
+            allows_conversation=allows_inbox_conversation,
+            bridge=bridge,
         )
         register_memo_routes(
             app,

@@ -74,7 +74,7 @@ Reuse current feature flags, query keys, refresh periods and request cancellatio
 ## Self-Check
 
 - [ ] Attach the R124 and R128 counts and dispositions by method/path. Explain any changed operation count.
-- [ ] Compare response bodies and headers for each moved route, including omitted fields, errors and permission changes.
+- [x] Compare response bodies and headers for each moved route, including omitted fields, errors and permission changes.
 - [ ] Show image and JSON representations in both generated artifacts and the handbook.
 - [ ] Verify Overview, Inbox and Monitor via independent entry points, scoped refresh and reconnect tests.
 - [ ] Pass D312 and all [shared checks](README.md#verification-and-evidence) for Web and frontend changes.
@@ -95,4 +95,10 @@ Record any fixed response whose actual variants conflict with its documented pro
 
 ### R124 · Contract inventory
 
-Parent `adfa13042`. The [method and path inventory](evidence/round11-contracts.md) reconciles 235 generated operations with 239 registered HTTP pairs. The four additional static asset operations and the separate WebSocket are intentional. The schema contains 107 generic objects, 45 unknown results and 47 mappings or arrays of mappings. Check the two 202 branches, the rejected legacy GET and the revision header separately. D77 passed. Both exporters in check mode exited 0 on the pre-split copy. All reference paths in the inventory resolve at the parent.
+`adfa13042` → `9df4663bc`. The [method and path inventory](evidence/round11-contracts.md) reconciles 235 generated operations with 239 registered HTTP pairs. The four additional static asset operations and the separate WebSocket are intentional. The schema contains 107 generic objects, 45 unknown results and 47 mappings or arrays of mappings. Check the two 202 branches, the rejected legacy GET and the revision header separately. D77 passed. Both exporters in check mode exited 0 on the pre-split copy. All reference paths in the inventory resolve at the parent.
+
+### R125 · Route assembly
+
+Parent `9df4663bc`. D77 passed. `timeline_api.py` fell from 912 to 426 lines and from 13 registration parameters to 9. Overview, inspection and live-round registrars use 11, 5 and 5 parameters. The cache belongs to one app and only reuses approved values. Permission-sensitive fields are rebuilt. The D501 memo argument had invalidated a fixed 64-field test. Now compare all 65 names with the legacy declaration and check their destinations.
+
+Legacy, context and schema assemblies registered the five GET operations once each, in order with the same names. Comparing 16 synthetic cases preserved bodies, omission, statuses and policy headers. Both generated artifacts matched the pre-split files. The implementation replay passed 119. Independent review passed 99 with `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/test_openapi_export.py tests/web/test_timeline_api.py tests/web/test_overview_vital_signs.py tests/web/test_overview_planner_ui.py tests/web/test_web_pseudo_cli_api.py tests/web/test_app_context.py tests/web/test_live_round_api.py tests/web/test_chat_receipts.py`. Zero skips, exit 0. Ruff, Pyright, all 11 import contracts, both exporter checks and D312 passed.

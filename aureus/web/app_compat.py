@@ -53,12 +53,12 @@ from .expression_cluster_api import (
     ExpressionClusterGrants,
 )
 from .expression_cluster_grants import ExpressionClusterDisplay
+from .heartbeat_view import HeartbeatView
 from .memory_graph_api import (
     GraphGrants,
 )
 from .session import SessionStore
 from .settings import SettingsService
-from .timeline_api import HeartbeatView
 
 
 class _LegacyOptions(TypedDict, total=False):

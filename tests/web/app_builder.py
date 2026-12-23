@@ -14,8 +14,8 @@ from aureus.web.app_context import (
     WebStoreDeps,
 )
 from aureus.web.core_bridge import Bridge
+from aureus.web.heartbeat_view import HeartbeatView
 from aureus.web.server import create_app_from_context
-from aureus.web.timeline_api import HeartbeatView
 
 
 def build_web_app(

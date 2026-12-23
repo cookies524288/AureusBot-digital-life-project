@@ -42,10 +42,10 @@ from .config_files import ConfigService
 from .core_bridge import Bridge
 from .expression_cluster_api import ExpressionClusterGrants
 from .expression_cluster_grants import ExpressionClusterDisplay
+from .heartbeat_view import HeartbeatView
 from .memory_graph_api import GraphGrants
 from .session import SessionStore
 from .settings import SettingsService
-from .timeline_api import HeartbeatView
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

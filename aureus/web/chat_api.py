@@ -19,7 +19,7 @@ from aureus.timeline import (
 )
 
 from .core_bridge import Bridge
-from .timeline_api import HeartbeatView
+from .heartbeat_view import HeartbeatView
 
 DEFAULT_HISTORY_LIMIT = 50
 MAX_HISTORY_LIMIT = 200

@@ -12,6 +12,7 @@ from aureus.common import WebConfig
 from aureus.heartbeat.live import LiveEventHub
 from aureus.web import SameLoopBridge, server
 from aureus.web import create_app as public_create_app
+from aureus.web.app_compat import _LegacyOptions
 from aureus.web.app_compat import create_app as compat_create_app
 from aureus.web.app_context import (
     WebAppContext,
@@ -20,6 +21,7 @@ from aureus.web.app_context import (
     WebServiceDeps,
     WebStoreDeps,
 )
+from aureus.web.schema_app import build_schema_app
 from aureus.web.server import create_app, create_app_from_context
 from tests.web.test_timeline_api import GOOD, Rig
 
@@ -120,7 +122,7 @@ def test_legacy_fields_reach_their_group(monkeypatch: pytest.MonkeyPatch) -> Non
         overview_snapshot_cache_enabled=False,
         serve_static=False,
     )
-    assert len(inputs) == 64
+    assert set(inputs) == {*_REQUIRED, *_LegacyOptions.__optional_keys__}
     create_app(**inputs)
     [context] = captured
     for group in (context.core, context.stores, context.services):
@@ -170,5 +172,20 @@ def test_legacy_route_and_schema_parity(tmp_path: Path) -> None:
             (r.path, r.methods, r.name) for r in iter_route_contexts(grouped.routes)
         ]
         assert legacy.openapi() == grouped.openapi()
+        expected = {
+            "/api/timeline": "view_timeline",
+            "/api/overview": "overview",
+            "/api/monitor/pseudo-cli": "pseudo_cli",
+            "/api/monitor/pseudo-cli/images/{image_ref}": "pseudo_cli_image",
+            "/api/live-round": "live_round",
+        }
+        for app in (grouped, legacy, build_schema_app()):
+            assert [
+                (route.path, route.methods, route.name)
+                for route in iter_route_contexts(app.routes)
+                if route.path in expected
+            ] == [(path, {"GET"}, name) for path, name in expected.items()]
+            for path in expected:
+                assert app.openapi()["paths"][path] == grouped.openapi()["paths"][path]
     finally:
         rig.close()

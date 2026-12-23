@@ -119,6 +119,7 @@ async def test_monitor_matches_attempted_input(
             assert (item["position"], item["label"], item["mime"]) == (i, label, mime)
             file = rig.client.get(prefix + item["image_ref"])
             assert file.headers["cache-control"] == "no-store"
+            assert file.headers["x-content-type-options"] == "nosniff"
             assert file.headers["content-type"] == mime and file.content == data
         assert rig.client.get(prefix + "unknown").status_code == 404
 
@@ -149,6 +150,7 @@ async def test_monitor_matches_attempted_input(
         for item in refs:
             expired = rig.client.get(prefix + item["image_ref"])
             assert expired.status_code == 404 and expired.headers["cache-control"] == "no-store"
+            assert expired.headers["x-content-type-options"] == "nosniff"
         if scene != "lobby":
             assert not rig.client.get(fast).json()["model_context_text"]
         heart.set_pseudo_cli_snapshot(None)
@@ -278,6 +280,8 @@ def test_pseudo_cli_requires_login_and_returns_idle_snapshot(tmp_path: Path, pat
         assert response.json()["layers"] == ["待机"]
         assert "等待新来信" in response.json()["full_screen_text"]
         assert response.json()["model_context_text"] == ""
+        assert response.json()["request_status"] is None
+        assert response.json()["request_started_at"] is None
         assert response.json()["working_memory"] == rig.heartbeat.pseudo_memory
     finally:
         rig.close()
