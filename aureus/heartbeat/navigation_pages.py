@@ -125,13 +125,13 @@ class NavigationPages:
 
         async def review() -> None:
             try:
-                await host._focus_memory.select_page(
+                await self.navigation.focus_memory.select_page(
                     records,
                     scope_label=page.scope_label,
-                    user_name=host._identity.user.name,
-                    timezone=host._timezone,
+                    user_name=host.identity.user.name,
+                    timezone=self.navigation.timezone,
                     preference=host._current_strategy().model_preference,
-                    now=host._clock.now(),
+                    now=self.navigation.clock.now(),
                     call=host._call_organ,
                     current=current,
                 )
@@ -162,7 +162,7 @@ class NavigationPages:
         count = self.host._config.viewport_page_size
         if key.kind != "local":
             rows, older = await asyncio.to_thread(
-                self.host._conversation.chat_history.inbox_page,
+                self.navigation.conversation.chat_history.inbox_page,
                 key,
                 self.page_anchor,
                 count,
@@ -186,7 +186,7 @@ class NavigationPages:
             before = through_id + 1
         newest: list[TimelineRecord] = []
         while len(newest) <= limit:
-            records = await self.host._timeline.async_query(
+            records = await self.navigation.timeline.async_query(
                 TimelineQuery(
                     event_types=CHAT_EVENTS,
                     metadata={"channel": key.platform},
@@ -195,7 +195,7 @@ class NavigationPages:
                     before_id=before,
                 )
             )
-            page = await self.host._conversation.chat_history.project_many(
+            page = await self.navigation.conversation.chat_history.project_many(
                 [row for row in records if record_route(row) is None]
             )
             for projected in reversed(page):
@@ -237,12 +237,12 @@ class NavigationPages:
             title,
             page,
             self.group_tools(tools),
-            self.host._clock.now(),
+            self.navigation.clock.now(),
             platform=self.navigation.current.key.platform
             if self.navigation.current is not None
             else None,
-            user_name=self.host._identity.user.name,
-            timezone=self.host._timezone,
+            user_name=self.host.identity.user.name,
+            timezone=self.navigation.timezone,
         )
         if current is not None and not current():
             return snapshot

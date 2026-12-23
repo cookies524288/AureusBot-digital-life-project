@@ -80,12 +80,13 @@ def build_conversation(self: Heartbeat, deps: ConversationDeps) -> ConversationF
     """组装对话执行器和共享的后台任务管理器。"""
     self._subagent_callbacks = deque()
     self._subagent_manager = subagent_callbacks.build_subagent_manager(self)
-    self._navigation = PlannerNavigation(self)
+    conversation = ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
+    self._navigation = PlannerNavigation(self, deps, conversation)
     self._flow = ConversationFlowState(
         self._clock,
         self._body.config if self._body and not self._config.roleplay_mode else None,
     )
-    return ConversationFlow(replace(deps, subagent_manager=self._subagent_manager))
+    return conversation
 
 
 def build_idle_choices(

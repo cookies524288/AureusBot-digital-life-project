@@ -117,10 +117,10 @@ async def refresh_latest_page(navigation: PlannerNavigation, key: ConversationKe
         current.title_bar,
         replace(page, pending_newer_count=0),
         current.tools_by_category,
-        host._clock.now(),
+        navigation.clock.now(),
         platform=key.platform,
-        user_name=host._identity.user.name,
-        timezone=host._timezone,
+        user_name=host.identity.user.name,
+        timezone=navigation.timezone,
     )
     host.set_pseudo_cli_snapshot(screen.with_request_from(current))
 
@@ -142,7 +142,7 @@ async def natural_lobby_wakeup(
 ) -> None:
     """空闲达到配置间隔后自然打开大厅。"""
     host = navigation.host
-    if patrol and unread and not navigation._thought_active():
+    if patrol and unread and not host.is_thinking:
         entry = navigation.current
         if entry is not None and host._reply_outbox.has_pending_conversation(entry.key):
             return
@@ -152,19 +152,14 @@ async def natural_lobby_wakeup(
         or navigation.lobby_due is not None
         or navigation.pending_entry is not None
         or navigation.current is not None
-        or navigation._thought_active()
+        or host.is_thinking
         or navigation.conversation_wait is not None
-        or host._pending
-        or host._unanswered
-        or host._priority_inbox_pending
+        or navigation.has_pending_input(include_priority=True)
         or host._inbox_followups
     ):
         return
     if (
-        host._halt_status.halted
-        or host._stop_requested
-        or host._maintenance_paused
-        or host._config.roleplay_mode
+        host._config.roleplay_mode
         or not navigation._can_act()
         or host._current_strategy().effective_tier is EnergyTier.OVERDRAFT
     ):
@@ -172,7 +167,7 @@ async def natural_lobby_wakeup(
     reading = host._reading
     bored = bool(reading and reading.boredom.enabled and reading.boredom.high)
     body = host._body
-    now = host._clock.now()
+    now = navigation.clock.now()
     if navigation.activity_at is None:
         navigation.activity_at = now
     minutes = host._config.lobby_idle_wakeup_minutes

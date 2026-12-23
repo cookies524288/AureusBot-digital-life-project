@@ -63,7 +63,7 @@ async def enter(
             nonlocal stale_age
             if host._config.inbox_stale_message_seconds > 0:
                 latest = max(inbox_message_to_record(row).timestamp for row in messages)
-                age = (host._clock.now() - latest).total_seconds()
+                age = (navigation.clock.now() - latest).total_seconds()
                 if age > host._config.inbox_stale_message_seconds:
                     stale_age = age
                     return
@@ -72,7 +72,7 @@ async def enter(
         messages = await inbox.enter_navigation(
             key,
             entry.read_count,
-            now=host._clock.now(),
+            now=navigation.clock.now(),
             allowed=lambda: allowed() and (not resuming or window_current()),
             on_enter=accept,
         )
@@ -96,7 +96,7 @@ async def enter(
             navigation.current = entry.entry
             current = navigation.window_check()
             await host._maybe_start_thought(navigation_opened=True, continuation=continuation)
-            if host._thought is None and current():
+            if not host.is_thinking and current():
                 navigation.rest()
             return
     if not allowed():
@@ -104,7 +104,7 @@ async def enter(
         return
     navigation.current = entry.entry
     navigation.pages.reset()
-    navigation.activity_at = host._clock.now()
+    navigation.activity_at = navigation.clock.now()
     target = navigation._destination(key)
     person = _destination_person(navigation, key, target)
     if stale_age is not None:
@@ -128,7 +128,7 @@ async def enter(
         metadata["destination_account_id"] = key.recipient_id
     record = TimelineRecord(
         id=0,
-        timestamp=host._clock.now(),
+        timestamp=navigation.clock.now(),
         actor_type=ActorType.SYSTEM,
         event_type="conversation_recheck" if timed else "conversation_opened",
         content=target.content,
@@ -178,13 +178,13 @@ async def enter(
     )
     if trace.lobby_offer:
         trace.lobby_window = job.window_generation
-    if not allowed() or not host._conversation.source_available(heard):
+    if not allowed() or not navigation.conversation.source_available(heard):
         navigation.current = None
         navigation.rest()
         return
     thought_slot.start(
         host,
-        host._conversation._think(guard_native_contact(host, job, target)),
+        navigation.conversation._think(guard_native_contact(host, job, target)),
         name=ENTERED_TASK,
         strategy=job.strategy,
         replying_to=(heard,),
@@ -204,7 +204,7 @@ async def _record_read(navigation: PlannerNavigation) -> None:
         "翻阅了会话消息。",
     )
     if host._boredom_drive.action is EffectiveActivity.READ_INBOX:
-        host._boredom_drive.record_inbox_read(host._clock.now(), host._body.config)
+        host._boredom_drive.record_inbox_read(navigation.clock.now(), host._body.config)
         navigation.boredom = False
 
 

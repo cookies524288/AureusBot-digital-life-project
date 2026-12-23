@@ -408,8 +408,16 @@ async def test_planner_recalls_own_messages_across_pages(room, monkeypatch, olde
         if older and not request.tool_history:
             action = ToolCall("scroll_page", "scroll", {"direction": "older"})
         else:
-            screen = request.tool_history[-1].results[0].content if older else request.prompt
+            if older:
+                receipt = request.tool_history[-1].results[0].content
+                assert "内容见当前页面信息" in receipt
+                assert target.perception.content not in receipt
+            assert request.prompt.count("【当前页面信息】") == 1
+            screen = request.prompt.split("【当前页面信息】")[1].split("【本轮触发原因】")[0]
             assert target.perception.content in screen
+            visible = rows[:2] if older else rows[2:]
+            positions = [screen.index(row.perception.content) for row in visible]
+            assert positions == sorted(positions)
             action = ToolCall("qq_recall", "recall", {"target_record_id": target.id})
             return OrganResponse("planner", "", tool_calls=(action, ToolCall("stop", "end", {})))
         return OrganResponse("planner", "", tool_calls=(action,))
