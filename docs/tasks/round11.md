@@ -1,6 +1,6 @@
 # Phase 3 · Round 11 · Web boundaries and console contracts
 
-Status: In Progress · P2 · R124–R128
+Status: Contract review passed · Q4 and R141 follow-up · P2 · R124–R128
 
 Design: [D502](../10-decisions.md), D312, D317, D369, D381, D495, D499–D501. Integrate the [Round 9](round9.md) memo responses and [Round 10](round10.md) snapshot accessors.
 
@@ -73,11 +73,11 @@ Reuse current feature flags, query keys, refresh periods and request cancellatio
 
 ## Self-Check
 
-- [ ] Attach the R124 and R128 counts and dispositions by method/path. Explain any changed operation count.
+- [x] Attach the R124 and R128 counts and dispositions by method/path. Explain any changed operation count.
 - [x] Compare response bodies and headers for each moved route, including omitted fields, errors and permission changes.
 - [x] Show image and JSON representations in both generated artifacts and the handbook.
 - [x] Verify Overview, Inbox and Monitor via independent entry points, scoped refresh and reconnect tests.
-- [ ] Pass D312 and all [shared checks](README.md#verification-and-evidence) for Web and frontend changes.
+- [x] Pass D312 and all [shared checks](README.md#verification-and-evidence) for Web and frontend changes.
 
 ## Known Pitfalls
 
@@ -144,3 +144,17 @@ Legacy, context and schema assemblies registered the five GET operations once ea
 **Contacts and relationships.** Parent `9123a1434`. Ten responses. Compared account pairs, conditional ledger entries, absent and null profile refresh, linked persons and idempotent edits. The browser-inclusive run (add `test_console_people_profiles`, `test_console_people_candidate` and `test_console_memory_profiles` to `test_people_api`, `test_live_console_events` and `test_openapi_export`) failed the 1,000 ms cold People budget twice. First run 46 passed and 2 failed on dark 1280 and 390, second 47 passed and 1 failed on dark 390 at 1,015.7 ms. Both exited 1. `test_people_details_open_profiles_and_cached_routes_meet_budget` against clean parent `9123a1434` also failed at 1,053.7 ms with overview complete at 327.3 ms, reveal at 802 ms and first card at 1,053.7 ms. Track rendering performance separately through R141. HTTP review only. Passed 37 with the R125 pytest flags on `test_people_api`, `test_unified_resources`, `test_memory_operations_api`, `test_live_console_events`, `test_openapi_export`. Both exporters, Ruff, Pyright, D312 and the 517-test console rebuild with 158 matching files passed. Zero skips, exit 0. D77 passed.
 
 **Configuration and model editing.** Parent `9e600f4fa`. 11 responses. Compared catalog, editable config, optional first-token timeout, probes and conditional QQ reconnect flags. Passed 220 with the R125 pytest flags on `test_config_api`, `test_config_defaults`, `test_config_pairs`, `test_qzone_config_api`, `test_qq_key_activation`, `test_models_api`, `test_model_reranker_api`, `test_live_console_events`, `test_openapi_export`. Both exporters, Ruff, Pyright, D312 and the 517-test console rebuild with 158 matching files passed. Zero skips, exit 0. D77 passed.
+
+### R128 · Joint review at edbd92472
+
+The [comparison](evidence/round11-contracts.md#operations) covers 235 operations on 202 paths. All operation IDs, parameters, bodies and their 94 transitively referenced schemas match the R124 parent. Exactly 199 response declarations changed. The 107 generic object, 45 unknown and 47 map-shaped results now have concrete dispositions. All representative client paths exist. Use the shared live read and the moved registrars described under R125 and R127 when tracing current call sites.
+
+| Review | Revisions in integration order |
+|---|---|
+| R124–R126 | 9df4663bc, f43e68144, ea9d37904 |
+| R127 | dbb040134, d896fbb3d, 6e023e41c |
+| R128 language fixture and memory | 8f2dd8b87, 4d87a1d9f, 22df731c8, 9209635ff, fc2a4f167 |
+| R128 learning | 74bd8ecc6, e91e6d255, 02930552a, 8cc4cce76 |
+| R128 communication, settings, plugins, contacts, models | 88348a658, b57c70990, 9123a1434, 9e600f4fa, edbd92472 |
+
+R125 pytest flags with tests/web/test_console_live_recovery.py tests/web/test_live_round_browser.py tests/web/test_live_round_api.py tests/web/test_app_context.py tests/test_export_handbook.py tests/test_openapi_export.py passed 42. npm run check passed 517 across 93 files. Both export checks, D311, D312, all 11 import contracts and the final independent 158-file comparison passed, exit 0 with zero skips in these joint checks. D77 accepted the response contracts. R141 retains the separate People cold-render budget and Windows symlink check. Q4 remains with the maintainer.
