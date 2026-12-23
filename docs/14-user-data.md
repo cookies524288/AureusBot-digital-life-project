@@ -105,7 +105,7 @@ Goal: make the software easy to install, update, and move; keep user data self-c
 ### 6.4 Installation and Updates
 
 - Pin dependencies with uv (`uv.lock`). On a new machine, run `uv sync` to install dependencies, then initialize the data root.
-- On Windows x64, keep `scripts/webview2/` with the launcher and install the Microsoft Edge WebView2 Runtime. Double-click the root `Aureus.exe` for the desktop console. Closing the window hides it to the tray. Restore it by clicking the tray icon or launching again. To stop Aureus, use the tray Exit action or enter `/quit` in the CLI. Direct browser access remains available at the configured URL while the host runs. See [3.270](tasks/3.270.md).
+- On Windows x64, keep `scripts/webview2/` with the launcher and install the Microsoft Edge WebView2 Runtime. Double-click the root `Aureus.exe` for the desktop console. Closing the window hides it to the tray. Restore it by clicking the tray icon or launching again. To stop Aureus, use the tray Exit action or enter `/quit` in the CLI. Direct browser access remains available at the configured URL while the host runs. See [3.270](https://github.com/cookies524288/AureusBot-digital-life-project/blob/3669c6877b1ff3687279c97ba4161eefb7fbe6f4/docs/tasks/3.270.md).
 - Update software as described in section 3: do not touch the data root; back it up before migrating if its data version is behind.
 - Export/import as described in section 4: the data root is self-contained and can continue running after its export is imported on a new machine.
 

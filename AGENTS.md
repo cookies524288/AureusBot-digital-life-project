@@ -44,7 +44,7 @@ This file contains the sole collaboration guidelines for AI assistants working o
 
 ### QQ regression checks
 
-For changes crossing these boundaries, use the [historical counterexamples](docs/tasks/qq-regression-audit.md). The deterministic cases run under `scripts/check.py --daily`. For QQ delivery or routing changes, include the synthetic OneBot replays with `uv run --no-sync python -m pytest -q -m qq_integration`. This selects the QQ integration cases from the full Windows suite, including CLI and deployment scenarios.
+For changes crossing these boundaries, use the [historical counterexamples](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/qq-regression-audit.md). The deterministic cases run under `scripts/check.py --daily`. For QQ delivery or routing changes, include the synthetic OneBot replays with `uv run --no-sync python -m pytest -q -m qq_integration`. This selects the QQ integration cases from the full Windows suite, including CLI and deployment scenarios.
 
 | Behavior to preserve | Enforcement |
 |---|---|

@@ -103,7 +103,7 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 
 ### Memory across four time scales
 
-Aureus shares one history of experience across conversations. Each time scale answers a different question. [D499](tasks/3.274.md) models selective attention, limited recent capacity, idle compression and recall by association. The same source can contribute to more than one time scale.
+Aureus shares one history of experience across conversations. Each time scale answers a different question. [D499](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md) models selective attention, limited recent capacity, idle compression and recall by association. The same source can contribute to more than one time scale.
 
 | Time scale | Question | What the system uses | What it preserves |
 |---|---|---|---|
@@ -127,7 +127,7 @@ Current input + recent experiences + rolling summary + recalled evidence
 
 A fact can come from an eligible statement that never attracted attention. A rolling summary cannot certify its own content. The evidence for a like is a confirmed receipt. The evidence for what a post said is the observed post. A recalled intention supplies no authority to act.
 
-Capacity pressure reduces access to exact wording. A topic or time cue can restore detail from an eligible original. Time reduces retrieval rank, and actual exposure in the main Planner can reinforce a source. The underlying record survives ordinary forgetting. Distinguish that process from explicit clearing, source cleanup and permanent removal. See the [lifecycle matrix](tasks/3.274.md#6-lifecycle-and-concurrency) and [subsystem boundaries](03-subsystems.md#memory-memory).
+Capacity pressure reduces access to exact wording. A topic or time cue can restore detail from an eligible original. Time reduces retrieval rank, and actual exposure in the main Planner can reinforce a source. The underlying record survives ordinary forgetting. Distinguish that process from explicit clearing, source cleanup and permanent removal. See the [lifecycle matrix](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md#6-lifecycle-and-concurrency) and [subsystem boundaries](03-subsystems.md#memory-memory).
 
 ---
 

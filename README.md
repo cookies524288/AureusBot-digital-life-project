@@ -126,7 +126,7 @@ QQ 消息撤回后，Bot 不再回复这条来信，聊天窗口也不再显示�
 
 短期记忆默认容纳 50 组，保护最近 20 组。同一次浏览中，同一帖连续出现的每 5 条新内容最多占一组。默认另带最近 10 条活动，帮助衔接操作。工具尝试不能证明操作成功。
 
-`heartbeat.remember_action_outcomes` 控制新行动结果进入短期记忆，`memory.record_lived_episodes` 控制新增长期亲历记录，后者还需要启用记忆索引。两项默认开启，重启生效。关闭后，原来已经记下且仍有效的经历保留。详见[记忆架构](docs/02-architecture.md#memory-across-four-time-scales)和[任务与验收记录](docs/tasks/3.274.md)。
+`heartbeat.remember_action_outcomes` 控制新行动结果进入短期记忆，`memory.record_lived_episodes` 控制新增长期亲历记录，后者还需要启用记忆索引。两项默认开启，重启生效。关闭后，原来已经记下且仍有效的经历保留。详见[记忆架构](docs/02-architecture.md#memory-across-four-time-scales)和[任务与验收记录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md)。
 
 ## 用到的现成项目
 

@@ -34,7 +34,7 @@
 | Visibility scope | `visibility` | A source marker describing “who may know” a record; used only for display and traceability, not to trim memory, summaries, or context (D218) |
 | Memory | `memory` | Subsystem for long-term indexing, consolidation, maintenance and recall. The [four time scales](02-architecture.md#memory-across-four-time-scales) also involve attention, heartbeat and people |
 | Instantaneous memory | Current scene | Messages, page, media and tool results available now. The last dispatched input is a separate recorded view |
-| Short-term memory | `FocusMemory` | [A bounded view](tasks/3.274.md) of recent conversations, observations and action outcomes with a safe activity continuation |
+| Short-term memory | `FocusMemory` | [A bounded view](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md) of recent conversations, observations and action outcomes with a safe activity continuation |
 | Experience group | `ExperienceGroup` | One short-term slot containing a single admitted original or up to five contiguous observations of one Qzone thread on the same visit |
 | Mid-term memory | `working_memory_summary` | One rolling account of older groups updated during idle time, with reflection kept separate |
 | Long-term memory | `MemoryIndex` and source owners | Experiences and knowledge retrievable after recent context fades, including supported facts, profiles and relationships |

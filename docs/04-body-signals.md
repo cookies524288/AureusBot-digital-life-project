@@ -72,7 +72,7 @@ This is the most important signal.
 
 ### Fatigue `fatigue`
 
-**Round 6** · [D474 and D475](tasks/R79.md) separate gradual participation from available energy. Fatigue regulates effort while interest follows actual interaction and elapsed time. [D477](tasks/R71.md) preserves a judgment opportunity for an eligible explicit reminder. Ordinary browsing and automatic rechecks keep their fatigue rules.
+**Round 6** · [D474 and D475](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/R79.md) separate gradual participation from available energy. Fatigue regulates effort while interest follows actual interaction and elapsed time. [D477](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/R71.md) preserves a judgment opportunity for an eligible explicit reminder. Ordinary browsing and automatic rechecks keep their fatigue rules.
 
 - **Source**: Chat replies successfully delivered in the last 30 minutes; split messages count as one turn. Receiving messages, background tasks, model calls, and retries do not increase load.
 - Default effective load per turn is `3 × 0.5 ^ (minutes_ago ÷ 8)` points. The first 4 points are free; every subsequent 12 points add 100% fatigue, capped at 100%. Keep the `fatigue_free_calls` and `fatigue_full_calls` configuration keys; their units are load points.
