@@ -1,7 +1,6 @@
 """收件箱普通图片的内容寻址原件和消息引用（D363）。"""
 
 import errno
-import re
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -10,12 +9,11 @@ from tempfile import NamedTemporaryFile
 
 from aureus.common import Clock
 from aureus.common.image_signatures import image_mime
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.inbox_media_schema import initialize_media_schema
 from aureus.common.sqlite import write_transaction
 from aureus.heartbeat.inbox_queries import _KEY, _MESSAGES, InboxMessage, _message
 from aureus.heartbeat.perception import MediaReference, same_image_source
-
-_DIGEST = re.compile("[a-f0-9]{64}")
 
 
 class InboxMediaArchive:
@@ -32,9 +30,8 @@ class InboxMediaArchive:
         retention_days: int,
     ) -> None:
         self._database = database
-        self._directory = directory
+        self._files = InboxMediaFiles(directory, max_bytes)
         self._clock = clock
-        self._max_bytes = max_bytes
         self._total_bytes = total_bytes
         self._retention = timedelta(days=retention_days)
         self._next_cleanup: datetime | None = None
@@ -56,28 +53,6 @@ class InboxMediaArchive:
             return []
         return [i for i, item in enumerate(row.perception.attachments) if item == attachment]
 
-    def _path(self, digest: str) -> Path:
-        if not _DIGEST.fullmatch(digest):
-            raise ValueError("收件箱图片摘要无效")
-        if self._directory.resolve() != self._directory.absolute():
-            raise ValueError("会话图片目录不能经过链接")
-        return self._directory / digest
-
-    def _read_file(self, digest: str, mime: str, size: int) -> bytes | None:
-        path = self._path(digest)
-        if path.is_symlink() or not 0 < size <= self._max_bytes:
-            return None
-        try:
-            if path.stat().st_size != size:
-                return None
-            with path.open("rb") as stream:
-                data = stream.read(size + 1)
-        except FileNotFoundError:
-            return None
-        if len(data) == size and image_mime(data) == mime and sha256(data).hexdigest() == digest:
-            return data
-        return None
-
     def read(self, row: InboxMessage, attachment: MediaReference) -> tuple[bytes, str] | None:
         """重验原件和消息归属，损坏或缺失时保留索引以供补下载。"""
         with write_transaction(self._database, operation="inbox.media_read") as connection:
@@ -93,7 +68,7 @@ class InboxMediaArchive:
             if asset is None:
                 return None
             digest, mime, size = asset
-            data = self._read_file(digest, mime, size)
+            data = self._files.read(digest, mime, size)
             connection.execute(
                 "UPDATE inbox_media_assets SET available=? WHERE digest=? AND available!=?",
                 (data is not None, digest, data is not None),
@@ -102,7 +77,7 @@ class InboxMediaArchive:
 
     def save(self, row: InboxMessage, attachment: MediaReference, data: bytes, mime: str) -> None:
         """保存已验证来源的普通图片，多条消息引用同一份字节。"""
-        if len(data) > self._max_bytes or image_mime(data) != mime:
+        if len(data) > self._files.max_bytes or image_mime(data) != mime:
             raise ValueError("会话图片超过单件上限或格式不符")
         digest = sha256(data).hexdigest()
         with write_transaction(self._database, operation="inbox.media_save") as connection:
@@ -112,7 +87,7 @@ class InboxMediaArchive:
             positions = self._positions(connection, row, attachment)
             if not positions:
                 return
-            if self._read_file(digest, mime, len(data)) is None:
+            if self._files.read(digest, mime, len(data)) is None:
                 if len(data) > self._total_bytes:
                     raise OSError(errno.ENOSPC, "会话图片归档总量已达上限")
                 used = connection.execute(
@@ -126,10 +101,11 @@ class InboxMediaArchive:
                     )
                 if used + len(data) > self._total_bytes:
                     raise OSError(errno.ENOSPC, "会话图片归档总量已达上限")
-                path = self._path(digest)
-                self._directory.mkdir(parents=True, exist_ok=True)
+                path = self._files.path(digest)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # Online exports exclude hidden staging files until the atomic rename.
                 with NamedTemporaryFile(
-                    dir=self._directory, delete=False, delete_on_close=False
+                    dir=path.parent, prefix=".inbox-", delete=False, delete_on_close=False
                 ) as stream:
                     temporary = Path(stream.name)
                 try:
@@ -157,7 +133,7 @@ class InboxMediaArchive:
             (cutoff,),
         ).fetchall()
         for (digest,) in rows:
-            self._path(digest).unlink(missing_ok=True)
+            self._files.path(digest).unlink(missing_ok=True)
             connection.execute("DELETE FROM inbox_media_assets WHERE digest=?", (digest,))
         self._next_cleanup = now + timedelta(days=1)
 
@@ -175,7 +151,7 @@ class InboxMediaArchive:
         for item_digest, size, available in unlinked:
             if used <= target_used:
                 return used
-            self._path(item_digest).unlink(missing_ok=True)
+            self._files.path(item_digest).unlink(missing_ok=True)
             connection.execute("DELETE FROM inbox_media_assets WHERE digest=?", (item_digest,))
             if available:
                 used -= size
@@ -189,7 +165,7 @@ class InboxMediaArchive:
         for item_digest, size in linked:
             if used <= target_used:
                 break
-            self._path(item_digest).unlink(missing_ok=True)
+            self._files.path(item_digest).unlink(missing_ok=True)
             connection.execute(
                 "UPDATE inbox_media_assets SET available=0 WHERE digest=?",
                 (item_digest,),

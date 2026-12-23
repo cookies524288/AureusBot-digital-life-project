@@ -19,6 +19,7 @@ from pathlib import Path
 
 from aureus import __version__
 from aureus.common import AureusPaths, Clock
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.plugin_manifest import BUILTIN_PLUGIN_IDS, PLUGIN_ID_PATTERN
 from aureus.common.plugin_state import (
     PLUGIN_STATE_FILENAME,
@@ -57,27 +58,25 @@ class ExportResult:
     total_bytes: int
 
 
-def _database_copy(database_file: Path) -> bytes:
-    """用在线备份接口取数据库的一致副本。只读打开，不会改动原文件。
-
-    副本先写进数据根目录里的临时文件，再设回 DELETE 日志模式：主库用 WAL 时，
-    内存里的副本会带着 WAL 标记，导出包必须仍是可移植的 DELETE（D121）。
-    临时文件用完即删，不往数据根目录之外写（D38）。
-    """
+def _database_copy(paths: AureusPaths) -> tuple[bytes, dict[Path, bytes | None]]:
+    """Use the portable DELETE-mode copy (D121) as the authority for linked media."""
+    database_file = paths.database_file
     handle, name = tempfile.mkstemp(prefix=".export-", suffix=".db", dir=database_file.parent)
     os.close(handle)
     copy_path = Path(name)
     try:
         uri = f"{database_file.as_uri()}?mode=ro"
-        with (
-            closing(sqlite3.connect(uri, uri=True)) as source,
-            closing(sqlite3.connect(copy_path)) as copy,
-        ):
-            source.backup(copy)
+        with closing(sqlite3.connect(copy_path)) as copy:
+            with closing(sqlite3.connect(uri, uri=True)) as source:
+                source.backup(copy)
             row = copy.execute("PRAGMA journal_mode = DELETE").fetchone()
             if row is None or str(row[0]).lower() != "delete":
                 raise sqlite3.OperationalError("导出副本没有切换到 DELETE 日志模式")
-        return copy_path.read_bytes()
+            try:
+                originals = InboxMediaFiles(paths.inbox_media_dir, MAX_FILE_BYTES).snapshot(copy)
+            except ValueError as error:
+                raise PortabilityError(f"导出收件箱图片原件失败：{error}") from error
+        return copy_path.read_bytes(), originals
     finally:
         copy_path.unlink(missing_ok=True)
 
@@ -178,6 +177,7 @@ def collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str,
         OSError: 读文件失败。
         sqlite3.Error: 备份数据库失败（比如文件不是数据库）。
         DatabaseOperationBusyError: 另一个数据库导出或迁移正在进行。
+        PortabilityError: A linked original cannot be verified against the database copy.
     """
     lock = (
         database_operation_lock(paths.database_file) if paths.data_dir.is_dir() else nullcontext()
@@ -188,11 +188,20 @@ def collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str,
 
 def _collect_export_files(paths: AureusPaths, *, include_logs: bool) -> dict[str, bytes]:
     """Caller holds the operation lock when the data directory exists."""
-    files: dict[str, bytes] = {}
-    for path in exportable_paths(paths, include_logs=include_logs):
-        name = path.relative_to(paths.home).as_posix()
-        files[name] = _database_copy(path) if path == paths.database_file else path.read_bytes()
-    return files
+    selected = exportable_paths(paths, include_logs=include_logs)
+    files: dict[Path, bytes | None] = {}
+    if paths.database_file in selected:
+        database, files = _database_copy(paths)
+        files[paths.database_file] = database
+    for path in selected:
+        # A previously selected file may already be evicted in the snapshot.
+        if path not in files:
+            files[path] = path.read_bytes()
+    return {
+        path.relative_to(paths.home).as_posix(): data
+        for path, data in files.items()
+        if data is not None
+    }
 
 
 def build_manifest(

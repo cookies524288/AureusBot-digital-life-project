@@ -93,7 +93,7 @@ Pass a real absent value through the fixture. The current helper can substitute 
 ## Self-Check
 
 - [x] R114. The [health tests](../../tests/host/test_health.py), [host probes](../../tests/host/test_supervisor.py) and [release tests](../../tests/test_release_gate.py) cover the matrix below.
-- [ ] Record control and interleaved restores, including pre-read availability and payload equality.
+- [x] R115. [Controlled saves and restores](../../tests/core/test_export_media.py) compare the untouched rows and the actual archive reader.
 - [ ] Demonstrate recovery of the displaced home and refusal of the future-schema case before replacement.
 - [ ] Attach the two-client and tool race results plus the capacity decision and monitor tests.
 - [ ] Run the [shared checks](README.md#verification-and-evidence) for changed Python, HTTP and console surfaces.
@@ -118,6 +118,12 @@ The maintainer reserved these choices under [D503](../10-decisions.md#d503--proc
 
 ### R114 · Health
 
-Parent `18c89fd2d`. The original ready worker with refresh disabled gave 503 `starting/missing`. Loaded temporary configurations now give 503 during initialization, then 200 `ready/disabled` or `ready/ready`. Both supervisor runs observed 503 → 200 → 200, one process, zero restarts. Missing and stopped expected schedulers give 503 `starting` with the matching label. Scheduler failure gives 503 `failed/failed`. Queue and read-model failures give 503 `failed/ready` with unavailable summaries. Malformed 503 responses yield a generic failed probe. The supplied disabled host fails `process.worker.health` with strict mode both on and off (Q1).
+`18c89fd2d` → `5931b410a`. The original ready worker with refresh disabled gave 503 `starting/missing`. Loaded temporary configurations now give 503 during initialization, then 200 `ready/disabled` or `ready/ready`. Both supervisor runs observed 503 → 200 → 200, one process, zero restarts. Missing and stopped expected schedulers give 503 `starting` with the matching label. Scheduler failure gives 503 `failed/failed`. Queue and read-model failures give 503 `failed/ready` with unavailable summaries. Malformed 503 responses yield a generic failed probe. The supplied disabled host fails `process.worker.health` with strict mode both on and off (Q1).
 
 D77 passed. The worker uses active configuration, the host exposes recognized states and safe public errors, and the gate still checks readiness independently. `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/host/test_health.py tests/host/test_supervisor.py tests/test_release_gate.py` passed 157 with zero skips, exit 0. Live deployment evidence belongs to R141.
+
+### R115 · Transfer snapshot
+
+Parent `5931b410a`. A paused save before rename exported only the earlier committed original. A save after enumeration restored the second PNG alongside the first or with the first marked unavailable at capacity one. A second export and restore preserved both outcomes. Two links shared one file. Before reading, the digest, MIME, length and availability matched. The reader returned the expected original bytes or absence. Eviction after database copy, missing bytes, corruption and incorrect size or MIME stopped publication. Failed automatic backups preserved the target. Existing destination and unrelated file tests passed.
+
+D77 passed. Shared verification reads the copy without mutating availability. Concurrent saves completed during the export barriers and compression runs after snapshot acquisition. `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/core/test_export_media.py tests/core/test_export_import.py tests/core/test_migration_export_lock.py tests/heartbeat/test_inbox_media_archive.py tests/core/test_import_recovery.py tests/cli/test_portability_commands.py` passed 82 with zero skips, exit 0. Repeat on the integrated candidate in J03.
