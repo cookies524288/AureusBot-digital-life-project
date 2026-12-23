@@ -75,7 +75,7 @@ Reuse current feature flags, query keys, refresh periods and request cancellatio
 
 - [ ] Attach the R124 and R128 counts and dispositions by method/path. Explain any changed operation count.
 - [x] Compare response bodies and headers for each moved route, including omitted fields, errors and permission changes.
-- [ ] Show image and JSON representations in both generated artifacts and the handbook.
+- [x] Show image and JSON representations in both generated artifacts and the handbook.
 - [ ] Verify Overview, Inbox and Monitor via independent entry points, scoped refresh and reconnect tests.
 - [ ] Pass D312 and all [shared checks](README.md#verification-and-evidence) for Web and frontend changes.
 
@@ -99,6 +99,12 @@ Record any fixed response whose actual variants conflict with its documented pro
 
 ### R125 · Route assembly
 
-Parent `9df4663bc`. D77 passed. `timeline_api.py` fell from 912 to 426 lines and from 13 registration parameters to 9. Overview, inspection and live-round registrars use 11, 5 and 5 parameters. The cache belongs to one app and only reuses approved values. Permission-sensitive fields are rebuilt. The D501 memo argument had invalidated a fixed 64-field test. Now compare all 65 names with the legacy declaration and check their destinations.
+`9df4663bc` → `f43e68144`. D77 passed. `timeline_api.py` fell from 912 to 426 lines and from 13 registration parameters to 9. Overview, inspection and live-round registrars use 11, 5 and 5 parameters. The cache belongs to one app and only reuses approved values. Permission-sensitive fields are rebuilt. The D501 memo argument had invalidated a fixed 64-field test. Now compare all 65 names with the legacy declaration and check their destinations.
 
 Legacy, context and schema assemblies registered the five GET operations once each, in order with the same names. Comparing 16 synthetic cases preserved bodies, omission, statuses and policy headers. Both generated artifacts matched the pre-split files. The implementation replay passed 119. Independent review passed 99 with `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/test_openapi_export.py tests/web/test_timeline_api.py tests/web/test_overview_vital_signs.py tests/web/test_overview_planner_ui.py tests/web/test_web_pseudo_cli_api.py tests/web/test_app_context.py tests/web/test_live_round_api.py tests/web/test_chat_receipts.py`. Zero skips, exit 0. Ruff, Pyright, all 11 import contracts, both exporter checks and D312 passed.
+
+### R126 · Inbox representations
+
+Parent `f43e68144`. D77 passed. One success declaration changed, leaving 235 operations, 107 generic objects and 44 unknowns. The default and explicit image requests retain GIF, JPEG, PNG and WebP bytes with private caching. The description includes nullable values and conditionally omits `vlm_available`. Caption lookup covers VLM, eligible sticker, absent and failed lookups. The reader rechecks authorization, attachment identity and withdrawal. A revoked or expired request returns an uncached error.
+
+`uv run --no-sync --offline python -X utf8 -m pytest -q -rs tests/web/test_inbox_api.py tests/test_openapi_export.py tests/test_export_handbook.py` passed 38 twice. Focused console checks passed 31 and the independent `npm run test -- src/routes/inbox/inbox-data.test.tsx` passed 23. The full console check passed 515. `scripts/build_console.py --check` matched 154 files. No skips, exit 0. Both generated references, Ruff, Pyright, dependency contracts, D311 and D312 passed.

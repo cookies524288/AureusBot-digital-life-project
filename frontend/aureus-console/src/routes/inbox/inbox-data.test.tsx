@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClientProvider } from '@tanstack/react-query'
 
 import { createConsoleQueryClient } from '../../lib/query'
 import { createConsoleLive } from '../../lib/console-live'
 import { apiData } from '../../lib/api'
+import type { EndpointResponse } from '../../lib/typed-api'
 import { getAuth, login, logout, refreshAuth } from '../../lib/auth'
 import { catalogOptions, conversationGroups, conversationId, initialThreadOptions,
   isAccessDenied, mergeLatest, mergeOlder, selectedConversation, threadChanges, threadMessageKey, threadPagePath } from './inbox-data'
@@ -251,6 +252,32 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect(markup).toContain(`src="${expected.replaceAll('&', '&amp;')}"`)
     expect(renderToStaticMarkup(<InboxAvatar entry={entry} name="合成人物" message={first}
       media={makeMediaSession()} onDenied={() => {}} />)).toContain(`src="${expected.replaceAll('&', '&amp;')}"`)
+  })
+
+  test('同一原件按视图分别读取图片字节和说明 JSON', async () => {
+    type Reply = EndpointResponse<'GET /api/inbox/messages/{identifier}/images/{position}'>
+    type Description = Exclude<Reply, Blob>
+    expectTypeOf<Reply>().toEqualTypeOf<Blob | {
+      description: string | null
+      source: 'vlm' | 'emoji_catalog' | null
+      reason: 'missing' | 'failed' | null
+      vlm_available?: boolean
+    }>()
+    const entry = conversation('peer', 'private')
+    const path = mediaPath(entry, {
+      ...message(7), conversation: entry.key, attachments: [{ kind: 'image', is_emoji: false }],
+    }, 'image', 0)!
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    const caption: Description = { description: '合成图片', source: 'vlm', reason: null }
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'image/png' } }))
+      .mockResolvedValueOnce(Response.json(caption))
+    vi.stubGlobal('fetch', fetch)
+    const signal = new AbortController().signal
+    const { blob } = await makeMediaSession().load(path, 'image', signal)
+    expect(blob.type).toBe('image/png')
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes)
+    await expect(apiData<Description>(`${path}&view=description`, { signal })).resolves.toEqual(caption)
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([path, `${path}&view=description`])
   })
 
   test('切换会话复用已读媒体，撤销单个会话仅失效其图片，30 秒后重新核验', async () => {

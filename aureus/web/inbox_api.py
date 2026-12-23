@@ -18,7 +18,7 @@ from aureus.memory import EmojiStore
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.timeline.platform_history import LegacyPlatformHistory, LegacyRoute
 
-from .api_contracts import InboxCatalogResponse, InboxThreadResponse
+from .api_contracts import InboxCatalogResponse, InboxImageDescriptionResponse, InboxThreadResponse
 from .core_bridge import Bridge, SameLoopBridge
 from .inbox_history import imported_message, inbox_message, timeline_message, timeline_page
 from .inbox_parameters import conversation_key
@@ -238,7 +238,19 @@ def register_inbox_routes(
             response["next_before_source"] = "timeline"
         return response
 
-    @app.get("/api/inbox/messages/{identifier}/images/{position}")
+    @app.get(
+        "/api/inbox/messages/{identifier}/images/{position}",
+        response_model=InboxImageDescriptionResponse,
+        response_description="Image bytes by default or for view=image. JSON for view=description.",
+        responses={
+            200: {
+                "content": {
+                    mime: {"schema": {"type": "string", "format": "binary"}}
+                    for mime in sorted(IMAGE_TYPES)
+                }
+            }
+        },
+    )
     async def read_image(
         token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(conversation_key)],
@@ -263,9 +275,11 @@ def register_inbox_routes(
         perception, attachment, note = image
         if view == "description":
             description = None
+            source = None
             reason = "missing"
             if note is not None and note.source == "vlm":
                 description = note.value
+                source = note.source
                 reason = None
             elif note is not None and note.source == "emoji_catalog" and emojis is not None:
                 match = await asyncio.to_thread(
@@ -274,13 +288,14 @@ def register_inbox_routes(
                 if match is not None:
                     text, tags = match
                     description = text or "，".join((*tags.emotion, *tags.content))
+                    source = note.source
                 reason = None if description else "failed"
             current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
             if current != image or not await authorized():
                 raise unavailable
-            result: dict[str, str | bool | None] = {
+            result: InboxImageDescriptionResponse = {
                 "description": description,
-                "source": note.source if description and note else None,
+                "source": source if description else None,
                 "reason": reason,
             }
             if description is None and vlm_configured is not None:

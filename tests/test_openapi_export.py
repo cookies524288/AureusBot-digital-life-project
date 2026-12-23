@@ -117,6 +117,38 @@ def test_pilot_openapi_uses_component_schemas() -> None:
     )
 
 
+def test_inbox_image_exports_bytes_and_description_for_the_same_success() -> None:
+    artifacts = build_artifacts()
+    openapi = json.loads(artifacts["openapi.json"])
+    path = "/api/inbox/messages/{identifier}/images/{position}"
+    operation = openapi["paths"][path]["get"]
+    view = next(item for item in operation["parameters"] if item["name"] == "view")
+    assert view["in"] == "query" and not view["required"]
+    assert view["schema"]["default"] == "image"
+    assert view["schema"]["enum"] == ["image", "description"]
+
+    content = operation["responses"]["200"]["content"]
+    images = {"image/gif", "image/jpeg", "image/png", "image/webp"}
+    assert set(content) == images | {"application/json"}
+    for mime in images:
+        assert content[mime]["schema"] == {"type": "string", "format": "binary"}
+    assert content["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/InboxImageDescriptionResponse"
+    }
+    model = openapi["components"]["schemas"]["InboxImageDescriptionResponse"]
+    assert set(model["required"]) == {"description", "source", "reason"}
+    assert model["properties"]["vlm_available"]["type"] == "boolean"
+
+    types = artifacts["api-types.ts"]
+    endpoint = types.split(f'"GET {path}": {{', 1)[1].split("\n  };", 1)[0]
+    assert '"view"?: "image" | "description";' in endpoint
+    assert (
+        'response: (components["schemas"]["InboxImageDescriptionResponse"]) | (Blob);' in endpoint
+    )
+    media_types = " | ".join(json.dumps(mime) for mime in sorted(content))
+    assert f"responseContent: {media_types};" in endpoint
+
+
 def test_generated_types_map_composed_models_and_path_and_query_parameters() -> None:
     openapi = {
         "components": {

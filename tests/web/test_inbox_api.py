@@ -12,7 +12,7 @@ from typing import cast
 import pytest
 from PIL import Image
 
-from aureus.common import ManualClock
+from aureus.common import ManualClock, WebConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
@@ -773,6 +773,9 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
         cursor = rig.client.get(MESSAGES, params=GROUP).json()
         assert cursor["messages"][0]["attachments"][2]["file_id"] == "emoji"
         invalid_scope = {**GROUP, "account_id": "7"}
+        invalid_view = rig.client.get(f"{endpoint}/1", params={**GROUP, "view": "thumbnail"})
+        assert invalid_view.status_code == 422
+        assert invalid_view.json()["detail"][0]["loc"] == ["query", "view"]
         for path, scope in (
             (f"{endpoint}/0", GROUP),
             (f"{endpoint}/99", GROUP),
@@ -784,6 +787,8 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
         ordinary_description = rig.client.get(
             f"{endpoint}/1", params={**GROUP, "view": "description"}
         )
+        assert ordinary_description.headers["Content-Type"] == "application/json"
+        assert ordinary_description.headers["Cache-Control"] == "no-store"
         assert ordinary_description.json() == {
             "description": None,
             "source": None,
@@ -809,6 +814,7 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             visible.id, visible.perception, 2, InboxImageNote("emoji_catalog", digest)
         )
         description = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
+        assert description.headers["Cache-Control"] == "no-store"
         assert description.json() == {
             "source": "emoji_catalog",
             "description": "编造描述",
@@ -857,24 +863,29 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             "reason": "failed",
             "vlm_available": True,
         }
-        assert rig.client.get(f"{endpoint}/3", params=GROUP).status_code == 404
-        assert rig.client.get(f"{endpoint}/4", params=GROUP).status_code == 404
+        for position in (3, 4):
+            denied = rig.client.get(f"{endpoint}/{position}", params=GROUP)
+            assert denied.status_code == 404
+            assert denied.headers["Cache-Control"] == "no-store"
         assert reads == ["photo", "bad-type", "revoked"]
         assert store.list_conversations(visible_to_user=True)[0].unread_count == 1
     finally:
         rig.close()
 
 
-def test_inbox_image_is_private_cached_and_revocation_is_not_cached(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mime", ["image/png", "image/jpeg", "image/gif", "image/webp"])
+def test_inbox_image_is_private_cached_and_revocation_is_not_cached(
+    tmp_path: Path, mime: str
+) -> None:
     store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
     route = ConversationKey(**GROUP)
     allowed = {route}
     encoded = BytesIO()
-    Image.new("RGB", (2, 2), "blue").save(encoded, "PNG")
+    Image.new("RGB", (2, 2), "blue").save(encoded, mime.removeprefix("image/").upper())
     photo = encoded.getvalue()
 
     async def read(_perception: Perception, _reference: MediaReference) -> tuple[bytes, str]:
-        return photo, "image/png"
+        return photo, mime
 
     rig = ConfigRig(
         tmp_path,
@@ -897,11 +908,14 @@ def test_inbox_image_is_private_cached_and_revocation_is_not_cached(tmp_path: Pa
         assert message is not None
         endpoint = f"{MESSAGES}/{message.id}/images/0"
         rig.log_in()
-        first = rig.client.get(endpoint, params=GROUP)
-        assert first.status_code == 200 and first.content == photo
-        assert first.headers["Cache-Control"] == f"private, max-age={MEDIA_CACHE_SECONDS}"
-        assert first.headers["X-Content-Type-Options"] == "nosniff"
-        assert first.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+        for params in (GROUP, {**GROUP, "view": "image"}):
+            first = rig.client.get(endpoint, params=params)
+            assert first.status_code == 200 and first.content == photo
+            assert first.headers["Content-Type"] == mime
+            assert first.headers["Cache-Control"] == f"private, max-age={MEDIA_CACHE_SECONDS}"
+            assert first.headers["Vary"] == "Cookie"
+            assert first.headers["X-Content-Type-Options"] == "nosniff"
+            assert first.headers["Cross-Origin-Resource-Policy"] == "same-origin"
         denied = rig.client.get(endpoint, params={**GROUP, "account_id": "9"})
         assert denied.status_code == 404
         assert denied.headers["Cache-Control"] == "no-store"
@@ -957,8 +971,13 @@ def test_captions_follow_attachment_positions_and_complete_conversations(tmp_pat
                     "view": "description",
                 },
             )
+            assert response.headers["Content-Type"] == "application/json"
+            assert response.headers["Cache-Control"] == "no-store"
             return response.status_code, response.json()
 
+        no_reader = rig.client.get(f"{MESSAGES}/{first.id}/images/0", params=GROUP)
+        assert no_reader.status_code == 404
+        assert no_reader.headers["Cache-Control"] == "no-store"
         assert caption(first.id, 0, "2") == (
             200,
             {"description": "甲", "source": "vlm", "reason": None},
@@ -993,11 +1012,17 @@ def test_captions_follow_attachment_positions_and_complete_conversations(tmp_pat
         rig.close()
 
 
-def test_caption_rechecks_permission_after_original_is_read(
+@pytest.mark.parametrize("view", ["image", "description"])
+@pytest.mark.parametrize("change", ["revoke", "expire", "recall", "replace"])
+def test_inbox_image_rechecks_access_and_attachment_after_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    view: str,
+    change: str,
 ) -> None:
-    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    path = tmp_path / "inbox.db"
+    clock = ManualClock(NOW)
+    store = InboxStore(path, clock)
     key = ConversationKey(**GROUP)
     source = Perception(
         "qq",
@@ -1014,20 +1039,52 @@ def test_caption_rechecks_permission_after_original_is_read(
     allowed = {key}
     get_image = store.get_visible_image
 
-    def read_then_revoke(
+    def invalidate() -> None:
+        if change == "revoke":
+            allowed.clear()
+        elif change == "expire":
+            clock.advance(timedelta(days=WebConfig().session_days))
+        elif change == "recall":
+            store.mark_recalled(key, "55")
+        else:
+            with closing(open_connection(path)) as connection, connection:
+                connection.execute(
+                    "UPDATE inbox_messages SET attachments = ? WHERE id = ?",
+                    (json.dumps([["image", "replacement.png", False]]), row.id),
+                )
+
+    async def read(_perception: Perception, _reference: MediaReference) -> tuple[bytes, str]:
+        assert view == "image"
+        invalidate()
+        return b"original", "image/png"
+
+    def read_then_invalidate(
         conversation: ConversationKey,
         identifier: int,
         position: int,
     ) -> tuple[Perception, MediaReference, InboxImageNote | None] | None:
         result = get_image(conversation, identifier, position)
-        allowed.clear()
+        monkeypatch.setattr(store, "get_visible_image", get_image)
+        invalidate()
         return result
 
-    monkeypatch.setattr(store, "get_visible_image", read_then_revoke)
-    rig = ConfigRig(tmp_path, inbox_store=store, allows_inbox_conversation=allowed.__contains__)
+    if view == "description":
+        monkeypatch.setattr(store, "get_visible_image", read_then_invalidate)
+    rig = ConfigRig(
+        tmp_path,
+        clock=clock,
+        inbox_store=store,
+        allows_inbox_conversation=allowed.__contains__,
+        read_inbox_attachment=read,
+    )
     try:
         rig.log_in()
         endpoint = f"{MESSAGES}/{row.id}/images/0"
-        assert rig.client.get(endpoint, params={**GROUP, "view": "description"}).status_code == 404
+        response = rig.client.get(endpoint, params={**GROUP, "view": view})
+        assert response.status_code == 404
+        assert response.json() == {"detail": "这个会话中的图片暂不可读取。"}
+        assert response.headers["Cache-Control"] == "no-store"
+        if change == "expire":
+            assert rig.client.get(endpoint, params=GROUP).status_code == 401
     finally:
         rig.close()

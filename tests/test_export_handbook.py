@@ -29,6 +29,18 @@ def test_handbook_links_cover_files_directories_and_headings(tmp_path: Path) -> 
     ]
 
 
+def test_inbox_image_reference_lists_both_views_under_one_200() -> None:
+    path = "GET /api/inbox/messages/{identifier}/images/{position}"
+    rows = [line for line in export_handbook._http().splitlines() if path in line]
+    assert len(rows) == 1
+    row = rows[0]
+    assert "query `view`? `image / description`" in row
+    assert row.count("200 ") == 1
+    assert "`application/json` `InboxImageDescriptionResponse`" in row
+    for mime in ("image/gif", "image/jpeg", "image/png", "image/webp"):
+        assert f"`{mime}` `binary`" in row
+
+
 def test_generate_repairs_missing_and_drifted_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

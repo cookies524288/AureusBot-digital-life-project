@@ -1,7 +1,7 @@
 """控制台试点接口的请求与响应契约（D317）。"""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 from typing_extensions import TypedDict
@@ -101,6 +101,15 @@ class InboxThreadResponse(BaseModel):
     messages: list[InboxThreadMessageResponse]
     next_before_id: int | None
     next_before_source: Literal["timeline"] | None = None
+
+
+class InboxImageDescriptionResponse(TypedDict):
+    """The saved caption or the reason it is unavailable for view=description."""
+
+    description: str | None
+    source: Literal["vlm", "emoji_catalog"] | None
+    reason: Literal["missing", "failed"] | None
+    vlm_available: NotRequired[bool]
 
 
 class SessionStatusResponse(LoginResponse):

@@ -1217,6 +1217,63 @@
         "title": "InboxConversationResponse",
         "type": "object"
       },
+      "InboxImageDescriptionResponse": {
+        "description": "The saved caption or the reason it is unavailable for view=description.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "missing",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vlm",
+                  "emoji_catalog"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "vlm_available": {
+            "title": "Vlm Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "description",
+          "source",
+          "reason"
+        ],
+        "title": "InboxImageDescriptionResponse",
+        "type": "object"
+      },
       "InboxThreadMessageResponse": {
         "additionalProperties": true,
         "description": "会话页中的平台原件或旧时间线消息。",
@@ -6407,10 +6464,36 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/InboxImageDescriptionResponse"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Image bytes by default or for view=image. JSON for view=description."
           },
           "422": {
             "content": {

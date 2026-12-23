@@ -190,6 +190,12 @@ export interface components {
       "name": string;
       "unread_count": number;
     };
+    "InboxImageDescriptionResponse": {
+      "description": (string) | (null);
+      "reason": ("missing" | "failed") | (null);
+      "source": ("vlm" | "emoji_catalog") | (null);
+      "vlm_available"?: boolean;
+    };
     "InboxThreadMessageResponse": {
       "content": string;
       "id": number;
@@ -984,8 +990,8 @@ export interface ApiEndpoints {
       "temporary_group_id"?: (string) | (null);
       "view"?: "image" | "description";
     };
-    response: unknown;
-    responseContent: "application/json";
+    response: (components["schemas"]["InboxImageDescriptionResponse"]) | (Blob);
+    responseContent: "application/json" | "image/gif" | "image/jpeg" | "image/png" | "image/webp";
   };
   "GET /api/inbox/operations": {
     query: {
