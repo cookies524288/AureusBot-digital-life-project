@@ -65,6 +65,18 @@ SKIP = '{"reach_out":false,"reason":"没有想说的"}'
 DECLINE = '{"reply":false,"reason":"不用回"}'
 
 
+def assert_settlement(result: TimelineRecord, message_id: int, answered: bool) -> None:
+    receipt = result.metadata["action_memory"]
+    assert result.metadata == {
+        "answered": answered,
+        "message_id": message_id,
+        "action_memory": receipt,
+    }
+    assert receipt["action"] == "initiative" and receipt["target"] == str(message_id)
+    assert receipt["status"] == ("answered" if answered else "expired")
+    assert "观察期内" in receipt["text"]
+
+
 class InitiativeOrgans(ScriptedOrgans):
     """按用途分别给出预设建议；可阻塞主动调用来测消息竞争和取消。"""
 
@@ -450,10 +462,7 @@ async def test_user_answer_records_success_and_resets_waiting(env: Env) -> None:
     env.agenda.finish(considered.metadata["due_item_ids"][0], ItemStatus.DONE)
     await rig.exchange("最近还好")
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {
-        "answered": True,
-        "message_id": considered.metadata["message_id"],
-    }
+    assert_settlement(result, considered.metadata["message_id"], True)
     feedback = env.feedback.get(considered.metadata["feedback_id"])
     assert feedback is not None and feedback.outcome is Outcome.SUCCESS
     state = rig.heartbeat._initiative.state
@@ -495,7 +504,7 @@ async def test_initiative_result_finishes_after_repeated_beat_cancellation(
             await beat
 
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {"answered": True, "message_id": considered.metadata["message_id"]}
+    assert_settlement(result, considered.metadata["message_id"], True)
     [user_message] = [
         record
         for record in rig.records("message")
@@ -557,7 +566,7 @@ async def test_web_response_window_starts_at_confirmation(env: Env) -> None:
     await rig.heartbeat.beat()
     await finish(rig)
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {"answered": True, "message_id": message_id}
+    assert_settlement(result, message_id, True)
     settled = env.feedback.get(feedback_id)
     assert settled is not None and settled.outcome is Outcome.SUCCESS
 
@@ -709,10 +718,7 @@ async def test_answer_at_the_window_boundary_is_failure_but_resets_backoff(env: 
     env.organs.normal_plans = [DECLINE]
     await rig.exchange("回来了")
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {
-        "answered": False,
-        "message_id": considered.metadata["message_id"],
-    }
+    assert_settlement(result, considered.metadata["message_id"], False)
     feedback = env.feedback.get(considered.metadata["feedback_id"])
     assert feedback is not None and feedback.outcome is Outcome.FAILURE
     assert rig.heartbeat._initiative.state.unanswered_streak == 0
@@ -857,10 +863,7 @@ async def test_restart_restores_pending_count_and_settles_timeout(env: Env) -> N
     assert state.unanswered_streak == 1 and state.pending_since is None
     assert restored.heartbeat.is_thinking
     [result] = restored.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {
-        "answered": False,
-        "message_id": considered.metadata["message_id"],
-    }
+    assert_settlement(result, considered.metadata["message_id"], False)
     feedback = env.feedback.get(considered.metadata["feedback_id"])
     assert feedback is not None and feedback.outcome is Outcome.FAILURE
 

@@ -12,6 +12,8 @@ from aureus.actions.search import SearchProvider
 from aureus.actions.web import WebPage, WebReader
 from aureus.agenda import Finding, FindingStore, InterestStore
 from aureus.agenda.open_loops import MAX_OPEN_LOOP_TITLE, OpenLoop, OpenLoopDraft
+from aureus.attention.action_memory import ActionReceipt, admit_action
+from aureus.attention.focus_memory import FocusMemory
 from aureus.body import EnergyTier
 from aureus.common import BudgetCalendar, ExplorationConfig
 from aureus.common.async_cleanup import wait_for_cleanup
@@ -48,6 +50,27 @@ class ExplorationOutcome:
     failure: str = ""
 
 
+@dataclass(frozen=True)
+class ExplorationSettlement:
+    """The committed outcome may differ from the suggestion when a finding write fails."""
+
+    open_loop_id: int | None
+    share: OpenLoopDraft | None
+    text: str
+
+
+_RESULT_TEXT = {
+    rules.ExplorationResult.FOUND: "已保存探索收获",
+    rules.ExplorationResult.BORING: "探索后没有值得记录的收获",
+    rules.ExplorationResult.NO_RESULTS: "探索没有找到资料",
+    rules.ExplorationResult.SEARCH_FAILED: "探索时搜索失败",
+    rules.ExplorationResult.FETCH_FAILED: "探索时读取资料失败",
+    rules.ExplorationResult.SUMMARY_FAILED: "探索时整理资料失败",
+    rules.ExplorationResult.BLOCKED: "探索未获准",
+    rules.ExplorationResult.RECORD_FAILED: "探索收获保存失败",
+}
+
+
 class ExplorationTracker:
     """从开始记录恢复次数；写失败就停止本次运行的探索，不补记。"""
 
@@ -61,6 +84,7 @@ class ExplorationTracker:
         search: SearchProvider | None,
         reader: WebReader,
         has_organ: bool,
+        focus_memory: FocusMemory | None = None,
     ) -> None:
         self.timeline, self.calendar = timeline, calendar
         self.interests, self.findings = interests, findings
@@ -69,12 +93,13 @@ class ExplorationTracker:
             self.config = self.config.model_copy(update={"enabled": False})
         self.search, self.reader = search, reader
         self.has_organ = has_organ
+        self.focus_memory = focus_memory
         self.state = rules.ExplorationState()
         self.last_explored: dict[int, datetime] = {}
         self.failed = self._restored = False
         self._day: date | None = None
         self._missing_logged: set[str] = set()
-        self._active_curiosity: tuple[int, int] | None = None
+        self._active_exploration: int | None = None
 
     def finding_to_share(self, now: datetime, *, after_id: int = 0) -> Finding | None:
         """仅给已通过把关的主动联系附加资料；读取失败仍可按原原因联系。"""
@@ -240,7 +265,7 @@ class ExplorationTracker:
         if not records:
             return None
         [record] = records
-        self._active_curiosity = (record.id, item.id)
+        self._active_exploration = record.id
         self.state = rules.ExplorationState(self.state.explorations_today + 1, now)
         return record
 
@@ -263,6 +288,7 @@ class ExplorationTracker:
             logger.exception("探索开始记录写失败，本次运行停止探索")
             return None
         self.state = rules.ExplorationState(self.state.explorations_today + 1, now)
+        self._active_exploration = record.id
         self.last_explored[interest_id] = now
         return record
 
@@ -270,14 +296,13 @@ class ExplorationTracker:
         self,
         started: TimelineRecord,
         outcome: ExplorationOutcome,
-    ) -> tuple[int | None, OpenLoopDraft | None] | None:
+    ) -> ExplorationSettlement | None:
         """保存真实探索结果，返回可闭环的未完之事编号。"""
         finding_id = None
         open_loop_id = started.metadata.get("open_loop_id")
-        if open_loop_id is not None:
-            if self._active_curiosity != (started.id, open_loop_id):
-                return None
-            self._active_curiosity = None
+        if self._active_exploration != started.id:
+            return None
+        self._active_exploration = None
         if outcome.outcome is rules.ExplorationResult.FOUND:
             try:
                 finding = await asyncio.to_thread(
@@ -293,6 +318,17 @@ class ExplorationTracker:
                 self.failed = True
                 outcome = replace(outcome, outcome=rules.ExplorationResult.RECORD_FAILED)
                 logger.exception("收获写失败，本次运行停止探索")
+        text = _RESULT_TEXT[outcome.outcome]
+        receipt = ActionReceipt(
+            "explore",
+            "confirmed"
+            if finding_id is not None
+            else "blocked"
+            if outcome.outcome == rules.ExplorationResult.BLOCKED
+            else "failed",
+            text,
+            str(started.id),
+        )
         try:
             await self.timeline.async_append(
                 events.EVENT_EXPLORATION_RESULT,
@@ -306,13 +342,15 @@ class ExplorationTracker:
                     "url": outcome.url,
                     "failure": outcome.failure,
                     "finding_id": finding_id,
+                    **receipt.metadata(self.focus_memory),
                     **({"open_loop_id": open_loop_id} if open_loop_id is not None else {}),
                 },
+                after_insert=admit_action(self.focus_memory, "探索"),
             )
         except Exception:
             self.failed = True
             logger.exception("探索结果写失败，本次运行停止探索")
-            return None, None
+            return None
         completed = outcome.outcome in (
             rules.ExplorationResult.FOUND,
             rules.ExplorationResult.BORING,
@@ -327,7 +365,9 @@ class ExplorationTracker:
                 "exploration",
                 detail=f"finding:{finding_id}",
             )
-        return open_loop_id if completed and type(open_loop_id) is int else None, share
+        return ExplorationSettlement(
+            open_loop_id if completed and type(open_loop_id) is int else None, share, text
+        )
 
 
 async def explore(

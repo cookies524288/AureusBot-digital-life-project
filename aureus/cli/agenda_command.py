@@ -9,6 +9,7 @@ import sqlite3
 import sys
 
 from aureus.agenda import AgendaItem, AgendaStore, ItemStatus
+from aureus.attention.action_memory import ActionReceipt, admit_to_store
 from aureus.cli.inspect_commands import (
     EXIT_FAILURE,
     EXIT_OK,
@@ -19,6 +20,7 @@ from aureus.common import AureusPaths, ConfigError, SystemClock, load_runtime_co
 from aureus.common.time_format import format_local_time
 from aureus.core.migrations import DatabaseVersionError, MigrationError, current_version
 from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
+from aureus.timeline.focus_memory import FocusMemoryStore
 
 DEFAULT_AGENDA_LIMIT = 30
 # 和心跳里的 EVENT_AGENDA_CLOSED 同名；cli 不依赖心跳，这里按值写。
@@ -53,17 +55,19 @@ def run_agenda_command(
         write_line(NO_DATABASE_MESSAGE)
         return EXIT_OK
     try:
-        config = load_runtime_config(paths).agenda
+        config = load_runtime_config(paths)
     except ConfigError as error:
         print(f"错误：{error}", file=sys.stderr)
         return EXIT_FAILURE
     clock = SystemClock()
-    store = AgendaStore(paths.database_file, clock, config)
+    store = AgendaStore(paths.database_file, clock, config.agenda)
     try:
         current_version(paths)
         store.open(initialize=args.cancel is not None)
         if args.cancel is not None:
-            return _cancel(store, paths, args.cancel, write_line)
+            return _cancel(
+                store, paths, args.cancel, write_line, config.heartbeat.remember_action_outcomes
+            )
         items = store.recent(args.limit) if args.all else store.open_items()
     except (sqlite3.Error, DatabaseVersionError, MigrationError) as error:
         print(f"错误：读写不了日程（{type(error).__name__}）：{error}", file=sys.stderr)
@@ -78,7 +82,9 @@ def run_agenda_command(
     return EXIT_OK
 
 
-def _cancel(store: AgendaStore, paths: AureusPaths, item_id: int, write_line: WriteLine) -> int:
+def _cancel(
+    store: AgendaStore, paths: AureusPaths, item_id: int, write_line: WriteLine, remember: bool
+) -> int:
     finished = store.finish(item_id, ItemStatus.CANCELLED, "用户在命令行取消")
     if finished is None:
         print(f"错误：没有第 {item_id} 条未完成的约定", file=sys.stderr)
@@ -86,12 +92,26 @@ def _cancel(store: AgendaStore, paths: AureusPaths, item_id: int, write_line: Wr
     timeline = TimelineDatabase(paths.database_file, SystemClock())
     try:
         timeline.open()
+        receipt = ActionReceipt(
+            "agenda_cancelled",
+            "confirmed",
+            f"用户取消了约定「{finished.content}」",
+            str(finished.id),
+        )
+        focus = FocusMemoryStore(paths.database_file)
+        if remember:
+            focus.open()
         timeline.append(
             event_type=_EVENT_AGENDA_CLOSED,
             content=f"约定 #{finished.id}「{finished.content}」被用户取消了",
             actor_type=ActorType.USER,
             visibility=VisibilityScope.PRIVATE,
-            metadata={"item_id": finished.id, "status": finished.status.value},
+            metadata={
+                "item_id": finished.id,
+                "status": finished.status.value,
+                **receipt.metadata(None),
+            },
+            after_insert=admit_to_store(focus, "日程") if remember else None,
         )
     finally:
         timeline.close()

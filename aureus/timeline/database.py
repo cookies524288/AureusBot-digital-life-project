@@ -260,6 +260,8 @@ class TimelineDatabase:
         actor_id: str = "",
         visibility: VisibilityScope = VisibilityScope.PRIVATE,
         metadata: dict | None = None,
+        *,
+        after_insert: AfterInsert | None = None,
     ) -> TimelineRecord:
         """同步追加一条时间线记录，供启动和 CLI 使用。"""
         current_loop = None
@@ -267,7 +269,14 @@ class TimelineDatabase:
             current_loop = asyncio.get_running_loop()
         listener_loop = self._get_listener_loop(current_loop)
         record = self._submit_append(
-            listener_loop, event_type, content, actor_type, actor_id, visibility, metadata
+            listener_loop,
+            event_type,
+            content,
+            actor_type,
+            actor_id,
+            visibility,
+            metadata,
+            after_insert=after_insert,
         ).result()
         if listener_loop is current_loop:
             self._dispatch_notifications()
@@ -283,6 +292,7 @@ class TimelineDatabase:
         metadata: dict | None = None,
         *,
         in_transaction: Callable[[sqlite3.Connection], None] | None = None,
+        after_insert: AfterInsert | None = None,
     ) -> TimelineRecord:
         """异步追加；同一实例的全部追加由单写线程按提交顺序执行。"""
         loop = asyncio.get_running_loop()
@@ -295,6 +305,7 @@ class TimelineDatabase:
             visibility,
             metadata,
             in_transaction,
+            after_insert,
         )
         return await self._await_write(receipt)
 
@@ -308,6 +319,7 @@ class TimelineDatabase:
         visibility: VisibilityScope,
         metadata: dict | None,
         in_transaction: Callable[[sqlite3.Connection], None] | None = None,
+        after_insert: AfterInsert | None = None,
     ) -> Future[TimelineRecord]:
         if not self._open:
             raise RuntimeError("Database is not open")
@@ -326,6 +338,8 @@ class TimelineDatabase:
             )
             if in_transaction is not None:
                 in_transaction(connection)
+            if after_insert is not None:
+                after_insert(connection, [record])
             return record
 
         if self._write_queue is not None:
@@ -349,6 +363,7 @@ class TimelineDatabase:
             visibility,
             metadata,
             in_transaction,
+            after_insert,
         )
 
     @staticmethod
@@ -381,6 +396,7 @@ class TimelineDatabase:
         visibility: VisibilityScope,
         metadata: dict | None,
         in_transaction: Callable[[sqlite3.Connection], None] | None = None,
+        after_insert: AfterInsert | None = None,
     ) -> TimelineRecord:
         with write_transaction(self._db_path, operation="timeline.write") as connection:
             record = self._insert_record(
@@ -395,6 +411,8 @@ class TimelineDatabase:
             )
             if in_transaction is not None:
                 in_transaction(connection)
+            if after_insert is not None:
+                after_insert(connection, [record])
         self._notify_record(listener_loop, record)
         return record
 

@@ -167,7 +167,9 @@ class ExplorationEnv(InterestEnv):
             self.search,
             WebReader(settings, transport=httpx.MockTransport(handle), resolve=resolve),
             True,
+            focus_memory=rig.heartbeat._focus_memory,
         )
+        rig.heartbeat._conversation.chat_history.findings = findings
         rig.heartbeat._exploration = tracker
         rig.heartbeat._interests = tracker.interests
         assert base.interests is not None
@@ -246,7 +248,15 @@ async def test_idle_exploration_records_start_fetches_second_page_and_saves_find
         "https://example.com/final",
     ]
     [result] = rig.records("exploration_result")
+    receipt = result.metadata["action_memory"]
+    assert receipt["action"] == "explore" and receipt["status"] == "confirmed"
+    assert receipt["target"] == str(started.id) and FINDING not in str(receipt)
+    _, context = await rig.heartbeat._focus_memory.context()
+    assert "天文" in context and "外部资料" in context and FINDING in context
+    assert "https://example.com" not in context
     assert result.metadata == {
+        "action_memory": receipt,
+        "lived_episode": 1,
         "started_id": started.id,
         "interest_id": 1,
         "outcome": "found",
@@ -410,7 +420,12 @@ async def test_write_failure_stops_exploration_for_this_run(
         assert not env.search.calls and not env.summary.requests
         assert not rig.records("exploration_started") and not rig.records("exploration_result")
     elif failing == "finding":
-        assert rig.records("exploration_result")[0].metadata["outcome"] == "record_failed"
+        [failed] = rig.records("exploration_result")
+        assert failed.metadata["outcome"] == "record_failed"
+        assert failed.metadata["action_memory"]["status"] == "failed"
+        assert "lived_episode" not in failed.metadata
+        _, context = await rig.heartbeat._focus_memory.context()
+        assert "保存失败" in context and FINDING not in context
     else:
         assert not rig.records("exploration_result")
 

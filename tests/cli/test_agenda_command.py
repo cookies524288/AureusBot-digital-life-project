@@ -11,6 +11,7 @@ from aureus.cli.agenda_command import run_agenda_command
 from aureus.cli.inspect_commands import EXIT_FAILURE, EXIT_OK, NO_DATABASE_MESSAGE
 from aureus.common import AgendaConfig, AureusPaths, ManualClock
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery
+from aureus.timeline.focus_memory import FocusMemoryStore
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 
@@ -72,6 +73,11 @@ def test_cancel_marks_cancelled_and_records_the_user(paths: AureusPaths) -> None
     try:
         [record] = timeline.query(TimelineQuery(event_type="agenda_closed", limit=10))
         assert record.actor_type is ActorType.USER
+        receipt = record.metadata["action_memory"]
+        assert receipt["action"] == "agenda_cancelled" and receipt["target"] == str(open_id)
+        assert "lived_episode" not in record.metadata
+        [selected] = FocusMemoryStore(paths.database_file).items()
+        assert selected["source_kind"] == "timeline" and selected["record_id"] == record.id
     finally:
         timeline.close()
 

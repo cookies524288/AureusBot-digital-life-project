@@ -104,12 +104,12 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
         assert len(originals) + len(actions) + len(inbox.get_focus_records([first, second])) == 6
         assert [x.metadata["author"] for x in originals] == ["Lin", "Rui"]
         assert [x.metadata["outcome"] for x in actions] == ["success", "failed"]
-        assert [("timeline", entry.id) for entry in originals] + [("inbox", first)] == [
+        assert [("timeline", entry.id) for entry in originals + actions] + [("inbox", first)] == [
             (row["source_kind"], row["record_id"]) for row in zone.focus.items()
         ]
         _, context = await zone.memory.context()
         assert "小车周六测试" in context and "小车改到周日测试" not in context
-        assert "Rui" in context and "点赞" not in context
+        assert "Rui" in context and "点赞" in context and "平台未确认" in context
         assert [row["sender_id"] for row in context.rows[:2]] == ["2000", "3000"]
         requests: list[OrganRequest] = []
 
@@ -120,12 +120,19 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
         for n in (1, 3):
             await zone.neutral(n)
             await zone.memory.compact(5, 2, zone.clock.now(), roll, ModelPreference.PREFERRED)
-        assert len(requests) == 1 and "小车已经装好" in requests[0].prompt
-        assert "Rui" in requests[0].prompt and "点赞" not in requests[0].prompt
-        assert len(zone.focus.archived_keys(zone.focus.summaries()[0]["id"])) == 5
+        assert len(requests) == 2 and "小车已经装好" in requests[0].prompt
+        assert (
+            "Rui" in requests[0].prompt
+            and "点赞" in requests[0].prompt
+            and "平台未确认" in requests[0].prompt
+        )
+        assert sorted(
+            len(zone.focus.archived_keys(row["id"])) for row in zone.focus.summaries()
+        ) == [3, 4]
         zone.clock.advance(timedelta(days=1))
         index.index_more(100, lambda entry: memory_entry(entry, people=zone.people, findings=None))
-        assert not index.search(["点赞"], [], 8)
+        [hit] = index.search(["点赞"], [], 8)
+        assert hit.record_id == actions[0].id
     finally:
         index.close()
         zone.close()

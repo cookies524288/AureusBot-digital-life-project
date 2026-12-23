@@ -9,6 +9,8 @@ from datetime import tzinfo
 from typing import Any
 
 from aureus.agenda import AgendaItem, AgendaStore, ItemStatus, describe_agenda, parse_due
+from aureus.attention.action_memory import ActionReceipt, admit_action
+from aureus.attention.focus_memory import FocusMemory
 from aureus.common import (
     Clock,
 )
@@ -47,9 +49,20 @@ _STATUS_WORDS = {
 }
 
 
-def _item_metadata(item: AgendaItem) -> dict[str, Any]:
+def _item_metadata(item: AgendaItem, memory: FocusMemory | None = None) -> dict[str, Any]:
     """日程事件写进时间线的 metadata。"""
+    projection = {}
+    if memory is not None:
+        state = "added" if item.status == ItemStatus.OPEN else item.status.value
+        receipt = ActionReceipt(
+            f"agenda_{state}",
+            "confirmed",
+            f"约定「{item.content}」{_STATUS_WORDS.get(item.status, '已记下')}",
+            str(item.id),
+        )
+        projection = receipt.metadata(memory)
     return {
+        **projection,
         "item_id": item.id,
         "person_id": item.person_id,
         "content": item.content,
@@ -70,10 +83,12 @@ class AgendaHooks:
         feedback: FeedbackStore | None,
         timezone: tzinfo | None,
         feedback_hormones: FeedbackHormones | None = None,
+        focus_memory: FocusMemory | None = None,
     ) -> None:
         self._agenda, self._timeline, self._clock = agenda, timeline, clock
         self._feedback, self._timezone = feedback, timezone
         self._feedback_hormones = feedback_hormones
+        self._focus_memory = focus_memory
 
     async def _apply_agenda(self, plan: Plan, person_id: int, source: TimelineRecord) -> None:
         """回执收尾逐笔异步写；保留 D74 的日程失败处理合同。"""
@@ -119,7 +134,8 @@ class AgendaHooks:
             content=f"记下了答应的事 #{item.id}：{item.content}",
             actor_type=ActorType.ME,
             visibility=VisibilityScope.PRIVATE,
-            metadata=_item_metadata(item),
+            metadata=_item_metadata(item, self._focus_memory),
+            after_insert=admit_action(self._focus_memory, "日程"),
         )
 
     async def _commitment_writer(
@@ -163,7 +179,8 @@ class AgendaHooks:
             + (f"：{finished.reason}" if finished.reason else ""),
             actor_type=ActorType.ME,
             visibility=VisibilityScope.PRIVATE,
-            metadata=_item_metadata(finished),
+            metadata=_item_metadata(finished, self._focus_memory),
+            after_insert=admit_action(self._focus_memory, "日程"),
         )
         settled = await asyncio.to_thread(self._settle_commitment, item, status, closed.id)
         if settled is not None and self._feedback_hormones is not None:
@@ -184,7 +201,8 @@ class AgendaHooks:
             + (f"：{finished.reason}" if finished.reason else ""),
             actor_type=ActorType.ME,
             visibility=VisibilityScope.PRIVATE,
-            metadata=_item_metadata(finished),
+            metadata=_item_metadata(finished, self._focus_memory),
+            after_insert=admit_action(self._focus_memory, "日程"),
         )
         return self._settle_commitment(item, status, closed.id)
 

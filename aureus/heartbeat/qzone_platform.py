@@ -28,6 +28,7 @@ from aureus.heartbeat.qq_native_actions import QQNativeResult
 from aureus.heartbeat.qzone_budget import QzoneBudget
 from aureus.heartbeat.qzone_operations import QzoneOperations, SpaceOperation
 from aureus.heartbeat.qzone_pages import QzonePages
+from aureus.heartbeat.qzone_receipts import record_space_action
 from aureus.people import PeopleDirectory
 from aureus.safety import PermissionChecker
 from aureus.safety.permissions import (
@@ -38,6 +39,7 @@ from aureus.safety.permissions import (
 )
 from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, TimelineRecord
 from aureus.timeline.database import PrivateEvent
+from aureus.timeline.focus_memory import TOOL_PROJECTION
 
 logger = logging.getLogger(__name__)
 _WATCH_LIMIT = 5
@@ -167,16 +169,11 @@ class QzonePlatform:
 
     async def _record_space(
         self,
-        action: str,
-        target: str,
         status: str,
         detail: str,
         now: datetime,
         feeds: tuple[dict[str, Any], ...] = (),
         *,
-        source_id: int | None = None,
-        image_ids: tuple[str, ...] = (),
-        message_id: str | None = None,
         include_read: bool = False,
         privacy_changes: dict[str, bool] | None = None,
         current: Callable[[], bool] | None = None,
@@ -196,16 +193,9 @@ class QzonePlatform:
                     ActorType.ME,
                     {
                         "channel": "qzone",
-                        "action": action,
-                        "target_id": target,
+                        "action": "browse",
+                        "target_id": "",
                         "outcome": status,
-                        **({"message_id": message_id} if message_id else {}),
-                        **({"image_asset_ids": image_ids} if image_ids else {}),
-                        **(
-                            {"account_id": self.qq.account_id, "source_id": source_id}
-                            if action in _WRITE_ACTIONS
-                            else {}
-                        ),
                     },
                 )
             ]
@@ -213,14 +203,7 @@ class QzonePlatform:
                 "INSERT INTO qzone_action_ledger("
                 "action_kind,target_id,budget_day,outcome,detail,recorded_at) "
                 "VALUES (?,?,?,?,?,?)",
-                (
-                    "page" if action == "browse" and self._browsed else action,
-                    target,
-                    day,
-                    status,
-                    detail,
-                    recorded,
-                ),
+                ("page" if self._browsed else "browse", "", day, status, detail, recorded),
             )
             page = qzone_threads.record_page(
                 connection,
@@ -233,21 +216,6 @@ class QzonePlatform:
                 lived=memory is not None and memory.record_lived_episodes,
             )
             legacy.extend(page.legacy_ids)
-            if status == "success" and action in ("like", "unlike"):
-                connection.execute(
-                    "UPDATE qzone_feeds SET liked_by_me=? WHERE feed_id=?",
-                    (action == "like", target),
-                )
-            if status == "success" and action == "comment":
-                connection.execute(
-                    "UPDATE qzone_messages SET answered=1 "
-                    "WHERE account_id=? AND feed_id=? AND message_id=?",
-                    (self.qq.account_id, target, message_id or ""),
-                )
-                if message_id is None:
-                    connection.execute(
-                        "UPDATE qzone_feeds SET commented_by_me=1 WHERE feed_id=?", (target,)
-                    )
             return page, events
 
         def on_insert(connection: Connection, records: list[TimelineRecord]) -> None:
@@ -369,12 +337,17 @@ class QzonePlatform:
         self, action: PublicWrite, arguments: dict[str, Any], detail: str
     ) -> str:
         """Audit a rejected proposal without invoking the transport."""
-        await self._record_space(
+        now = self._clock.now()
+        await record_space_action(
+            self._timeline,
+            self.focus_memory,
+            self.qq.account_id,
             action,
             arguments.get("feed_id", ""),
             "rejected",
             detail,
-            self._clock.now(),
+            now,
+            self._calendar.day_of(now).isoformat(),
             source_id=arguments.get("source_id"),
             message_id=arguments.get("message_id"),
         )
@@ -388,12 +361,13 @@ class QzonePlatform:
         authorized: Callable[[], bool],
     ) -> str:
         """在共享空间锁内验证原件、开关、授权与额度，再核对真实回执。"""
-        target = arguments.get("feed_id", "")
+        target = "" if action == "post" else arguments.get("feed_id", "")
         source_id = arguments.get("source_id")
         message_id = arguments.get("message_id") if action == "comment" else None
         content = arguments.get("content", "").strip()
         async with self._space_lock:
             now = self._clock.now()
+            account = self.qq.account_id
             params: dict[str, Any] | None = None
             if authorized() and self._can_write(action):
                 if action == "post" and source_id in sources and content:
@@ -419,6 +393,7 @@ class QzonePlatform:
             if (
                 params is None
                 or not await self._timeline.async_read(self._read_budget, action, now)
+                or account != self.qq.account_id
                 or not authorized()
                 or not self._can_write(action)
             ):
@@ -450,19 +425,19 @@ class QzonePlatform:
                 detail, status = "平台未确认空间公开写入。", "failed"
                 if message_id is not None:
                     detail = "平台未确认定向回复，请勿重发。"
-            await wait_for_cleanup(
-                asyncio.create_task(
-                    self._record_space(
-                        action,
-                        target,
-                        status,
-                        detail,
-                        now,
-                        source_id=source_id,
-                        message_id=message_id,
-                        image_ids=tuple(arguments.get("image_asset_ids") or ()),
-                    )
-                )
+            await record_space_action(
+                self._timeline,
+                self.focus_memory,
+                account,
+                action,
+                target,
+                status,
+                detail,
+                now,
+                self._calendar.day_of(now).isoformat(),
+                source_id=source_id,
+                message_id=message_id,
+                image_ids=tuple(arguments.get("image_asset_ids") or ()),
             )
             return detail
 
@@ -681,7 +656,7 @@ class QzonePlatform:
             now = self._clock.now()
             if not self._can_read() or (not self._browsed and not await self.visit_available()):
                 detail = "空间浏览未获准，或仍在冷却、配额已用完。"
-                await self._record_space("browse", "", "rejected", detail, now)
+                await self._record_space("rejected", detail, now)
                 return detail
             warnings: list[str] = []
             try:
@@ -699,14 +674,12 @@ class QzonePlatform:
                     if isinstance(error, (ValueError, RuntimeError))
                     else "QQ 空间没能确认读取。"
                 )
-                await self._record_space("browse", "", "failed", detail, now)
+                await self._record_space("failed", detail, now)
                 return detail
             try:
                 result = await wait_for_cleanup(
                     asyncio.create_task(
                         self._record_space(
-                            "browse",
-                            "",
                             "success",
                             "空间动态已读取。",
                             now,
@@ -749,6 +722,8 @@ class QzonePlatform:
         action = "unlike" if unlike else "like"
         async with self._space_lock:
             now = self._clock.now()
+            account = self.qq.account_id
+            day = self._calendar.day_of(now).isoformat()
             feed = await self._timeline.async_read(self._feed, identifier)
             if (
                 not self.config.enabled
@@ -760,11 +735,26 @@ class QzonePlatform:
                     and feed[0] not in self.config.allowed_friend_account_ids
                 )
                 or not await self._timeline.async_read(self._read_budget, action, now)
+                or account != self.qq.account_id
             ):
                 detail = "空间点赞未获准、原件未知或超过配额。"
-                await self._record_space(action, identifier, "rejected", detail, now)
+                await record_space_action(
+                    self._timeline,
+                    self.focus_memory,
+                    account,
+                    action,
+                    identifier,
+                    "rejected",
+                    detail,
+                    now,
+                    day,
+                )
                 return detail
             if feed[1] is not unlike:
+                if self.focus_memory is not None:
+                    await self.focus_memory.record_activity(
+                        TOOL_PROJECTION, "空间点赞状态未变", scope_label="QQ空间", now=now
+                    )
                 return "这条动态已是指定点赞状态。"
             try:
                 await self._operations.space(
@@ -775,8 +765,16 @@ class QzonePlatform:
             except self._platform_errors as error:
                 logger.warning("QQ 空间点赞未确认（%s）", type(error).__name__)
                 detail, status = "平台未确认空间点赞操作成功。", "failed"
-            await wait_for_cleanup(
-                asyncio.create_task(self._record_space(action, identifier, status, detail, now))
+            await record_space_action(
+                self._timeline,
+                self.focus_memory,
+                account,
+                action,
+                identifier,
+                status,
+                detail,
+                now,
+                day,
             )
             return detail
 

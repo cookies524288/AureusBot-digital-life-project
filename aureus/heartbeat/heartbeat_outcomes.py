@@ -348,15 +348,15 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         )
         if settlement is None:
             return
-        await self._open_loop_runtime.settle_exploration(self, *settlement)
-        await self._focus_memory.record_activity(
-            "action",
-            f"探索结果：{outcome.outcome.value}",
-            scope_label=None,
-            now=self._clock.now(),
+        await self._open_loop_runtime.settle_exploration(
+            self, settlement.open_loop_id, settlement.share
         )
+        if not self._focus_memory.remember_action_outcomes:
+            await self._focus_memory.record_activity(
+                "action", settlement.text, scope_label=None, now=self._clock.now()
+            )
         self._navigation.resume_lobby_action(
-            thought.lobby_action_continuation, f"探索结果：{outcome.outcome.value}。"
+            thought.lobby_action_continuation, f"探索结果：{settlement.text}。"
         )
         return
     if thought.task.get_name() == "aureus-qzone-visit":

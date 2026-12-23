@@ -16,7 +16,7 @@ from aureus.heartbeat.perception import MessageComponent, MessageRoute
 from aureus.heartbeat.proactive_candidates import group_target
 from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, DeliveryStamp, delivery_callbacks
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_initiative_flow import Env, consider, env
+from tests.heartbeat.test_initiative_flow import Env, assert_settlement, consider, env
 from tests.heartbeat.test_judging_flow import CHANNEL, Rig
 
 __all__ = ["env"]
@@ -78,7 +78,7 @@ async def test_lobby_settles_expired_contact_after_receiving_queued_original(
     for _ in range(3):
         await heart.beat()
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {"message_id": sent.id, "answered": seconds_before == 1}
+    assert_settlement(result, sent.id, seconds_before == 1)
     assert heart._initiative.state.unanswered_streak == int(seconds_before is None)
     assert not any(
         r.metadata.get("initiative") and r.id != sent.id for r in rig.records(EVENT_MESSAGE)
@@ -309,7 +309,8 @@ async def test_legacy_private_answer_can_settle_but_never_authorize_a_channel(
     assert not rig.sent
     results = rig.records(EVENT_INITIATIVE_RESULT)
     if answered:
-        assert [r.metadata for r in results] == [{"message_id": sent.id, "answered": True}]
+        [result] = results
+        assert_settlement(result, sent.id, True)
     else:
         assert not results
         assert rig.heartbeat._initiative.state.pending_since == sent.timestamp
@@ -497,6 +498,7 @@ async def test_send_second_requires_actual_later_receipt_and_current_route(
         rig.heartbeat.wake_up()
     results = rig.records(EVENT_INITIATIVE_RESULT)
     if mode in ("live", "async"):
-        assert [r.metadata for r in results] == [{"answered": True, "message_id": sent.id}]
+        [result] = results
+        assert_settlement(result, sent.id, True)
     else:
         assert not results

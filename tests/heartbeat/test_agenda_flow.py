@@ -155,6 +155,20 @@ def _replyer_context(rig: Rig) -> str:
     return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
 
 
+def assert_transition(rig: Rig, item: AgendaItem, state: str) -> None:
+    [record] = rig.records(EVENT_AGENDA_ADDED if state == "added" else EVENT_AGENDA_CLOSED)
+    projection = record.metadata["action_memory"]
+    assert projection["action"] == f"agenda_{state}" and projection["target"] == str(item.id)
+    assert projection["status"] == "confirmed" and item.content in projection["text"]
+    assert "那时候我在关机维护" not in str(projection)
+    assert (record.metadata.get("lived_episode") == 1) == (state == "done")
+    selected = rig.heartbeat.focus_memory_store.items()
+    assert (
+        sum(row["source_kind"] == "timeline" and row["record_id"] == record.id for row in selected)
+        == 1
+    )
+
+
 async def test_a_promise_is_recorded_with_feedback_expectation(env: Env) -> None:
     rig, agenda, feedback = env.build([COMMIT])
     assert agenda is not None
@@ -166,6 +180,7 @@ async def test_a_promise_is_recorded_with_feedback_expectation(env: Env) -> None
     assert item.due_at == NOW + timedelta(hours=2)
     [added] = rig.records("agenda_added")
     assert added.metadata["item_id"] == item.id
+    assert_transition(rig, item, "added")
     assert item.feedback_id is not None
     expectation = feedback.get(item.feedback_id)
     assert expectation is not None and expectation.category == COMMITMENT_KEPT
@@ -595,7 +610,7 @@ async def test_done_counts_as_success(env: Env) -> None:
     assert item.feedback_id is not None
     record = feedback.get(item.feedback_id)
     assert record is not None and record.outcome is Outcome.SUCCESS
-    assert rig.records("agenda_closed")
+    assert_transition(rig, item, "done")
 
 
 async def test_dropped_with_reason_counts_as_failure(env: Env) -> None:
@@ -610,6 +625,7 @@ async def test_dropped_with_reason_counts_as_failure(env: Env) -> None:
     finished = agenda.get(item.id)
     assert finished is not None and finished.status is ItemStatus.DROPPED
     assert finished.reason == "那时候我在关机维护"
+    assert_transition(rig, item, "dropped")
     assert item.feedback_id is not None
     record = feedback.get(item.feedback_id)
     assert record is not None and record.outcome is Outcome.FAILURE
@@ -625,6 +641,7 @@ async def test_unanswered_promise_expires_as_a_failure(env: Env) -> None:
 
     finished = agenda.get(item.id)
     assert finished is not None and finished.status is ItemStatus.EXPIRED
+    assert_transition(rig, item, "expired")
     assert item.feedback_id is not None
     record = feedback.get(item.feedback_id)
     assert record is not None and record.outcome is Outcome.FAILURE

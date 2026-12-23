@@ -7,6 +7,8 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from aureus.attention.action_memory import ActionReceipt, admit_action
+from aureus.attention.focus_memory import FocusMemory
 from aureus.common import BudgetCalendar, InitiativeConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.clock import Clock
@@ -59,6 +61,7 @@ class InitiativeTracker:
         *,
         feedback_hormones: FeedbackHormones | None = None,
         clock: Clock | None = None,
+        focus_memory: FocusMemory | None = None,
     ) -> None:
         self.config = config
         self.state = InitiativeState()
@@ -67,6 +70,8 @@ class InitiativeTracker:
         self._feedback = feedback
         self._feedback_hormones = feedback_hormones
         self._clock = clock
+        self._focus_memory = focus_memory
+        self._settlement_lock = asyncio.Lock()
         self._calendar = calendar
         self._day: date | None = None
         self._messages: dict[str, dict[int, TimelineRecord]] = {}
@@ -450,10 +455,13 @@ class InitiativeTracker:
         self, key: str, message: TimelineRecord, answer_at: datetime | None, inbox_id: int | None
     ) -> None:
         async def finish() -> None:
-            answered = answer_at is not None and self._within_answer_window(message, answer_at)
-            await self._finish_async(message, answered=answered, key=key, inbox_id=inbox_id)
-            if answer_at is not None:
-                self._update_target(key, unanswered_streak=0)
+            async with self._settlement_lock:
+                if message.id not in self._messages.get(key, {}):
+                    return
+                answered = answer_at is not None and self._within_answer_window(message, answer_at)
+                await self._finish_async(message, answered=answered, key=key, inbox_id=inbox_id)
+                if answer_at is not None:
+                    self._update_target(key, unanswered_streak=0)
 
         await wait_for_cleanup(asyncio.create_task(finish(), name="aureus-initiative-result"))
 
@@ -503,7 +511,8 @@ class InitiativeTracker:
                     content=result_text(answered),
                     actor_type=ActorType.ME,
                     visibility=VisibilityScope.PRIVATE,
-                    metadata=_result_metadata(message.id, answered, key),
+                    metadata=_result_metadata(message.id, answered, key, self._focus_memory),
+                    after_insert=admit_action(self._focus_memory, "主动联系"),
                 )
         except Exception:
             self.failed = True
@@ -555,7 +564,8 @@ class InitiativeTracker:
                     content=result_text(answered),
                     actor_type=ActorType.ME,
                     visibility=VisibilityScope.PRIVATE,
-                    metadata=_result_metadata(message.id, answered, key),
+                    metadata=_result_metadata(message.id, answered, key, self._focus_memory),
+                    after_insert=admit_action(self._focus_memory, "主动联系"),
                 )
         except Exception:
             self.failed = True
@@ -602,8 +612,16 @@ def result_text(answered: bool) -> str:
     return "主动联系后有人回应了。" if answered else "主动联系后一直没有回应。"
 
 
-def _result_metadata(message_id: int, answered: bool, key: str) -> dict[str, int | bool | str]:
-    metadata: dict[str, int | bool | str] = {"message_id": message_id, "answered": answered}
+def _result_metadata(
+    message_id: int, answered: bool, key: str, memory: FocusMemory | None
+) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"message_id": message_id, "answered": answered}
     if key != USER_TARGET:
         metadata["initiative_target"] = key
-    return metadata
+    receipt = ActionReceipt(
+        "initiative",
+        "answered" if answered else "expired",
+        "主动联系后，在观察期内收到回应。" if answered else "主动联系后，观察期内未收到回应。",
+        str(message_id),
+    )
+    return {**metadata, **receipt.metadata(memory)}

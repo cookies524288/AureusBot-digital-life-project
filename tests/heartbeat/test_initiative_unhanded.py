@@ -28,7 +28,7 @@ from aureus.heartbeat.reply_records import (
     delivery_callbacks,
 )
 from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
-from tests.heartbeat.test_initiative_flow import Env, consider
+from tests.heartbeat.test_initiative_flow import Env, assert_settlement, consider
 from tests.heartbeat.test_judging_flow import CHANNEL, Rig
 
 pytestmark = pytest.mark.asyncio
@@ -124,10 +124,7 @@ async def test_offline_answer_settles_before_wake_up_returns(env: Env) -> None:
     restored = env.build(policy=policy)
 
     [result] = restored.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {
-        "answered": True,
-        "message_id": considered.metadata["message_id"],
-    }
+    assert_settlement(result, considered.metadata["message_id"], True)
     assert restored.heartbeat._initiative.state.pending_since is None
     feedback = env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"])
     assert feedback is not None and feedback.outcome is Outcome.SUCCESS
@@ -151,10 +148,7 @@ async def test_cancelled_startup_settles_the_offline_answer_once(env: Env) -> No
             await asyncio.gather(running, return_exceptions=True)
 
     [result] = restored.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {
-        "answered": True,
-        "message_id": considered.metadata["message_id"],
-    }
+    assert_settlement(result, considered.metadata["message_id"], True)
     again = env.build(policy=policy)
     assert again.records(EVENT_INITIATIVE_RESULT) == [result]
 

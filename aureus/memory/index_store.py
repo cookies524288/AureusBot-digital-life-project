@@ -177,7 +177,7 @@ class IndexSources:
     """Inject batched finding reads without a memory-to-agenda dependency."""
 
     describe: Callable[[TimelineRecord], MemoryEntry | None]
-    findings: Callable[[Sequence[int]], dict[int, str]]
+    findings: Callable[[Sequence[TimelineRecord]], dict[int, MemoryEntry]]
 
 
 type EntryReader = Callable[[TimelineRecord], MemoryEntry | None] | IndexSources
@@ -189,21 +189,15 @@ def _index_entries(
     eligible = [r for r in records if r.event_type not in NON_INDEXED_EVENT_TYPES]
     entries: dict[int, MemoryEntry] = {}
     if isinstance(reader, IndexSources):
-        identifiers = {
-            r.id: key
+        results = [
+            r
             for r in eligible
             if r.event_type == "exploration_result"
             and r.metadata.get("outcome") == "found"
-            and type(key := r.metadata.get("finding_id")) is int
-        }
-        values = reader.findings(tuple(identifiers.values())) if identifiers else {}
-        entries.update(
-            {
-                number: MemoryEntry("我", "（网页资料）" + values[key])
-                for number, key in identifiers.items()
-                if key in values
-            }
-        )
+            and type(r.metadata.get("finding_id")) is int
+        ]
+        if results:
+            entries.update(reader.findings(results))
     for record in eligible:
         if record.event_type in EPISODE_ONLY:
             continue

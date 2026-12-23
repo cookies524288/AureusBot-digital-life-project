@@ -493,10 +493,16 @@ class FocusMemory:
         *,
         scope_label: str | None,
         now: datetime,
+        receipt_id: int | None = None,
     ) -> None:
         """Append a tool call, inner monologue, navigation, or action entry on the worker pool."""
         await asyncio.to_thread(
-            self.store.add_activity, kind, summary, scope_label=scope_label, now=now
+            self.store.add_activity,
+            kind,
+            summary,
+            scope_label=scope_label,
+            now=now,
+            receipt_id=receipt_id,
         )
 
     def set_nightly_reflection(self, text: str | Callable[[], Awaitable[str]]) -> None:

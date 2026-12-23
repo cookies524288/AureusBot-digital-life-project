@@ -1,5 +1,6 @@
 """主动联系只恢复消息事实；写入失败不补记，来信保留先后顺序（D76、D78）。"""
 
+import asyncio
 import sqlite3
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -14,7 +15,7 @@ from aureus.feedback import PROACTIVE_CONTACT, Outcome
 from aureus.heartbeat import EVENT_INITIATIVE_CONSIDERED, EVENT_INITIATIVE_RESULT, OutgoingMessage
 from aureus.heartbeat.initiative_history import read_initiative_history
 from aureus.timeline import ActorType, TimelineRecord
-from tests.heartbeat.test_initiative_flow import Env, consider, finish, submit
+from tests.heartbeat.test_initiative_flow import Env, assert_settlement, consider, finish, submit
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL
 
 pytestmark = pytest.mark.asyncio
@@ -28,6 +29,21 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
         await rig.heartbeat.shut_down()
     for store in reversed(opened.closers):
         store.close()
+
+
+async def test_duplicate_settlement_callbacks_keep_one_receipt(env: Env) -> None:
+    rig = env.build(due_reminder=True)
+    await rig.exchange("你好")
+    await consider(env, rig)
+    [sent] = rig.records(EVENT_INITIATIVE_CONSIDERED)
+    env.clock.advance(timedelta(hours=6))
+    tracker = rig.heartbeat._initiative
+    await asyncio.gather(*(tracker.settle_timeout(env.clock.now()) for _ in range(2)))
+    [result] = rig.records(EVENT_INITIATIVE_RESULT)
+    assert_settlement(result, sent.metadata["message_id"], False)
+    assert tracker.state.unanswered_streak == 1
+    rows = rig.heartbeat.focus_memory_store.items()
+    assert [row["record_id"] for row in rows if row["scope_label"] == "主动联系"] == [result.id]
 
 
 async def test_queued_user_message_before_send_is_not_an_answer(env: Env) -> None:
@@ -110,10 +126,7 @@ async def test_answer_settlement_survives_restart(
     restored = env.build(policy=policy)
     await restored.heartbeat.beat()
     [result] = restored.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {
-        "message_id": considered.metadata["message_id"],
-        "answered": answer_hours < 6,
-    }
+    assert_settlement(result, considered.metadata["message_id"], answer_hours < 6)
     feedback = env.feedback.find_by_source(PROACTIVE_CONTACT, considered.metadata["message_id"])
     assert feedback is not None and feedback.outcome is (
         Outcome.SUCCESS if answer_hours < 6 else Outcome.FAILURE

@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from datetime import tzinfo
 from hashlib import sha256
 
-from aureus.agenda import FindingStore
+from aureus.agenda import Finding, FindingStore
 from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate, join_prompt
 from aureus.heartbeat import events
@@ -60,6 +60,19 @@ def heuristic_keywords(messages: Sequence[TimelineRecord]) -> tuple[str, ...]:
     return impression_keywords(query)
 
 
+def _finding_entry(record: TimelineRecord, finding: Finding | None) -> MemoryEntry | None:
+    """Keep legacy extracts but reject mismatched owner keys on new episodes."""
+    if finding is None:
+        return None
+    data = record.metadata
+    if data.get("lived_episode") == 1 and (
+        finding.interest_id != data.get("interest_id")
+        or finding.open_loop_id != data.get("open_loop_id")
+    ):
+        return None
+    return MemoryEntry("我", "（网页资料）" + finding.text)
+
+
 def memory_entry(
     record: TimelineRecord, *, people: PeopleDirectory | None, findings: FindingStore | None
 ) -> MemoryEntry | None:
@@ -83,7 +96,7 @@ def memory_entry(
             return None
         finding_id = record.metadata.get("finding_id")
         finding = findings.get(finding_id) if type(finding_id) is int else None
-        return MemoryEntry("我", "（网页资料）" + finding.text) if finding is not None else None
+        return _finding_entry(record, finding)
     if kind == events.EVENT_DIARY_WRITTEN:
         return MemoryEntry("日记", record.content)
     if kind == events.EVENT_INTEREST_CHANGED:
@@ -248,10 +261,15 @@ class MemoryTracker:
         if self.index is None or not self.config.enabled or self.failed:
             return
 
-        def findings(keys: Sequence[int]) -> dict[int, str]:
+        def findings(records: Sequence[TimelineRecord]) -> dict[int, MemoryEntry]:
             if self.findings is None:
                 return {}
-            return {key: item.text for key, item in self.findings.get_many(keys).items()}
+            items = self.findings.get_many(row.metadata["finding_id"] for row in records)
+            return {
+                row.id: entry
+                for row in records
+                if (entry := _finding_entry(row, items.get(row.metadata["finding_id"])))
+            }
 
         try:
             await self.index.async_index_more(

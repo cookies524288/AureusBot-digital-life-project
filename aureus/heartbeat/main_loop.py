@@ -199,7 +199,7 @@ class Heartbeat:
         empathy = deps.options.empathy
         exploration = deps.options.exploration
         has_exploration_organ = deps.options.has_exploration_organ
-        memory_config = deps.options.memory_config
+        memory_config = deps.options.memory_config or MemoryConfig()
         language_config = deps.options.language_config
 
         self._clock = clock
@@ -216,6 +216,8 @@ class Heartbeat:
             inbox_store,
             capacity=config.working_memory_capacity,
             retain=config.working_memory_retain,
+            remember_action_outcomes=config.remember_action_outcomes,
+            record_lived_episodes=memory_config.enabled and memory_config.record_lived_episodes,
         )
         self._focus_tasks: set[asyncio.Task[None]] = set()
         self._focus_compaction_task: asyncio.Task[None] | None = None
@@ -279,7 +281,7 @@ class Heartbeat:
             feedback, timeline, clock, feedback_hormones, inbox_store
         )
         self._agenda_hooks = AgendaHooks(
-            agenda, timeline, clock, feedback, timezone, feedback_hormones
+            agenda, timeline, clock, feedback, timezone, feedback_hormones, self._focus_memory
         )
         self._language = deps.memory.language
         self._language_config = language_config or LanguageConfig()
@@ -322,6 +324,7 @@ class Heartbeat:
                 language_config=self._language_config,
             ),
         )
+        self._conversation.chat_history.findings = findings
         vision_config = self._conversation.vision
         self._serial_organ_calls = deps.core.serial_organ_calls
         self._background_image_worker = (
@@ -341,7 +344,7 @@ class Heartbeat:
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
         self._conversation.impression_allowed = lambda: impression_allowed(self._reading)
-        self._memory = MemoryTracker(memory, memory_config or MemoryConfig(), people, findings)
+        self._memory = MemoryTracker(memory, memory_config, people, findings)
         self._memory_consolidator, self._platform_summary_source, self._profile_memory = (
             heartbeat_assembly.build_evidence(
                 deps.core,
@@ -376,6 +379,7 @@ class Heartbeat:
             feedback,
             calendar,
             feedback_hormones=feedback_hormones,
+            focus_memory=self._focus_memory,
             clock=clock,
         )
         self._boredom_drive = BoredomDriveCoordinator()
@@ -439,6 +443,7 @@ class Heartbeat:
             search,
             reader or WebReader(exploration),
             has_exploration_organ,
+            focus_memory=self._focus_memory,
         )
         self._conversation._capabilities.exploration_available = lambda: (
             self._exploration.config.enabled

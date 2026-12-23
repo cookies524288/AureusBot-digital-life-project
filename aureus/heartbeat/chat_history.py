@@ -4,9 +4,12 @@ import json
 from collections.abc import Callable, Sequence
 from sqlite3 import Connection
 
+from aureus.agenda import FindingStore
 from aureus.common.qq_names import qq_sender_label
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat.events import (
+    EVENT_EXPLORATION_RESULT,
+    EVENT_EXPLORATION_STARTED,
     EVENT_INNER_MONOLOGUE,
     EVENT_MESSAGE,
     EVENT_REPLY_DELIVERED,
@@ -106,6 +109,7 @@ class ChatHistory:
     ) -> None:
         self.timeline, self.store, self.allows = timeline, store, allows
         self.people = people
+        self.findings: FindingStore | None = None
         self.include_downtime = True
 
     def global_revision(self) -> int | None:
@@ -256,10 +260,58 @@ class ChatHistory:
         """在读线程一次取齐允许的原件，回到核心循环按输入顺序复核权限。"""
         return await self.project_focus(records, public=True)
 
+    def _finding_projections(self, results: Sequence[TimelineRecord]) -> dict[int, TimelineRecord]:
+        """Join the exact owner-approved findings without copying them into receipt storage."""
+        assert self.findings is not None
+        findings = self.findings.get_many(row.metadata["finding_id"] for row in results)
+        starts = {
+            row.id: row
+            for row in self.timeline.get_many(row.metadata["started_id"] for row in results)
+        }
+        projected = {}
+        for row in results:
+            data = row.metadata
+            started = starts.get(data["started_id"])
+            finding = findings.get(data["finding_id"])
+            if (
+                not started
+                or started.event_type != EVENT_EXPLORATION_STARTED
+                or started.actor_type != ActorType.ME
+                or started.id >= row.id
+                or not finding
+                or not (
+                    started.metadata.get("interest_id")
+                    == data.get("interest_id")
+                    == finding.interest_id
+                )
+                or not (
+                    started.metadata.get("open_loop_id")
+                    == data.get("open_loop_id")
+                    == finding.open_loop_id
+                )
+            ):
+                continue
+            text = f"探索「{started.metadata['query']}」的收获（外部资料）：{finding.text}"
+            receipt = {**data["action_memory"], "text": text}
+            projected[row.id] = row.model_copy(
+                update={"metadata": {**data, "action_memory": receipt}}
+            )
+        return projected
+
     async def project_focus(
         self, records: Sequence[TimelineRecord], public: bool, cleared: frozenset[int] = frozenset()
     ) -> list[TimelineRecord]:
         """Only previously selected private working memory can retain a withdrawn original."""
+        results = [
+            row
+            for row in records
+            if row.event_type == EVENT_EXPLORATION_RESULT
+            and row.metadata.get("action_memory")
+            and row.metadata.get("outcome") == "found"
+        ]
+        if results and self.findings is not None:
+            projected_findings = await self.timeline.async_read(self._finding_projections, results)
+            records = [projected_findings.get(row.id, row) for row in records]
         first_local = min(
             (
                 row.id

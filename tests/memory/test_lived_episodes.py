@@ -223,6 +223,41 @@ def test_dependency_before_limit_and_before_adoption(lived: LivedRig) -> None:
     assert remaining.record_id == valid.id
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batched", [False, True])
+async def test_mismatched_finding_cannot_back_an_episode(lived: LivedRig, batched: bool) -> None:
+    finding = lived.findings.add(2, "合成资料", "标题", "https://example.invalid")
+    old = lived.timeline.append(
+        "exploration_result",
+        "旧收获",
+        ActorType.ME,
+        metadata={"outcome": "found", "finding_id": finding.id},
+    )
+    for fields in ({"interest_id": 1}, {"interest_id": 2, "open_loop_id": 7}):
+        start = lived.timeline.append(
+            "exploration_started", "审计", ActorType.ME, metadata={**fields, "query": "无关主题"}
+        )
+        lived.timeline.append(
+            "exploration_result",
+            "审计",
+            ActorType.ME,
+            metadata={
+                **fields,
+                "outcome": "found",
+                "started_id": start.id,
+                "finding_id": finding.id,
+                "lived_episode": 1,
+                "action_memory": {"version": 1, "action": "explore", "status": "confirmed"},
+            },
+        )
+    if batched:
+        await MemoryTracker(lived.index, MemoryConfig(), None, lived.findings).index_more()
+    else:
+        lived.index_all()
+    assert not lived.lived()
+    assert [hit.record_id for hit in lived.index.search(["合成资料"], (), 8)] == [old.id]
+
+
 def test_lifecycle_rebuild_and_long_edits(lived: LivedRig) -> None:
     root = lived.observe("小车测试")
     action = lived.act("like", root)
