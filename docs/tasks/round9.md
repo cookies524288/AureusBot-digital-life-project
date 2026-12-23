@@ -97,7 +97,7 @@ Pass a real absent value through the fixture. The current helper can substitute 
 - [x] R116. [Recovery](../../tests/core/test_import_recovery.py), [third-home restore](../../tests/core/test_export_media.py) and [CLI](../../tests/cli/test_portability_commands.py) covered both revision checks and interrupted replacement.
 - [x] R117–R118 observations. See the writer matrix and [retention tests](../../tests/agenda/test_memos.py) below.
 - [ ] Apply Q2 and Q3 after the maintainer decides. Recheck conflict handling, draft preservation, confirmation and the selected capacity trigger.
-- [ ] Run the [shared checks](README.md#verification-and-evidence) for changed Python, HTTP and console surfaces.
+- [x] Shared checks for delivered changes. Ruff, Pyright, 11 import contracts, both export checks, D311 and Git whitespace passed. D312 findings belong to R122 and R125. Console tests used the current assets.
 
 ## Known Pitfalls
 
@@ -137,7 +137,7 @@ D77 passed. Each attempted placement is recorded before its first rename. Interr
 
 ### R117 · Conflicting edits
 
-Parent `3c54a6faf`. D77 accepted the reproduction. The conflict and editor requirements remain open under Q2. In a temporary [Web fixture](../../tests/web/test_memo_api.py) with a manual clock, let clients A and B list one memo. Keep A's ID and draft. Apply B's change before A's request. Repeat with a [tool operation](../../aureus/heartbeat/memo_runtime.py) on the same store. Inspect the row and change events after each request.
+`3c54a6faf` → `8228591f`. D77 accepted the reproduction. The conflict and editor requirements remain open under Q2. In a temporary [Web fixture](../../tests/web/test_memo_api.py) with a manual clock, let clients A and B list one memo. Keep A's ID and draft. Apply B's change before A's request. Repeat with a [tool operation](../../aureus/heartbeat/memo_runtime.py) on the same store. Inspect the row and change events after each request.
 
 | Interleaving | Observed result |
 |---|---|
@@ -148,3 +148,9 @@ Parent `3c54a6faf`. D77 accepted the reproduction. The conflict and editor requi
 | Delete the row or evict it first | PATCH and DELETE return 404 with no further change notification. |
 
 Use this sequence for J06. A passing CRUD test covers today's requests only. The protected-write and draft-retention assertions depend on the chosen revision contract.
+
+### R118 · Capacity reduction
+
+Parent `8228591f`. D77 accepted characterization under D501. Q3 remains open. After reducing the limit from three to two, disabled or unauthorized reads kept all three. The first enabled list, including Overview or an authorized tool read, permanently removed the lowest ID at a tied timestamp. A later edit before listing changed the order. Inserting then evicted to the current limit. Reopening at three retained only the survivors. Autonomous thoughts remained independent. Web pruning during GET emitted no console event.
+
+Run `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/agenda/test_memos.py tests/web/test_memo_api.py tests/heartbeat/test_memo_tool.py tests/core/test_runtime.py::test_core_applies_configured_thought_and_memo_limits tests/web/test_config_api.py::test_thought_and_memo_limits_are_editable_and_validated`. The store, Web and tool group passed 15 and the configuration pair passed two. From `frontend/aureus-console` run `npm run test -- src/routes/monitor/memo-card.test.tsx src/routes/monitor/refresh.test.tsx`. Six passed. All exited 0 with zero skips. Repeat current retention and revisit Q2/Q3 in J06.

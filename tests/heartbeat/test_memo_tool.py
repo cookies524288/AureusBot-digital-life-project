@@ -94,6 +94,29 @@ async def test_memo_runtime_crud_authorization_and_injection_guard(database: Pat
 
 
 @pytest.mark.asyncio
+async def test_tool_list_checks_access_before_pruning_and_preserves_thoughts(
+    database: Path,
+) -> None:
+    clock = ManualClock(NOW)
+    original = MemoStore(database, clock, max_items=3)
+    first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
+    thoughts = ThoughtStore(database, clock)
+    thought = thoughts.add_thought(ThoughtDraft("整理想法", "share", "reflection"))
+    assert thought is not None
+
+    operation = MemoOperation(action="list")
+    disabled = MemoRuntime(MemoStore(database, clock, enabled=False, max_items=2))
+    assert "未开启" in await disabled.operate(operation, lambda: True)
+    reduced = MemoRuntime(MemoStore(database, clock, max_items=2))
+    assert "失去权限" in await reduced.operate(operation, lambda: False)
+    assert original.list_memos() == (third, second, first)
+    listed = json.loads(await reduced.operate(operation, lambda: True))
+    assert [item["id"] for item in listed] == [third.id, second.id]
+    assert original.list_memos() == (third, second)
+    assert thoughts.list_active() == (thought,)
+
+
+@pytest.mark.asyncio
 async def test_associative_thought_enters_impulse_candidate(tmp_path: Path, database: Path) -> None:
     rig = make_rig(
         [],

@@ -77,6 +77,36 @@ def test_list_memos_prunes_overflow_when_limit_is_reduced(database: Path) -> Non
     assert second.id not in {m.id for m in store.list_memos()}
 
 
+def test_reduced_limit_waits_for_enabled_read_and_breaks_ties_by_id(database: Path) -> None:
+    clock = ManualClock(NOW)
+    original = MemoStore(database, clock, max_items=3)
+    first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
+    assert first.updated_at == second.updated_at == third.updated_at
+
+    disabled = MemoStore(database, clock, enabled=False, max_items=2)
+    assert disabled.list_memos() == ()
+    reduced = MemoStore(database, clock, max_items=2)
+    assert original.list_memos() == (third, second, first)
+    assert reduced.list_memos() == (third, second)
+    reopened = MemoStore(database, clock, max_items=3)
+    assert reopened.list_memos() == (third, second)
+
+
+def test_edit_before_first_read_changes_survivors_and_insert_prunes(database: Path) -> None:
+    clock = ManualClock(NOW)
+    original = MemoStore(database, clock, max_items=3)
+    first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
+    reduced = MemoStore(database, clock, max_items=2)
+    clock.advance(timedelta(minutes=1))
+    edited = reduced.update_memo(first.id, "一（更新）")
+    assert edited is not None
+    # Inspect through the original limit so observation cannot trigger pruning.
+    assert original.list_memos() == (edited, third, second)
+    clock.advance(timedelta(minutes=1))
+    fourth = reduced.add_memo("四")
+    assert original.list_memos() == (fourth, edited)
+
+
 def test_validation_and_disabled_store(database: Path) -> None:
     clock = ManualClock(NOW)
     store = MemoStore(database, clock)

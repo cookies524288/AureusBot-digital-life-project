@@ -3,6 +3,7 @@
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from aureus.agenda.memos import MAX_MEMO_CONTENT, MemoStore
@@ -117,9 +118,36 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
         sessions.close()
 
 
-def test_memo_routes_report_disabled_state(tmp_path: Path) -> None:
-    client, _store, _clock, _events, sessions, timeline = _make_rig(tmp_path, enabled=False)
+@pytest.mark.parametrize(
+    ("endpoint", "field"), [("/api/memos", "items"), ("/api/overview", "memos")]
+)
+def test_first_web_read_prunes_after_capacity_reduction(
+    tmp_path: Path, endpoint: str, field: str
+) -> None:
+    client, _store, clock, events, sessions, timeline = _make_rig(tmp_path, max_items=2)
     try:
+        database = AureusPaths(tmp_path / "memo-home").database_file
+        original = MemoStore(database, clock, max_items=3)
+        first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
+        assert original.list_memos() == (third, second, first)
+        events.clear()
+        response = client.get(endpoint)
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()[field]] == [third.id, second.id]
+        assert original.list_memos() == (third, second)
+        assert "console" not in events
+    finally:
+        client.close()
+        timeline.close()
+        sessions.close()
+
+
+def test_memo_routes_report_disabled_state(tmp_path: Path) -> None:
+    client, _store, clock, _events, sessions, timeline = _make_rig(tmp_path, enabled=False)
+    try:
+        database = AureusPaths(tmp_path / "memo-home").database_file
+        original = MemoStore(database, clock, max_items=3)
+        first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
         listed = client.get("/api/memos")
         assert listed.status_code == 200
         assert listed.json() == {"enabled": False, "max_items": 2, "items": []}
@@ -129,6 +157,7 @@ def test_memo_routes_report_disabled_state(tmp_path: Path) -> None:
         overview = client.get("/api/overview").json()
         assert overview["memos_enabled"] is False
         assert overview["memos"] == []
+        assert original.list_memos() == (third, second, first)
     finally:
         client.close()
         timeline.close()
