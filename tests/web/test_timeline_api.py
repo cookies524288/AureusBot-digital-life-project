@@ -114,7 +114,10 @@ class FakeHeartbeat:
     def pseudo_cli_snapshot(self):
         return self.pseudo_snapshot
 
-    async def pseudo_cli_memory_snapshot(self) -> dict[str, object]:
+    async def selected_timeline_record(self, identifier: int) -> TimelineRecord | None:
+        return None
+
+    async def pseudo_cli_memory_snapshot(self, before: str | None = None) -> dict[str, object]:
         return self.pseudo_memory
 
     def vital_signs(self) -> VitalSignsReading | None:

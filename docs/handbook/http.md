@@ -123,7 +123,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
 | `GET /api/monitor/issues` | `issues_api_monitor_issues_get` | query `hours`? `integer`, query `level`? `string / error / warn`, query `source`? `string / model / channel / background / startup`, query `limit`? `integer` | — | 200 `application/json` `MonitorIssuesResponse` |
-| `GET /api/monitor/pseudo-cli` | `pseudo_cli_api_monitor_pseudo_cli_get` | query `include_memory`? `boolean` | — | 200 `application/json` `PseudoCliSnapshotResponse` |
+| `GET /api/monitor/pseudo-cli` | `pseudo_cli_api_monitor_pseudo_cli_get` | query `include_memory`? `boolean`, query `memory_before`? `string / null` | — | 200 `application/json` `PseudoCliSnapshotResponse` |
 
 ## open-config-folder
 
@@ -349,7 +349,7 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/timeline` | `view_timeline_api_timeline_get` | query `hours`? `string`, query `before_id`? `string / null`, query `since_id`? `string / null`, query `limit`? `string`, query `types`? `string`, query `conversation`? `string / null`, query `include_reply_monologues`? `boolean` | — | 200 `application/json` `object` |
+| `GET /api/timeline` | `view_timeline_api_timeline_get` | query `hours`? `string`, query `before_id`? `string / null`, query `since_id`? `string / null`, query `limit`? `string`, query `types`? `string`, query `conversation`? `string / null`, query `include_reply_monologues`? `boolean`, query `memory_record_id`? `integer / null` | — | 200 `application/json` `object` |
 | `GET /api/timeline/{reply_id}/recall-feedback` | `read_feedback_api_timeline__reply_id__recall_feedback_get` | path `reply_id` `integer` | — | 200 `application/json` `array<map<string, string / null>>` |
 | `PATCH /api/timeline/{reply_id}/recall-feedback` | `write_feedback_api_timeline__reply_id__recall_feedback_patch` | path `reply_id` `integer` | `application/json` `RecallFeedbackUpdate` | 200 `application/json` `map<string, Rating / null>` |
 

@@ -536,6 +536,53 @@ class FocusActivityResponse(BaseModel):
     summary: str
 
 
+class ExperienceResponse(BaseModel):
+    """One visible projection. Never return the raw receipt payload."""
+
+    kind: str
+    status: str
+    observed_at: datetime
+    occurred_at: datetime | None
+    attribution: str
+    text: str
+    source_label: str
+    reason: str
+    timeline_id: int | None
+
+
+class ExperienceGroupResponse(BaseModel):
+    """A complete, ordered group occupying one short-term slot."""
+
+    key: str
+    protected: bool
+    members: list[ExperienceResponse]
+
+
+class ShortTermResponse(BaseModel):
+    """One page of short-term memory with totals for this snapshot."""
+
+    as_of: datetime
+    capacity: int
+    retain: int
+    pending_groups: int
+    visible_groups: int
+    source_count: int
+    groups: list[ExperienceGroupResponse]
+    activities: list[FocusActivityResponse]
+    has_older: bool
+    next_before: str | None
+
+
+class MidTermResponse(BaseModel):
+    """Rolling summary and reflection have independent provenance."""
+
+    state: Literal["empty", "pending", "ready", "stale", "cleared", "error"]
+    rolling_text: str
+    updated_at: datetime | None
+    source_count: int
+    reflection_text: str
+
+
 class PseudoCliWorkingMemoryResponse(BaseModel):
     """伪 CLI 当前关联的精选记忆和近期自述。"""
 
@@ -543,6 +590,9 @@ class PseudoCliWorkingMemoryResponse(BaseModel):
     items: list[FocusMemoryItemResponse]
     activities: list[FocusActivityResponse]
     monologues: list[str]
+    short_term: ShortTermResponse | None = None
+    mid_term: MidTermResponse | None = None
+    index_available: bool | None = None
 
 
 class PseudoCliToolResponse(BaseModel):

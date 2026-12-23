@@ -24,6 +24,16 @@ export interface IssueFilter {
 }
 
 export type PseudoCliSnapshot = EndpointResponse<'GET /api/monitor/pseudo-cli'>
+export type LiveMemory = PseudoCliSnapshot['working_memory']
+
+export async function readMemory(signal: AbortSignal, before?: string): Promise<LiveMemory> {
+  const auth = getAuth()
+  const result = await typedGet('/api/monitor/pseudo-cli', {
+    signal, query: { include_memory: true, memory_before: before },
+  })
+  ensureCurrent(signal, auth)
+  return result.working_memory
+}
 
 export async function readPseudoCli(signal: AbortSignal): Promise<PseudoCliSnapshot> {
   const auth = getAuth()

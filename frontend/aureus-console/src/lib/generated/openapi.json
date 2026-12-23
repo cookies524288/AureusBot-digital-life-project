@@ -711,6 +711,103 @@
         ],
         "type": "string"
       },
+      "ExperienceGroupResponse": {
+        "description": "A complete, ordered group occupying one short-term slot.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceResponse"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "protected": {
+            "title": "Protected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "protected",
+          "members"
+        ],
+        "title": "ExperienceGroupResponse",
+        "type": "object"
+      },
+      "ExperienceResponse": {
+        "description": "One visible projection. Never return the raw receipt payload.",
+        "properties": {
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source_label": {
+            "title": "Source Label",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "timeline_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Id"
+          }
+        },
+        "required": [
+          "kind",
+          "status",
+          "observed_at",
+          "occurred_at",
+          "attribution",
+          "text",
+          "source_label",
+          "reason",
+          "timeline_id"
+        ],
+        "title": "ExperienceResponse",
+        "type": "object"
+      },
       "ExpressionFields": {
         "additionalProperties": false,
         "description": "表达正文和创建来源；来源更正由专门的授权流程处理。",
@@ -2065,6 +2162,56 @@
         "title": "MemoryUpdate",
         "type": "object"
       },
+      "MidTermResponse": {
+        "description": "Rolling summary and reflection have independent provenance.",
+        "properties": {
+          "reflection_text": {
+            "title": "Reflection Text",
+            "type": "string"
+          },
+          "rolling_text": {
+            "title": "Rolling Text",
+            "type": "string"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "empty",
+              "pending",
+              "ready",
+              "stale",
+              "cleared",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "state",
+          "rolling_text",
+          "updated_at",
+          "source_count",
+          "reflection_text"
+        ],
+        "title": "MidTermResponse",
+        "type": "object"
+      },
       "Moderation": {
         "enum": [
           "off",
@@ -3157,6 +3304,17 @@
             "title": "Activities",
             "type": "array"
           },
+          "index_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Available"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/FocusMemoryItemResponse"
@@ -3164,12 +3322,32 @@
             "title": "Items",
             "type": "array"
           },
+          "mid_term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MidTermResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "monologues": {
             "items": {
               "type": "string"
             },
             "title": "Monologues",
             "type": "array"
+          },
+          "short_term": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShortTermResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "summary": {
             "title": "Summary",
@@ -3994,6 +4172,79 @@
           "notes_locked"
         ],
         "title": "SettingsUpdate",
+        "type": "object"
+      },
+      "ShortTermResponse": {
+        "description": "One page of short-term memory with totals for this snapshot.",
+        "properties": {
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/FocusActivityResponse"
+            },
+            "title": "Activities",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "capacity": {
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceGroupResponse"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "has_older": {
+            "title": "Has Older",
+            "type": "boolean"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "pending_groups": {
+            "title": "Pending Groups",
+            "type": "integer"
+          },
+          "retain": {
+            "title": "Retain",
+            "type": "integer"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "visible_groups": {
+            "title": "Visible Groups",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "capacity",
+          "retain",
+          "pending_groups",
+          "visible_groups",
+          "source_count",
+          "groups",
+          "activities",
+          "has_older",
+          "next_before"
+        ],
+        "title": "ShortTermResponse",
         "type": "object"
       },
       "SpecialChange": {
@@ -7369,6 +7620,22 @@
               "default": true,
               "title": "Include Memory",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "memory_before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Memory Before"
             }
           }
         ],
@@ -13052,6 +13319,22 @@
               "default": false,
               "title": "Include Reply Monologues",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "memory_record_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Memory Record Id"
             }
           }
         ],

@@ -29,6 +29,121 @@ def built_monitor_console() -> None:
 
 
 @pytest.mark.parametrize("width", [390, 1280])
+def test_layer_inspection_is_read_only(
+    tmp_path: Path, built_monitor_console: None, width: int
+) -> None:
+    with (
+        _monitor_service(tmp_path) as (origin, _rig, _control),
+        _console_browser(tmp_path / "chrome", origin, width, 800) as browser,
+        httpx.Client(base_url=origin, trust_env=False) as client,
+    ):
+        assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+        browser.command(
+            "Network.setCookie",
+            url=origin,
+            name=SESSION_COOKIE,
+            value=client.cookies[SESSION_COOKIE],
+        )
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source=INSTRUMENT
+            + """
+const realRead = window.fetch;
+window.expanded = 0;
+window.memoryFailure = 0;
+window.fetch = async (input, options) => {
+  const { pathname, searchParams } = new URL(input, location.href);
+  if (pathname === '/api/timeline' && searchParams.get('memory_record_id') === '42') {
+    return Response.json({record:{id:42, time:'2026-12-01T10:00:00Z', actor:'person',
+      actor_id:'用户甲', visibility:'group', channel:'qzone', event_type:'qzone_feed_read',
+      content:'合成时间线原件', metadata:{}}});
+  }
+  if (pathname !== '/api/monitor/pseudo-cli') return realRead(input, options);
+  const snapshot = await (await realRead(input, options)).json();
+  snapshot.model_context_text = '已脱敏的历史请求';
+  snapshot.request_started_at = '2026-11-30T14:30:00Z';
+  snapshot.request_status = 'completed';
+  snapshot.full_screen_text = '当前界面新内容';
+  if (searchParams.get('include_memory') !== 'true') return Response.json(snapshot);
+  expanded++;
+  if (memoryFailure) return Response.json({detail:'合成失败'}, {status:memoryFailure});
+  if (searchParams.has('memory_before')) return Response.json({detail:'合成变化'}, {status:409});
+  const when = '2026-12-01T10:00:00Z';
+  const member = {kind:'qzone_post', status:'observed', attribution:'用户甲', timeline_id:42,
+    source_label:'QQ 空间', text:'合成长文'+'x'.repeat(16000)+'长文末尾', reason:'定向互动',
+    observed_at:when, occurred_at:'2026-11-20T13:00:00Z'};
+  snapshot.working_memory.short_term = {as_of:when, capacity:10, retain:2, visible_groups:10,
+    pending_groups:21, source_count:22, has_older:true, next_before:'a'.repeat(32),
+    groups:[{key:'thread', protected:true, members:[member, {...member, kind:'comment',
+      status:'unconfirmed', attribution:'我', text:'尝试回复', timeline_id:null}]}], activities:[]};
+  snapshot.working_memory.mid_term = {state:expanded === 1 ? 'empty' : 'pending',
+    rolling_text:'', updated_at:null, source_count:0, reflection_text:'独立反思内容'};
+  return Response.json(snapshot);
+};
+""",
+        )
+        _navigate(browser, "/monitor")
+        _evaluate(
+            browser,
+            """
+await wait(() => text('已脱敏的历史请求') && text('瞬时记忆 · 当前视野'), '首次读取');
+if (expanded) throw Error('首屏读取了实时记忆');
+const summary = await wait(() => document.querySelector(
+  '.console-route:not([inert]) .monitor-inspection > details:last-child > summary'), '折叠入口');
+summary.focus();
+if (summary !== document.activeElement) throw Error('无法聚焦记忆入口');
+""",
+        )
+        for action in ("keyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=action,
+                key="Enter",
+                code="Enter",
+                text="\r" if action == "keyDown" else "",
+                windowsVirtualKeyCode=13,
+            )
+        _evaluate(
+            browser,
+            """
+await wait(() => text('尚未生成摘要') && text('独立反思内容'), '键盘展开');
+if (text('长文末尾') || !text('已脱敏的历史请求')) throw Error('请求和实时状态混合');
+document.querySelector('.monitor-memory-thread summary').click();
+await wait(() => text('长文末尾') && text('尝试回复') && text('未确认'), '分组与长文');
+if (document.documentElement.scrollWidth > innerWidth ||
+    document.querySelector('.monitor-memory').scrollWidth > innerWidth) throw Error('记忆溢出');
+button('更早的经历').click();
+await wait(() => text('已回到最新一页') && text('等待整理'), '旧游标失效');
+if (!document.activeElement?.textContent.includes('当前可用的记忆')) throw Error('焦点丢失');
+const refresh = () => document.querySelector('button[aria-label="刷新状态"]:enabled');
+memoryFailure = 403;
+(await wait(refresh, '刷新记忆')).click();
+await wait(() => text('当前无权查看记忆'), '失权');
+if (text('独立反思内容') || text('用户甲')) throw Error('撤权后残留经历');
+memoryFailure = 500;
+button('重试').click();
+await wait(() => text('记忆读取失败'), '读取失败');
+memoryFailure = 0;
+button('重试').click();
+await wait(() => text('等待整理'), '重新加载');
+document.querySelector('.monitor-memory-thread summary').click();
+await wait(() => text('查看时间线原件'), '原件链接');
+""",
+        )
+        browser.evaluate("document.querySelector('a[href=\"/timeline?record=42\"]').click()")
+        assert browser.evaluate("location.pathname === '/timeline'") or _evaluate(
+            browser, "await wait(() => location.pathname === '/timeline', '导航'); return true;"
+        )
+        _evaluate(
+            browser,
+            """
+await wait(() => heading('时间线原件') && text('合成时间线原件'), '进入原件页');
+if (text('合成判断') || text('长文末尾')) throw Error('原件混入无关记录');
+""",
+        )
+
+
+@pytest.mark.parametrize("width", [390, 1280])
 def test_monitor_published_shell_entry_auth_filters_and_performance(
     tmp_path: Path, built_monitor_console: None, width: int
 ) -> None:

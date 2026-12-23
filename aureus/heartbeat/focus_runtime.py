@@ -5,11 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import replace
+from hashlib import blake2s
 from typing import TYPE_CHECKING, Any
 
+from aureus.attention.experience import Experience, FocusChangedError, FocusSnapshot
+from aureus.attention.focus_memory import FocusMemory
 from aureus.body import EnergyTier
 from aureus.heartbeat.live import TOPIC_VIEWPORT, LiveEvent
 from aureus.heartbeat.planner_limits import planner_limits
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD
 from aureus.organs.context_window import ContextAllowance
 from aureus.safety import ACTION_CALL_ORGAN
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
@@ -27,37 +31,171 @@ async def working_memory_summaries(self: Heartbeat) -> dict[str, str]:
     return {"all": summary} if summary else {}
 
 
-async def pseudo_cli_memory_snapshot(self: Heartbeat) -> dict[str, object]:
-    """读取精选记忆、摘要、轨迹与最近独白。"""
-    items = await self._timeline.async_read(self.focus_memory_store.items, 200)
-    activities = await self._timeline.async_read(
-        self.focus_memory_store.activities, max(50, self._config.focus_activity_retain)
+_PAGE_GROUPS = 20
+_LEGACY_ITEMS = 200
+_LEGACY_ACTIVITIES = 50
+
+
+def _display_key(value: object) -> str:
+    return blake2s(repr(value).encode(), digest_size=16).hexdigest()
+
+
+def _group_page(snapshot: FocusSnapshot, before: str | None) -> tuple[int, int, str | None]:
+    # Bind page boundaries to stable identifiers and source revisions, never the text itself.
+    count = len(snapshot.groups)
+    if before is None and count <= _PAGE_GROUPS:
+        return 0, count, None
+    version = _display_key(
+        (
+            snapshot.generation,
+            snapshot.revision,
+            snapshot.summary_id,
+            snapshot.state,
+            snapshot.capacity,
+            snapshot.retain,
+            tuple(tuple(member.key for member in group.members) for group in snapshot.groups),
+            tuple(item.key for item in snapshot.activities),
+        )
     )
-    summaries = await self.working_memory_summaries()
+    end = count
+    if before is not None:
+        for end in range(count - _PAGE_GROUPS, 0, -_PAGE_GROUPS):
+            if before == _display_key((version, end)):
+                break
+        else:
+            raise FocusChangedError("短期记忆快照已变化")
+    start = max(0, end - _PAGE_GROUPS)
+    return start, end, _display_key((version, start)) if start else None
+
+
+def _member_detail(member: Experience, links: set[int]) -> dict[str, object]:
+    source, identifier = member.key
+    return {
+        "kind": member.kind,
+        "status": member.status,
+        "observed_at": member.observed_at,
+        "occurred_at": member.occurred_at,
+        "attribution": member.attribution,
+        "text": member.text,
+        "source_label": member.source_label,
+        "reason": member.reason,
+        "timeline_id": identifier if source == "timeline" and identifier in links else None,
+    }
+
+
+async def _inspectable_originals(
+    focus: FocusMemory, identifiers: list[int]
+) -> dict[int, TimelineRecord]:
+    """Keep the audit event type, but only expose the current public projection."""
+    if not identifiers or focus.project_many is None:
+        return {}
+    rows = await focus.timeline.async_read(focus._timeline_records, identifiers)
+    events = {row.id: row.event_type for row in rows if INTERNAL_REPLY_RECORD not in row.metadata}
+    projected = await focus.project_many(rows, True, frozenset())
+    result: dict[int, TimelineRecord] = {}
+    for row in projected:
+        if row.id not in events or row.metadata.get("delivery_status"):
+            continue
+        fields = {
+            key: row.metadata[key]
+            for key in ("channel", "message_type", "sender_name", "source_timestamp")
+            if isinstance(row.metadata.get(key), str)
+        }
+        result[row.id] = row.model_copy(update={"event_type": events[row.id], "metadata": fields})
+    return result
+
+
+async def selected_timeline_record(self: Heartbeat, identifier: int) -> TimelineRecord | None:
+    """Revalidate selection, current permissions and public projection at navigation time."""
+    focus = self._focus_memory
+    generation = focus.view_generation
+    revision = await focus._revision(public=True)
+    key: FocusItemKey = ("timeline", identifier)
+    if not await self._timeline.async_read(focus.store.is_pending, key):
+        return None
+    record = (await _inspectable_originals(focus, [identifier])).get(identifier)
+    if (
+        record is None
+        or not await self._timeline.async_read(focus.store.is_pending, key)
+        or revision != await focus._revision(public=True)
+        or generation != focus.view_generation
+    ):
+        return None
+    return record
+
+
+async def pseudo_cli_memory_snapshot(
+    self: Heartbeat, before: str | None = None
+) -> dict[str, object]:
+    """Inspect the live memory layers independently of the redacted dispatch record."""
     monologues = await self._timeline.async_query(
         TimelineQuery(event_type="inner_monologue", actor_type=ActorType.ME, latest=True, limit=3)
     )
-    keys: list[FocusItemKey] = [(item["source_kind"], int(item["record_id"])) for item in items]
-    records = await self._focus_memory._get_records(keys)
-    content_by_key = {
-        key: record.content for key, record in zip(keys, records, strict=True) if record is not None
-    }
-    enriched_items = [
-        {
-            **item,
-            "content": content_by_key.get((item["source_kind"], int(item["record_id"])), ""),
-            "scope": item.get("scope_label", ""),
-        }
-        for item in items
+    focus = self._focus_memory
+    activity_limit = self._config.focus_activity_retain
+    snapshot = await focus.snapshot(max(_LEGACY_ACTIVITIES, activity_limit), backlog=True)
+    start, end, cursor = _group_page(snapshot, before)
+    page = snapshot.groups[start:end]
+    # A recalled QQ reply may remain in private working memory without a public original.
+    identifiers = [
+        item.key[1] for group in page for item in group.members if item.key[0] == "timeline"
     ]
+    links = set(await _inspectable_originals(focus, identifiers))
+    if snapshot.revision != await focus._revision() or snapshot.generation != focus.view_generation:
+        raise FocusChangedError("短期记忆来源已变化")
+    members = [member for group in snapshot.groups for member in group.members]
+    selected = {member.key for group in page for member in group.members}
     return {
-        "summary": summaries.get("all", ""),
-        "items": enriched_items,
-        "activities": [
-            {"timestamp": item["timestamp"], "kind": item["kind"], "summary": item["summary"]}
-            for item in activities
+        "summary": snapshot.summary,
+        "items": [
+            {
+                "source_kind": member.key[0],
+                "record_id": member.key[1],
+                "scope": member.source_label,
+                "source": member.selection_source,
+                "why": member.reason,
+                "content": member.text,
+            }
+            for member in members[-_LEGACY_ITEMS:]
         ],
+        "activities": [item.activity_row() for item in snapshot.activities],
         "monologues": [record.content for record in monologues],
+        "short_term": {
+            "as_of": self._clock.now(),
+            "capacity": snapshot.capacity,
+            "retain": snapshot.retain,
+            "pending_groups": len(snapshot.groups),
+            "visible_groups": min(len(snapshot.groups), snapshot.capacity),
+            "source_count": len(members),
+            "groups": [
+                {
+                    "key": _display_key(tuple(member.key for member in group.members)),
+                    "protected": group.protected,
+                    "members": [_member_detail(member, links) for member in group.members],
+                }
+                for group in page
+            ],
+            "activities": [
+                item.activity_row()
+                for item in snapshot.activities
+                if 0 < item.activity_position <= activity_limit
+                and selected.isdisjoint(item.evidence_keys)
+            ],
+            "has_older": bool(cursor),
+            "next_before": cursor,
+        },
+        "mid_term": {
+            "state": snapshot.state,
+            "rolling_text": snapshot.rolling_text,
+            "updated_at": snapshot.updated_at,
+            "source_count": snapshot.source_count,
+            "reflection_text": snapshot.reflection_text,
+        },
+        "index_available": (
+            self._memory.index is not None
+            and self._memory.config.enabled
+            and not self._memory.failed
+        ),
     }
 
 

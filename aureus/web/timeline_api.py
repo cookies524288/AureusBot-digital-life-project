@@ -1,6 +1,7 @@
 """网页时间线和总览：只读核心状态，复用回复上下文查询（D84）。"""
 
 import json
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from typing import Annotated, Any, Protocol
 from fastapi import Depends, FastAPI, HTTPException, Request
 
 from aureus import __version__
+from aureus.attention.experience import FocusChangedError
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
 from aureus.core import CognitiveState
@@ -489,7 +491,11 @@ class HeartbeatView(Protocol):
         """最近一次注入模型的伪 CLI 屏幕快照。"""
         ...
 
-    async def pseudo_cli_memory_snapshot(self) -> dict[str, object]:
+    async def selected_timeline_record(self, identifier: int) -> TimelineRecord | None:
+        """Return a still-visible, selected timeline source."""
+        ...
+
+    async def pseudo_cli_memory_snapshot(self, before: str | None = None) -> dict[str, object]:
         """精选工作记忆、滚动摘要和最近轨迹。"""
         ...
 
@@ -533,7 +539,23 @@ def register_timeline_routes(
         types: str = "",
         conversation: str | None = None,
         include_reply_monologues: bool = False,
+        memory_record_id: int | None = None,
     ) -> dict[str, Any]:
+        if memory_record_id is not None:
+            if not 0 < memory_record_id < 2**63 or any(
+                (before_id, since_id, types, conversation, include_reply_monologues)
+            ):
+                raise HTTPException(422, detail="请单独指定记忆来源编号。")
+            original = await bridge.call(
+                lambda: heartbeat.selected_timeline_record(memory_record_id),
+                name="heartbeat.selected_timeline_record",
+            )
+            if original is None or INTERNAL_REPLY_RECORD in original.metadata:
+                raise HTTPException(404, detail="这条原件已不可用。")
+            item = _timeline_item(original, timeline, False)
+            if not _timeline_item_allowed(item, None, allows_conversation):
+                raise HTTPException(404, detail="这条原件已不可用。")
+            return {"record": item}
         try:
             bounded_hours = min(max(int(hours), 1), MAX_HOURS)
             bounded_limit = min(max(int(limit), 1), MAX_LIMIT)
@@ -708,18 +730,32 @@ def register_timeline_routes(
             ),
         }
 
-    @app.get("/api/monitor/pseudo-cli", response_model=PseudoCliSnapshotResponse)
+    @app.get(
+        "/api/monitor/pseudo-cli",
+        response_model=PseudoCliSnapshotResponse,
+        response_model_exclude_unset=True,
+    )
     async def pseudo_cli(
         _token: Annotated[str, Depends(require_ready)],
         include_memory: bool = True,
+        memory_before: str | None = None,
     ) -> dict[str, Any]:
-        snapshot, memory = await bridge.call(
-            lambda: _read_pseudo_cli(
-                heartbeat.pseudo_cli_snapshot,
-                heartbeat.pseudo_cli_memory_snapshot if include_memory else None,
-            ),
-            name="heartbeat.pseudo_cli_snapshot",
-        )
+        if memory_before is not None and (
+            not include_memory or not re.fullmatch("[0-9a-f]{32}", memory_before)
+        ):
+            raise HTTPException(422, detail="记忆翻页参数无效。")
+        try:
+            snapshot, memory = await bridge.call(
+                lambda: _read_pseudo_cli(
+                    heartbeat.pseudo_cli_snapshot,
+                    (lambda: heartbeat.pseudo_cli_memory_snapshot(memory_before))
+                    if include_memory
+                    else None,
+                ),
+                name="heartbeat.pseudo_cli_snapshot",
+            )
+        except FocusChangedError as error:
+            raise HTTPException(409, detail="记忆已更新，请从最新一页重新查看。") from error
         if snapshot is None:
             return {
                 "mode": "idle",
@@ -780,12 +816,7 @@ def register_timeline_routes(
             "request_status": snapshot.request.status if snapshot.request else None,
             "tools_by_category": rendered_tools,
             "layers": layers,
-            "working_memory": {
-                "summary": memory.get("summary", ""),
-                "items": memory.get("items", []),
-                "activities": memory.get("activities", []),
-                "monologues": memory.get("monologues", []),
-            },
+            "working_memory": memory,
         }
 
     @app.get("/api/live-round")

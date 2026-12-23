@@ -4,7 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createConsoleQueryClient } from '../lib/query';
 import { ApiError } from '../lib/api';
 import { logout, refreshAuth } from '../lib/auth';
-import { accessRevoked, eventName, mergeTimelinePages, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
+import { accessRevoked, eventName, mergeTimelinePages, readMemoryRecord, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
 import { callModelName, latestRound, readLiveRound, RoundFlow, visiblePlanActions } from './overview';
@@ -32,6 +32,18 @@ afterEach(() => {
 });
 
 describe('时间线真实接口与显示合同', () => {
+  test('按编号只读授权的原件，不能用相邻记录替换', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ record: record(7) }))
+      .mockResolvedValueOnce(Response.json({ record: record(8) }));
+    vi.stubGlobal('fetch', fetch);
+    const signal = new AbortController().signal;
+    expect(await readMemoryRecord(7, signal)).toEqual(record(7));
+    expect(fetch.mock.calls[0][0]).toBe('/api/timeline?memory_record_id=7');
+    await expect(readMemoryRecord(7, signal)).rejects.toThrow('原件编号不匹配');
+    expect(timelineFilters).toContainEqual(['QQ 空间', 'qzone_feed_read,qzone_action']);
+    expect(eventName(record(1, 'qzone_feed_read'))).toBe('浏览空间动态');
+    expect(eventName(record(2, 'qzone_action'))).toBe('空间操作');
+  });
   test('时间线与总览共用子代理派发的中文名称', () => {
     expect(plannerAction('subagent')).toBe('派发子代理');
     const html = renderToStaticMarkup(<RoundFlow records={[record(1)]} live={{

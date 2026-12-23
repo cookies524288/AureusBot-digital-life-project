@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 
-import type { PseudoCliSnapshot } from './monitor-data'
+import type { LiveMemory, PseudoCliSnapshot } from './monitor-data'
+import { MemoryLayers } from './memory-panel'
 import { PseudoCliPanel } from './pseudo-cli-panel'
 
 const snapshot: PseudoCliSnapshot = {
@@ -19,10 +20,53 @@ const snapshot: PseudoCliSnapshot = {
 
 test('伪 CLI 原样显示最近一次实际入模上下文，不重复渲染快照装饰', () => {
   const markup = renderToStaticMarkup(<PseudoCliPanel snapshot={snapshot} />)
+  expect(markup).toContain('瞬时记忆 · 当前视野')
+  expect(markup).toContain(snapshot.full_screen_text)
   expect(markup).toContain('真实上下文\n只出现一次')
   expect(markup).not.toContain('scroll_page')
   expect(markup).not.toContain('周五见面')
   expect(markup.match(/真实上下文/g)).toHaveLength(1)
+})
+
+const seen = '2026-12-08T12:00:00+08:00'
+const member = { kind: 'qzone_post', text: '现场观察', status: 'observed', attribution: '合成甲', source_label: 'QQ 空间',
+  observed_at: seen, occurred_at: '2026-12-05T05:30:00+08:00', timeline_id: 23, reason: '新帖' }
+const live: LiveMemory = {
+  ...snapshot.working_memory,
+  short_term: { as_of: seen, capacity: 5, retain: 2, pending_groups: 9, visible_groups: 5, source_count: 10,
+    groups: [{ key: 'first', protected: true, members: [member, { ...member, kind: 'comment', text: '尝试回复',
+      attribution: '合成乙', status: 'unconfirmed', timeline_id: null }] }],
+    activities: [{ timestamp: seen, kind: 'monologue', summary: '想去看看' }], has_older: false, next_before: null },
+  mid_term: { state: 'ready', rolling_text: '本周约好见面', updated_at: seen, source_count: 2, reflection_text: '独立反思' },
+  index_available: false,
+}
+
+test('四层观察保留分组顺序、来源、保护与确认状态，只渲染一次新格式', () => {
+  const html = renderToStaticMarkup(<MemoryLayers memory={live} />)
+  for (const label of ['短期记忆 · 近期经历', '5 / 5 组', '共待整理 9 组', '10 条原件', '保护中',
+    '已看到', '发布于', '看到于', '未确认', '近期活动', '仅有意向', '中期记忆 · 滚动摘要', '本周约好见面',
+    '自主反思', '长期记忆索引当前不可用', '/memory/text', '/memory/profiles']) expect(html).toContain(label)
+  expect(html.indexOf('合成甲')).toBeLessThan(html.indexOf('合成乙'))
+  expect(html.match(/查看时间线原件/g)).toHaveLength(1)
+  expect(html).toContain('/timeline?record=23')
+  expect(html.match(/独立反思/g)).toHaveLength(1)
+  expect(html).not.toContain('周五见面')
+  expect(html).not.toContain('约定周五再聊')
+  const legacy = renderToStaticMarkup(<MemoryLayers memory={snapshot.working_memory} />)
+  expect(legacy).toContain('周五见面')
+  expect(legacy).toContain('约定周五再聊')
+})
+
+test.each([
+  ['empty', '尚未生成摘要'], ['pending', '等待整理'], ['stale', '等待重建'],
+  ['cleared', '已清空'], ['error', '整理失败'], ['ready', '已整理'],
+] as const)('中期摘要状态 %s 独立于反思和旧摘要文本', (state, label) => {
+  const html = renderToStaticMarkup(<MemoryLayers memory={{ ...live, mid_term: {
+    state, rolling_text: '', reflection_text: '', updated_at: null, source_count: 0,
+  } }} />)
+  expect(html).toContain(label)
+  expect(html).not.toContain('自主反思')
+  expect(html).not.toContain('约定周五再聊')
 })
 
 test('嵌入式终端顶部标签按当前所在层级渲染并高亮最后一层', () => {

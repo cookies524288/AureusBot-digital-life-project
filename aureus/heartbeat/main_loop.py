@@ -581,6 +581,7 @@ class Heartbeat:
 
     working_memory_summaries = focus_runtime.working_memory_summaries
     pseudo_cli_memory_snapshot = focus_runtime.pseudo_cli_memory_snapshot
+    selected_timeline_record = focus_runtime.selected_timeline_record
     _summarize_focus_memory = focus_runtime.summarize_focus_memory
     _publish_pseudo_cli_change = focus_runtime.publish_pseudo_cli_change
     _on_focus_task_done = focus_runtime.on_focus_task_done

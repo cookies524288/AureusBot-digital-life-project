@@ -1,4 +1,5 @@
-import { IconButton } from '../../ui'
+import { Disclosure, IconButton } from '../../ui'
+import { MemoryPanel } from './memory-panel'
 import { ShellIcon } from '../../shell-icons'
 import { useState } from 'react'
 import type { PseudoCliSnapshot } from './monitor-data'
@@ -13,6 +14,7 @@ export function resolveTerminalLayers(snapshot: PseudoCliSnapshot): string[] {
 }
 
 export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
+  const [inspect, setInspect] = useState(false)
   const [copyResult, setCopyResult] = useState<{ text: string; success: boolean }>()
   const text = snapshot.model_context_text || '[暂无可显示的已发出请求]'
   const status = snapshot.request_status && { completed: '已完成', failed: '调用失败', cancelled: '已取消' }[snapshot.request_status]
@@ -27,7 +29,8 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
     }
   }
 
-  return <section className="monitor-pseudo-cli monitor-terminal" aria-label="伪 CLI 视野">
+  return <>
+  <section className="monitor-pseudo-cli monitor-terminal" aria-label="伪 CLI 视野">
     <h2 className="ui-sr-only">伪 CLI 视野</h2>
     <header className="monitor-terminal-bar">
       <div className="monitor-terminal-tabs-area">
@@ -70,4 +73,16 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
       <pre>{text}</pre>
     </div>
   </section>
+  <div className="monitor-inspection">
+    <Disclosure summary="瞬时记忆 · 当前视野">
+      {snapshot.updated_at && <time dateTime={snapshot.updated_at}>视野更新于 {new Date(snapshot.updated_at).toLocaleString()}</time>}
+      <div className="monitor-terminal-screen" role="region" aria-label="当前视野内容" tabIndex={0}>
+        <pre>{snapshot.full_screen_text || '暂无视野内容'}</pre>
+      </div>
+    </Disclosure>
+    <Disclosure summary="记忆" onToggle={event => setInspect(event.currentTarget.open)}>
+      {inspect && <MemoryPanel />}
+    </Disclosure>
+  </div>
+  </>
 }

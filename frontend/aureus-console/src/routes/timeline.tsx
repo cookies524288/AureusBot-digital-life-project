@@ -1,8 +1,9 @@
 import { Button, IconButton, ButtonGroup, Card, EmptyState, ScrollEdge, Select } from '../ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation } from '@tanstack/react-router';
 import { runActiveRequest, useInitialReadWait } from '../lib/wait';
-import { accessRevoked, displayError, summarySource, timelineFilters } from './timeline-data';
+import { accessRevoked, displayError, readMemoryRecord, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage } from './timeline-data';
 import { TimelineItem } from './timeline-item';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
@@ -74,6 +75,32 @@ function TimelineRecords({ data }: { data: TimelinePage }) {
 }
 
 export default function Timeline() {
+  const search = useLocation({ select: location => location.searchStr });
+  const source = new URLSearchParams(search).get('record');
+  return source === null ? <TimelineAudit /> : <MemorySource id={Number(source)} />;
+}
+
+function MemorySource({ id }: { id: number }) {
+  const valid = Number.isSafeInteger(id) && id > 0;
+  const result = useQuery({ queryKey: ['timeline', 'memory-record', id],
+    queryFn: ({ signal }) => readMemoryRecord(id, signal), enabled: valid, retry: false, gcTime: 0 });
+  return <section className="console-timeline-page" aria-labelledby="source-title">
+    <header className="console-page-header"><div className="console-timeline-header-inner">
+      <h1 id="source-title">时间线原件</h1><Link to="/timeline">浏览时间线</Link>
+    </div></header>
+    <ScrollEdge fill className="console-timeline-viewport"><div className="console-timeline-scroll" tabIndex={0}>
+      {!valid || accessRevoked(result.error) ? <p role="status">原件已不可用，或当前无权查看。</p>
+        : result.error ? <div role="alert">原件读取失败。<Button onClick={() => void result.refetch()}>重试</Button></div>
+          : !result.data ? <p role="status">正在读取原件…</p> : <>
+            <p>这里显示的是时间线事件。观察页的近期经历还会标明入选原因和行动结果。</p>
+            <Card className="console-timeline-list"><TimelineItem record={result.data} inContext={false} feedbackId={null} /></Card>
+          </>}
+      <Link to="/monitor">返回观察页</Link>
+    </div></ScrollEdge>
+  </section>;
+}
+
+function TimelineAudit() {
   const client = useQueryClient();
   const [selection, setSelection] = useState(() => client.getQueryData<TimelineSelection>(viewKey) ?? defaultSelection);
   const options = timelineOptions(client, selection);

@@ -111,6 +111,22 @@ export interface components {
       "tags"?: (Array<string>) | (null);
     };
     "EmojiVerdict": "approved" | "rejected";
+    "ExperienceGroupResponse": {
+      "key": string;
+      "members": Array<components["schemas"]["ExperienceResponse"]>;
+      "protected": boolean;
+    };
+    "ExperienceResponse": {
+      "attribution": string;
+      "kind": string;
+      "observed_at": string;
+      "occurred_at": (string) | (null);
+      "reason": string;
+      "source_label": string;
+      "status": string;
+      "text": string;
+      "timeline_id": (number) | (null);
+    };
     "ExpressionFields": {
       "chat_id"?: (string) | (null);
       "is_enabled"?: (boolean) | (null);
@@ -310,6 +326,13 @@ export interface components {
       "kind": components["schemas"]["MemoryKind"];
       "text"?: (string) | (null);
     };
+    "MidTermResponse": {
+      "reflection_text": string;
+      "rolling_text": string;
+      "source_count": number;
+      "state": "empty" | "pending" | "ready" | "stale" | "cleared" | "error";
+      "updated_at": (string) | (null);
+    };
     "Moderation": "off" | "mute" | "kick" | "kick_reject";
     "ModerationBody": {
       "expected": components["schemas"]["Moderation"];
@@ -480,8 +503,11 @@ export interface components {
     };
     "PseudoCliWorkingMemoryResponse": {
       "activities": Array<components["schemas"]["FocusActivityResponse"]>;
+      "index_available"?: (boolean) | (null);
       "items": Array<components["schemas"]["FocusMemoryItemResponse"]>;
+      "mid_term"?: (components["schemas"]["MidTermResponse"]) | (null);
       "monologues": Array<string>;
+      "short_term"?: (components["schemas"]["ShortTermResponse"]) | (null);
       "summary": string;
     };
     "QQLinkRequest": {
@@ -620,6 +646,18 @@ export interface components {
       "learning_enabled"?: boolean;
       "manual_prompt": string;
       "notes_locked": boolean;
+    };
+    "ShortTermResponse": {
+      "activities": Array<components["schemas"]["FocusActivityResponse"]>;
+      "as_of": string;
+      "capacity": number;
+      "groups": Array<components["schemas"]["ExperienceGroupResponse"]>;
+      "has_older": boolean;
+      "next_before": (string) | (null);
+      "pending_groups": number;
+      "retain": number;
+      "source_count": number;
+      "visible_groups": number;
     };
     "SpecialChange": {
       "special": boolean;
@@ -1121,6 +1159,7 @@ export interface ApiEndpoints {
   "GET /api/monitor/pseudo-cli": {
     query?: {
       "include_memory"?: boolean;
+      "memory_before"?: (string) | (null);
     };
     response: components["schemas"]["PseudoCliSnapshotResponse"];
     responseContent: "application/json";
@@ -2004,6 +2043,7 @@ export interface ApiEndpoints {
       "hours"?: string;
       "include_reply_monologues"?: boolean;
       "limit"?: string;
+      "memory_record_id"?: (number) | (null);
       "since_id"?: (string) | (null);
       "types"?: string;
     };

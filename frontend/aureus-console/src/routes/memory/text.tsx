@@ -12,7 +12,7 @@ import { profileTime } from './profile-data'
 import { TextEditor, type TextEditorTarget } from './text-editor'
 import {
   browseText, categories, factHash, memoryId, permanentlyRemove, readableText, removable, removalHint, recallScopes, sourceLabel, textCatalogKey, textMemoryKey,
-  textPageSize, writeMemory,
+  memoryLabel, textPageSize, writeMemory,
   type TextMemory, type TextSelection,
 } from './text-data'
 import './text.css'
@@ -209,10 +209,10 @@ function TextCard({ item, open, changed, checked, check, remove }: {
   })
   const category = item.labels[0]
   const fact = category === 'fact_claims'
-  const type = categories[category]
+  const type = memoryLabel(item)
   const actor = fact && factHash(item.actor_label?.trim()) ? null : item.actor_label
   const summary = readableText(item.text, category) || (fact && item.status === 'superseded' ? '已更正的事实' : '暂无正文')
-  const source = item.source?.instance ?? '本地经历'
+  const source = item.source?.instance ?? (item.lived_episode ? '时间线' : '本地经历')
   const status = item.is_removed ? '旧版停用' : !item.is_enabled ? '已停用' : !item.is_recallable ? '未参与召回' : ''
   return <article className="ui-card console-text-card" data-memory-id={memoryId(item)}>
     <button className="ui-nav-item console-text-read" type="button" aria-haspopup="dialog"
@@ -220,7 +220,7 @@ function TextCard({ item, open, changed, checked, check, remove }: {
       <span className="console-text-meta">
         <Badge tone={categoryTones[category]} data-type={category}>{type}</Badge>
         {actor && <strong title={actor}>{actor}</strong>}
-        {status && <Badge tone="warn">{status}</Badge>}
+        {status ? <Badge tone="warn">{status}</Badge> : category === 'episodes' && <Badge tone="ok">参与召回</Badge>}
         <span className="console-text-source" title={sourceLabel(item.source)}>{source}</span>
         {item.recorded_at && <time dateTime={item.recorded_at}>{profileTime(item.recorded_at)}</time>}
       </span>

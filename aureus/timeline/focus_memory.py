@@ -238,6 +238,19 @@ class FocusMemoryStore:
             (now.isoformat(), LINKED_TOOL if receipt_id else kind, summary, scope_label),
         )
 
+    def is_pending(self, key: FocusItemKey) -> bool:
+        """Authorize a selected original by its full source key, excluding archived items."""
+        with closing(self._connection()) as connection:
+            return (
+                connection.execute(
+                    "SELECT 1 FROM working_memory_focus_items AS item "
+                    "LEFT JOIN working_memory_focus_archive archive USING(source_kind,record_id) "
+                    "WHERE item.source_kind=? AND item.record_id=? AND archive.record_id IS NULL",
+                    key,
+                ).fetchone()
+                is not None
+            )
+
     def items(
         self,
         limit: int = 100,

@@ -54,6 +54,7 @@ export function scenarioFor(field: ConfigField): Placement {
     return place('body', '精力与身体状态', !['energy_enabled', 'state_in_prompt_enabled'].includes(name))
   }
   if (['hormones', 'empathy', 'mood', 'feedback', 'judge'].includes(tab)) return place('body', tab === 'feedback' ? '行动反馈' : '情绪反应与共情', name !== 'enabled')
+  if (key === 'memory.record_lived_episodes') return place('memory', '长期记忆 · 亲历事件')
   if (tab === 'memory') return place('memory', /^(consolidation|reinforcement)/.test(name) ? '整理与强化' : '长期记忆召回', !['enabled', 'recall_enabled', 'consolidation_enabled'].includes(name))
   if (tab === 'language') return place('memory', '表达与黑话', !['recall_enabled', 'curation_mode'].includes(name))
   if (tab === 'indexing') return place('memory', '后台索引', name !== 'auto_build_enabled')
@@ -68,6 +69,8 @@ export function scenarioFor(field: ConfigField): Placement {
     if (/^(quote_|reply_review_|fact_boundary_)/.test(name)) return place('chat', '引用与审核', !name.endsWith('_enabled') && name !== 'reply_review_max_vetoes')
     if (/^(associative_|impulse_|lobby_|unified_lobby_)/.test(name)) return place('initiative', '空闲时的行动', name !== 'associative_thoughts_enabled')
     if (name === 'planner_context_max_tokens') return place('memory', '当前对话上下文')
+    if (['working_memory_capacity', 'working_memory_retain', 'remember_action_outcomes'].includes(name)) return place('memory', '短期记忆 · 近期经历')
+    if (name === 'working_memory_summary_max_chars') return place('memory', '中期记忆 · 滚动摘要')
     if (/^(working_memory_|recent_message|saving_message|low_message)/.test(name)) return place('memory', '当前对话上下文', true)
     if (name.startsWith('chat_')) return place('chat', '聊天工具', true)
     if (name.startsWith('planner_subagent_')) return place('advanced', '委派任务')

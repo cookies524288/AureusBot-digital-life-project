@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -88,9 +89,18 @@ async def test_focus_keeps_delivered_original_before_display_and_compaction(
         assert await focus.summary() == legacy.content
         assert delivered.content in (await focus.context())[1]
         assert delivered.content in str((await heartbeat.pseudo_cli_memory_snapshot())["items"])
+        source = await heartbeat.selected_timeline_record(delivered.id)
+        assert source is not None and source.event_type == "reply_delivered"
+        assert source.metadata == {"channel": "qq", "message_type": "group"}
+        assert source.content == delivered.content
         inbox.mark_recalled(original.conversation, "p1")
         summary, context = await focus.context()
         snapshot = await heartbeat.pseudo_cli_memory_snapshot()
+        assert await heartbeat.selected_timeline_record(delivered.id) is None
+        short = cast(dict[str, Any], snapshot["short_term"])
+        members = [member for group in short["groups"] for member in group["members"]]
+        assert members[0]["text"] == delivered.content and members[0]["timeline_id"] is None
+        assert members[1]["timeline_id"] == local.id
         assert summary == snapshot["summary"] == legacy.content
         for material in (context, str(snapshot["items"])):
             assert delivered.content in material

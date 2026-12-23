@@ -5,9 +5,118 @@ from pathlib import Path
 
 import pytest
 
+from aureus.common import HeartbeatConfig
+from aureus.common.sqlite import write_transaction
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
 from aureus.heartbeat.pseudo_cli_context import RequestOrigin
+from aureus.timeline import ActorType
+from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.web.test_timeline_api import Rig
+
+
+@pytest.mark.asyncio
+async def test_layer_inspection_is_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(tmp_path)
+    env = MemoryEnv(tmp_path)
+    heart = env.build(heartbeat=HeartbeatConfig(working_memory_capacity=4, working_memory_retain=2))
+    focus = heart._focus_memory
+    store = focus.store
+    path = "/api/monitor/pseudo-cli"
+    source = "/api/timeline?memory_record_id="
+    monkeypatch.setattr(
+        rig.heartbeat, "pseudo_cli_memory_snapshot", heart.pseudo_cli_memory_snapshot
+    )
+    monkeypatch.setattr(rig.heartbeat, "selected_timeline_record", heart.selected_timeline_record)
+
+    async def fail_reinforcement(*args: object) -> None:
+        raise AssertionError("Inspecting a source must never reinforce it")
+
+    monkeypatch.setattr(env.index, "reinforce_recall", fail_reinforcement)
+    try:
+        assert rig.client.get(source + "1").status_code == 401
+        rig.log_in()
+        assert rig.client.get(source + "0").status_code == 422
+        assert rig.client.get(source + "2&before_id=1").status_code == 422
+        empty = rig.client.get(path).json()["working_memory"]
+        assert empty["short_term"]["groups"] == []
+        assert empty["short_term"]["next_before"] is None
+        assert empty["mid_term"]["state"] == "empty"
+        assert empty["index_available"]
+        focus.set_nightly_reflection("明天继续")
+        entries = [env.timeline.append("message", f"第 {i} 条", ActorType.USER) for i in range(20)]
+        long_text = "路" * 48000 + "尽头"
+        for i in range(2):
+            entries.append(
+                env.timeline.append(
+                    "qzone_feed_read",
+                    long_text if i else "开头",
+                    ActorType.USER,
+                    metadata={
+                        "id": "post",
+                        "account_id": "me",
+                        "author": f"用户{i}",
+                        "author_id": f"user{i}",
+                        "observation_batch": "batch",
+                        "observation_chunk": 0,
+                        "message_id": str(i) if i else "",
+                    },
+                )
+            )
+        absent = env.timeline.append("message", "未入选正文", ActorType.USER)
+        store.add_items(
+            [(entry.id, "直接提及") for entry in entries],
+            source="rule",
+            scope_label="群聊",
+            now=env.clock.now(),
+        )
+        store.add_activity("navigation", "进入聊天", scope_label="", now=env.clock.now())
+        before = store.items()
+        response = rig.client.get(path + "?include_memory=true")
+        assert response.status_code == 200 and "未入选正文" not in response.text
+        memory = response.json()["working_memory"]
+        assert memory["summary"] == "【自主反思】\n明天继续"
+        assert memory["mid_term"]["reflection_text"] == "明天继续"
+        assert memory["mid_term"]["rolling_text"] == "" and memory["mid_term"]["state"] == "pending"
+        assert memory["items"][0]["source"] == "rule" and len(memory["items"]) == 22
+        short = memory["short_term"]
+        assert (short["visible_groups"], short["pending_groups"], short["source_count"]) == (
+            4,
+            21,
+            22,
+        )
+        assert len(short["groups"]) == 20 and short["has_older"]
+        assert short["activities"][0]["summary"] == "进入聊天"
+        assert sum(group["protected"] for group in short["groups"]) == 2
+        last = short["groups"][-1]["members"]
+        assert [item["text"] for item in last] == ["开头", long_text]
+        assert last[1]["timeline_id"] == entries[-1].id
+        next_page = path + "?memory_before=" + short["next_before"]
+        older = rig.client.get(next_page).json()["working_memory"]["short_term"]
+        assert older["next_before"] is None and not older["has_older"]
+        assert len(older["groups"]) == 1 and older["groups"][0]["members"][0]["text"] == "第 0 条"
+        assert rig.client.get(next_page + "&include_memory=false").status_code == 422
+        assert rig.client.get(path + "?memory_before=123").status_code == 422
+        assert rig.client.get(source + str(entries[0].id)).json()["record"]["content"] == "第 0 条"
+        direct = rig.client.get(source + str(entries[-1].id)).json()["record"]
+        assert direct["content"] == long_text and direct["metadata"] == {}
+        unauthorized = rig.client.get(source + str(absent.id))
+        assert unauthorized.status_code == 404 and absent.content not in unauthorized.text
+        assert store.items() == before and not env.index.searches
+        store.add_items(
+            [(absent.id, "新消息")], source="rule", scope_label="群聊", now=env.clock.now()
+        )
+        assert rig.client.get(next_page).status_code == 409
+        with write_transaction(env.database, operation="test.clear") as connection:
+            store.clear_active(connection)
+        assert rig.client.get(source + str(entries[0].id)).status_code == 404
+        assert rig.client.get(path).json()["working_memory"]["short_term"]["groups"] == []
+    finally:
+        await heart.shut_down()
+        for opened in (env.index, env.findings, env.people, env.timeline):
+            opened.close()
+        rig.close()
 
 
 @pytest.mark.parametrize(

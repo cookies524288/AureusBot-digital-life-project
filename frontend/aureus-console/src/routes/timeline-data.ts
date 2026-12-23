@@ -35,6 +35,7 @@ export const timelineFilters = [
   ['全部', ''],
   ['工具与独白', 'tool_called,inner_monologue'],
   ['回复', 'reply_delivered'],
+  ['QQ 空间', 'qzone_feed_read,qzone_action'],
   ['规划', 'reply_reference,planning_interrupted,reply_declined,reply_delivery_failed'],
   ['日记与人设', 'diary_written,diary_failed,persona_changed,persona_unchanged,persona_review_failed'],
   ['行动与日程', 'agenda_added,agenda_due,agenda_closed,initiative_considered,initiative_result,exploration_started,exploration_result,interest_changed'],
@@ -42,6 +43,7 @@ export const timelineFilters = [
 ] as const;
 
 const eventNames: Record<string, string> = {
+  qzone_feed_read: '浏览空间动态', qzone_action: '空间操作',
   message: '对话', woke_up: '醒来', shut_down: '关机', cognitive_state: '状态变化', organ_call_abandoned: '调用放弃',
   emergency_stop: '急停', emergency_resume: '恢复', self_check: '自检', reply_declined: '没有回复', reply_reference: '规划',
   planning_interrupted: '规划中断', background_images: '后台图片描述（并行）',
@@ -96,6 +98,15 @@ export function mergeTimelinePages(older: TimelinePage, current: TimelinePage): 
     records: [...uniqueRecords.values()].sort((left, right) => left.id - right.id),
     next_before_id: older.next_before_id,
   };
+}
+
+export async function readMemoryRecord(id: number, signal: AbortSignal) {
+  const { record } = await apiData<{ record: TimelineRecord }>(
+    '/api/timeline?memory_record_id=' + id, { signal },
+  );
+  signal.throwIfAborted();
+  if (record?.id !== id) throw new Error('原件编号不匹配。');
+  return record;
 }
 
 export function readTimeline(

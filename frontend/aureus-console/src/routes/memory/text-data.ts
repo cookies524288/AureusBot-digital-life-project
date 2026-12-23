@@ -28,6 +28,13 @@ export interface TextMemory extends MemoryState {
   status?: string
   evidence?: Evidence[]
   is_recallable: boolean
+  lived_episode?: boolean
+}
+
+export function memoryLabel(item: TextMemory) {
+  if (item.labels[0] !== 'episodes') return categories[item.labels[0]]
+  if (item.kind === 'history') return '导入经历'
+  return item.lived_episode ? '亲历事件' : '本地经历'
 }
 
 export const recallScopes = { enabled: '参与召回', disabled: '未参与召回', all: '全部', removed: '恢复旧版记录' } as const

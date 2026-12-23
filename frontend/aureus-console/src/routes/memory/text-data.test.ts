@@ -2,13 +2,22 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   permanentlyRemove, browseText, changeLifecycle, displayText, isGuided, previewLifecycle, readSummary, setTextRemoved,
-  readableText, sourceKey, updateText, writeMemory, categories, type MemorySource, type TextMemory,
+  memoryLabel, readableText, sourceKey, updateText, writeMemory, categories, type MemorySource, type TextMemory,
 } from './text-data'
 
 afterEach(() => { vi.unstubAllGlobals() })
 const source: MemorySource = { instance: 'synthetic', role: 'memory', table: 'paragraphs', key: [7, { hash: 'reference' }] }
 const item: TextMemory = { kind: 'history', entry_id: 7, source, text: '原文', labels: ['paragraphs'],
   is_enabled: true, is_removed: false, is_recallable: true }
+
+test('经历按原始来源和亲历标记分开，知识与事实保留原分类', () => {
+  const episode: TextMemory = { ...item, labels: ['episodes'] }
+  expect(memoryLabel(episode)).toBe('导入经历')
+  expect(memoryLabel({ ...episode, kind: 'live' })).toBe('本地经历')
+  expect(memoryLabel({ ...episode, kind: 'live', lived_episode: true })).toBe('亲历事件')
+  expect(memoryLabel({ ...episode, lived_episode: true })).toBe('导入经历')
+  expect(memoryLabel(item)).toBe('段落')
+})
 
 function transport() {
   const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))

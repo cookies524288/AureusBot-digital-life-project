@@ -15,6 +15,19 @@ const captions = 'vision.background_descriptions'
 const values = (record: Record<string, unknown>) => (key: string) => record[key]
 const runtime = (models: Partial<ModelsView>) => models as ModelsView
 
+test.each([
+  ['heartbeat.working_memory_capacity', '短期记忆 · 近期经历', '软清除'],
+  ['heartbeat.working_memory_retain', '短期记忆 · 近期经历', '小于'],
+  ['heartbeat.remember_action_outcomes', '短期记忆 · 近期经历', '摘要调用'],
+  ['heartbeat.working_memory_summary_max_chars', '中期记忆 · 滚动摘要', '硬清除'],
+  ['memory.record_lived_episodes', '长期记忆 · 亲历事件', '单独控制'],
+])('分层记忆设置 %s 有对应分组和说明', (key, group, description) => {
+  const [tab, name] = key.split('.')
+  const field = { key, tab, field: name, original: false } as ConfigField
+  expect(scenarioFor(field)).toEqual({ destination: 'memory', group, advanced: false })
+  expect(memoryDescription(key, [field], { [key]: true })).toContain(description)
+})
+
 test('规划上下文的自动模式独立显示当前接管的模型预算', () => {
   const key = 'heartbeat.planner_context_max_tokens'
   const field = { key, tab: 'heartbeat', field: 'planner_context_max_tokens', original: 0 } as ConfigField
