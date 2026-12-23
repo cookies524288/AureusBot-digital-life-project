@@ -94,9 +94,13 @@ Splitting services into processes, replacing the dependency framework, mass rena
 
 ## Open Design Questions
 
-1. Should supported submodules be explicit public entry points alongside package exports? Record representative paths, allowed consumers, documentation owner and compatibility policy.
-2. Should a new binding count be a review report or a blocking rule? Decide the treatment of descriptors, compatibility aliases and existing counts before changing enforcement.
+1. Resolved in [D504](../10-decisions.md#d504--document-supported-imports-and-review-bound-functions-2026-12-23). Use reviewed package exports and [supported submodules](../11-dev-guide.md#22-dependencies-flow-in-one-direction).
+2. Resolved in D504. Report imported function assignments, including compatibility aliases, separately from direct methods. Exclude ordinary descriptor instances. Retain the blocking limits and empty allowances.
 
 ## Acceptance Review
 
 R129 measured production sources at `a9b572fcd`. The [register](evidence/round12-dependencies.md) reconciles both scopes and lists the 115 directed pairs. Follow the [ownership table](../handbook/backend.md#state-ownership-and-imports) for mutation, cancellation and read effects. The AST recount and documentation hygiene check exited 0. Return behavioral regressions to the owning round.
+
+R130 at `ab93f2a79`. `core.runtime.open_core` assembles `Heartbeat.from_deps`. Only `heartbeat.main_loop` imports the observer and state from Core. The package initializer re-exports these two definitions from `cognitive_layer`. Construction passes the original clock and feedback. Injecting the observer would change both construction paths. Moving only the value type would keep the observer dependency and require migrating the Web readers. The narrow export retains both paths with no additional imports. In fresh processes import `open_core` and `Heartbeat` in each order, assert both Core exports are identical to their definition objects, then call `web.schema_app.build_schema_app().openapi()`. Both processes produced 202 paths, exit 0.
+
+With only contract 3 from `pyproject.toml` in a temporary package, `channels.adapter` importing `heartbeat.messages` passed `lint-imports --no-cache` (1 kept, exit 0). Adding `heartbeat.driver` importing `channels.adapter` failed at driver line 1 (1 broken, expected exit 1). D311 passed. No new import rule or private-path migration was needed.

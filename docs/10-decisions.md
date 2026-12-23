@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Public imports and class bindings | [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23) | [Developer guide](11-dev-guide.md#22-dependencies-flow-in-one-direction) |
 | Phase 3 governance | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23), [D503](#d503--proceed-with-independent-governance-work-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
 | Short-term thoughts and long-term memos | D501 | [Task](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) |
 | Shared interaction context and full Planner inspection | [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) | [Architecture](02-architecture.md#shared-interaction-context) · [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md) |
@@ -148,7 +149,7 @@
 
 ## Active Decisions (D501 onward)
 
-The latest decision is [D503](#d503--proceed-with-independent-governance-work-2026-12-23). The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+The latest decision is [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23). The next number is D505. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
 
 ### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
 
@@ -168,3 +169,9 @@ This decision covers planning. Scheduler reporting in strict checks, memo confli
 ### D503 · Proceed with independent governance work (2026-12-23)
 
 The maintainer requested implementation, verification and publication of [R114–R143](tasks/README.md#phase-3-governance) on main. Where product behavior needs a choice, retain the current behavior, record options and their effects in the owning task and proceed with the other items. Report the affected checks as pending so the maintainer can decide later without holding up unrelated reliability and structural work.
+
+### D504 · Document supported imports and review bound functions (2026-12-23)
+
+[Round 12](tasks/round12.md) resolves two engineering choices under D503. A subsystem may consume package exports and documented public submodule symbols for the recorded purpose. The owner maintains the [handbook contract](handbook/backend.md#state-ownership-and-imports) and reviews changes to consumers and write paths. Requiring root-only imports would touch up to 731 statements in 299 files and load more code during package initialization. Preserve the two cognitive exports in `aureus.core`. They keep runtime assembly out of package initialization and both cold orders work.
+
+Keep the eleven import contracts and D312 limits. Expose statically traceable class-body function bindings with origins for review. A blocking count would charge compatibility aliases as if they were new implementations. Review each change against actual consumers and responsibility before setting any further limit.

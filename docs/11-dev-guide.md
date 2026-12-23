@@ -113,17 +113,18 @@ Create a directory only when implementing that subsystem; do not create empty di
 
 ### 2.2 Dependencies Flow in One Direction
 
-| Rule | Reason |
-|---|---|
-| `common` depends on no subsystem | It is the foundation |
-| `organs` and `channels` depend on no state subsystem | Organs provide suggestions only; channels translate only. See D6 |
-| `safety` depends on `organs` and `timeline`, never the other way around (`organs` does not depend on `safety` or `timeline`) | The gateway wraps organs; organs do not know who records the ledger (D40). Enforced by import-linter rules |
-| Subsystems use only each other's public interfaces (exports from `__init__.py`) | Internal implementations can change without affecting other subsystems |
-| Only `core` assembles all subsystems; `heartbeat` determines the schedule within each heartbeat | It is immediately clear who coordinates what |
-| `host` serves public static assets and acts as a reverse proxy only; it does not import `core`, databases, identity, scheduler, or session stores | The host remains accessible while the core is busy or restarting; only the worker owns the database (D248) |
-| The monitor is read-only and writes no state | Observing something must not change it |
+The eleven [import-linter contracts](../pyproject.toml) enforce specific forbidden paths. Run `uv run --no-sync lint-imports`. Inspect each contract's source list when adding a package. Review public symbol use and write ownership separately under [D504](10-decisions.md#d504--document-supported-imports-and-review-bound-functions-2026-12-23).
 
-Dependency direction rules are enforced by import-linter checks and block a commit if violated. “Use only public interfaces” is enforced in code review.
+| Boundary | Allowed use and enforcement |
+|---|---|
+| Common, Organs, Actions | Common stays independent. Safety wraps Organs and records to Timeline. Organs cannot depend on Safety or Timeline. Actions return material and cannot depend on Heartbeat, Organs or Timeline. |
+| Channels and Heartbeat | Channel adapters consume Heartbeat perception and inbox interfaces. The reverse path fails import-linter. Core builds Heartbeat. Its only reverse import uses the cognitive pair from `aureus.core`. Keep assembly in `aureus.core.runtime`. |
+| Web, Monitor, Lab | Separate contracts keep the listed source packages independent of these entry points. The standalone monitor observes state. Console commands use authorized owner interfaces, including [memos](handbook/backend.md#state-ownership-and-imports). |
+| Host, Plugins, Memory, Tools | Each has a separate forbidden list. Host serves assets, supervises the worker and proxies traffic. Plugins use host capabilities. Memory has no dependency on Heartbeat, Agenda, People or Organs. Tools call the supported owner APIs for their job. |
+
+Use a package export or an explicit supported submodule such as `aureus.agenda.memos`. Consult the [caller and owner register](tasks/evidence/round12-dependencies.md) for the reviewed baseline and the [handbook](handbook/README.md) for subsequent additions. Record new paths, consumers and failure behavior in the owner's handbook entry and index. An existing named import supports that use only. Review new consumers, private symbols, wildcard imports, dynamic loading and re-exports explicitly. Preserve supported callers during migration and test the replacement before retiring an alias.
+
+D312 checks 900 lines per file, 40 directly defined methods per class and 12 arguments per function. Use `uv run --no-sync python scripts/check_backend_guardrails.py --report-bindings` to review imported functions assigned in class bodies alongside direct definitions. Check both declaration and definition for each alias. Dynamic assignment, runtime branches and wildcard imports require manual inspection. The report adds no blocking threshold.
 
 ### 2.3 Each Piece of Data Has One Owner
 
