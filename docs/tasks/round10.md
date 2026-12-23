@@ -150,7 +150,7 @@ D77 passed. The [native viewport suite](../../tests/test_inbox_native_viewport.p
 
 ### R123 · Final binding comparison
 
-Parent `3376d217d`. D77 passed. The R119 extraction on the final class gives 18 direct definitions, 173 assignments (2 static) and 47 public bindings. The 31 removed names match the `local` rows exactly. Their defining modules call the functions directly, binding the receiver for callbacks. The original 69 shared and 57 fixture bindings remain private. Five shared bindings also serve as test seams. Keep the receiver for cross-module calls, instrumented fixtures and the 47 established public operations including `memos_snapshot`. See the [per-function inventory](evidence/round10-bindings.md) for individual roles.
+`3376d217d` → `adfa13042`. D77 passed. The R119 extraction on the final class gives 18 direct definitions, 173 assignments (2 static) and 47 public bindings. The 31 removed names match the `local` rows exactly. Their defining modules call the functions directly, binding the receiver for callbacks. The original 69 shared and 57 fixture bindings remain private. Five shared bindings also serve as test seams. Keep the receiver for cross-module calls, instrumented fixtures and the 47 established public operations including `memos_snapshot`. See the [per-function inventory](evidence/round10-bindings.md) for individual roles.
 
 | Module | R119 | R123 |
 |---|---:|---:|

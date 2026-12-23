@@ -1,6 +1,6 @@
 # Phase 3 · Round 11 · Web boundaries and console contracts
 
-Status: Planned · P2 · R124–R128
+Status: In Progress · P2 · R124–R128
 
 Design: [D502](../10-decisions.md), D312, D317, D369, D381, D495, D499–D501. Integrate the [Round 9](round9.md) memo responses and [Round 10](round10.md) snapshot accessors.
 
@@ -93,4 +93,6 @@ Record any fixed response whose actual variants conflict with its documented pro
 
 ## Acceptance Review
 
-Pending. Retain the operation inventory, response comparisons, D312 report, console evidence and D77 result per ID. Hand current behavior to [Round 13](round13.md).
+### R124 · Contract inventory
+
+Parent `adfa13042`. The [method and path inventory](evidence/round11-contracts.md) reconciles 235 generated operations with 239 registered HTTP pairs. The four additional static asset operations and the separate WebSocket are intentional. The schema contains 107 generic objects, 45 unknown results and 47 mappings or arrays of mappings. Check the two 202 branches, the rejected legacy GET and the revision header separately. D77 passed. Both exporters in check mode exited 0 on the pre-split copy. All reference paths in the inventory resolve at the parent.
