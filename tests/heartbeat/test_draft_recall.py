@@ -468,8 +468,9 @@ async def _pause_adoption(rig: Heartbeat, monkeypatch: pytest.MonkeyPatch) -> As
 
     async def hold(scope: tuple[str, str] | None, hits: Sequence[MemoryHit]) -> Sequence[MemoryHit]:
         result = await verify(scope, hits)
-        started.set()
-        await release.wait()
+        if not started.is_set():
+            started.set()
+            await release.wait()
         return result
 
     monkeypatch.setattr(recall, "_verified_memory", hold)
@@ -527,6 +528,47 @@ async def test_adoption_keeps_slot_owned_during_recheck(
         assert not rig._unanswered
         await env.exchange(rig, content="新一轮")
         assert len(env.sent) == 1
+
+
+async def test_recheck_does_not_claim_same_named_successor_after_maintenance(
+    env: MemoryEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.timeline.append("diary_written", "Cobalt note", ActorType.ME)
+    env.index_more()
+    env.organs.keywords = ["Cobalt"]
+    rig = env.build()
+    await _finish_draft(rig, "Cobalt")
+    original = rig._thought
+    assert original is not None and original.round_trace is not None
+
+    async def pending_selection() -> None:
+        await asyncio.Event().wait()
+
+    selector = asyncio.create_task(pending_selection())
+    original.round_trace.sticker_selection = selector
+    try:
+        async with _pause_adoption(rig, monkeypatch):
+            rig.set_maintenance_paused(True)
+            assert rig._maintenance_task is original.task
+            assert selector.cancelling() == 1 and original.round_trace.sticker_selection is None
+            rig.set_maintenance_paused(False)
+            env.organs.keywords = None
+            await rig.beat()
+            await asyncio.wait_for(rig.wait_for_thought(), timeout=3)
+            successor = rig._thought
+            assert successor is not None and successor.task.done()
+            assert successor.task is not original.task
+            assert successor.task.get_name() == original.task.get_name()
+        assert rig._thought is successor and rig._maintenance_task is None
+        assert selector.cancelling() == 1
+        assert not env.sent and not env.records(EVENT_REPLY_REFERENCE)
+        assert len(env.records(EVENT_PLANNING_INTERRUPTED)) == 1
+        await rig.beat()
+        assert len(env.sent) == 1 and len(env.records(EVENT_REPLY_REFERENCE)) == 1
+    finally:
+        if not selector.cancelling():
+            selector.cancel()
+        await asyncio.gather(selector, return_exceptions=True)
 
 
 async def test_inbox_permission_revoked_during_recheck(

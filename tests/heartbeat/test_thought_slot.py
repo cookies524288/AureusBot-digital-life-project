@@ -2,18 +2,20 @@
 
 import asyncio
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from aureus.heartbeat import heartbeat_lifecycle, thought_slot
-from aureus.heartbeat.conversation_round import _RoundTrace
-from aureus.heartbeat.events import EVENT_SHUT_DOWN
+from aureus.heartbeat.conversation_round import _Heard, _RoundTrace, _ThoughtOutcome
+from aureus.heartbeat.events import EVENT_MESSAGE, EVENT_SHUT_DOWN
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK, NightlyReflection
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.planner_continuation import PlannerContinuation
-from aureus.timeline import VisibilityScope
+from aureus.organs import OrganResponse
+from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_judging_flow import make_rig
-from tests.heartbeat.test_main_loop import Factory
+from tests.heartbeat.test_main_loop import Factory, said
 
 
 @pytest.fixture
@@ -79,6 +81,110 @@ async def test_only_matching_task_can_update_cancel_and_take_latest_snapshot(
         assert thought_slot.take_finished(heart, second) is None
         assert not heart.is_thinking
     finally:
+        await heart.shut_down()
+        rig.ledger.close()
+        rig.timeline.close()
+
+
+async def _pending_selection() -> None:
+    await asyncio.Event().wait()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["cancelled", "failed", "interrupted_finish"])
+async def test_claimed_task_releases_selection_once_on_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    rig = make_rig([], tmp_path, None)
+    heart = rig.heartbeat
+    failure = RuntimeError("synthetic task failure")
+    trace = _RoundTrace(1)
+    selector = asyncio.create_task(_pending_selection())
+    trace.sticker_selection = selector
+    finishing = asyncio.Event()
+
+    async def work() -> NightlyReflection:
+        if ending == "failed":
+            raise failure
+        return NightlyReflection(heart._clock.now().date())
+
+    async def hold(_outcome: NightlyReflection) -> None:
+        finishing.set()
+        await asyncio.Event().wait()
+
+    finish = AsyncMock(side_effect=hold)
+    monkeypatch.setattr(heart._reflection, "finish", finish)
+    try:
+        thought_slot.start(
+            heart,
+            work(),
+            name=REFLECTION_TASK,
+            strategy=heart._current_strategy(),
+            round_trace=trace,
+        )
+        original = heart._thought
+        assert original is not None
+        if ending == "cancelled":
+            assert thought_slot.cancel(heart, original)
+        await heart.wait_for_thought()
+        if ending == "failed":
+            with pytest.raises(RuntimeError) as caught:
+                await heart._collect_finished_thought()
+            assert caught.value is failure
+        elif ending == "interrupted_finish":
+            collecting = asyncio.create_task(heart._collect_finished_thought())
+            await asyncio.wait_for(finishing.wait(), timeout=2)
+            assert not heart.is_thinking
+            await heart._collect_finished_thought()
+            collecting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await collecting
+        else:
+            await heart._collect_finished_thought()
+        assert not heart.is_thinking and trace.sticker_selection is None
+        await heart._collect_finished_thought()
+        assert finish.await_count == int(ending == "interrupted_finish")
+        assert selector.cancelling() == 1 and not rig.sent
+    finally:
+        if not selector.cancelling():
+            selector.cancel()
+        await asyncio.gather(selector, return_exceptions=True)
+        await heart.shut_down()
+        rig.ledger.close()
+        rig.timeline.close()
+
+
+@pytest.mark.asyncio
+async def test_untransferred_sticker_is_cancelled_once_on_text_delivery(tmp_path: Path) -> None:
+    rig = make_rig([], tmp_path, None, enabled=False)
+    heart = rig.heartbeat
+    target = said("synthetic message")
+    record = rig.timeline.append(EVENT_MESSAGE, target.content, ActorType.USER)
+    selector = asyncio.create_task(_pending_selection())
+    trace = _RoundTrace(record.id, sticker_selection=selector)
+
+    async def result() -> _ThoughtOutcome:
+        return _ThoughtOutcome(
+            response=OrganResponse("replyer", "text"), reply_segments=("text",), emoji_task=selector
+        )
+
+    try:
+        thought_slot.start(
+            heart,
+            result(),
+            name="aureus-thought",
+            strategy=heart._current_strategy(),
+            replying_to=(_Heard(target, record, True),),
+            round_trace=trace,
+        )
+        await heart.wait_for_thought()
+        await heart._collect_finished_thought()
+        assert trace.sticker_selection is None and selector.cancelling() == 1
+        assert [message.content for message in rig.sent] == ["text"]
+    finally:
+        if not selector.cancelling():
+            selector.cancel()
+        await asyncio.gather(selector, return_exceptions=True)
         await heart.shut_down()
         rig.ledger.close()
         rig.timeline.close()

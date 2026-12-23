@@ -1,4 +1,4 @@
-# Phase 3 · Governance planning
+# Phase 3 · Governance implementation
 
 ## Current baseline
 
@@ -6,9 +6,9 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 
 [Interaction context](02-architecture.md#shared-interaction-context) follows D500. [D501](10-decisions.md#d501--separate-short-term-autonomous-thoughts-from-long-term-manual-memos-2026-12-23) separates decaying autonomous thoughts from manually maintained memos on schema `0032_memos`. Historical image indexing defers unsupported MPO attachments and continues with subsequent images.
 
-## Planned work
+## Work in progress
 
-[D502](10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope. The [register](tasks/README.md#phase-3-governance) links six planned rounds. The review and task archive are at `5fc5b6d6e`. All R114–R143 implementation and joint acceptance results are pending.
+[D502](10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the six rounds in the [register](tasks/README.md#phase-3-governance). [D503](10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23) directs independent work to continue while the maintainer considers product choices. The maintainer authorized publication to main. The original archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`.
 
 | Order | Scope | Entry point |
 |---|---|---|
@@ -21,9 +21,9 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 
 ## Next steps
 
-Start with R114 when implementation begins. Reproduce the 503 response with a ready worker and `background.enabled=false`. Pass an actual absent scheduler through the test helper and exercise host supervision. The previous offline review also reproduced an available attachment without bytes after restore, an unusable automatic backup of a newer target and stale memo updates and deletions.
+R114–R116 passed offline. The disabled worker starts and the host reports `disabled`. Exports verify available originals from the database copy. Forced imports check both versions and the automatic backup before replacement. R117 reproduced stale writes. R118 pinned current capacity behavior. R119 recorded 204 bindings. R120 isolated task collection and passed 444 focused tests. Continue with R121 adoption, send checks and receipts, then integrate R122 and R123. See each review for commands and observed results.
 
-Record the strict health policy, memo version compatibility and timing of destructive capacity pruning in [Round 9](tasks/round9.md#open-design-questions). D501 remains current. [Round 12](tasks/round12.md#open-design-questions) covers public submodules and binding checks. The next decision number is D503. E1–E7 remain a separate scheduling decision under [D89](08-roadmap.md#finalization--core-validation).
+The [Round 9 questions](tasks/round9.md#open-design-questions) cover strict disabled-worker evidence, memo write compatibility and permanent pruning on reads. D501 remains current. [Round 12](tasks/round12.md#open-design-questions) covers public submodules and binding checks. The next decision number is D504. E1–E7 retain a separate scheduling decision under [D89](08-roadmap.md#finalization--core-validation).
 
 ## Pitfalls
 

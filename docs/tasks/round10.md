@@ -76,7 +76,7 @@ Use deterministic events around adoption and receipts. Compare ordered effects a
 ## Self-Check
 
 - [ ] Record the R119 and R123 inventories, reduced internal bindings and host-private dependencies, and a reason for each retained group.
-- [ ] Verify sole ownership by `thought_slot` and compare pre/post ordering for every outcome category, including exceptions.
+- [x] R120. The task-slot, draft, maintenance and activity suites verify single ownership, exception identity and cancellation order.
 - [ ] Show the adopted, stale, partially confirmed and duplicate receipt traces including final window generation.
 - [ ] Run the [shared checks](README.md#verification-and-evidence), QQ replays and D312. Record outstanding Web findings against Round 11 only.
 
@@ -96,7 +96,7 @@ Record any external caller that depends on a candidate private alias and the cos
 
 ### R119 · Before extraction
 
-Parent `88c0aa2a1` has the same Heartbeat tree as `07366594f`. The [binding inventory](evidence/round10-bindings.md) uses the source at `07366594f`. Count direct function definitions in the class body and resolve each assignment to its module-level function, unwrapping `staticmethod`. This gives 18 direct methods, 204 assignments (3 static) from 18 modules. Of 47 public entry points, 44 have production references, two serve test drivers and one has no in-tree caller. Of 157 private bindings, 31 are local candidates, 57 have test references and 69 connect modules. The inclusive syntax-tree span of `_collect_outcome` is 725 lines. The 901-line navigation module touches 32 distinct private attributes on `host`, `self.host` or `heartbeat`. A call to another owner counts even when it only forwards an argument.
+`88c0aa2a1` → `529813e3d`. The parent has the same Heartbeat tree as `07366594f`. The [binding inventory](evidence/round10-bindings.md) uses the source at `07366594f`. Count direct function definitions in the class body and resolve each assignment to its module-level function, unwrapping `staticmethod`. This gives 18 direct methods, 204 assignments (3 static) from 18 modules. Of 47 public entry points, 44 have production references, two serve test drivers and one has no in-tree caller. Of 157 private bindings, 31 are local candidates, 57 have test references and 69 connect modules. The inclusive syntax-tree span of `_collect_outcome` is 725 lines. The 901-line navigation module touches 32 distinct private attributes on `host`, `self.host` or `heartbeat`. A call to another owner counts even when it only forwards an argument.
 
 The five test groups above and supplemental suites reproduced three D501 fixture mismatches. Production exploration and its caller both accept `thought`. The lobby double and coordinator assertion still named `open_loop`. Aligning those two names preserved the empty-slot check, argument values and call count. The rerun passed 439, skipped zero, exit 0 with 90 SQLite adapter deprecation warnings. Reproduce from the root with the following command.
 
@@ -113,3 +113,11 @@ uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/hear
 | `test_planner_navigation`, `test_callback_priority` and `test_interaction_journey` | The lobby releases its slot before exploration. New foreground work takes precedence over waiting callbacks. Session and lobby transitions carry dispatched history and the current viewport. |
 
 D77 baseline review passed. Keep the unreferenced public `memos_snapshot` callable until compatibility is settled. R120–R123 must compare the same paths after extraction. R117 remains a separate maintainer choice under D503.
+
+### R120 · Claim and dispatch
+
+Parent `529813e3d`. D77 passed. `_collect_outcome` now spans 87 lines. The [slot](../../aureus/heartbeat/thought_slot.py) retains the task until the selected-source check finishes. [Collection](../../aureus/heartbeat/heartbeat_outcomes.py) claims it by identity, handles interruption first and passes completed work to the [activity owner](../../aureus/heartbeat/activity_outcomes.py). Each handler selects the current store and event hub at dispatch. The 516-line foreground path is the input to R121.
+
+The [successor test](../../tests/heartbeat/test_draft_recall.py) paused validation, handed the original to maintenance and completed a same-named successor. Releasing the first check produced one interruption, zero old sends, then one new send and reference. [Slot tests](../../tests/heartbeat/test_thought_slot.py) preserved the original failure object and cancelled an untransferred sticker selection once on cancellation, exception, interrupted settlement and text delivery. The old text path cancelled it twice. Clearing the trace's ownership on cancellation removed the duplicate request.
+
+The R119 command passed 444 after adding five tests. The isolated review matched with 90 SQLite warnings. The supplemental run passed 254 with 232 SQLite warnings. Both exited 0 with zero skips. Use the same pytest options for `test_autonomous_inbox.py`, `test_inbox_attention.py`, `test_diary_flow.py`, `test_persona_growth_flow.py`, `test_nightly_reflection.py`, `test_profile_refresh.py`, `test_working_memory.py`, `test_daytime_consolidation.py`, `test_memory_summary.py` and `test_language_maintenance.py` under `tests/heartbeat/`. Ruff, Pyright and 11 import contracts passed. D312 findings remain assigned to R122 and R125.

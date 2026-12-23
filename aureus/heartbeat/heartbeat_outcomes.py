@@ -1,106 +1,60 @@
-"""按回合类型采用结果及安排后续工作（D312）。"""
+"""Claim and dispatch a finished thought under the beat lock (D390)."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-from aureus.attention import (
-    SummaryOutcome,
-)
-from aureus.common.async_cleanup import wait_for_cleanup
-from aureus.heartbeat import (
-    exploration_runner,
-    heartbeat_flow,
-    language_runner,
-    thought_slot,
-)
-from aureus.heartbeat import persona_growth_runner as growth
+from aureus.heartbeat import heartbeat_flow, thought_slot
+from aureus.heartbeat.activity_outcomes import collect_activity
 from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
-from aureus.heartbeat.conversation import (
-    _Thought,
-    _ThoughtOutcome,
-)
+from aureus.heartbeat.boredom_drive import MEMORY_TASK
 from aureus.heartbeat.conversation_identity import _is_proactive_entry, _person_id_of
 from aureus.heartbeat.conversation_round import (
     _RoundTrace,
     _SummaryRecallChangedError,
+    _Thought,
+    _ThoughtOutcome,
 )
 from aureus.heartbeat.delivery_options import ReplyDeliveryOptions
-from aureus.heartbeat.diary_runner import DiaryOutcome
-from aureus.heartbeat.events import (
-    EVENT_MESSAGE,
-)
+from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
 from aureus.heartbeat.heartbeat_inbox import release_after_recheck
-from aureus.heartbeat.heartbeat_lifecycle import (
-    _Phase,
-)
+from aureus.heartbeat.heartbeat_lifecycle import _Phase
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
-from aureus.heartbeat.heartbeat_routing import (
-    _platform_key,
-)
-from aureus.heartbeat.inbox_attention import (
-    InboxSelection,
-)
+from aureus.heartbeat.heartbeat_routing import _platform_key
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.initiative_receipts import with_contact_receipt
-from aureus.heartbeat.live import (
-    RESOURCE_MEMORY,
-    TOPIC_CONSOLE,
-    TOPIC_RESOURCES,
-    LiveEvent,
-)
 from aureus.heartbeat.lobby_motives import adopt_motive, lost_window
-from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
-from aureus.heartbeat.nightly_reflection import NightlyReflection
-from aureus.heartbeat.perception import (
-    MessageKind,
-    Perception,
-    TrustLevel,
-)
-from aureus.heartbeat.planning import (
-    Plan,
-    robot_reason,
-)
-from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
+from aureus.heartbeat.perception import MessageKind, Perception, TrustLevel
+from aureus.heartbeat.planning import Plan, robot_reason
 from aureus.heartbeat.reply_outbox import (
     EmojiReplyPart,
     PartReceipt,
     ReceiptTail,
     valid_reply_parts,
 )
-from aureus.heartbeat.reply_records import (
-    INTERNAL_REPLY_RECORD,
-    PLANNED_REPLY_EMOJI,
-)
+from aureus.heartbeat.reply_records import INTERNAL_REPLY_RECORD, PLANNED_REPLY_EMOJI
 from aureus.heartbeat.reply_sources import reply_sources
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent_callbacks import CALLBACK_TASK, allows_subagent
 from aureus.heartbeat.typo_generator import TypoPlan
-from aureus.hormones import (
-    RetaliationMode,
-)
-from aureus.safety import (
-    ACTION_CALL_ORGAN,
-    ACTION_REPLY_TO_USER,
-)
-from aureus.timeline import (
-    ActorType,
-    TimelineRecord,
-)
+from aureus.hormones import RetaliationMode
+from aureus.safety import ACTION_CALL_ORGAN, ACTION_REPLY_TO_USER
+from aureus.timeline import ActorType
 
 if TYPE_CHECKING:
+    from aureus.heartbeat.heartbeat_navigation import PlannerNavigation
     from aureus.heartbeat.main_loop import Heartbeat
 
 logger = logging.getLogger(__name__)
 
 
 async def _collect_finished_thought(self: Heartbeat) -> None:
-    """对结果：想法有结果了，把它说的话记进时间线、发回通道；失败就发系统通知。"""
+    """Revalidate selected sources before claiming the latest matching task snapshot."""
     expected = self._thought
     if expected is None or not expected.task.done():
         return
@@ -139,7 +93,84 @@ async def _take_and_collect(self: Heartbeat, expected: _Thought) -> None:
             thought.round_trace.cancel_sticker()
 
 
+async def _collect_lobby(
+    thought: _Thought,
+    navigation: PlannerNavigation,
+    working_current: Callable[[int | None], bool],
+) -> None:
+    """Apply a valid lobby result after its task has released the slot."""
+    result = None if thought.task.cancelled() else thought.task.result()
+    plan = result if isinstance(result, Plan) and thought.inbox_discard_reason is None else None
+    if plan and plan.continuation and not working_current(plan.continuation.working_revision):
+        plan = None
+    trace = thought.round_trace
+    navigation.motives.decided(
+        accepted=plan is not None or bool(trace and trace.planner_dispatched),
+        waiting=bool(plan and plan.wait_seconds),
+    )
+    if plan and plan.navigation is not None:
+        await navigation.apply(plan.navigation, plan.continuation)
+    elif plan and plan.lobby_action is not None:
+        navigation.pending_lobby_action = plan.lobby_action
+        navigation.continuation = plan.continuation
+    elif plan and plan.wait_seconds:
+        navigation.wait(plan.wait_seconds)
+    else:
+        navigation.rest()
+
+
+async def _settle_interruption(
+    self: Heartbeat, thought: _Thought, rest_navigation: Callable[[], None]
+) -> bool:
+    """Heartbeat owns the requeue, restart counter and abandonment log for a claimed task."""
+    callback = thought.task.get_name() == CALLBACK_TASK
+    if callback and (
+        thought.task.cancelled() or not allows_subagent(self, thought.replying_to[-1].perception)
+    ):
+        rest_navigation()
+        return True
+    inbox = self._platform_inbox
+    residence = thought.replying_to[-1].residence if thought.replying_to else None
+    target_key = self._thought_conversation(thought)
+    route_allowed = inbox is not None and target_key is not None and inbox.allows(target_key)
+    lost_permission = residence is not None and (
+        inbox is None
+        or not route_allowed
+        or (not thought.preserve_inbox_batch and not inbox.permits(residence))
+    )
+    if thought.inbox_discard_reason is not None or lost_permission:
+        rest_navigation()
+        if lost_permission:
+            self._clear_planner_restarts(target_key)
+        reason = thought.inbox_discard_reason or "会话已失去阅读权限，未投递。"
+        self._record_interrupted_round(thought, reason)
+        if thought.initiative is not None:
+            await self._collect_initiative(thought, _ThoughtOutcome(notice=reason))
+        if thought.preserve_inbox_batch and not lost_permission and not self._halt_status.halted:
+            self._requeue_reply(thought)
+        return True
+    if thought.planner_run is not None and thought.planner_run.restart_requested:
+        rest_navigation()
+        self._record_interrupted_round(thought, "新消息中断了本次规划，未投递。")
+        if not self._halt_status.halted:
+            self._requeue_reply(thought)
+        return True
+    if thought.task.cancelled():
+        rest_navigation()
+        # Cancellation preserves the restart limit during an emergency stop (D138).
+        await self._record_abandoned(thought, halted=self._halt_status.halted)
+        return True
+    if not callback:
+        self._clear_planner_restarts(target_key)
+    return False
+
+
 async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
+    """Dispatch a claimed task against the current foreground window and reply queue."""
+    kind = thought.task.get_name()
+    if kind == LOBBY_TASK:
+        await _collect_lobby(thought, self._navigation, self._conversation.context.working_current)
+        return
     trace = thought.round_trace
     timed = trace.timed_chat if trace else None
     release_recheck = (
@@ -158,100 +189,21 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         else:
             self._navigation.leave_idle_conversation()
 
-    kind = thought.task.get_name()
-    callback = kind == CALLBACK_TASK
-    entered = kind == ENTERED_TASK
-    if kind == LOBBY_TASK:
-        plan = None
-        if not thought.task.cancelled():
-            result = thought.task.result()
-            if thought.inbox_discard_reason is None:
-                plan = result
-        if (
-            isinstance(plan, Plan)
-            and plan.continuation
-            and not self._conversation.context.working_current(plan.continuation.working_revision)
-        ):
-            plan = None
-        self._navigation.motives.decided(
-            accepted=isinstance(plan, Plan) or bool(trace and trace.planner_dispatched),
-            waiting=isinstance(plan, Plan) and bool(plan.wait_seconds),
-        )
-        if isinstance(plan, Plan) and plan.navigation is not None:
-            await self._navigation.apply(plan.navigation, plan.continuation)
-        elif isinstance(plan, Plan) and plan.lobby_action is not None:
-            self._navigation.pending_lobby_action = plan.lobby_action
-            self._navigation.continuation = plan.continuation
-        elif isinstance(plan, Plan) and plan.wait_seconds:
-            self._navigation.wait(plan.wait_seconds)
-        else:
-            self._navigation.rest()
-        return
-    if callback and (
-        thought.task.cancelled() or not allows_subagent(self, thought.replying_to[-1].perception)
-    ):
-        rest_navigation()
+    if await _settle_interruption(self, thought, rest_navigation):
         if not thought.task.cancelled():
             thought.task.exception()
+        return
+    outcome = await collect_activity(self, thought)
+    if outcome is None:
         return
     inbox = self._platform_inbox
     bound_arrivals = self._bound_arrivals
-    residence = thought.replying_to[-1].residence if thought.replying_to else None
-    target_key = self._thought_conversation(thought)
-    route_allowed = inbox is not None and target_key is not None and inbox.allows(target_key)
-    lost_permission = residence is not None and (
-        inbox is None
-        or not route_allowed
-        or (not thought.preserve_inbox_batch and not inbox.permits(residence))
-    )
-    if thought.inbox_discard_reason is not None or lost_permission:
-        rest_navigation()
-        if lost_permission:
-            self._clear_planner_restarts(self._thought_conversation(thought))
-        reason = thought.inbox_discard_reason or "会话已失去阅读权限，未投递。"
-        self._record_interrupted_round(thought, reason)
-        if thought.initiative is not None:
-            await self._collect_initiative(thought, _ThoughtOutcome(notice=reason))
-        if thought.preserve_inbox_batch and not lost_permission and not self._halt_status.halted:
-            self._requeue_reply(thought)
-        if not thought.task.cancelled():
-            thought.task.exception()
-        return
-    if thought.planner_run is not None and thought.planner_run.restart_requested:
-        rest_navigation()
-        self._record_interrupted_round(thought, "新消息中断了本次规划，未投递。")
-        if not self._halt_status.halted:
-            self._requeue_reply(thought)
-        if not thought.task.cancelled():
-            thought.task.exception()
-        return
-    if thought.task.cancelled():
-        rest_navigation()
-        # 先看是不是被取消的：急停取消不该清掉重开上限（D138）。
-        await self._record_abandoned(thought, halted=self._halt_status.halted)
-        return
-    if not callback and (conversation := self._thought_conversation(thought)) is not None:
-        self._planner_restarts.pop(conversation, None)
-    if thought.task.get_name() == language_runner.TASK_NAME:
-        return
-    if thought.task.get_name() == PROFILE_REFRESH_TASK:
-        if thought.task.result():
-            self.live_events.publish(LiveEvent(TOPIC_CONSOLE, {"section": "people"}))
-        return
-    outcome = thought.task.result()
-    assert outcome is not None and not isinstance(outcome, (bool, Plan))
-    if (
-        inbox is not None
-        and inbox.has_suspended
-        and thought.replying_to
-        and isinstance(outcome, _ThoughtOutcome)
-        and outcome.plan is not None
-    ):
+    if inbox is not None and inbox.has_suspended and thought.replying_to and outcome.plan:
         outcome = replace(
             outcome,
             plan=replace(outcome.plan, wait_seconds=0, followup_seconds=0, continuation=None),
         )
-    if isinstance(outcome, _ThoughtOutcome) and outcome.plan and outcome.plan.navigation:
+    if outcome.plan and outcome.plan.navigation:
         if not self._conversation.history_current(thought.round_trace):
             rest_navigation()
             return
@@ -265,13 +217,12 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         rest_navigation()
         return
     if (
-        isinstance(outcome, _ThoughtOutcome)
-        and outcome.declined
+        outcome.declined
         and thought.round_trace is not None
         and not thought.round_trace.planner_dispatched
         and thought.replying_to
         and thought.replying_to[-1].record.event_type == EVENT_MESSAGE
-        and not callback
+        and kind != CALLBACK_TASK
         and not thought.round_trace.is_timed_recheck
         and not self._halt_status.halted
     ):
@@ -288,85 +239,37 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
             if remaining:
                 self._requeue_reply(replace(thought, replying_to=remaining))
             return
-    if isinstance(outcome, _ThoughtOutcome) and outcome.timed_out:
+    if outcome.timed_out:
         rest_navigation()
         self._record_interrupted_round(thought, "思考超时，本轮未完成。", reason_code="deadline")
         return
-    if isinstance(outcome, InboxSelection):
-        if (
-            inbox is not None
-            and self._navigation._can_browse()
-            and outcome.conversation is not None
-            and outcome.conversation.platform in self._sinks
-            and not self._unanswered
-            and self.allows_emoji_delivery()
-            and self._permissions.check(ACTION_CALL_ORGAN).allowed
-        ):
-            await inbox.read_selection(
-                outcome,
-                now=self._clock.now(),
-                can_enter=lambda: (
-                    self._bound_arrivals == bound_arrivals
-                    and self._navigation._can_browse()
-                    and self.allows_emoji_delivery()
-                    and self._permissions.check(ACTION_CALL_ORGAN).allowed
-                ),
-                on_enter=self._submit_inbox,
-            )
-            await self._take_in_perceptions(browsing=True, residence=inbox.residence)
-        return
-    if isinstance(outcome, SummaryOutcome):
-        assert self._working_memory is not None
-        await self._working_memory.finish(outcome, self._clock.now())
-        return
-    if isinstance(outcome, ConsolidationOutcome):
-        assert self._memory_consolidator is not None
-        self._memory_consolidator.finish(outcome, self._clock.now())
-        if outcome.completed:
-            self.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
-        return
-    if isinstance(outcome, growth.PersonaReviewOutcome):
-        await wait_for_cleanup(
-            asyncio.create_task(self._finish_persona_review(outcome), name="aureus-persona-finish")
-        )
-        return
-    if isinstance(outcome, DiaryOutcome):
-        await self._nightly.finish_diary(outcome)
-        return
-    if isinstance(outcome, NightlyReflection):
-        await self._reflection.finish(outcome)
-        return
-    if isinstance(outcome, exploration_runner.ExplorationOutcome):
-        settlement = await wait_for_cleanup(
-            asyncio.create_task(
-                self._exploration.finish(
-                    cast(TimelineRecord, thought.exploration),
-                    outcome,
-                ),
-                name="aureus-exploration-finish",
-            )
-        )
-        if settlement is None:
-            return
-        await self._thought_runtime.settle_exploration(
-            self, settlement.open_loop_id, settlement.share
-        )
-        if not self._focus_memory.remember_action_outcomes:
-            await self._focus_memory.record_activity(
-                "action", settlement.text, scope_label=None, now=self._clock.now()
-            )
-        self._navigation.resume_lobby_action(
-            thought.lobby_action_continuation, f"探索结果：{settlement.text}。"
-        )
-        return
-    if thought.task.get_name() == "aureus-qzone-visit":
+    if kind == "aureus-qzone-visit":
         self._navigation.resume_lobby_action(thought.lobby_action_continuation, "空间访问已结束。")
         return
-    if thought.task.get_name() in ("aureus-boredom-reminisce", ASSOCIATION_TASK):
+    if kind in (MEMORY_TASK, ASSOCIATION_TASK):
         return
     if thought.initiative is not None:
         await self._collect_initiative(thought, outcome)
         return
+    await _collect_reply(self, thought, outcome, bound_arrivals, rest_navigation, release_recheck)
+
+
+async def _collect_reply(
+    self: Heartbeat,
+    thought: _Thought,
+    outcome: _ThoughtOutcome,
+    bound_arrivals: int,
+    rest_navigation: Callable[[], None],
+    release_recheck: Callable[[], Awaitable[None]] | None,
+) -> None:
+    """Heartbeat owns the live permission checks and pending replies through delivery."""
+    trace = thought.round_trace
+    timed = trace.timed_chat if trace else None
+    kind = thought.task.get_name()
+    callback = kind == CALLBACK_TASK
+    entered = kind == ENTERED_TASK
+    inbox = self._platform_inbox
+    residence = thought.replying_to[-1].residence if thought.replying_to else None
     if outcome.source_rejection:
         rest_navigation()
         self._record_interrupted_round(thought, outcome.source_rejection)
@@ -716,7 +619,10 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
         if trace is not None:
             trace.sticker_selection = None
     elif outcome.emoji_task is not None:
-        outcome.emoji_task.cancel()
+        if trace is not None and trace.sticker_selection is outcome.emoji_task:
+            trace.cancel_sticker()
+        else:
+            outcome.emoji_task.cancel()
 
     window_generation = self._navigation.window_generation
     confirmed_segments: set[int] = set()
