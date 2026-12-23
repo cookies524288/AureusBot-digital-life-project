@@ -128,6 +128,21 @@ name.click();
             "expected": {"heartbeat.inbox_read_limit": 40},
         }
         assert not fixture.service.restart_required
+        _evaluate(
+            browser,
+            """
+const undo = await wait(
+  () => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '撤销上次修改'),
+  '撤销按钮',
+);
+const fb = undo.closest('.config-feedback');
+const r = undo.getBoundingClientRect(), fbr = fb.getBoundingClientRect();
+if (r.top - fbr.top < 3 || fbr.bottom - r.bottom < 4 || fb.scrollHeight > fb.clientHeight + 1) {
+  throw Error(`反馈栏裁切撤销按钮：top=${r.top - fbr.top}, `
+    + `bottom=${fbr.bottom - r.bottom}, scroll=${fb.scrollHeight}/${fb.clientHeight}`);
+}
+""",
+        )
         activate(browser, "撤销上次修改")
         _evaluate(browser, "await wait(() => text('未保存 1 项') && text('重启后生效。'), 'undo');")
         assert fixture.service.read_runtime()[1].heartbeat.inbox_read_limit == 40

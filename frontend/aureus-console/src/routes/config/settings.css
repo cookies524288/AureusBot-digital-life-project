@@ -210,9 +210,13 @@
 .full-config-settings .cfg-topic>h4 {color:var(--cfg-accent-strong);font-weight:600}
 .full-config-settings .cfg-section-body>.ui-inline:empty {display:none}
 .full-config-settings .config-feedback:empty {display:none}
-.full-config-settings .config-feedback {max-height:18vh;overflow:auto;row-gap:var(--space-2xs)}
+.full-config-settings .config-feedback {
+  flex:none;display:flex;flex-wrap:wrap;align-items:center;
+  gap:var(--space-2xs) var(--layout-inline-gap);max-height:18vh;overflow:auto;
+  margin-top:var(--space-xs-plus);padding:var(--space-2xs) var(--space-2xs) var(--space-xs);
+  font-size:var(--text-caption);
+}
 .full-config-settings .config-feedback p {margin-block:var(--space-2xs)}
-.full-config-settings .config-feedback { display:flex; flex-wrap:wrap; align-items:center; gap:var(--layout-inline-gap); font-size:var(--text-caption); }
 @media(max-width:820px) {
   .full-config-settings>.full-config-workarea { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
   .full-config-settings .cfg-tabs { flex-wrap:nowrap; }
