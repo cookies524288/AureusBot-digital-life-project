@@ -1,6 +1,6 @@
 # Phase 3 · Round 12 · Public imports, state ownership and structural checks
 
-Status: In progress · P2 · R129–R132
+Status: Reviewed · P2 · R129–R132
 
 Design: [D502](../10-decisions.md), D6, D40, D248, D312, D381, D390, D494–D495. Use the [Heartbeat inventory](round10.md) and [Web route split](round11.md) for final measurements.
 
@@ -79,10 +79,10 @@ Use fixtures immediately below, at and above the existing thresholds. Include `s
 
 ## Self-Check
 
-- [ ] Reconcile the R129 and R132 counts using identical scope and explain every category of remaining direct imports.
-- [ ] Link the public import decision, state ownership table and one accepted and rejected example for each new rule.
-- [ ] Record both Core import orders, cognitive state behavior and normal assembly results.
-- [ ] Show zero D312 violations, empty allowances, successful import contracts and the [shared checks](README.md#verification-and-evidence).
+- [x] Reconcile the R129 and R132 counts using identical scope and explain every category of remaining direct imports.
+- [x] Link the public import decision, state ownership table and one accepted and rejected example for each new rule.
+- [x] Record both Core import orders, cognitive state behavior and normal assembly results.
+- [x] Show zero D312 violations, empty allowances, successful import contracts and the [shared checks](README.md#verification-and-evidence).
 
 ## Known Pitfalls
 
@@ -118,3 +118,19 @@ Parent `28e07c7c4`. Run `uv run --no-sync python scripts/check_backend_guardrail
 | PeopleDirectory | 29 | 6 | 6 |
 
 All 31 removed bindings came from R119's local group. The remaining 173 retained source and wrapper form. Fixtures cover a new external binding at 40 methods, a rejected 41st direct method, threshold neighbors, shadowing, ordinary descriptors, re-export cycles and extra thought-slot writes. D312 reported zero violations with empty allowances. Navigation is 770 lines and timeline registration has 9 arguments in a 427-line file after R128. Both export checks, Ruff format and lint, Pyright, D311 and all eleven contracts passed. D77 accepted the reporting scope.
+
+### R132 · Integrated review
+
+The R129 register still matched at `df34c8ee7`. The original scope had 1,453 statements, including 726 submodule statements. The complete scan had 612 files, 1,468 cross-owner absolute from statements and 731 submodule statements. The CLI monitor import brings the total to 1,469 references over 115 directed pairs. D504 covers the package roots, submodules, delayed assembly, type-only dependencies and compatibility exports in that register. Both fresh import orders returned 202 OpenAPI paths. With a manual clock, the observer, feedback, assembly, thought owner, reversible resources, media, memo, queue and Web tests passed 373 with two warnings, zero skips and exit 0.
+
+```text
+uv run --offline --no-sync python -X utf8 -m pytest -q -rs --tb=short tests/test_guardrails.py tests/core/test_cognitive_layer.py tests/heartbeat/test_thought_slot.py tests/heartbeat/test_heartbeat_assembly.py tests/heartbeat/test_main_loop.py tests/heartbeat/test_planner_navigation.py tests/heartbeat/test_navigation_continuation.py tests/web/test_app_context.py tests/web/test_timeline_api.py tests/core/test_runtime.py tests/memory/test_memory_index.py tests/memory/test_memory_correction_and_reinforcement.py tests/heartbeat/test_inbox_media_archive.py tests/test_timeline.py tests/common/test_write_queue.py tests/web/test_assemble.py tests/web/test_core_bridge.py tests/agenda/test_memos.py tests/web/test_memo_api.py tests/core/test_export_media.py
+```
+
+The first `uv run --offline --no-sync python -X utf8 scripts/check.py --daily` at `501acd38b` exited 1 in 2,095.45 seconds. There were 35 failures, 8,628 passes, four skips, 588 deselections and 1,169 warnings. All 35 failures reproduced at `13b80d9de`. Older tests assumed state lived in the last instruction or searched the wrong role. From parent `1ca40e7e9`, `df34c8ee7` checks the D500 first user message, visible history, retained sources, tool receipts, final instruction and exclusions in the assembled requests. The following replay passed 204 with 18 warnings in 70.76 seconds. An independent check passed 115 and compared 28 requests through `LLMOrgan.process` and `httpx.MockTransport` (17 replies, 10 plans and one lobby, including eight streams and a tool ID pair). The dispatched messages agreed in order and content.
+
+```text
+uv run --offline --no-sync python -X utf8 -m pytest -q -rs --tb=short tests/heartbeat/test_affinity_flow.py tests/heartbeat/test_empathy_flow.py tests/heartbeat/test_empathy_inbox.py tests/heartbeat/test_flow_and_coupling.py tests/heartbeat/test_hormone_switches.py tests/heartbeat/test_hormones_acceptance.py tests/heartbeat/test_hormones_behavior.py tests/heartbeat/test_hormones_flow.py tests/heartbeat/test_initiative_lobby.py tests/heartbeat/test_mood_flow.py tests/heartbeat/test_mood_recovery.py tests/heartbeat/test_platform_history_tools.py tests/test_acceptance.py tests/test_phase1_acceptance.py tests/test_roleplay_mode.py
+```
+
+The daily rerun started at `df34c8ee7` with `PYTHONUTF8=1`, `PYTEST_ADDOPTS=-rs` and `AUREUS_FIXED_BUNDLE_SOURCE` pointing to the fixed upstream `bundle_admin_service.py` (Git blob `60151de71eb41c20b47cb4bb442620bdf62b1b24`). R133–R137 documentation followed during this run. D311, D312 with empty allowances, both exporters, Ruff, Pyright and 11 import contracts passed. Pytest passed 8,664 with 3 skips, 588 deselections and 1,169 warnings in 2,142.27 seconds, exit 0. Windows denied synthetic symlinks in `test_skills_command` and `test_plugin_assets`. The vault mode-bit case requires Unix. The fixed-source interoperability selection separately passed five. D77 accepted the structural checks and dispatch assertions. Repeat the inventory after the J07 late-withdrawal fix and run the complete suite on the isolated Round 14 candidate.
