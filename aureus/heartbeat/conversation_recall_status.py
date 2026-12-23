@@ -15,6 +15,7 @@ class RecallStatus:
     candidates: int = 0
     eligible: int = 0
     selected: int = 0
+    referenced: int = 0
     facts: int = 0
     eligible_profiles: int = 0
     profiles: int = 0
@@ -56,6 +57,8 @@ class RecallStatus:
         else:
             automatic = self.automatic
         parts = [automatic]
+        if self.referenced:
+            parts.append(f"另有 {self.referenced} 条与已显示内容重复，仅保留引用")
         if self.queries:
             if self.queries > 1:
                 parts.append(
@@ -78,6 +81,6 @@ class RecallStatus:
             parts.append(f"先前查询结果可见 {self.query_visible} 条")
         if eligible < self.candidates or self.query_eligible < self.query_candidates:
             parts.append("部分来源已变化或不在当前范围")
-        if included < eligible or self.query_selected < self.query_eligible:
+        if included + self.referenced < eligible or self.query_selected < self.query_eligible:
             parts.append("空间不足，仅保留完整条目")
         return "，".join(parts)

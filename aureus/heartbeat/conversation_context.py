@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from aureus.agenda.findings import FindingStore
 from aureus.agenda.interests import InterestStore
 from aureus.attention import WorkingMemory
+from aureus.attention.experience import WorkingRevision
 from aureus.attention.focus_memory import FocusMemory
 from aureus.body import Body, BodyReading
 from aureus.common import (
@@ -162,22 +163,25 @@ class ConversationContext:
 
     async def working_revision(self, *, public: bool = False) -> int | None:
         """Public drafting still needs the full history cursor, including withdrawals."""
+        generation = self._focus_memory.view_generation if self._focus_memory else 0
         if self.inbox_store is None:
-            return None
-        return await asyncio.to_thread(
-            self.inbox_store.global_history_revision
-            if public
-            else self.inbox_store.working_memory_revision
-        )
+            return WorkingRevision(generation, 0).encode() if self._focus_memory else None
+        inbox = self.inbox_store
+        read = inbox.global_history_revision if public else inbox.working_memory_revision
+        cursor = await asyncio.to_thread(read)
+        return WorkingRevision(generation, cursor).encode()
 
     def working_current(self, revision: int | None, *, public: bool = False) -> bool:
-        """Check the cross-chat cursor immediately before using a frozen result."""
+        """Check both the exclusion cursor and the lifetime of the frozen view."""
         if revision is None:
             return True
-        if self.inbox_store is None:
+        generation, cursor = WorkingRevision.decode(revision)
+        if self._focus_memory and self._focus_memory.view_generation != generation:
             return False
+        if self.inbox_store is None:
+            return not cursor
         exclusions = self.inbox_store.exclusions
-        return exclusions.current(revision) if public else exclusions.working_current(revision)
+        return exclusions.current(cursor) if public else exclusions.working_current(cursor)
 
     async def _working_context(
         self,

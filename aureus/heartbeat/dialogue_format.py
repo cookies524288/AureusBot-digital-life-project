@@ -9,6 +9,18 @@ from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.timeline import ActorType, TimelineRecord
 
 
+class DialogueText(str):
+    """Bind only complete rendered originals to the lifetime of this exact prompt leaf."""
+
+    records: tuple[TimelineRecord, ...]
+
+    def __new__(cls, text: str, records: Sequence[TimelineRecord]) -> "DialogueText":
+        """Keep the source IDs and version separate from potentially untrusted prose."""
+        value = super().__new__(cls, text)
+        value.records = tuple(records)
+        return value
+
+
 def planning_trigger(
     messages: Sequence[TimelineRecord], now: datetime, navigation_opened: bool, is_recheck: bool
 ) -> str:
@@ -133,7 +145,9 @@ def _dialogue_lines(
     return (
         records
         if isinstance(records, str)
-        else "\n".join(_dialogue_line(record, user_name, timezone) for record in records)
+        else DialogueText(
+            "\n".join(_dialogue_line(record, user_name, timezone) for record in records), records
+        )
     )
 
 
@@ -146,6 +160,7 @@ def viewport_messages(
     displayed: Sequence[TimelineRecord] | None = None,
 ) -> str:
     """Supplement the admitted Web batch only on its original page."""
+    included = list(body.records) if isinstance(body, DialogueText) else []
     if (
         displayed is not None
         and records
@@ -153,17 +168,20 @@ def viewport_messages(
     ):
         visible = {row.id for row in displayed}
         missing = [
-            _dialogue_line(row, user_name, timezone)
+            row
             for row in records
             if row.id > 0 and row.id not in visible and row.actor_type is ActorType.USER
         ]
         if missing:
-            body += "\n\n[本轮未在当前页显示的来信]\n" + "\n".join(missing)
+            included.extend(missing)
+            body += "\n\n[本轮未在当前页显示的来信]\n" + _dialogue_lines(
+                missing, user_name, timezone
+            )
     notices = [record for record in records if reply_handle(record) < 0]
     if not notices:
-        return body
+        return DialogueText(body, included)
     lines = "\n".join(
         f"候选记录 {reply_handle(row)} {_dialogue_line(row, user_name, timezone)}"
         for row in notices
     )
-    return f"{body}\n\n[本轮通知]\n{lines}"
+    return DialogueText(f"{body}\n\n[本轮通知]\n{lines}", [*included, *notices])

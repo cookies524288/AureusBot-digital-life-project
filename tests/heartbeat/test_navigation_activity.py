@@ -134,7 +134,7 @@ async def test_web_screen_read_stays_in_its_exchange_after_clear(
 
         assert web.send_from_user(command)
         await heart.beat()
-        assert "已清除工作记忆" in rig.sent[-1].content
+        assert "已清除共享短期记忆" in rig.sent[-1].content
         assert await heart._conversation.chat_history.project_many(records) == []
         assert await heart._conversation.chat_history.project(control) == control
         after = await heart._navigation.tool(ListPlatformConversations("web", ListConversations()))

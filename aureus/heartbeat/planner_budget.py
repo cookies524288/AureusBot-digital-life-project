@@ -2,22 +2,26 @@
 
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import replace
 from io import BytesIO
 
 from PIL import Image
 
 from aureus.attention.focus_memory import FocusContext
-from aureus.common.prompt_text import PromptText, join_prompt, render_prompt
+from aureus.common.prompt_text import PromptText, render_prompt
 from aureus.heartbeat.planner_arguments import normalize_tool_arguments
+from aureus.heartbeat.planner_continuation import QueryBudget
 from aureus.heartbeat.planner_focus import compact_focus, fragment_focus
 from aureus.heartbeat.planner_slimming import estimate_tokens
+from aureus.heartbeat.prompt_sources import _rewrite, distinct_request
+from aureus.heartbeat.prompt_sources import _sections as _sections
 from aureus.heartbeat.tool_result_store import (
     HistoryToolText,
     MemoryToolText,
     ToolResultStore,
 )
+from aureus.memory import MemoryHit
 from aureus.organs import (
     OrganCallError,
     OrganRequest,
@@ -40,23 +44,6 @@ def _image_tokens(data: bytes) -> int:
         columns = (image.width + _PATCH_SIDE - 1) // _PATCH_SIDE
         rows = (image.height + _PATCH_SIDE - 1) // _PATCH_SIDE
     return min(_MAX_IMAGE_PATCHES, columns * rows)
-
-
-def _rewrite(text: str, replacements: dict[int, str]) -> str:
-    """Replace only producer-selected sections, retaining other editable templates."""
-    if id(text) in replacements:
-        return replacements[id(text)]
-    if not isinstance(text, PromptText) or not text.parts:
-        return text
-    return join_prompt([_rewrite(part, replacements) for part in text.parts], text.separator)
-
-
-def _sections(text: str) -> Iterator[str]:
-    if isinstance(text, PromptText) and text.parts:
-        for part in text.parts:
-            yield from _sections(part)
-    elif text:
-        yield text
 
 
 class PlannerBudget:
@@ -89,6 +76,8 @@ class PlannerBudget:
         self._reduced_screen: str | None = None
         self._handles: dict[tuple[int, str], str] = {}
         self.brief = ""
+        self.natural: tuple[MemoryHit, ...] = ()
+        self.queries: QueryBudget | None = None
 
     def _count(self, key: object, measure: Callable[[], int]) -> int:
         previous = self._counts.get(id(key))
@@ -281,27 +270,31 @@ class PlannerBudget:
         if self._resolve_limits:
             self.target, self.limit = self._resolve_limits()
         target = min(self.target, self.limit or self.target)
-        if self.estimate(request) <= target:
-            return request
+
+        def distinct(candidate: OrganRequest) -> OrganRequest:
+            return distinct_request(candidate, self.natural, self.queries)
+
+        if self.estimate(candidate := distinct(request)) <= target:
+            return candidate
 
         if store and request.tool_history:
             request = self._compact_history(request, store, previews=False)
-            if self.estimate(request) <= target:
-                return request
+            if self.estimate(candidate := distinct(request)) <= target:
+                return candidate
         if self._background or self.brief:
             request = self._trim_background(request, target)
-            if self.estimate(request) <= target:
-                return request
+            if self.estimate(candidate := distinct(request)) <= target:
+                return candidate
         request = self._trim_dialogue(request)
-        if self.estimate(request) <= target:
-            return request
+        if self.estimate(candidate := distinct(request)) <= target:
+            return candidate
 
         if store and enable_reader and request.tool_history:
             compacted = self._compact_history(request, store, previews=True)
             if compacted.tool_history != request.tool_history:
                 request = replace(compacted, tools=enable_reader())
 
-        estimate = self.estimate(request)
+        estimate = self.estimate(candidate := distinct(request))
         if self.limit and estimate > self.limit:
             if store:
                 if enable_reader:
@@ -310,7 +303,7 @@ class PlannerBudget:
                 request = self._fragments(
                     request, store, self.limit, terminal=enable_reader is None
                 )
-                estimate = self.estimate(request)
+                estimate = self.estimate(candidate := distinct(request))
             if estimate > self.limit:
                 logger.warning(
                     "必要规划指令超出输入上限，已停止调用。估计 %d，上限 %d。", estimate, self.limit
@@ -322,7 +315,7 @@ class PlannerBudget:
                 estimate,
                 self.target,
             )
-        return request
+        return candidate
 
     def _fragments(
         self, request: OrganRequest, store: ToolResultStore, limit: int, *, terminal: bool

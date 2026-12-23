@@ -125,6 +125,7 @@ def format_recall_hits(
     heuristic: bool = False,
     max_chars: int = MAX_RECALL_CHARS,
     track_sources: bool = False,
+    track_body: bool = False,
 ) -> tuple[str, Sequence[MemoryHit]]:
     """移植 MaiBot 的查询、命中数和编号行格式；从末尾删整条至字符预算内。"""
     query = f"查询：{'、'.join(keywords)}"
@@ -151,7 +152,7 @@ def format_recall_hits(
             actor = f"候选记录 {handles} 的发言者 · {actor}"
         prefix = f"{index}. {stamp} {actor}："
         line = prefix + normalized_content + provenance
-        if track_sources and normalized_content and (key := hit.recall_key) is not None:
+        if (track_sources or track_body) and normalized_content and (key := hit.recall_key):
             start = offset + len(prefix)
             spans.append(MemorySpan(key, start, start + len(normalized_content)))
         hit_lines.append(line)
@@ -162,17 +163,20 @@ def format_recall_hits(
         )
         block = recall_reference(body, heuristic=heuristic)
         if len(block) <= max_chars:
-            if track_sources and hit_lines:
+            if spans and hit_lines:
                 lines_length = sum(len(line) + 1 for line in hit_lines) - 1
-                header = len(block) - lines_length
-                block = MemoryToolText(
-                    block,
+                # Tool results are plain strings. Prompt headers remain editable templates.
+                tracked = body if track_body else block
+                header = len(tracked) - lines_length
+                tracked = MemoryToolText(
+                    tracked,
                     tuple(
                         MemorySpan(span.key, header + span.start, header + span.end)
                         for span in spans
                         if span.end <= lines_length
                     ),
                 )
+                block = recall_reference(tracked, heuristic=heuristic) if track_body else tracked
             return block, hits[: len(hit_lines)]
         if not hit_lines:
             return "", ()
@@ -216,7 +220,9 @@ def reply_recall(
     shown: Sequence[MemoryHit] = ()
     if query is not None:
         words, explicit = query
-        text, shown = format_recall_hits(words, explicit, timezone, max_chars=explicit_chars)
+        text, shown = format_recall_hits(
+            words, explicit, timezone, max_chars=explicit_chars, track_body=True
+        )
         if explicit and not shown:
             text = "空间不足，未放入完整条目。"
     if automatic is None:
@@ -228,7 +234,7 @@ def reply_recall(
     if not remaining:
         return text, words, shown
     natural, selected = format_recall_hits(
-        keywords, remaining, timezone, heuristic=True, max_chars=natural_chars
+        keywords, remaining, timezone, heuristic=True, max_chars=natural_chars, track_body=True
     )
     if not selected:
         return text, words, shown

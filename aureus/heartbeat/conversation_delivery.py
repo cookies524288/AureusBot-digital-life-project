@@ -47,14 +47,19 @@ from aureus.heartbeat.conversation_round import (
     _time_phase,
     _trace_action,
 )
-from aureus.heartbeat.dialogue_format import _dialogue_line, qq_record_author, viewport_messages
+from aureus.heartbeat.dialogue_format import (
+    DialogueText,
+    _dialogue_line,
+    qq_record_author,
+    viewport_messages,
+)
 from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.events import (
     EVENT_REPLY_DELIVERED,
 )
 from aureus.heartbeat.inbox_media import InboxMedia
-from aureus.heartbeat.inbox_projection import reply_handle
+from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.perception import (
     QQChatAction,
 )
@@ -66,6 +71,7 @@ from aureus.heartbeat.planning import (
     Plan,
     clean_text,
 )
+from aureus.heartbeat.prompt_sources import distinct_request, visible_prompt_hits
 from aureus.heartbeat.quote_distance import inbox_quote_distance, should_quote
 from aureus.heartbeat.recall import (
     MAX_RECALL_CHARS,
@@ -647,11 +653,13 @@ class ConversationDelivery:
             explicit_chars=self._memory_config.max_recall_chars,
             natural_chars=self._recall.natural_recall_chars,
         )
-        recall.track(hits)
         used_expressions: list[str] = []
         messages = (
             viewport_messages(
-                job.viewport.snapshot.body_text or "当前页没有消息。",
+                DialogueText(
+                    job.viewport.snapshot.body_text or "当前页没有消息。",
+                    job.viewport.page.messages if job.viewport.page else (),
+                ),
                 job.messages,
                 job.user_name,
                 self._timezone,
@@ -676,15 +684,13 @@ class ConversationDelivery:
             # out of view still needs its complete material in the reply request.
             page = job.viewport.page
             displayed = {
-                row.metadata["inbox_message_id"]: row
-                for row in (page.messages if page else ())
-                if row.metadata.get(RENDERED_ATTACHMENTS)
+                (record_source_kind(row), row.id): row for row in (page.messages if page else ())
             }
             targets = []
             for record in job.messages:
                 content = record.content
-                row = displayed.get(record.metadata.get("inbox_message_id"))
-                if row is not None and row.content == record.content:
+                row = displayed.get((record_source_kind(record), record.id))
+                if row is not None and row == record:
                     reference = f"[来信编号 m{row.id}]"
                     line = _dialogue_line(row, job.user_name, self._timezone)
                     if f"{reference} {line}" in job.viewport.snapshot.body_text:
@@ -696,7 +702,10 @@ class ConversationDelivery:
                 )
                 targets.append(f"- {author}：{content}")
             focus = "\n".join(targets)
-            messages = f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}"
+            messages = DialogueText(
+                f"{messages}\n\n[本轮锁定回复的目标消息]\n{focus}",
+                [*(messages.records if isinstance(messages, DialogueText) else ()), *job.messages],
+            )
         people_context = ""
         if job.person_id is not None and job.messages:
             limit = MAX_RECALL_CHARS - len(recall_text) - (2 if recall_text else 0)
@@ -775,6 +784,11 @@ class ConversationDelivery:
                 ]
             ),
         )
+        request = distinct_request(request, hits)
+        hits = visible_prompt_hits(
+            (request.prompt, *(text for _, text in request.preceding_messages)), hits
+        )
+        recall.track(hits)
         emoji_task = self._start_emoji_selection(job, plan)
         handed_off = False
         try:

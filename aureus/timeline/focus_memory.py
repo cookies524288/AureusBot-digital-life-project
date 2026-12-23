@@ -279,61 +279,68 @@ class FocusMemoryStore:
         self, limit: int = 10, *, ids: Sequence[int] | None = None
     ) -> list[FocusActivityRow]:
         """Apply D440 before the retention limit. Unverified copies stay in the archive."""
+        with closing(self._connection()) as connection:
+            return self.read_activities(connection, limit, ids=ids)
+
+    @staticmethod
+    def read_activities(
+        connection: sqlite3.Connection, limit: int = 10, *, ids: Sequence[int] | None = None
+    ) -> list[FocusActivityRow]:
+        """Use identical safety and receipt checks when sealing the frozen batch."""
         subset = "" if ids is None else "AND id IN (SELECT value FROM json_each(?))"
         bounds = (limit,) if ids is None else (json.dumps(list(ids)), len(ids))
-        with closing(self._connection()) as connection:
-            rows = connection.execute(
-                "SELECT id, timestamp, kind, summary, scope_label "
-                "FROM working_memory_activity_log "
-                "WHERE kind IN (?, ?, 'monologue', 'navigation', 'action') "
-                f"{subset} ORDER BY id DESC LIMIT ?",
-                (TOOL_PROJECTION, LINKED_TOOL, *bounds),
-            ).fetchall()
-            activities: list[FocusActivityRow] = []
-            links: set[int] = set()
-            for row in reversed(rows):
-                item = FocusActivityRow(
-                    id=row["id"],
-                    timestamp=row["timestamp"],
-                    kind=row["kind"],
-                    summary=row["summary"],
-                    scope_label=row["scope_label"],
+        rows = connection.execute(
+            "SELECT id, timestamp, kind, summary, scope_label "
+            "FROM working_memory_activity_log "
+            "WHERE kind IN (?, ?, 'monologue', 'navigation', 'action') "
+            f"{subset} ORDER BY id DESC LIMIT ?",
+            (TOOL_PROJECTION, LINKED_TOOL, *bounds),
+        ).fetchall()
+        activities: list[FocusActivityRow] = []
+        links: set[int] = set()
+        for row in reversed(rows):
+            item = FocusActivityRow(
+                id=row["id"],
+                timestamp=row["timestamp"],
+                kind=row["kind"],
+                summary=row["summary"],
+                scope_label=row["scope_label"],
+            )
+            if row["kind"] == LINKED_TOOL:
+                data = json.loads(row["summary"])
+                if (
+                    not isinstance(data, dict)
+                    or data.get("version") != 2
+                    or type(data.get("receipt_id")) is not int
+                    or data["receipt_id"] <= 0
+                    or not isinstance(data.get("text"), str)
+                ):
+                    raise ValueError(f"无效的工具活动记录 {item['id']}")
+                item["receipt_id"] = data["receipt_id"]
+                links.add(data["receipt_id"])
+                item["summary"] = data["text"]
+            if row["kind"] in (TOOL_PROJECTION, LINKED_TOOL):
+                item["kind"] = "tool"
+            activities.append(item)
+        if links:
+            valid = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT id FROM timeline WHERE id IN (SELECT value FROM json_each(?)) "
+                    "AND event_type='qzone_action' AND json_valid(metadata) "
+                    "AND json_extract(metadata, '$.action_memory.version')=1 "
+                    "AND json_extract(metadata,'$.action')="
+                    "json_extract(metadata,'$.action_memory.action') "
+                    "AND json_extract(metadata,'$.action') IN "
+                    "('like','unlike','post','comment','delete') "
+                    "AND json_extract(metadata,'$.account_id')="
+                    "json_extract(metadata,'$.action_memory.account_id')",
+                    (json.dumps(list(links)),),
                 )
-                if row["kind"] == LINKED_TOOL:
-                    data = json.loads(row["summary"])
-                    if (
-                        not isinstance(data, dict)
-                        or data.get("version") != 2
-                        or type(data.get("receipt_id")) is not int
-                        or data["receipt_id"] <= 0
-                        or not isinstance(data.get("text"), str)
-                    ):
-                        raise ValueError(f"无效的工具活动记录 {item['id']}")
-                    item["receipt_id"] = data["receipt_id"]
-                    links.add(data["receipt_id"])
-                    item["summary"] = data["text"]
-                if row["kind"] in (TOOL_PROJECTION, LINKED_TOOL):
-                    item["kind"] = "tool"
-                activities.append(item)
-            if links:
-                valid = {
-                    row[0]
-                    for row in connection.execute(
-                        "SELECT id FROM timeline WHERE id IN (SELECT value FROM json_each(?)) "
-                        "AND event_type='qzone_action' AND json_valid(metadata) "
-                        "AND json_extract(metadata, '$.action_memory.version')=1 "
-                        "AND json_extract(metadata,'$.action')="
-                        "json_extract(metadata,'$.action_memory.action') "
-                        "AND json_extract(metadata,'$.action') IN "
-                        "('like','unlike','post','comment','delete') "
-                        "AND json_extract(metadata,'$.account_id')="
-                        "json_extract(metadata,'$.action_memory.account_id')",
-                        (json.dumps(list(links)),),
-                    )
-                }
-                if links != valid:
-                    raise ValueError(f"无效的工具回执 {min(links - valid)}")
-            return activities
+            }
+            if links != valid:
+                raise ValueError(f"无效的工具回执 {min(links - valid)}")
+        return activities
 
     def summaries(self, limit: int = 20) -> list[FocusSummaryRow]:
         """读取精选工作记忆滚动摘要。"""

@@ -34,8 +34,9 @@
 | Visibility scope | `visibility` | A source marker describing “who may know” a record; used only for display and traceability, not to trim memory, summaries, or context (D218) |
 | Memory | `memory` | Subsystem for long-term indexing, consolidation, maintenance and recall. The [four time scales](02-architecture.md#memory-across-four-time-scales) also involve attention, heartbeat and people |
 | Instantaneous memory | Current scene | Messages, page, media and tool results available now. The last dispatched input is a separate recorded view |
-| Short-term memory | `FocusMemory` | Recent selected originals and safe activity. [3.274](tasks/3.274.md) proposes one bounded view including confirmed actions and unresolved attempts |
-| Mid-term memory | `working_memory_summary` | The current global rolling account of older selections, maintained at idle |
+| Short-term memory | `FocusMemory` | [A bounded view](tasks/3.274.md) of recent conversations, observations and action outcomes with a safe activity continuation |
+| Experience group | `ExperienceGroup` | One short-term slot containing a single admitted original or up to five contiguous observations of one Qzone thread on the same visit |
+| Mid-term memory | `working_memory_summary` | One rolling account of older groups updated during idle time, with reflection kept separate |
 | Long-term memory | `MemoryIndex` and source owners | Experiences and knowledge retrievable after recent context fades, including supported facts, profiles and relationships |
 | Working memory | `WorkingMemory`, `FocusMemory` | Existing implementation names for local context boundaries, recent selections and rolling context. Only the selected path currently schedules compaction |
 | Episodic memory | `episodes` | An encounter tied to participants, time and circumstances. `lived_episode` identifies an eligible local experience. Imported episodes retain their original provenance |

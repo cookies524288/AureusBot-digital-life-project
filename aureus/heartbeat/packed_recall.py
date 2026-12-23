@@ -17,8 +17,9 @@ from aureus.heartbeat.conversation_round import (
     _RoundTrace,
     _time_phase,
 )
-from aureus.heartbeat.planner_budget import _sections
 from aureus.heartbeat.planner_continuation import QueryBudget
+from aureus.heartbeat.prompt_sources import _sections, visible_prompt_hits
+from aureus.heartbeat.tool_result_store import MemoryToolText
 from aureus.memory import MemoryHit
 from aureus.organs import OrganRequest, OrganResponse
 
@@ -31,6 +32,7 @@ class PackedRecall:
     checked: _RoundRecall
     hits: Sequence[MemoryHit]
     profiles: int
+    referenced: int = 0
 
     def commit(self, status: RecallStatus, trace: _RoundTrace | None) -> None:
         """Retain all dispatched sources but report exposure for this request only."""
@@ -40,6 +42,7 @@ class PackedRecall:
         self.draft.jargon = self.checked.jargon
         self.draft.retained = self.checked.retained
         status.selected = len(self.hits)
+        status.referenced = self.referenced
         status.facts = sum(hit.is_fact for hit in self.hits)
         status.profiles = self.profiles
 
@@ -77,7 +80,13 @@ class PlannerMaterial:
             seen=draft.seen.copy(),
             jargon=draft.jargon.copy(),
         )
-        hits = self.hits if kept(self.natural) else ()
+        referenced = 0
+        if any(isinstance(part, MemoryToolText) for part in _sections(self.natural)):
+            hits = visible_prompt_hits((prompt,), self.hits)
+            if kept(self.natural):
+                referenced = len(self.hits) - len(hits)
+        else:
+            hits = self.hits if kept(self.natural) else ()
         checked.track(hits)
         if kept(self.jargon):
             checked.jargon.extend(
@@ -91,7 +100,7 @@ class PlannerMaterial:
                 continue
             if batch not in checked.retained:
                 checked.retained = (*checked.retained, batch)
-        return PackedRecall(draft, checked, hits, profiles)
+        return PackedRecall(draft, checked, hits, profiles, referenced)
 
 
 @dataclass

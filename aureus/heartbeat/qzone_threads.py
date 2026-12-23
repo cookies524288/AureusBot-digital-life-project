@@ -9,6 +9,7 @@ from sqlite3 import Connection
 from typing import Any, NamedTuple
 from uuid import uuid4
 
+from aureus.attention.experience import OBSERVATIONS_PER_GROUP
 from aureus.heartbeat.events import EVENT_QZONE_FEED_READ
 from aureus.timeline import ActorType, TimelineRecord
 from aureus.timeline.database import PrivateEvent
@@ -16,7 +17,6 @@ from aureus.timeline.database import PrivateEvent
 type Row = dict[str, Any]
 BROWSE_AGE_DAYS = 7
 _MILLISECOND_THRESHOLD = 100_000_000_000
-_OBSERVATIONS_PER_GROUP = 5
 
 
 class ViewedPage(NamedTuple):
@@ -277,7 +277,7 @@ def _bind_observations(
         data.update(
             observed_at=recorded,
             observation_batch=batch,
-            observation_chunk=chunk // _OBSERVATIONS_PER_GROUP,
+            observation_chunk=chunk // OBSERVATIONS_PER_GROUP,
         )
         new[(feed, data.get("message_id", ""))] = index
         if not data.get("message_id"):

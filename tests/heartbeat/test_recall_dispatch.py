@@ -143,7 +143,9 @@ async def test_context_grouping_preserves_same_text_distinct_sources(
     await rig.wait_for_thought()
     [plan] = [r for r in env.organs.requests if r.context["task"] == "plan"]
     assert _FACT in fact and fact == brief and fact is not brief
-    assert [id(leaf) for leaf in _sections(plan.prompt) if leaf == fact] == [id(fact)]
+    actual = [id(leaf) for leaf in _sections(plan.prompt)]
+    assert id(brief) not in actual
+    assert all(actual.count(id(leaf)) == 1 for leaf in _sections(fact))
     assert plan.prompt.count(fact) == 1
     assert f"候选记录 {row.id} " in plan.prompt
     assert "reply" in {tool.name for tool in plan.tools}

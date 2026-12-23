@@ -414,24 +414,32 @@ class ChatHistory:
                 or original.perception.sender_id != key.account_id
             ):
                 return None
-            if not outgoing:
-                if original.direction not in ("incoming", "recalled") or original.id != meta.get(
-                    "inbox_message_id"
-                ):
-                    return None
-                # Rehydrate older records only from their own verified original.
-                if (
-                    not record.actor_id
-                    or original.perception.sender_id != record.actor_id
-                    or original.perception.trust is TrustLevel.UNVERIFIED
-                ):
-                    return None if original.direction == "recalled" else record
-                metadata = dict(meta)
-                metadata.pop("sender_group_card", None)
-                metadata.update(sender_fields(original.perception, original.bot_sender_name))
-                if original.conversation_name:
-                    metadata["conversation_name"] = original.conversation_name
-                return record.model_copy(update={"metadata": metadata})
+            if outgoing:
+                return record.model_copy(
+                    update={
+                        "event_type": EVENT_MESSAGE,
+                        "metadata": {**meta, "verified_inbox_id": original.id},
+                    }
+                )
+            if original.direction not in ("incoming", "recalled") or original.id != meta.get(
+                "inbox_message_id"
+            ):
+                return None
+            # Rehydrate older records only from their own verified original.
+            if (
+                not record.actor_id
+                or original.perception.sender_id != record.actor_id
+                or original.perception.trust is TrustLevel.UNVERIFIED
+            ):
+                return None if original.direction == "recalled" else record
+            metadata = dict(meta)
+            if meta.get("source_kind") != "inbox":
+                metadata["verified_inbox_id"] = original.id
+            metadata.pop("sender_group_card", None)
+            metadata.update(sender_fields(original.perception, original.bot_sender_name))
+            if original.conversation_name:
+                metadata["conversation_name"] = original.conversation_name
+            return record.model_copy(update={"metadata": metadata})
         return record.model_copy(update={"event_type": EVENT_MESSAGE}) if outgoing else record
 
     async def pending(

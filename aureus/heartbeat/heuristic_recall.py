@@ -11,6 +11,7 @@ from typing import Literal
 
 from aureus.body import BodyReading, EnergyTier
 from aureus.common import Clock, MemoryConfig
+from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.recall import format_recall_hits, heuristic_keywords
@@ -151,26 +152,29 @@ def format_heuristic_recall(
     if payload.facts:
         fact_title = "事实召回\n"
         facts, fact_hits = format_recall_hits(
-            words, payload.facts, timezone, heuristic=True, max_chars=remaining - len(fact_title)
+            words,
+            payload.facts,
+            timezone,
+            heuristic=True,
+            track_body=True,
+            max_chars=remaining - len(fact_title),
         )
         if fact_hits:
-            facts = fact_title + facts
+            facts = join_prompt((fact_title, facts), "")
             remaining -= len(facts) + 2
     memory = ""
     memory_hits: Sequence[MemoryHit] = ()
     if payload.memories:
         memory, memory_hits = format_recall_hits(
-            words, payload.memories, timezone, heuristic=True, max_chars=remaining
+            words,
+            payload.memories,
+            timezone,
+            heuristic=True,
+            track_body=True,
+            max_chars=remaining,
         )
-    return (
-        "\n\n".join(
-            block
-            for block in (memory if memory_hits else "", facts if fact_hits else "", profiles)
-            if block
-        ),
-        memory_hits,
-        fact_hits,
-    )
+    parts = (memory if memory_hits else "", facts if fact_hits else "", profiles)
+    return join_prompt([part for part in parts if part]), memory_hits, fact_hits
 
 
 type RecallLoader = Callable[

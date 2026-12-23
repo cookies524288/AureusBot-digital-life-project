@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from aureus.attention import WorkingMemory
+from aureus.attention.experience import Selected
 from aureus.attention.focus_memory import FocusMemory
 from aureus.common import HormonesConfig
 from aureus.heartbeat.events import EVENT_EMPATHY, EVENT_MESSAGE
@@ -49,11 +50,14 @@ class EmpathyFocus:
         if memory is None or self._config is None or not self._config.enabled:
             return {}
         return await self._timeline.async_read(
-            self._sources, memory, await memory.async_retained_focus_ids()
+            self._sources,
+            await memory.async_retained_focus_ids(),
+            await self._focus.protected_items(memory.config.working_memory_retain)
+            if self._focus.inbox_store is not None
+            else [],
         )
 
-    def _sources(self, memory: WorkingMemory, local_ids: frozenset[int]) -> _Sources:
-        config = memory.config
+    def _sources(self, local_ids: frozenset[int], protected: list[list[Selected]]) -> _Sources:
         sources: _Sources = {
             ("timeline", record.id): _Source(record.timestamp, record.timestamp)
             for record in self._timeline.get_many(local_ids)
@@ -61,10 +65,10 @@ class EmpathyFocus:
         }
         inbox = self._focus.inbox_store
         if inbox is not None:
-            items = self._focus.store.items(config.working_memory_retain)
             retained = {
                 item["record_id"]: datetime.fromisoformat(item["created_at"])
-                for item in items
+                for group in protected
+                for item, _ in group
                 if item["source_kind"] == "inbox"
             }
             for identifier, record in inbox.get_focus_records(list(retained)).items():
@@ -109,7 +113,10 @@ class EmpathyFocus:
         config, memory = self._config, self._memory
         if config is None or not config.enabled or memory is None:
             return ()
-        source_ids = self._sources(memory, memory.retained_focus_ids())
+        source_ids = self._sources(
+            memory.retained_focus_ids(),
+            self._focus.protected_items_sync(memory.config.working_memory_retain),
+        )
         if not source_ids:
             return ()
         records = self._timeline.query(self._query(source_ids))

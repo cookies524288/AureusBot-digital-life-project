@@ -111,6 +111,8 @@ async def record_space_action(
         await wait_for_cleanup(
             asyncio.create_task(timeline.audited_change(change, after_insert=on_insert))
         )
+        if memory and action == "delete" and status == "success":
+            memory.invalidate_observations()
     except Exception as error:
         if status == "success":
             error.add_note(f"QQ空间{verb}已获平台确认，本地结果写入失败，请勿重发。")

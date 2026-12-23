@@ -440,6 +440,8 @@ class ConversationPlanning:
         options = permissions.options
         status = self._recall.status
         queries = carry.queries if carry is not None else QueryBudget()
+        if assembled.policy.context_budget:
+            assembled.policy.context_budget.queries = queries
         explicit = ExplicitQueries(
             job,
             self._recall,

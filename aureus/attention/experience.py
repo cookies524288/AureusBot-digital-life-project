@@ -5,16 +5,37 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from aureus.attention.working_memory import speaker_fields
 from aureus.common.qq_names import normalize_qq_name
-from aureus.timeline import TimelineRecord
+from aureus.timeline import ActorType, TimelineRecord
 from aureus.timeline.focus_memory import FocusActivityRow, FocusMemoryItemRow, focus_item_key
 
+OBSERVATIONS_PER_GROUP = 5
+type Selected = tuple[FocusMemoryItemRow, TimelineRecord]
 type ExperienceKey = tuple[str, int]
 type GroupKey = tuple[str, str, str, int]
 type SummaryState = Literal["empty", "pending", "ready", "stale", "cleared", "error"]
+
+
+_SQLITE_CURSOR_RANGE = 1 << 63
+
+
+class WorkingRevision(NamedTuple):
+    """Keep the old integer ordering for continuations that use the oldest exclusion cursor."""
+
+    generation: int
+    cursor: int
+
+    def encode(self) -> int:
+        """Order clear and visibility generations first, then positive SQLite row IDs."""
+        return self.generation * _SQLITE_CURSOR_RANGE + self.cursor
+
+    @classmethod
+    def decode(cls, revision: int) -> WorkingRevision:
+        """Recover the independent cursors before validating a frozen draft."""
+        return cls(*divmod(revision, _SQLITE_CURSOR_RANGE))
 
 
 class FocusChangedError(Exception):
@@ -48,6 +69,14 @@ class SummaryText(str):
         return result
 
 
+class FocusRow(dict[str, object]):
+    """Keep exact source identity on complete prompt rows, never in the JSON body."""
+
+    def __init__(self, member: Experience, data: dict[str, object]) -> None:
+        super().__init__(data)
+        self.member = member
+
+
 @dataclass(frozen=True, slots=True)
 class Experience:
     """A displayable observation with stable source links held outside its prose."""
@@ -65,6 +94,10 @@ class Experience:
     parent_key: ExperienceKey | None = None
     subject_key: ExperienceKey | None = None
     reason: str = ""
+    selection_source: str = ""
+    activity_position: int = 0
+    actor_type: ActorType | None = None
+    verified_inbox_id: int | None = None
     evidence_keys: tuple[ExperienceKey, ...] = ()
     group: GroupKey | None = None
     speaker: str = ""
@@ -90,13 +123,13 @@ class Experience:
         if self.card:
             row["sender_group_card"] = self.card
         if self.kind.startswith("qzone_"):
+            del row["time"]
             row.update(
                 type=self.kind,
                 account_id=self.observer,
                 feed_id=self.thread,
                 published_at=self.occurred_at.isoformat() if self.occurred_at else None,
                 viewed_at=self.observed_at.isoformat(),
-                time=self.observed_at.isoformat(),
             )
             if self.recipient:
                 row["recipient_id"] = self.recipient
@@ -114,7 +147,7 @@ class Experience:
                 row["observation_id"] = self.subject_key[1]
         elif summary:
             row["type"] = self.kind
-        return row
+        return row if summary else FocusRow(self, row)
 
     def activity_row(self) -> dict[str, object]:
         """Never expose an internal join key or the versioned activity payload."""
@@ -194,6 +227,69 @@ def observation_group(record: TimelineRecord) -> GroupKey | None:
     return None
 
 
+def grouped(rows: Sequence[Selected]) -> list[list[Selected]]:
+    """Keep the persisted chunk ordinal when earlier members disappear (D499)."""
+    result: list[list[Selected]] = []
+    previous: GroupKey | None = None
+    for row in rows:
+        group = observation_group(row[1])
+        if group is None or group != previous:
+            result.append([])
+        result[-1].append(row)
+        previous = group
+    return result
+
+
+@dataclass(slots=True)
+class FocusWindow:
+    """Share the page boundary and complete group rule across sync and async readers."""
+
+    capacity: int
+    groups: list[list[Selected]]
+    before: FocusMemoryItemRow | None = None
+
+    @property
+    def limit(self) -> int:
+        """Read at most five members per slot when another page is required."""
+        if self.before is None or self.capacity < 0:
+            return self.capacity
+        return self.capacity * OBSERVATIONS_PER_GROUP
+
+    def add(
+        self, items: list[FocusMemoryItemRow], records: Sequence[TimelineRecord | None]
+    ) -> bool:
+        """Prepend one older page. Return true when the retained suffix is complete."""
+        page = grouped(
+            [
+                (item, record)
+                for item, record in zip(items, records, strict=True)
+                if record is not None
+            ]
+        )
+        if (
+            page
+            and self.groups
+            and (key := observation_group(page[-1][-1][1])) is not None
+            and key == observation_group(self.groups[0][0][1])
+        ):
+            self.groups[0][:0] = page.pop()
+        self.groups[:0] = page
+        if self.capacity < 0:
+            return True
+        if (
+            len(items) < self.limit
+            or len(self.groups) > self.capacity
+            or (
+                len(self.groups) == self.capacity
+                and observation_group(self.groups[0][0][1]) is None
+            )
+        ):
+            self.groups = self.groups[-self.capacity :]
+            return True
+        self.before = items[0]
+        return False
+
+
 def experience(item: FocusMemoryItemRow, record: TimelineRecord) -> Experience:
     """Project a selected original. Never copy text from the current mutable Qzone page."""
     data = record.metadata
@@ -249,6 +345,9 @@ def experience(item: FocusMemoryItemRow, record: TimelineRecord) -> Experience:
         parent_key=parent,
         subject_key=subject,
         reason=item["why"],
+        selection_source=item["source"],
+        actor_type=record.actor_type,
+        verified_inbox_id=data.get("verified_inbox_id"),
         evidence_keys=tuple(k for k in (key, subject, parent) if k),
         group=group,
         speaker=speaker,
@@ -274,7 +373,9 @@ def recent_activities(
             status="transient",
             source_label=row["scope_label"] or "",
             text=row["summary"],
+            activity_position=len(items) - index,
+            evidence_keys=(("timeline", row["receipt_id"]),) if "receipt_id" in row else (),
         )
-        for row in items
+        for index, row in enumerate(items)
         if ("timeline", row.get("receipt_id", 0)) not in selected
     )

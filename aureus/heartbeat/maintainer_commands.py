@@ -53,17 +53,22 @@ async def _clear(
 ) -> CommandResult:
     cleared = await clear_working_memory(host, source, before_id=before_id, hard=hard)
     history = f"本会话最近 {len(cleared)} 条聊天记录"
-    details = f"工作记忆、{history}和滚动摘要" if hard else f"工作记忆和{history}"
-    return f"已清除{details}。", cleared
+    summary = "并清除中期滚动摘要" if hard else "保留中期滚动摘要"
+    return (
+        f"已清除共享短期记忆中的对话、空间浏览和行动结果，以及{history}，{summary}。近期活动和长期记忆保留。",
+        cleared,
+    )
 
 
 COMMANDS = {
     "/help": ChatCommand("显示指令列表", _help),
     "/clear_soft": ChatCommand(
-        "清除工作记忆和本会话近期聊天上下文，保留滚动摘要", partial(_clear, hard=False)
+        "清除共享短期记忆中的经历和本会话近期聊天上下文，保留中期滚动摘要和近期活动",
+        partial(_clear, hard=False),
     ),
     "/clear_hard": ChatCommand(
-        "清除工作记忆、本会话近期聊天上下文和滚动摘要", partial(_clear, hard=True)
+        "清除共享短期记忆中的经历、本会话近期聊天上下文和中期滚动摘要，保留近期活动",
+        partial(_clear, hard=True),
     ),
     "/梗": ChatCommand(
         "查询梗百科（仅 QQ 主人，需开启查询通用梗和上游词库）",

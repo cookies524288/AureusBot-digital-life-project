@@ -15,7 +15,12 @@ from aureus.heartbeat.conversation_round import (
     _ReplyJob,
     _RoundRecall,
 )
-from aureus.heartbeat.dialogue_format import _dialogue_line, planning_trigger, viewport_messages
+from aureus.heartbeat.dialogue_format import (
+    DialogueText,
+    _dialogue_line,
+    planning_trigger,
+    viewport_messages,
+)
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.packed_recall import PlannerMaterial
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -80,9 +85,8 @@ def _volatile_sections(
         for row in job.messages:
             handle = reply_handle(row)
             if handle > 0 and handle in job.reply_targets and handle not in displayed:
-                volatile_sections.append(
-                    f"候选记录 {handle} {_dialogue_line(row, job.user_name, planning._timezone)}"
-                )
+                line = _dialogue_line(row, job.user_name, planning._timezone)
+                volatile_sections.append(DialogueText(f"候选记录 {handle} {line}", [row]))
     elif judgment and job.viewport_page is not None:
         identifiers = "、".join(str(row.id) for row in job.messages)
         volatile_sections.append(f"本轮来信记录序号：{identifiers}。")
@@ -136,13 +140,16 @@ def _compact_screen(job: _ReplyJob) -> str:
     current = tuple(row for row in page.messages if reply_handle(row) in handles)
     retained = current or page.messages[-2:]
     reduced = job.viewport_render(replace(page, messages=retained), job.navigation_title, ())
-    return "\n".join(
-        [
-            reduced.title_bar,
-            "【仅保留本轮或最近消息】",
-            reduced.body_text,
-            reduced.status_bar,
-        ],
+    return DialogueText(
+        "\n".join(
+            [
+                reduced.title_bar,
+                "【仅保留本轮或最近消息】",
+                reduced.body_text,
+                reduced.status_bar,
+            ],
+        ),
+        retained,
     )
 
 
@@ -223,7 +230,7 @@ async def build_planning_request(
     page_text = ""
     if job.viewport_page is not None and job.viewport_render is not None:
         screen = job.viewport_render(job.viewport_page, job.navigation_title, visible_tools)
-        page_text = screen.full_screen_text
+        page_text = DialogueText(screen.full_screen_text, job.viewport_page.messages)
         if job.viewport is not None:
             job.viewport.snapshot = screen
             job.viewport.page = job.viewport_page
@@ -311,6 +318,7 @@ async def build_planning_request(
             "" if current_jargon else jargon,
         ),
     )
+    budget.natural = tuple(initial_hits)
     material = PlannerMaterial(proposed, heuristic_recall, initial_hits, jargon, social_context)
 
     async def prepare_request(request: OrganRequest) -> OrganRequest:

@@ -233,6 +233,8 @@ class QzonePlatform:
                 raise _ExpiredVisitError
 
         page = await self._timeline.audited_change(change, after_insert=on_insert)
+        if memory and privacy_changes:
+            memory.invalidate_observations()
         return page.feeds
 
     async def post_sources(self) -> dict[int, str]:

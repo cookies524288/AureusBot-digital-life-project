@@ -28,19 +28,23 @@ class MemoryToolText(str):
     """随工具结果在进程内流转的正文来源；模型仍只收到字符串。"""
 
     spans: tuple[MemorySpan, ...]
+    page_offset: int | None
 
     def __new__(cls, text: str, spans: tuple[MemorySpan, ...]):
         """创建带来源区间的字符串。"""
         value = super().__new__(cls, text)
         value.spans = spans
+        value.page_offset = None
         return value
 
     def visible(self, text: str, start: int, end: int) -> str:
         """保留当前预览或分页仍可见的来源区间。"""
         # 预览和分页的 JSON 文本只用于传输，它们不再参与二次截取。
-        return MemoryToolText(
+        page = MemoryToolText(
             text, tuple(span for span in self.spans if span.start < end and start < span.end)
         )
+        page.page_offset = start
+        return page
 
 
 @dataclass(frozen=True)

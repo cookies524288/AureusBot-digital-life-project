@@ -252,7 +252,7 @@ See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background
 - **Inbox**. Choose pending items through the existing inbox readers. Keep unread, heard, viewed and selected states distinct.
 - **Priority**: User > active task > close contacts > group chat > its own agenda > idle exploration;
 - **Context assembly**: Before calling an organ, inject the persona according to the rules, select material from the unified memory store based on the current person and topic, control length, and preserve sources (D89).
-- **Recent experience**. `FocusMemory` currently retains selected chat and Qzone originals and reads safe activities separately. Its idle compactor updates one rolling summary. Ordinary `WorkingMemory` retains local boundaries and evidence duties under D456. [D499](tasks/3.274.md) proposes a single recent view with receipt-backed actions. Reflection remains an interpretation with separate eligibility.
+- **Recent experience**. [FocusMemory](../aureus/attention/focus_memory.py) reads chat and Qzone originals, verified outcomes, safe activity, the rolling summary and eligible reflection into one snapshot. Its idle compactor archives complete older groups with the final summary. Ordinary `WorkingMemory` retains local boundaries and evidence duties under D456. [D499](tasks/3.274.md) keeps reflection separate from the rolling text and preserves the distinction between an attempt and a confirmed action.
 
 **Rules**:
 

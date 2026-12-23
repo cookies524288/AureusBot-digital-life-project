@@ -117,7 +117,7 @@ config_version = 1
 # viewport_page_size = 25
 # 单轮最多连续翻页次数（1–10）。
 # viewport_max_page_hops = 3
-# 工作记忆中保留的最近行为轨迹条数（5–40）。
+# Recent transient activities in short-term memory (5–40).
 # focus_activity_retain = 10
 # 空闲多久后自然醒来查看大厅（分钟，0 表示仅在有未读时巡检）。
 # lobby_idle_wakeup_minutes = 15
@@ -258,8 +258,9 @@ config_version = 1
 # （精力、疲劳、压力、睡眠、状态摘要、样本），只在提示词里写一段「你有精力和心情」让模型自己演。
 # 月度上限、失控拦截、急停等安全检查照常生效。只用来和真实信号的做法做对比，平时不要开。
 # roleplay_mode = false
-# Compact older selections on capacity or token pressure. Keep the newest
-# working_memory_retain original records and the rolling summary.
+# Count groups, with up to five new observations per Qzone thread and visit.
+# Keep all originals in the newest groups plus the mid-term rolling summary.
+# The clear commands count chat originals and preserve recent activity.
 # working_memory_capacity = 50
 # working_memory_retain = 20
 # remember_action_outcomes = true  # Keep new action results in short-term memory after restart.

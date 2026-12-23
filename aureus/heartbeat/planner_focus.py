@@ -16,13 +16,13 @@ def _render(
     if omitted := total - len(rows):
         payload["略去精选消息数"] = omitted
     if rows or summary:
-        payload["提示"] = SHARED_MEMORY_NOTE
+        payload["提示"] = "【短期记忆】" + SHARED_MEMORY_NOTE
     if fragments:
         payload["片段说明"] = (
             "带 result_id 的消息仅显示片段，调用 read_tool_result 从 offset=0 读取完整原文。"
         )
     text = json.dumps(payload, ensure_ascii=False)
-    return f"{summary}\n{text}" if summary else text
+    return (f"【中期记忆】{summary}\n" if summary else "") + text
 
 
 def compact_focus(focus: FocusContext, available: int) -> str:
@@ -38,18 +38,26 @@ def compact_focus(focus: FocusContext, available: int) -> str:
         if remaining < 0:
             return ""
         remaining -= estimate_tokens(json.dumps({"提示": SHARED_MEMORY_NOTE}, ensure_ascii=False))
-    older = []
-    for row in reversed(rows[: len(rows) - protected]):
+    older: list[dict[str, object]] = []
+    start = 0
+    boundaries: list[tuple[int, int]] = []
+    for count in focus.group_sizes:
+        end = start + count
+        if end > len(rows) - protected:
+            break
+        boundaries.append((start, end))
+        start = end
+    for start, end in reversed(boundaries):
         if remaining <= 0:
             break
-        cost = estimate_tokens(json.dumps(row, ensure_ascii=False) + ", ")
+        group = rows[start:end]
+        cost = sum(estimate_tokens(json.dumps(row, ensure_ascii=False) + ", ") for row in group)
         if cost <= remaining:
-            older.append(row)
+            older[:0] = group
             remaining -= cost
     if older:
-        selected = [*reversed(older), *selected]
-        required = _render(len(rows), selected, focus.summary)
-    return FocusContext(required, rows, summary=focus.summary, retain=focus.retain)
+        required = _render(len(rows), [*older, *selected], focus.summary)
+    return FocusContext(required, [*older, *selected], summary=focus.summary, retain=focus.retain)
 
 
 def fragment_focus(
@@ -101,5 +109,5 @@ def fragment_focus(
         marker = f"【摘要片段，调用 read_tool_result，result_id={handle}，offset=0 读取完整摘要】"
         short = _render(total, rows, f"{marker}\n{summary[:_PREVIEW_CHARS]}…", fragments=fragmented)
         if estimate_tokens(short) < estimate_tokens(text):
-            return short
-    return text
+            return FocusContext(short, rows, retain=len(rows))
+    return FocusContext(text, rows, retain=len(rows))

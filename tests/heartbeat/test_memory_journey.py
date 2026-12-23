@@ -1,5 +1,6 @@
 """D499 shared synthetic journey, using only a temporary home and a scripted QQ account."""
 
+import json
 from datetime import timedelta
 from pathlib import Path
 
@@ -107,6 +108,10 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
         assert [("timeline", entry.id) for entry in originals + actions] + [("inbox", first)] == [
             (row["source_kind"], row["record_id"]) for row in zone.focus.items()
         ]
+        snapshot = await zone.memory.snapshot()
+        assert [len(group.members) for group in snapshot.groups] == [2, 1, 1, 1]
+        assert [group.protected for group in snapshot.groups] == [False, False, True, True]
+        assert not snapshot.activities
         _, context = await zone.memory.context()
         assert "小车周六测试" in context and "小车改到周日测试" not in context
         assert "Rui" in context and "点赞" in context and "平台未确认" in context
@@ -115,7 +120,7 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
 
         async def roll(request: OrganRequest) -> OrganResponse:
             requests.append(request)
-            return OrganResponse("utils", "今日晴")
+            return OrganResponse("utils", "小车互动" if len(requests) == 1 else "今日晴")
 
         for n in (1, 3):
             await zone.neutral(n)
@@ -126,9 +131,16 @@ async def test_rover_journey_and_upgrade(tmp_path: Path, monkeypatch: pytest.Mon
             and "点赞" in requests[0].prompt
             and "平台未确认" in requests[0].prompt
         )
-        assert sorted(
-            len(zone.focus.archived_keys(row["id"])) for row in zone.focus.summaries()
-        ) == [3, 4]
+        assert [len(zone.focus.archived_keys(row["id"])) for row in zone.focus.summaries()] == [
+            4,
+            3,
+        ]
+        assert [json.loads(row["metadata"])["group_sizes"] for row in zone.focus.summaries()] == [
+            [2, 1, 1],
+            [1, 1, 1],
+        ]
+        assert json.loads(requests[1].prompt)["旧摘要"] == "小车互动"
+        assert "小车" not in str(await zone.memory.context())
         zone.clock.advance(timedelta(days=1))
         index.index_more(100, lambda entry: memory_entry(entry, people=zone.people, findings=None))
         [hit] = index.search(["点赞"], [], 8)

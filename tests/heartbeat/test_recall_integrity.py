@@ -70,8 +70,16 @@ async def test_busy_turn_preserves_natural_recall(
     assert (fact_text in dialogue_text(reply)) is query
     assert len(continued) == int(query)
     status = rig._conversation.recall.describe_recall()
-    assert "自动召回候选 2 条，已送入规划器 2 条" in status
-    assert "事实 1 条" in status
+    if query:
+        assert "自动召回候选 2 条，已送入规划器 0 条" in status
+        assert "另有 2 条与已显示内容重复" in status and "空间不足" not in status
+        result = continued[0].tool_history[0].results[0].content
+        for body in (passage, fact_text):
+            assert dialogue_text(first).count(body) == 1
+            assert body not in dialogue_text(continued[0]) and result.count(body) == 1
+    else:
+        assert "自动召回候选 2 条，已送入规划器 2 条" in status
+        assert "事实 1 条" in status
     assert ("主动查询 1 次，候选 2 条，可见 2 条" in status) is query
     assert "木卫二" not in status and paragraph.encode() not in status
     with closing(open_connection(env.database)) as conn:

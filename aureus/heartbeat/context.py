@@ -17,7 +17,12 @@ from aureus.common import AttentionDriftConfig
 from aureus.common.language_prompts import LANGUAGE_PLANNER_EXPRESSION_INTENT
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat import context_templates as templates
-from aureus.heartbeat.dialogue_format import _dialogue_line, _dialogue_lines, _one_line
+from aureus.heartbeat.dialogue_format import (
+    DialogueText,
+    _dialogue_line,
+    _dialogue_lines,
+    _one_line,
+)
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.planner_session_notes import note_evidence_ref
@@ -415,7 +420,7 @@ def build_reply_request(
     dialogue: list[tuple[Literal["user", "assistant"], str]] = [
         (
             "assistant" if record.actor_type is ActorType.ME else "user",
-            templates.HISTORY.fill(history=_dialogue_line(record, user_name, timezone)),
+            templates.HISTORY.fill(history=_dialogue_lines((record,), user_name, timezone)),
         )
         for record in (() if viewport else history)
     ]
@@ -442,7 +447,9 @@ def build_reply_request(
         dialogue.extend(
             (
                 "user",
-                templates.NEW_MESSAGES.fill(messages=_dialogue_line(record, user_name, timezone)),
+                templates.NEW_MESSAGES.fill(
+                    messages=_dialogue_lines((record,), user_name, timezone)
+                ),
             )
             for record in new_messages
         )
@@ -535,6 +542,7 @@ def build_plan_prompt(
         target_record_ids or options.session_notes or review.judgment_instruction
     ) and not isinstance(new_messages, str):
         lines = []
+        included = []
         for record in new_messages:
             if target_record_ids and reply_handle(record) not in target_record_ids:
                 continue
@@ -546,7 +554,8 @@ def build_plan_prompt(
             if target_record_ids:
                 line = f"候选记录 {reply_handle(record)} {line}"
             lines.append(line)
-        new_messages = "\n".join(lines)
+            included.append(record)
+        new_messages = DialogueText("\n".join(lines), included)
     parts = _dialogue_sections((), new_messages, user_name, timezone)
     if material.jargon:
         parts.append(material.jargon)

@@ -724,24 +724,25 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     # 所有身体信号机制都不起作用，系统上下文里只写一段固定的「你有精力和心情」让模型自己演。
     # 月度上限、失控拦截、急停、权限检查这些安全检查照常生效。
     roleplay_mode: Annotated[bool, FILE_ONLY_FIELD] = False
-    # 每轮上下文只保留最新的这么多条，更早的丢弃出上下文，不删除时间线和收件箱原件（D146）。
+    # D433 still counts originals when clearing the source chat.
     working_memory_capacity: Annotated[
         int,
         meta_field(
-            "工作记忆容量",
-            "每轮最多选取这么多条近期经历。达到容量或精选消息超过规划上下文目标的一半时，"
-            "空闲时在后台将较早的经历整理为摘要，原件保留。默认 50。保存后重启生效。",
+            "短期记忆容量",
+            "每条对话或行动结果占一组。同次浏览同帖的新增内容每五条一组。"
+            "达到容量或超过规划目标的一半时，空闲时整理较早经历，保留原件。"
+            "默认 50 组。保存后重启生效。",
             "heartbeat",
             order=92,
         ),
     ] = Field(default=DEFAULT_WORKING_MEMORY_CAPACITY, ge=2, le=300)
-    # 每次整理后保留的近期原文条数；默认值随 D146 从 25 改为 20。
+    # Preserve complete recent groups, including the last partial Qzone group.
     working_memory_retain: Annotated[
         int,
         meta_field(
-            "保留近期经历条数",
-            "整理后保留最近这么多条原文。规划时优先保留这些原文和滚动摘要。"
-            "须小于工作记忆容量。默认 20。保存后重启生效。",
+            "保留近期经历组数",
+            "整理后完整保留最近这些组中的原件。规划时优先保留它们和中期滚动摘要。"
+            "须小于短期记忆容量。默认 20 组。保存后重启生效。",
             "heartbeat",
             order=93,
         ),
@@ -759,8 +760,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     working_memory_summary_max_chars: Annotated[
         int,
         meta_field(
-            "滚动摘要字数上限",
-            "单条滚动摘要允许的最大字数，目标字数按比例自适应。默认 1600。保存后重启生效。",
+            "中期滚动摘要字数上限",
+            "将较早经历整理成一条中期摘要，目标字数为上限的八分之五。默认 1600。保存后重启生效。",
             "heartbeat",
             order=93,
         ),
@@ -852,7 +853,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
 
     @model_validator(mode="after")
     def validate_working_memory_window(self) -> Self:
-        """保留的近期焦点必须比工作记忆容量小。"""
+        """保留的近期焦点必须比短期记忆容量小。"""
         if self.working_memory_retain >= self.working_memory_capacity:
             raise ValueError("working_memory_retain 必须小于 working_memory_capacity")
         return self

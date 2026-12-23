@@ -130,7 +130,11 @@ async def test_qq_only_bound_sender_in_viewed_group_and_private_chat(
         await host.beat()
         sent = await asyncio.wait_for(replay.fake.messages.get(), 3)
         assert sent["group_id"] == str(GROUP)
-        assert sent["message"][0]["data"]["text"] == "已清除工作记忆和本会话最近 2 条聊天记录。"
+        assert (
+            sent["message"][0]["data"]["text"]
+            == "已清除共享短期记忆中的对话、空间浏览和行动结果，以及"
+            "本会话最近 2 条聊天记录，保留中期滚动摘要。近期活动和长期记忆保留。"
+        )
         await replay.wait_for_archived()
         assert await host._focus_memory.summary() == "旧摘要"
         assert [item.perception.content for item in inbox.store.list_viewport_page(key)[0]] == [
@@ -145,7 +149,8 @@ async def test_qq_only_bound_sender_in_viewed_group_and_private_chat(
         assert sent["user_id"] == str(OWNER)
         assert (
             sent["message"][0]["data"]["text"]
-            == "已清除工作记忆、本会话最近 0 条聊天记录和滚动摘要。"
+            == "已清除共享短期记忆中的对话、空间浏览和行动结果，以及"
+            "本会话最近 0 条聊天记录，并清除中期滚动摘要。近期活动和长期记忆保留。"
         )
         await replay.wait_for_archived()
         assert not await host._focus_memory.summary()
@@ -216,9 +221,13 @@ async def test_local_channels_share_commands_and_reject_unverified_and_failed_wr
         assert web.send_from_user("/clear_hard")
         await host.beat()
         assert all(name in responses[0].content for name in COMMANDS)
-        assert responses[1].content == "已清除工作记忆、本会话最近 1 条聊天记录和滚动摘要。"
+        assert (
+            responses[1].content == "已清除共享短期记忆中的对话、空间浏览和行动结果，以及"
+            "本会话最近 1 条聊天记录，并清除中期滚动摘要。近期活动和长期记忆保留。"
+        )
         assert [item.content for item in harness.sent] == [
-            "已清除工作记忆和本会话最近 0 条聊天记录。"
+            "已清除共享短期记忆中的对话、空间浏览和行动结果，以及"
+            "本会话最近 0 条聊天记录，保留中期滚动摘要。近期活动和长期记忆保留。"
         ]
         assert [r.content for r in harness.timeline.query(TimelineQuery(event_type="message"))] == [
             "网页原件"

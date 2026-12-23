@@ -10,6 +10,11 @@ from aureus.common.token_estimate import ASCII_CHARS_PER_TOKEN, estimate_tokens
 from aureus.organs import ModelPreference, OrganCallError, OrganRequest
 
 
+def _encode(value: object) -> str:
+    """Use exactly the same compact representation for cost and dispatch."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 def summary_page(
     previous: str,
     records: Sequence[Experience],
@@ -18,7 +23,7 @@ def summary_page(
     max_chars: int,
     limit: int,
     activity: str | None,
-) -> tuple[OrganRequest, tuple[int, int]]:
+) -> tuple[OrganRequest, tuple[int, int], bool]:
     """Pack whole originals before splitting a single oversized source at character offsets."""
     template = build_working_memory_summary_request(previous, (), preference, max_chars=max_chars)
     available = limit - estimate_tokens(template.system_context)
@@ -31,7 +36,7 @@ def summary_page(
         entry = records[index].as_row(summary=True)
         if len(records[index].text) > ASCII_CHARS_PER_TOKEN * remaining:
             break
-        size = estimate_tokens(json.dumps(entry, ensure_ascii=False) + (", " if entries else ""))
+        size = estimate_tokens(_encode(entry) + ("," if entries else ""))
         if size > remaining:
             break
         entries.append(entry)
@@ -47,7 +52,7 @@ def summary_page(
         while low < high:
             end = (low + high + 1) // 2
             entry.update({"content": text[offset:end], "后续还有正文": end < len(text)})
-            if estimate_tokens(json.dumps(material, ensure_ascii=False)) <= available:
+            if estimate_tokens(_encode(material)) <= available:
                 low = end
             else:
                 high = end - 1
@@ -55,9 +60,9 @@ def summary_page(
             raise OrganCallError(template.organ_id, ["工作记忆摘要输入上限不足以容纳必要材料。"])
         entry.update({"content": text[offset:low], "后续还有正文": low < len(text)})
         index, offset = (index + 1, 0) if low == len(text) else (index, low)
-    prompt = json.dumps(material, ensure_ascii=False)
+    prompt = _encode(material)
     if activity is not None and cursor == (0, 0):
-        enriched = json.dumps({**material, "自我轨迹": activity}, ensure_ascii=False)
+        enriched = _encode({**material, "自我轨迹": activity})
         if estimate_tokens(enriched) <= available:
-            prompt = enriched
-    return replace(template, prompt=prompt), (index, offset)
+            return replace(template, prompt=enriched), (index, offset), True
+    return replace(template, prompt=prompt), (index, offset), False

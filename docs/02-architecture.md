@@ -103,14 +103,14 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 
 ### Memory across four time scales
 
-Aureus shares one history of experience across conversations. Each time scale answers a different question. The [3.274 design](tasks/3.274.md) applies this distinction to the current mechanisms and proposes a unified short-term view and direct recall of significant interactions. These extensions are pending review.
+Aureus shares one history of experience across conversations. Each time scale answers a different question. [D499](tasks/3.274.md) models selective attention, limited recent capacity, idle compression and recall by association. The same source can contribute to more than one time scale.
 
-| Time scale | Question | Current mechanism | Planned change under D499 |
+| Time scale | Question | What the system uses | What it preserves |
 |---|---|---|---|
-| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and current tool results. A dispatch records the input used for a particular call | Carry source identity through fitting so one original can satisfy both current and retained context. Keep action targets tied to the live scene |
-| Short-term | What have I just seen, said or done? | Selected chat and Qzone originals plus a separate safe self-activity tail | Bind observations, actors, times, targets and outcomes in one bounded sequence. Protect related recent originals together |
-| Mid-term | What has been happening recently? | One rolling summary of older selections. Reflection can be shown alongside it | Include qualifying actions even during quiet periods. Keep interpretation separate from the rolling account and its original evidence |
-| Long-term | What can a later cue bring back? | Local indexed events, imported knowledge, supported conversation facts and paragraphs, profiles and relationships | Add evidence-backed episodes for significant encounters and completed work. Support bounded recall by topic and local day |
+| Instantaneous | What can I perceive or act on now? | Current viewport, heard messages, available attachments and tool results | The live scene determines legal targets. A redacted dispatch shows what actually reached the Planner |
+| Short-term | What did I just see, say or do? | Selected conversations, Qzone observations and settled actions with a bounded continuation of recent activity | Actor, time, source and outcome. Up to five new originals from one thread and visit share a slot. The default window has 50 groups with the newest 20 protected |
+| Mid-term | What has been happening recently? | One rolling summary updated during idle time from older groups, including actions in quiet periods | Compressed context with archived source references. Reflection remains a separately checked interpretation |
+| Long-term | What can a later cue bring back? | Local episodes, imported knowledge, supported conversation facts and paragraphs, profiles and relationships | Search by topic or retrieve personal episodes by local calendar day. Corrections can replace a claim while preserving what happened |
 
 ```text
 Current scene ── attention ──▶ recent experiences ── idle compression ──▶ rolling summary
@@ -125,7 +125,7 @@ Current input + recent experiences + rolling summary + recalled evidence
       └── fitted request ──▶ decision ──▶ confirmed outcome ──▶ new source record
 ```
 
-The diagram describes the target behavior. An encounter can support several views at once. A fact can come from an eligible statement that never attracted attention. A rolling summary cannot certify its own content. The evidence for a like is a confirmed receipt. The evidence for what a post said is the observed post. A recalled intention supplies no authority to act.
+A fact can come from an eligible statement that never attracted attention. A rolling summary cannot certify its own content. The evidence for a like is a confirmed receipt. The evidence for what a post said is the observed post. A recalled intention supplies no authority to act.
 
 Capacity pressure reduces access to exact wording. A topic or time cue can restore detail from an eligible original. Time reduces retrieval rank, and actual exposure in the main Planner can reinforce a source. The underlying record survives ordinary forgetting. Distinguish that process from explicit clearing, source cleanup and permanent removal. See the [lifecycle matrix](tasks/3.274.md#6-lifecycle-and-concurrency) and [subsystem boundaries](03-subsystems.md#memory-memory).
 

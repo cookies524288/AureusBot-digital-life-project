@@ -348,22 +348,22 @@ TRANSLATIONS: dict[str, str] = {
         "Prefer QQ conversations with higher affinity when initiating a chat. "
         "The score stays visible when this preference is off."
     ),
-    "工作记忆容量": "Working-memory capacity",
+    "短期记忆容量": "Short-term memory capacity in groups",
     (
-        "每轮最多选取这么多条近期经历。达到容量或精选消息超过规划上下文目标的一半时，"
-        "空闲时在后台将较早的经历整理为摘要，原件保留。默认 50。保存后重启生效。"
+        "每条对话或行动结果占一组。同次浏览同帖的新增内容每五条一组。"
+        "达到容量或超过规划目标的一半时，空闲时整理较早经历，保留原件。默认 50 组。保存后重启生效。"
     ): (
-        "Maximum recent experiences selected per round. When capacity is reached or the curated "
-        "messages exceed half the Planner target, idle background work summarizes older "
-        "experiences and preserves the originals. Default 50. Takes effect after restart."
+        "Each chat or action result uses one group. Every five new items viewed on a Qzone post "
+        "share a group per visit. Idle work summarizes older experiences at capacity or half the "
+        "Planner target, keeping originals. Default 50 groups. Takes effect after restart."
     ),
-    "保留近期经历条数": "Recent experiences to retain",
+    "保留近期经历组数": "Recent experience groups to protect",
     (
-        "整理后保留最近这么多条原文。规划时优先保留这些原文和滚动摘要。"
-        "须小于工作记忆容量。默认 20。保存后重启生效。"
+        "整理后完整保留最近这些组中的原件。规划时优先保留它们和中期滚动摘要。"
+        "须小于短期记忆容量。默认 20 组。保存后重启生效。"
     ): (
-        "Keep this many recent originals after compaction. Planner prioritizes these originals "
-        "and the rolling summary. Must be below working-memory capacity. "
+        "Protect every original in the newest groups. Planner gives them priority alongside "
+        "the rolling summary. Must be below short-term capacity. "
         "Default 20. Takes effect after restart."
     ),
     "记住行动结果": "Remember action outcomes",
@@ -375,10 +375,10 @@ TRANSLATIONS: dict[str, str] = {
         "contact in short-term memory. This can increase background compaction. Turning it off "
         "preserves existing records and recent activity. Takes effect after restart."
     ),
-    "滚动摘要字数上限": "Rolling-summary character limit",
-    "单条滚动摘要允许的最大字数，目标字数按比例自适应。默认 1600。保存后重启生效。": (
-        "Maximum number of characters allowed in a single rolling summary; the target length "
-        "scales proportionally. Default 1600. Takes effect after restart."
+    "中期滚动摘要字数上限": "Mid-term rolling summary character limit",
+    "将较早经历整理成一条中期摘要，目标字数为上限的八分之五。默认 1600。保存后重启生效。": (
+        "Roll older experiences into one mid-term summary with a target length of "
+        "five eighths of this limit. Default 1600. Takes effect after restart."
     ),
     "反馈统计": "Feedback statistics",
     "是否根据过去的结果统计反馈。": "Whether to track feedback based on past outcomes.",
