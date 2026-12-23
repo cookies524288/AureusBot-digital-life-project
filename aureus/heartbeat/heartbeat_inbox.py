@@ -126,7 +126,7 @@ def _observe_debounce(self: Heartbeat, message: InboxMessage) -> None:
     is_bare_image, is_pure_emoji = _debounce_shape(perception)
     now = self._clock.now().timestamp()
     received_at = message.received_at if message.received_at is not None else message.timestamp
-    self._debouncer_for(message.conversation).observe(
+    _debouncer_for(self, message.conversation).observe(
         author=perception.sender_id,
         is_bare_image=is_bare_image,
         is_pure_emoji=is_pure_emoji,
@@ -316,7 +316,7 @@ async def _take_inbox_followups(self: Heartbeat, inbox: InboxAttention) -> None:
             _platform_key(heard) == conversation and heard.perception.visibility is visibility
             for heard in self._unanswered
         )
-        and self._restart_planner()
+        and _restart_planner(self)
     ):
         self._planner_restarts[conversation] = count + 1
 
@@ -458,7 +458,7 @@ async def _take_in_perceptions(
             if inbox_message is not None
             else perception.sender_nickname or perception.sender_group_card or ""
         )
-        person = await self._identify(perception, primary)
+        person = await _identify(self, perception, primary)
         metadata: dict[str, Any] = {
             "channel": perception.channel,
             "trust": perception.trust.value,
@@ -782,7 +782,7 @@ async def _maybe_recheck_chat(self: Heartbeat) -> None:
     if not allowed:
         await release_after_recheck(self, item.target, initial_generation)
         return
-    person = await self._identify(anchor.perception, anchor.bot_sender_name)
+    person = await _identify(self, anchor.perception, anchor.bot_sender_name)
     record = inbox_message_to_record(anchor, person=person)
     heard = _Heard(anchor.perception, record, anchor.perception.trust is TrustLevel.VERIFIED_USER)
     attempt = await self._timeline.async_append(

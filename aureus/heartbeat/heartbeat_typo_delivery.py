@@ -42,8 +42,8 @@ def _typo_receipt(
         self._typo_due.append(
             (
                 self._clock.now() + timedelta(seconds=delay),
-                lambda: self._deliver_typo_correction(
-                    correction_target, plan, can_deliver, resend_delay=resend_delay
+                lambda: _deliver_typo_correction(
+                    self, correction_target, plan, can_deliver, resend_delay=resend_delay
                 ),
             )
         )

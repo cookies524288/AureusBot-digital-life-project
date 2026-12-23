@@ -239,7 +239,7 @@ async def _maybe_start_thought(
         return
     permission = self._permissions.check(ACTION_CALL_ORGAN)
     if not permission.allowed:
-        self._decline_unanswered(permission.reason)
+        _decline_unanswered(self, permission.reason)
         return
     inbox = self._platform_inbox
     active = inbox.active_conversation if inbox is not None else None
@@ -776,7 +776,7 @@ async def _conversation_job(
                 if mood_state is None
                 else None
             ),
-            agenda_for_context=self._agenda_for_context,
+            agenda_for_context=partial(_agenda_for_context, self),
             viewport_page=viewport_page,
             recheck=recheck,
         ),

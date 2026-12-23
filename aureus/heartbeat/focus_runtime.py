@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import replace
+from functools import partial
 from hashlib import blake2s
 from typing import TYPE_CHECKING, Any
 
@@ -243,7 +244,7 @@ async def summarize_focus_memory(self: Heartbeat) -> None:
         self._publish_pseudo_cli_change()
 
     task = asyncio.create_task(compact(), name="aureus-focus-memory-compaction")
-    task.add_done_callback(self._on_focus_task_done)
+    task.add_done_callback(partial(on_focus_task_done, self))
     self._focus_compaction_task = task
     self._focus_tasks.add(task)
 

@@ -21,13 +21,13 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 
 ## Next steps
 
-R114–R116 passed offline. The disabled worker starts and the host reports `disabled`. Exports verify available originals from the database copy. Forced imports check both versions and the automatic backup before replacement. R117 reproduced stale writes. R118 pinned current capacity behavior. R119 recorded 204 bindings. R120 isolated task collection and passed 444 focused tests. Continue with R121 adoption, send checks and receipts, then integrate R122 and R123. See each review for commands and observed results.
+R114–R116 passed offline. The disabled worker starts and the host reports `disabled`. Exports verify available originals from the database copy. Forced imports check both versions and the automatic backup before replacement. R117 reproduced stale writes. R118 pinned current capacity behavior. R119 recorded 204 bindings. R120 isolated task collection and passed 444 focused tests. R121 preserved receipt ownership on window re-entry. R122 reduced navigation to 770 lines and R123 retained 173 bindings including all 47 public operations. The combined replay passed 1,225 and the QQ selection passed 333. Continue with the R124 operation inventory and R125 route split. See the [review](tasks/round10.md#acceptance-review) for the later guard and supplemental replays.
 
 The [Round 9 questions](tasks/round9.md#open-design-questions) cover strict disabled-worker evidence, memo write compatibility and permanent pruning on reads. D501 remains current. [Round 12](tasks/round12.md#open-design-questions) covers public submodules and binding checks. The next decision number is D504. E1–E7 retain a separate scheduling decision under [D89](08-roadmap.md#finalization--core-validation).
 
 ## Pitfalls
 
-- D312 reports 901 lines in navigation (R122), 912 lines and 13 registration arguments in timeline routes (R125). Preserve the empty baseline and the 900/40/12 limits.
+- R125 owns the remaining 912-line timeline module and its 13 registration arguments. Preserve the empty baseline and the 900/40/12 limits.
 - Preserve `findings.open_loop_id` when changing the legacy `open_loops` table. Migrations enable SQLite foreign keys.
 - Keep `docs/10-decisions.md` in CRLF. The roadmap has 419 of 420 lines.
 - Retain the [earlier measurements and deferred work](https://github.com/cookies524288/AureusBot-digital-life-project/blob/54e423ab42b6a5c8cdfb1b02b20df445eab29bff/docs/tasks/3.246-governance.md#explicitly-deferred--maintainer-owned) and [developer guide](11-dev-guide.md). Launcher restarts belong to the maintainer.

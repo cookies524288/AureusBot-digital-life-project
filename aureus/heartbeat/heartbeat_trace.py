@@ -217,7 +217,7 @@ def _record_background_images(self: Heartbeat, image_trace: BackgroundImageTrace
     ):
         self._background_images = image_trace
     if image_trace.status != "running":
-        self._defer_record(lambda: self._append_background_image_trace(image_trace))
+        self._defer_record(lambda: _append_background_image_trace(self, image_trace))
 
 
 async def _append_background_image_trace(self: Heartbeat, trace: BackgroundImageTrace) -> None:

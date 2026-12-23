@@ -8,6 +8,7 @@ import logging
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from enum import Enum, auto
+from functools import partial
 from typing import TYPE_CHECKING
 
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
@@ -193,8 +194,8 @@ def _begin_wake(self: Heartbeat) -> tuple[datetime, Downtime]:
 def _restore_state(
     self: Heartbeat, now: datetime, history: _HormoneHistory
 ) -> InitiativeContacts | None:
-    self._record_identity_changes()
-    self._restore_hormones(now, history)
+    _record_identity_changes(self)
+    _restore_hormones(self, now, history)
     self._conversation.restore_monologue(now)
     self._boredom_stimulation.restore()
     if self._people is not None:
@@ -263,7 +264,7 @@ def _record_identity_changes(self: Heartbeat) -> None:
     """
     if self._identity_history is None:
         return
-    changes = self._identity_history.user_changes_after(self._announced_version())
+    changes = self._identity_history.user_changes_after(_announced_version(self))
     if not changes:
         return
     layers = list(dict.fromkeys(change.layer for change in changes))
@@ -314,14 +315,14 @@ async def shut_down(
         self.request_stop()
     async with self._beat_lock:
         await wait_for_cleanup(
-            asyncio.create_task(self._finish_shutdown(reason, finalize), name="aureus-shutdown")
+            asyncio.create_task(_finish_shutdown(self, reason, finalize), name="aureus-shutdown")
         )
 
 
 async def _finish_shutdown(self: Heartbeat, reason: str, finalize: bool) -> None:
     """持有拍锁收尾，等待方取消时仍排空已收到的消息。"""
-    async with finish_after(self._finalize_shutdown if finalize else None):
-        await self._shut_down(reason)
+    async with finish_after(partial(_finalize_shutdown, self) if finalize else None):
+        await _shut_down(self, reason)
 
 
 async def _shut_down(self: Heartbeat, reason: str) -> None:
@@ -361,7 +362,7 @@ async def finalize_shutdown(self: Heartbeat) -> None:
     """通道退出后落最后的回执和关闭记录；不开始新工作。"""
     async with self._beat_lock:
         await wait_for_cleanup(
-            asyncio.create_task(self._finalize_shutdown(), name="aureus-finalize-shutdown")
+            asyncio.create_task(_finalize_shutdown(self), name="aureus-finalize-shutdown")
         )
 
 

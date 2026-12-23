@@ -510,7 +510,6 @@ class Heartbeat:
     detach_channel = heartbeat_channels.detach_channel
     _can_quote_reply = heartbeat_channels._can_quote_reply
     submit = heartbeat_channels.submit
-    _web_inbound_full = heartbeat_channels._web_inbound_full
     set_inbox_route_filter = heartbeat_channels.set_inbox_route_filter
     attach_qzone = heartbeat_channels.attach_qzone
     qzone_status = heartbeat_channels.qzone_status
@@ -535,16 +534,10 @@ class Heartbeat:
     _schedule_chat_write = staticmethod(heartbeat_social._schedule_chat_write)
     _cancel_chat_rechecks = heartbeat_social._cancel_chat_rechecks
     _observe_qq_social = heartbeat_social._observe_qq_social
-    _start_social_task = heartbeat_social._start_social_task
     _social_observation_allowed = heartbeat_social._social_observation_allowed
     _cancel_social_tasks = heartbeat_social._cancel_social_tasks
     _cancel_social_conversation = heartbeat_social._cancel_social_conversation
     _cancel_random_actions = heartbeat_social._cancel_random_actions
-    _social_route_current = heartbeat_social._social_route_current
-    _social_original_current = staticmethod(heartbeat_social._social_original_current)
-    _choose_reaction = heartbeat_social._choose_reaction
-    _choose_duel = heartbeat_social._choose_duel
-    _deliver_random_social = heartbeat_social._deliver_random_social
 
     apply_identity_edit = heartbeat_controls.apply_identity_edit
     halt = heartbeat_controls.halt
@@ -567,12 +560,9 @@ class Heartbeat:
     selected_timeline_record = focus_runtime.selected_timeline_record
     _summarize_focus_memory = focus_runtime.summarize_focus_memory
     _publish_pseudo_cli_change = focus_runtime.publish_pseudo_cli_change
-    _on_focus_task_done = focus_runtime.on_focus_task_done
     _record_focus_rule_message = focus_runtime.record_focus_rule_message
     working_memory_capacity = focus_runtime.working_memory_capacity
     working_memory_focus = focus_runtime.working_memory_focus
-
-    _describe_signals = heartbeat_observation._describe_signals
 
     @property
     def downtime(self) -> Downtime | None:
@@ -617,9 +607,6 @@ class Heartbeat:
 
     set_maintenance_paused = heartbeat_controls.set_maintenance_paused
     wake_up = heartbeat_lifecycle.wake_up
-    _restore_hormones = heartbeat_lifecycle._restore_hormones
-    _record_identity_changes = heartbeat_lifecycle._record_identity_changes
-    _announced_version = heartbeat_lifecycle._announced_version
 
     beat = heartbeat_lifecycle.beat
 
@@ -726,10 +713,7 @@ class Heartbeat:
             await asyncio.wait({thought.task})
 
     shut_down = heartbeat_lifecycle.shut_down
-    _finish_shutdown = heartbeat_lifecycle._finish_shutdown
-    _shut_down = heartbeat_lifecycle._shut_down
     finalize_shutdown = heartbeat_lifecycle.finalize_shutdown
-    _finalize_shutdown = heartbeat_lifecycle._finalize_shutdown
     # ---------- 每一拍的步骤 ----------
 
     _watch_emergency_stop = heartbeat_controls._watch_emergency_stop
@@ -741,7 +725,6 @@ class Heartbeat:
     _send_reply_part = heartbeat_delivery._send_reply_part
     _typo_receipt = heartbeat_typo_delivery._typo_receipt
     _deliver_due_typo_corrections = heartbeat_typo_delivery._deliver_due_typo_corrections
-    _deliver_typo_correction = heartbeat_typo_delivery._deliver_typo_correction
     _after_reply_delivery = heartbeat_delivery._after_reply_delivery
     subagents_snapshot = subagent_callbacks.subagents_snapshot
     planner_ui_snapshot = heartbeat_navigation.planner_ui_snapshot
@@ -751,8 +734,6 @@ class Heartbeat:
     _register_judgment = heartbeat_judgments._register_judgment
     _collect_finished_judgments = heartbeat_judgments._collect_finished_judgments
     _adopt_judgment = heartbeat_judgments._adopt_judgment
-    _record_adopted_judgment = heartbeat_judgments._record_adopted_judgment
-    _judgment_source_allowed = heartbeat_judgments._judgment_source_allowed
     _invalidate_judgments = heartbeat_judgments._invalidate_judgments
     _invalidate_all_judgments = heartbeat_judgments._invalidate_all_judgments
     _record_affinity = heartbeat_judgments._record_affinity
@@ -767,7 +748,6 @@ class Heartbeat:
     _round_metadata = staticmethod(heartbeat_trace._round_metadata)
     live_round_snapshot = heartbeat_trace.live_round_snapshot
     _record_background_images = heartbeat_trace._record_background_images
-    _append_background_image_trace = heartbeat_trace._append_background_image_trace
     live_background_image_snapshot = heartbeat_trace.live_background_image_snapshot
     _record_interrupted_round = heartbeat_trace._record_interrupted_round
     _record_round_delivery_block = heartbeat_trace._record_round_delivery_block
@@ -779,7 +759,6 @@ class Heartbeat:
     _submit_inbox = heartbeat_inbox._submit_inbox
     _thought_conversation = heartbeat_inbox._thought_conversation
     _accepts_inbox_followup = heartbeat_inbox._accepts_inbox_followup
-    _debouncer_for = heartbeat_inbox._debouncer_for
     _observe_debounce = heartbeat_inbox._observe_debounce
     _take_inbox_priority = heartbeat_inbox._take_inbox_priority
     _preempt_background_thought = heartbeat_inbox._preempt_background_thought
@@ -790,7 +769,6 @@ class Heartbeat:
     _discard_inbox_thought = heartbeat_inbox._discard_inbox_thought
     _take_inbox_followups = heartbeat_inbox._take_inbox_followups
     _take_active_inbox = heartbeat_inbox._take_active_inbox
-    _restart_planner = heartbeat_inbox._restart_planner
     _requeue_reply = heartbeat_inbox._requeue_reply
     _is_bound_user = heartbeat_inbox._is_bound_user
     _session_enabled = heartbeat_inbox._session_enabled
@@ -800,7 +778,6 @@ class Heartbeat:
     _take_in_perceptions = heartbeat_inbox._take_in_perceptions
     _enqueue_reply = heartbeat_inbox._enqueue_reply
     _peek_reply_batch = heartbeat_inbox._peek_reply_batch
-    _identify = heartbeat_inbox._identify
     _chat_round_current = heartbeat_inbox._chat_round_current
     _maybe_recheck_chat = heartbeat_inbox._maybe_recheck_chat
     _residence_waiting_for_delivery = heartbeat_inbox._residence_waiting_for_delivery
@@ -809,7 +786,6 @@ class Heartbeat:
     _maybe_start_thought = heartbeat_rounds._maybe_start_thought
 
     _session_learning_enabled = heartbeat_learning.session_learning_enabled
-    _clear_session_learning_buffer = heartbeat_learning.clear_session_learning_buffer
     _handle_session_settings_changed = heartbeat_learning.handle_session_settings_changed
 
     _has_language_organ = heartbeat_learning._has_language_organ
@@ -827,7 +803,6 @@ class Heartbeat:
     _maybe_start_persona_review = heartbeat_idle_tasks._maybe_start_persona_review
     _maybe_summarize_working_memory = heartbeat_learning._maybe_summarize_working_memory
     _maybe_consolidate_memory = heartbeat_learning._maybe_consolidate_memory
-    _profile_refresh_allowed = heartbeat_learning._profile_refresh_allowed
     _maybe_refresh_profiles = heartbeat_learning._maybe_refresh_profiles
     # ---------- 自动建索引（D125） ----------
 
@@ -837,22 +812,17 @@ class Heartbeat:
     _cancel_emoji_label = heartbeat_indexing._cancel_emoji_label
     _expression_scopes = heartbeat_indexing._expression_scopes
     _index_builders = heartbeat_indexing._index_builders
-    _image_backfill_available = heartbeat_indexing._image_backfill_available
-    _build_expression_batch = heartbeat_indexing._build_expression_batch
-    _build_image_batch = heartbeat_indexing._build_image_batch
     _build_indexes = heartbeat_indexing._build_indexes
     _indexing_allowed = heartbeat_indexing._indexing_allowed
 
     _collect_initiative = heartbeat_delivery._collect_initiative
 
-    _decline_unanswered = heartbeat_rounds._decline_unanswered
     _read_body = heartbeat_observation._read_body
     vital_signs = heartbeat_observation.vital_signs
     _record_body_sample = heartbeat_observation._record_body_sample
     _check_stress = heartbeat_observation._check_stress
 
     _batch_wait_remaining = heartbeat_rounds._batch_wait_remaining
-    _describe_agenda_counts = heartbeat_observation._describe_agenda_counts
     _hormone_levels = heartbeat_observation._hormone_levels
     _surprised = heartbeat_observation._surprised
 
@@ -863,13 +833,11 @@ class Heartbeat:
 
     _update_live_pause = heartbeat_observation._update_live_pause
     _publish_round_state = heartbeat_observation._publish_round_state
-    _round_state = heartbeat_observation._round_state
     # ---------- 想法（后台任务） ----------
 
     _current_strategy = heartbeat_rounds._current_strategy
     _reply_job = heartbeat_rounds._reply_job
     _conversation_job = heartbeat_rounds._conversation_job
-    _agenda_for_context = heartbeat_rounds._agenda_for_context
     _downtime_for_context = heartbeat_rounds._downtime_for_context
 
     _on_thought_done = heartbeat_lifecycle.on_thought_done

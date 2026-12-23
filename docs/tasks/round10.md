@@ -1,6 +1,6 @@
 # Phase 3 · Round 10 · Heartbeat ownership and delivery
 
-Status: In Progress · P1 · R119–R123
+Status: Complete · P1 · R119–R123
 
 Design: [D502](../10-decisions.md), D312, D382, D389–D390, D432, D437, D494–D495 and D497–D501. See [Round 9](round9.md) for shared fixtures and the accepted memo contract.
 
@@ -75,10 +75,10 @@ Use deterministic events around adoption and receipts. Compare ordered effects a
 
 ## Self-Check
 
-- [ ] Record the R119 and R123 inventories, reduced internal bindings and host-private dependencies, and a reason for each retained group.
+- [x] Record the R119 and R123 inventories, reduced internal bindings and host-private dependencies, and a reason for each retained group.
 - [x] R120. The task-slot, draft, maintenance and activity suites verify single ownership, exception identity and cancellation order.
 - [x] Show the adopted, stale, partially confirmed and duplicate receipt traces including final window generation.
-- [ ] Run the [shared checks](README.md#verification-and-evidence), QQ replays and D312. Record outstanding Web findings against Round 11 only.
+- [x] Run the [shared checks](README.md#verification-and-evidence), QQ replays and D312. Record outstanding Web findings against Round 11 only.
 
 ## Known Pitfalls
 
@@ -138,7 +138,7 @@ D77 passed. The adoption command plus `test_reply_splitting`, `test_reply_reconc
 
 ### R122 · Navigation ownership
 
-Parent `902decd4`. [PlannerNavigation](../../aureus/heartbeat/heartbeat_navigation.py) owns entry, generation, wait and continuation. [Rendering](../../aureus/heartbeat/navigation_render.py) takes explicit display inputs. [Lobby startup](../../aureus/heartbeat/navigation_lobby.py) reads live strategy, thoughts, memos, reflection and pending input before requesting the shared thought slot. The action executor receives capabilities for the selected action. Window changes retain both inspection notifications.
+`902decd4` → `e9a6dca80`. [PlannerNavigation](../../aureus/heartbeat/heartbeat_navigation.py) owns entry, generation, wait and continuation. [Rendering](../../aureus/heartbeat/navigation_render.py) takes explicit display inputs. [Lobby startup](../../aureus/heartbeat/navigation_lobby.py) reads live strategy, thoughts, memos, reflection and pending input before requesting the shared thought slot. The action executor receives capabilities for the selected action. Window changes retain both inspection notifications.
 
 Count private attribute nodes in the Python syntax tree on `host`, `self.host`, `heartbeat`, `navigation.host` and `self.navigation.host`. The main file fell from 901 to 770 physical lines with 40 direct methods. Distinct attributes and total references fell from 32/99 to 22/48. Including `navigation_*.py`, the counts fell from 49/185 to 42/105.
 
@@ -146,4 +146,37 @@ D77 passed. The [native viewport suite](../../tests/test_inbox_native_viewport.p
 
 ### R123 · Supplemental replay fixtures
 
-Parent `e9a6dca80`. The [legacy QQ](../../tests/heartbeat/test_legacy_qq_receipts.py) and [agenda](../../tests/heartbeat/test_agenda_flow.py) tests reproduced four earlier failures (25 passed, exit 1), including on R120. Inspecting `_result_metadata` confirmed the additional `action_memory` receipt. The equality check now covers all seven fields and the original message ID and answer status for live, recovered and expired cases. D500 sends the agenda once in the Planner prompt and once in the preceding user messages for the Replyer. The current task omits the duplicate. Exercise both enabled and disabled states. D77 passed. Both runs with the R119 flags passed all 29, exit 0, zero skips.
+`e9a6dca80` → `3376d217d`. The [legacy QQ](../../tests/heartbeat/test_legacy_qq_receipts.py) and [agenda](../../tests/heartbeat/test_agenda_flow.py) tests reproduced four earlier failures (25 passed, exit 1), including on R120. Inspecting `_result_metadata` confirmed the additional `action_memory` receipt. The equality check now covers all seven fields and the original message ID and answer status for live, recovered and expired cases. D500 sends the agenda once in the Planner prompt and once in the preceding user messages for the Replyer. The current task omits the duplicate. Exercise both enabled and disabled states. D77 passed. Both runs with the R119 flags passed all 29, exit 0, zero skips.
+
+### R123 · Final binding comparison
+
+Parent `3376d217d`. D77 passed. The R119 extraction on the final class gives 18 direct definitions, 173 assignments (2 static) and 47 public bindings. The 31 removed names match the `local` rows exactly. Their defining modules call the functions directly, binding the receiver for callbacks. The original 69 shared and 57 fixture bindings remain private. Five shared bindings also serve as test seams. Keep the receiver for cross-module calls, instrumented fixtures and the 47 established public operations including `memos_snapshot`. See the [per-function inventory](evidence/round10-bindings.md) for individual roles.
+
+| Module | R119 | R123 |
+|---|---:|---:|
+| `focus_runtime` | 12 | 11 |
+| `heartbeat_channels` | 17 | 16 |
+| `heartbeat_controls` | 5 | 5 |
+| `heartbeat_delivery` | 10 | 10 |
+| `heartbeat_idle_tasks` | 7 | 7 |
+| `heartbeat_inbox` | 29 | 26 |
+| `heartbeat_indexing` | 11 | 8 |
+| `heartbeat_judgments` | 14 | 12 |
+| `heartbeat_learning` | 15 | 13 |
+| `heartbeat_lifecycle` | 16 | 10 |
+| `heartbeat_navigation` | 1 | 1 |
+| `heartbeat_observation` | 16 | 13 |
+| `heartbeat_outcomes` | 2 | 2 |
+| `heartbeat_rounds` | 13 | 11 |
+| `heartbeat_social` | 14 | 8 |
+| `heartbeat_trace` | 18 | 17 |
+| `heartbeat_typo_delivery` | 3 | 2 |
+| `subagent_callbacks` | 1 | 1 |
+
+Replayed the R119 paths with the following expanded set in an isolated Windows checkout. Before the final wait guard, 1,225 passed with 585 warnings and the QQ integration selection passed 333 with 446 warnings. The revised wait path passed the 62-case check above. The R119 suite passed 453 (97 warnings), the delivery extension 291 (197 warnings), the QQ matrix 370 (256 warnings) and `-m qq_integration` 333 (8,893 deselected, 446 warnings) after that guard. Each exited 0 with zero skips. The replays preserve Web receipts, QQ native payloads, quote decisions, vision handoff, GIF motion, continuation budgets and shutdown ownership.
+
+```text
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --disable-warnings tests/heartbeat/test_thought_slot.py tests/heartbeat/test_maintenance_progress.py tests/heartbeat/test_chat_window_clear.py tests/test_guardrails.py tests/heartbeat/test_adopted_recall.py tests/heartbeat/test_recall_continuation.py tests/heartbeat/test_dialogue_receipts.py tests/heartbeat/test_reply_continuation_receipts.py tests/heartbeat/test_wait_accounting.py tests/heartbeat/test_planner_navigation.py tests/heartbeat/test_navigation_activity.py tests/heartbeat/test_navigation_continuation.py tests/heartbeat/test_callback_priority.py tests/heartbeat/test_pseudo_cli_viewport.py tests/test_inbox_timeline_delivery.py tests/web/test_chat_receipts.py tests/heartbeat/test_draft_recall.py tests/heartbeat/test_thought_deadline.py tests/heartbeat/test_conflict_receipts.py tests/heartbeat/test_autonomous_reflection.py tests/heartbeat/test_exploration_flow.py tests/heartbeat/test_learning_progress.py tests/heartbeat/test_coordinators_isolation.py tests/heartbeat/test_consolidation_gates.py tests/heartbeat/test_interaction_journey.py tests/heartbeat/test_reply_outbox.py tests/heartbeat/test_reply_splitting.py tests/heartbeat/test_reply_reconciliation.py tests/heartbeat/test_emoji_followups.py tests/heartbeat/test_emoji_selection.py tests/heartbeat/test_typo_generator.py tests/heartbeat/test_initiative_unhanded.py tests/channels/test_sticker_play_replay.py tests/heartbeat/test_proactive_multitarget.py tests/heartbeat/test_lobby_motive_adoption.py tests/heartbeat/test_residence.py tests/heartbeat/test_proactive_entry_identity.py tests/test_inbox_native_viewport.py tests/heartbeat/test_memory_clear.py tests/heartbeat/test_focus_lifecycle.py tests/test_quote_distance_realtime.py tests/organs/test_vision_messages.py tests/cli/test_maibot_emoji.py tests/channels/test_gif_normalize.py tests/channels/test_native_chat_actions.py tests/channels/test_qq_components.py tests/channels/test_qq_private_quotes.py tests/heartbeat/test_background_image_runtime.py tests/heartbeat/test_image_reindex.py tests/heartbeat/test_image_description_worker.py tests/heartbeat/test_reply_image_handoff.py tests/heartbeat/test_vision_selection.py tests/heartbeat/test_vision_image.py tests/heartbeat/test_vision_flow.py tests/heartbeat/test_main_loop.py tests/heartbeat/test_heartbeat_assembly.py tests/web/test_web_pseudo_cli_api.py tests/web/test_live_round_api.py
+```
+
+Ruff format and lint, Pyright, D311, both contract checks and all 11 import contracts passed. The Heartbeat findings are clear. D312 passes across the integration tree with R125 present. The two remaining pre-R125 Web findings belong to Round 11. Live observations remain with the maintainer.

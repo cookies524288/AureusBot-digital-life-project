@@ -68,7 +68,7 @@ async def _collect_finished_judgments(self: Heartbeat) -> None:
     while self._pending_judgments:
         pending = self._pending_judgments[0]
         try:
-            if not pending.invalidated and self._judgment_source_allowed(pending):
+            if not pending.invalidated and _judgment_source_allowed(self, pending):
                 await self._adopt_judgment(pending)
         finally:
             self._pending_judgments.pop(0)
@@ -87,10 +87,10 @@ async def _adopt_judgment(self: Heartbeat, pending: _PendingJudgment) -> None:
         if pending.judgment is not None
         else ()
     )
-    if pending.invalidated or not self._judgment_source_allowed(pending):
+    if pending.invalidated or not _judgment_source_allowed(self, pending):
         return
-    record = await self._record_adopted_judgment(pending)
-    if pending.invalidated or not self._judgment_source_allowed(pending):
+    record = await _record_adopted_judgment(self, pending)
+    if pending.invalidated or not _judgment_source_allowed(self, pending):
         return
     await self._record_triggers(triggers)
     if trace is not None and pending_empathy:

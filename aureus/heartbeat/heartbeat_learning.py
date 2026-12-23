@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import datetime
+from functools import partial
 from math import ceil
 from typing import TYPE_CHECKING
 
@@ -309,7 +310,7 @@ def _maybe_refresh_profiles(self: Heartbeat) -> None:
     work = self._profile_memory.prepare(
         self._call_organ,
         strategy.model_preference,
-        self._profile_refresh_allowed,
+        partial(_profile_refresh_allowed, self),
         busy=self._thought is not None,
         has_organ="summarizer" in self._available_organs,
     )
@@ -345,7 +346,7 @@ def handle_session_settings_changed(self: Heartbeat, scope: str, settings: Sessi
     ):
         self._wake.set()
     if not settings.learning_enabled:
-        self._clear_session_learning_buffer(scope)
+        clear_session_learning_buffer(self, scope)
 
 
 def _queue_status(self: Heartbeat, kind: language_runner.LanguageKind, now: datetime) -> str:

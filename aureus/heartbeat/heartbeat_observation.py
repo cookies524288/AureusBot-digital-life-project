@@ -285,13 +285,13 @@ def describe_state(self: Heartbeat) -> str:
         else None
     )
     mood = read(self._clock.now(), empathy) if read is not None else None
-    return self._describe_state(empathy, self._describe_agenda_counts(), mood)
+    return self._describe_state(empathy, _describe_agenda_counts(self), mood)
 
 
 async def async_describe_state(self: Heartbeat) -> str:
     """为网页组装同一份状态说明；只把数据库读操作交给线程。"""
     empathy = await self._empathy_focus.active()
-    agenda_line = await self._timeline.async_read(self._describe_agenda_counts)
+    agenda_line = await self._timeline.async_read(_describe_agenda_counts, self)
     read = await self._async_prepare_mood(None, viewer_is_user=True, update_caution=False)
     mood = read(self._clock.now(), empathy) if read is not None else None
     return self._describe_state(empathy, agenda_line, mood)
@@ -309,7 +309,7 @@ def _describe_state(
             else f"精力 {state.energy_level:.0%}（{state.energy_state}档）"
         )
         lines.append(f"{energy}，信心 {state.confidence_note}")
-    lines.extend(self._describe_signals())
+    lines.extend(_describe_signals(self))
     if recall := self._conversation.recall.describe_recall():
         lines.append(recall)
     levels = self._hormone_levels(empathy)
@@ -553,7 +553,7 @@ def _update_live_pause(self: Heartbeat) -> None:
 
 def _publish_round_state(self: Heartbeat) -> None:
     """正在回复谁的状态变了就推一条；暂停时先不记，恢复后的下一拍补上当前状态。"""
-    state = self._round_state()
+    state = _round_state(self)
     if state == self._last_round_state or self.live_events.paused:
         return
     self._last_round_state = state

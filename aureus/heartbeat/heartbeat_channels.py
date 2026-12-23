@@ -292,7 +292,7 @@ def submit(self: Heartbeat, perception: Perception) -> bool:
     command = match_command(perception)
     if command is not None and (command.qq_plugin_enabled or not local_maintainer(perception)):
         return True
-    if perception.channel == WEB_CHANNEL_NAME and self._web_inbound_full():
+    if perception.channel == WEB_CHANNEL_NAME and _web_inbound_full(self):
         raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
     self._pending.append((perception, None))
     if self._thought and self._thought.task.get_name() in (CONSOLIDATION_TASK, REFLECTION_TASK):

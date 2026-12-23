@@ -161,7 +161,7 @@ def _observe_qq_social(self: Heartbeat, source: InboxMessage, store: InboxStore)
             else config.qq_reaction_probability
         )
         if probability > 0 and self._social_random() < probability:
-            self._start_social_task(key, "reaction", self._choose_reaction(source, store, text))
+            _start_social_task(self, key, "reaction", _choose_reaction(self, source, store, text))
     elif (
         config.qq_emoji_duel_enabled
         and config.qq_emoji_duel_probability > 0
@@ -175,7 +175,7 @@ def _observe_qq_social(self: Heartbeat, source: InboxMessage, store: InboxStore)
         and not perception.mentioned
         and duel_image(perception) is not None
     ):
-        self._start_social_task(key, "duel", self._choose_duel(source, store))
+        _start_social_task(self, key, "duel", _choose_duel(self, source, store))
 
 
 def _start_social_task(
@@ -252,13 +252,13 @@ async def _choose_reaction(
     def permitted() -> bool:
         return (
             self._conversation.qq_actions_enabled
-            and self._social_route_current(source)
+            and _social_route_current(self, source)
             and self._social_receipts.get(key).reaction_ready(
                 self._clock.now(), config.qq_reaction_cooldown_seconds
             )
         )
 
-    if not permitted() or not await asyncio.to_thread(self._social_original_current, source, store):
+    if not permitted() or not await asyncio.to_thread(_social_original_current, source, store):
         return
     organ = next(
         (name for name in ("emoji", "fast_model") if name in self._available_organs),
@@ -281,7 +281,8 @@ async def _choose_reaction(
         return
     chosen = choice.suggestion.strip()
     if chosen in ids:
-        await self._deliver_random_social(
+        await _deliver_random_social(
+            self,
             source,
             "reaction",
             permitted,
@@ -299,7 +300,7 @@ async def _choose_duel(self: Heartbeat, source: InboxMessage, store: InboxStore)
 
     def permitted() -> bool:
         return (
-            self._social_route_current(source)
+            _social_route_current(self, source)
             and self._social_receipts.get(key).latest_incoming <= source.id
             and self._social_receipts.get(key).image_ready(
                 self._clock.now(), config.effective_qq_emoji_duel_cooldown_seconds
@@ -308,7 +309,7 @@ async def _choose_duel(self: Heartbeat, source: InboxMessage, store: InboxStore)
 
     def current_streak() -> bool:
         return (
-            self._social_original_current(source, store)
+            _social_original_current(source, store)
             and not store.has_newer_incoming(key, source.id)
             and duel_streak(
                 store,
@@ -341,8 +342,8 @@ async def _choose_duel(self: Heartbeat, source: InboxMessage, store: InboxStore)
         image_query=media,
     )
     if emoji is not None:
-        await self._deliver_random_social(
-            source, "duel", permitted, emoji=replace(emoji, check_qq_source=check_source)
+        await _deliver_random_social(
+            self, source, "duel", permitted, emoji=replace(emoji, check_qq_source=check_source)
         )
 
 

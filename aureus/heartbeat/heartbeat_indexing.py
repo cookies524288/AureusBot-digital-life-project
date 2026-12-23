@@ -121,7 +121,7 @@ def _index_builders(self: Heartbeat) -> list[tuple[IndexKind, IndexBatch]]:
     builders: list[tuple[IndexKind, IndexBatch]] = []
     recall = self._conversation.expression_recall
     if recall is not None and recall.space is not None:
-        builders.append((_INDEX_EXPRESSION, self._build_expression_batch))
+        builders.append((_INDEX_EXPRESSION, partial(_build_expression_batch, self)))
     selector = self._conversation.emoji_selector
     if selector is not None and self._conversation.has_text_embedding and self._text_spaces:
         builders.append(
@@ -142,8 +142,8 @@ def _index_builders(self: Heartbeat) -> list[tuple[IndexKind, IndexBatch]]:
                 partial(cache.prebuild_image_cache, self._image_spaces, self._indexing.batch_size),
             )
         )
-    if self._image_backfill_available():
-        builders.append((_INDEX_IMAGES, self._build_image_batch))
+    if _image_backfill_available(self):
+        builders.append((_INDEX_IMAGES, partial(_build_image_batch, self)))
     if self._conversation.knowledge_space and self._memory.config.knowledge_vector_enabled:
         builders.append(
             (
