@@ -1,6 +1,6 @@
 # Phase 3 · Round 9 · Worker readiness, recoverable data and concurrent memo edits
 
-Status: Planned · P1 · R114–R118
+Status: In Progress · P1 · R114–R118
 
 Design: [D502 and D501](../10-decisions.md), D28, D31, D280, D381, D392, D432. See the [round register](README.md#phase-3-governance).
 
@@ -108,9 +108,11 @@ Redesigning the archive format, adding a backup service, changing the thought mo
 
 ## Open Design Questions
 
-1. Should strict deployment evidence accept an explicitly disabled scheduler, or require an enabled one? The existing strict check requires `ready`. Retain that policy pending a decision.
-2. Which version carrier and compatibility policy should PATCH, DELETE and tool writers use? Compare an explicit revision field with a conditional HTTP request. Decide how to handle a client without a revision before requiring one.
-3. Keep D501's first-read pruning after capacity reduction, or move destructive pruning to an explicit settings change or later write? Moving it affects visible counts, recovery after raising the limit and notification timing.
+The maintainer reserved these choices under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23).
+
+1. **R114 deployment evidence.** Requiring `scheduler=ready` proves a scheduler ran and excludes disabled deployments from a successful probe. Accepting explicit `disabled` would let those deployments qualify and require a separate enabled run to demonstrate background work. The release probe currently requires `ready` whenever a health URL is supplied. Strict mode additionally requires zero restarts.
+2. **R117 edits and deletes.** An integer revision in each list item, update body, delete query and tool argument lets all writers share one check. An HTTP entity tag and `If-Match` would use standard conditional requests and still need a per-item token in lists and tool inputs. Both need an atomic store comparison and a new revision on every successful edit. Time and text can repeat. Requiring a revision immediately protects all rows but forces older tabs to reload before writing. A compatibility window keeps old clients usable and allows them to overwrite newer edits. The existing disabled and missing cases require separate handling. Defer the mutation contract, migration and editor until this is settled.
+3. **R118 reduced capacity.** D501 currently makes the first enabled list enforce the cap, so opening Overview can permanently discard rows before a user reviews them. Applying the change on settings activation could show the affected rows in advance and requires coordinating saved and running limits. Pruning on a later write allows recovery by raising the cap first and needs an explicit rule for counts and rows shown while over capacity. Characterize today's trigger and ordering until the maintainer selects a policy.
 
 ## Acceptance Review
 

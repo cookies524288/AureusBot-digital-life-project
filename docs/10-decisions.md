@@ -8,7 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
-| Phase 3 governance planning | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
+| Phase 3 governance | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23), [D503](#d503--proceed-with-independent-governance-work-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
 | Short-term thoughts and long-term memos | D501 | [Task](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) |
 | Shared interaction context and full Planner inspection | [D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) | [Architecture](02-architecture.md#shared-interaction-context) · [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md) |
 | Four time scales of shared memory | D499 | [Architecture](02-architecture.md#memory-across-four-time-scales) · [3.274 design](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md) |
@@ -148,7 +148,7 @@
 
 ## Active Decisions (D501 onward)
 
-The latest decision is [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23). The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+The latest decision is [D503](#d503--proceed-with-independent-governance-work-2026-12-23). The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
 
 ### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
 
@@ -164,3 +164,7 @@ Partially supersedes D343, D375, and D395. Split the two overlapping concepts pr
 The maintainer accepted the work through `13b80d9de` and requested a detailed governance plan before implementation. The review at `5fc5b6d6e` identified reproducible startup, transfer and concurrent editing failures, three D312 findings and discrepancies between documentation and runtime behavior. Record [Rounds 9–14](tasks/README.md#phase-3-governance) as R114–R143 so each finding has an owner, a reproduction or measurement and an acceptance check. Use one integrated Windows candidate for final evidence.
 
 This decision covers planning. Scheduler reporting in strict checks, memo conflict compatibility and pruning, public import policy and new enforcement remain open in the relevant tasks. D501 governs memo retention pending a further decision. E1–E7 retain their separate schedule under D89.
+
+### D503 · Proceed with independent governance work (2026-12-23)
+
+The maintainer requested implementation, verification and publication of [R114–R143](tasks/README.md#phase-3-governance) on main. Where product behavior needs a choice, retain the current behavior, record options and their effects in the owning task and proceed with the other items. Report the affected checks as pending so the maintainer can decide later without holding up unrelated reliability and structural work.

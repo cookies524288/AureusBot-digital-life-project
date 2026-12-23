@@ -12,7 +12,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 
 ## Phase 3 governance
 
-[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–14 continue after R113. Each round document contains the work items, evidence required for each increment and its D77 review. All six rounds are planned. Resolve open design questions before implementing the affected choices.
+[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–14 continue after R113. Each round contains the work items, evidence required for each increment and its D77 review. Under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23), record choices affecting product behavior with their consequences and continue independent work. Revisit dependent checks after the maintainer decides.
 
 | Round | Tasks | Priority | Deliverable and dependency |
 |---|---|---|---|
