@@ -178,6 +178,23 @@ test('首屏就绪后焦点标题做光学对焦淡入，主体卡片清晰错�
   expect(route.preference.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function))
 })
 
+test('a committed first view enters once after all blocking reads finish', () => {
+  const route = routeFixture()
+  Object.assign(route.page, { firstElementChild: { hasAttribute: (name: string) => name === 'data-route-ready' } })
+  route.setReady(false)
+  expect(route.title.animate).not.toHaveBeenCalled()
+  route.setReady(true)
+  expect(route.page.dataset.routeWaiting).toBeUndefined()
+  expect(route.page.inert).toBe(true)
+  expect(route.card.animate.mock.calls[0][1]).toMatchObject({ delay: 70, duration: 400 })
+  route.paint()
+  route.paint()
+  expect(route.title.animate).toHaveBeenCalledOnce()
+  expect(route.listeners.size).toBe(0)
+  route.stop()
+  expect(route.page.inert).toBe(false)
+})
+
 test('切走等待中的路由会解除监听并取消待绘制帧', () => {
   const route = routeFixture()
   route.setReady(true)

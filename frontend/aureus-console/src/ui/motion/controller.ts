@@ -324,6 +324,12 @@ export function revealReadyRoute(layers: RouteEntranceLayers | HTMLElement, read
   function schedule() {
     cancelAnimationFrame(frame)
     if (!ready()) return
+    // A route can confirm its first view is already in the DOM when the read settles.
+    const page = 'page' in layers ? layers.page : layers
+    if (page.firstElementChild?.hasAttribute('data-route-ready')) {
+      finishReveal()
+      return
+    }
     // 首读完成的通知先于视图更新。留出一帧让最终状态渲染，再解除遮挡。
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {

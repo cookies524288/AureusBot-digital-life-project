@@ -145,7 +145,7 @@ export default function PeoplePage() {
   const currentPage = Math.min(page, totalPages)
   useEffect(() => setPage(value => Math.min(value, totalPages)), [totalPages])
   const refresh = () => { void runActiveRequest(() => overview.refetch()) }
-  return <section aria-labelledby="people-heading" className="people-page">
+  return <section aria-labelledby="people-heading" className="people-page" data-route-ready={data !== undefined ? '' : undefined}>
     <PageHeader headingId="people-heading" title="人际"
       actions={<div className="people-actions">
         <SearchField className="people-search" aria-label="搜索人物或账号" placeholder="搜索人物或账号"
