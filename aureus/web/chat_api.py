@@ -18,6 +18,7 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
+from .chat_contracts import ChatHistoryMessage, TypingResponse
 from .core_bridge import Bridge
 from .heartbeat_view import HeartbeatView
 
@@ -54,7 +55,7 @@ def register_chat_routes(
 ) -> None:
     """Keep HTTP recovery and live chat on the same message identifiers."""
 
-    @app.get("/api/history")
+    @app.get("/api/history", response_model=list[ChatHistoryMessage])
     async def history(
         _token: Annotated[str, Depends(require_ready)],
         limit: int = DEFAULT_HISTORY_LIMIT,
@@ -92,7 +93,7 @@ def register_chat_routes(
             for record in records
         ]
 
-    @app.get("/api/chat/typing")
+    @app.get("/api/chat/typing", response_model=TypingResponse)
     async def chat_typing(_token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         typing = False
         if heartbeat is not None:

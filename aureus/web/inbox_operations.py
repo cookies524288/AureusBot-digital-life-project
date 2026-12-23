@@ -13,6 +13,12 @@ from aureus.common import Clock
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 
 from .core_bridge import Bridge, SameLoopBridge
+from .inbox_contracts import (
+    InboxFileResponse,
+    InboxOperationStatus,
+    InboxPokeResponse,
+    InboxTextResponse,
+)
 from .inbox_parameters import conversation_key
 from .inbox_upload import read_upload
 
@@ -129,7 +135,7 @@ def register_inbox_operations(
         finally:
             in_flight = False
 
-    @app.get("/api/inbox/operations")
+    @app.get("/api/inbox/operations", response_model=InboxOperationStatus)
     async def operation_status(
         token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(conversation_key)],
@@ -142,7 +148,7 @@ def register_inbox_operations(
             return {"enabled": False, "reason": error.detail}
         return {"enabled": True}
 
-    @app.post("/api/inbox/operations/text")
+    @app.post("/api/inbox/operations/text", response_model=InboxTextResponse)
     async def send_text(
         request: Request,
         body: TextOperation,
@@ -160,7 +166,7 @@ def register_inbox_operations(
 
         return {"message_id": await execute(request, token, key, operation)}
 
-    @app.post("/api/inbox/operations/poke")
+    @app.post("/api/inbox/operations/poke", response_model=InboxPokeResponse)
     async def send_poke(
         request: Request,
         body: PokeOperation,
@@ -174,7 +180,7 @@ def register_inbox_operations(
         await execute(request, token, key, operation)
         return {"accepted": True}
 
-    @app.post("/api/inbox/operations/file")
+    @app.post("/api/inbox/operations/file", response_model=InboxFileResponse)
     async def upload_file(
         request: Request,
         token: Annotated[str, Depends(require_ready)],

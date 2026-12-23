@@ -28,6 +28,7 @@ from aureus.timeline import (
 from .core_bridge import Bridge, SameLoopBridge
 from .heartbeat_view import HeartbeatView, conversation_filter, snapshot_conversation
 from .recall_feedback_api import feedback_available
+from .timeline_contracts import TimelineOriginal, TimelinePage
 
 DEFAULT_HOURS = 24
 MAX_HOURS = 720
@@ -293,7 +294,7 @@ def register_timeline_routes(
     """Register timeline paging with the current session's visibility and access checks."""
     bridge = bridge if bridge is not None else SameLoopBridge()
 
-    @app.get("/api/timeline")
+    @app.get("/api/timeline", response_model=TimelinePage | TimelineOriginal)
     async def view_timeline(
         _token: Annotated[str, Depends(require_ready)],
         hours: str = str(DEFAULT_HOURS),

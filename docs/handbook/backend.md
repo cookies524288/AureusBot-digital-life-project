@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Background reads](../../aureus/web/background_contracts.py) distinguish ready data (200, `data` belongs to the registered producer) from pending detail (202). [Timeline](../../aureus/web/timeline_contracts.py) keeps event-specific metadata for a single original or a page. [Inbox archives and commands](../../aureus/web/inbox_contracts.py) distinguish imported rows from timeline rows. Stable avatar reads support conditional 304.
+
 [Emoji workbench responses](../../aureus/web/learning_emoji_contracts.py) retain separate review and registration results, per-file batch outcomes and format counts. The [thumbnail route](../../aureus/web/learning_workbench_emoji.py) serves originals or derived WebP, returns an empty 202 with `Retry-After` while pending and honors the ETag with 304.
 
 [Learning workbench responses](../../aureus/web/learning_workbench_contracts.py) include selected rows and per-chat `top_chats` counts. Jargon downloads use `MANUAL` and the resource package reader accepts `manual`. Both clear commands reject with 409. The retired legacy path preview rejects with 422. Upload the database to `preview-file` for a usable preview.

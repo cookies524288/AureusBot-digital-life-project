@@ -19,7 +19,9 @@ from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.timeline.platform_history import LegacyPlatformHistory, LegacyRoute
 
 from .api_contracts import InboxCatalogResponse, InboxImageDescriptionResponse, InboxThreadResponse
+from .chat_contracts import TypingResponse
 from .core_bridge import Bridge, SameLoopBridge
+from .inbox_contracts import InboxArchivePage
 from .inbox_history import imported_message, inbox_message, timeline_message, timeline_page
 from .inbox_parameters import conversation_key
 
@@ -29,6 +31,9 @@ MAX_PAGE_NUMBER = 2**31 - 1
 IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 # 旧路由表要扫整条时间线，变化很慢；页面每次打开不必重新聚合（D121）。
 ROUTE_CACHE_SECONDS = 60.0
+_IMAGE_CONTENT = {
+    mime: {"schema": {"type": "string", "format": "binary"}} for mime in sorted(IMAGE_TYPES)
+}
 # 头像与图片是私有媒体，只允许浏览器私有缓存；短 max-age 让重复进入会话命中缓存，
 # 同时保证撤权后最多 MEDIA_CACHE_SECONDS 秒内失效（3.46）。
 MEDIA_CACHE_SECONDS = 30
@@ -119,7 +124,7 @@ def register_inbox_routes(
             route_cache = (now, await asyncio.to_thread(history.routes))
         return route_cache[1]
 
-    @app.get("/api/inbox/typing")
+    @app.get("/api/inbox/typing", response_model=TypingResponse)
     async def inbox_typing(
         _token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(conversation_key)],
@@ -242,14 +247,7 @@ def register_inbox_routes(
         "/api/inbox/messages/{identifier}/images/{position}",
         response_model=InboxImageDescriptionResponse,
         response_description="Image bytes by default or for view=image. JSON for view=description.",
-        responses={
-            200: {
-                "content": {
-                    mime: {"schema": {"type": "string", "format": "binary"}}
-                    for mime in sorted(IMAGE_TYPES)
-                }
-            }
-        },
+        responses={200: {"content": _IMAGE_CONTENT}},
     )
     async def read_image(
         token: Annotated[str, Depends(require_ready)],
@@ -316,7 +314,11 @@ def register_inbox_routes(
             raise unavailable
         return Response(media[0], media_type=media[1], headers=_MEDIA_HEADERS)
 
-    @app.get("/api/inbox/messages/{identifier}/avatar")
+    @app.get(
+        "/api/inbox/messages/{identifier}/avatar",
+        response_class=Response,
+        responses={200: {"content": _IMAGE_CONTENT}},
+    )
     async def read_avatar(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
@@ -356,7 +358,14 @@ def register_inbox_routes(
             raise unavailable
         return Response(avatar[0], media_type=avatar[1], headers=_MEDIA_HEADERS)
 
-    @app.get("/api/inbox/conversations/avatar")
+    @app.get(
+        "/api/inbox/conversations/avatar",
+        response_class=Response,
+        responses={
+            200: {"content": _IMAGE_CONTENT},
+            304: {"description": "The cached avatar is current."},
+        },
+    )
     async def read_conversation_avatar(
         request: Request,
         token: Annotated[str, Depends(require_ready)],
@@ -416,7 +425,7 @@ def register_inbox_routes(
             raise unavailable
         return avatar_response(avatar, request.headers.get("If-None-Match"))
 
-    @app.get("/api/inbox/uncategorized")
+    @app.get("/api/inbox/uncategorized", response_model=InboxArchivePage)
     async def list_uncategorized(
         _token: Annotated[str, Depends(require_ready)],
         source: Literal["timeline", "imported"],

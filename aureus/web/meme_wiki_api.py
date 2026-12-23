@@ -14,6 +14,8 @@ from aureus.common import Clock
 from aureus.memory.meme_catalog import CatalogStatus, CatalogUpdateError, MemeCatalog
 from aureus.memory.meme_wiki import MemeWiki
 
+from .meme_wiki_contracts import MemeImportResponse
+
 _MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -61,7 +63,7 @@ def register_meme_wiki_routes(
         except CatalogUpdateError as error:
             raise HTTPException(502, str(error)) from error
 
-    @app.post("/api/memes/import")
+    @app.post("/api/memes/import", response_model=MemeImportResponse)
     async def import_memes(
         request: Request,
         format: Literal["json", "csv"],

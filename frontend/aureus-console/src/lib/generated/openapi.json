@@ -89,6 +89,17 @@
         "title": "ActiveThemePackResponse",
         "type": "object"
       },
+      "ActorType": {
+        "description": "时间线记录的执行者类型。",
+        "enum": [
+          "me",
+          "user",
+          "person",
+          "system"
+        ],
+        "title": "ActorType",
+        "type": "string"
+      },
       "ArchiveCounts": {
         "description": "The JSONL preview always includes all six category counts.",
         "properties": {
@@ -312,6 +323,61 @@
           "error"
         ],
         "title": "BackfillProgress",
+        "type": "object"
+      },
+      "BackgroundStatusResponse": {
+        "description": "Read-only queue and snapshot status.",
+        "properties": {
+          "failed_jobs": {
+            "title": "Failed Jobs",
+            "type": "integer"
+          },
+          "last_build_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Build At"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/JobCounts"
+          },
+          "queue_length": {
+            "title": "Queue Length",
+            "type": "integer"
+          },
+          "read_models": {
+            "items": {
+              "$ref": "#/components/schemas/ReadModelStatus"
+            },
+            "title": "Read Models",
+            "type": "array"
+          },
+          "read_models_summary": {
+            "$ref": "#/components/schemas/ReadModelSummary"
+          },
+          "running": {
+            "items": {
+              "$ref": "#/components/schemas/RunningJob"
+            },
+            "title": "Running",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queue",
+          "queue_length",
+          "failed_jobs",
+          "running",
+          "read_models",
+          "read_models_summary",
+          "last_build_at"
+        ],
+        "title": "BackgroundStatusResponse",
         "type": "object"
       },
       "Body_import_pack_api_theme_packs_import_post": {
@@ -906,6 +972,47 @@
           "new_password"
         ],
         "title": "ChangePasswordRequest",
+        "type": "object"
+      },
+      "ChatHistoryMessage": {
+        "description": "Message identity matches the corresponding live event when available.",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "delivery_key": {
+            "title": "Delivery Key",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message_key": {
+            "title": "Message Key",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "who": {
+            "$ref": "#/components/schemas/ActorType"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "who",
+          "channel",
+          "content"
+        ],
+        "title": "ChatHistoryMessage",
         "type": "object"
       },
       "ClusterGrantAcknowledgement": {
@@ -4047,6 +4154,101 @@
         "title": "ImageAssetsResponse",
         "type": "object"
       },
+      "ImportedInboxMessage": {
+        "description": "Imported text retains source identity without a deliverable route.",
+        "properties": {
+          "attachments": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "components": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Components",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "null"
+          },
+          "platform_message_id": {
+            "title": "Platform Message Id",
+            "type": "null"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "sender_id": {
+            "title": "Sender Id",
+            "type": "null"
+          },
+          "sender_name": {
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "source": {
+            "const": "imported",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_reference": {
+            "title": "Source Reference",
+            "type": "string"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "null"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "platform",
+          "source_reference",
+          "sender_name",
+          "sender_id",
+          "platform_message_id",
+          "visibility",
+          "attachments",
+          "components",
+          "timestamp",
+          "received_at",
+          "content"
+        ],
+        "title": "ImportedInboxMessage",
+        "type": "object"
+      },
       "ImpulseKind": {
         "description": "可参与竞争的空闲行动。",
         "enum": [
@@ -4059,6 +4261,47 @@
         ],
         "title": "ImpulseKind",
         "type": "string"
+      },
+      "InboxArchivePage": {
+        "description": "Newest-first originals from the selected archive.",
+        "properties": {
+          "messages": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LegacyInboxMessage"
+                },
+                {
+                  "$ref": "#/components/schemas/ImportedInboxMessage"
+                }
+              ]
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          },
+          "next_before_source": {
+            "const": "timeline",
+            "title": "Next Before Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "next_before_id"
+        ],
+        "title": "InboxArchivePage",
+        "type": "object"
       },
       "InboxArchiveResponse": {
         "description": "无法归类到平台会话的历史来源。",
@@ -4110,6 +4353,146 @@
           "conversations"
         ],
         "title": "InboxCatalogResponse",
+        "type": "object"
+      },
+      "InboxCleanupPreview": {
+        "description": "The outstanding proposal and its exact destination.",
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/InboxConversationKeyResponse"
+          },
+          "cutoff": {
+            "title": "Cutoff",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image_vectors": {
+            "title": "Image Vectors",
+            "type": "integer"
+          },
+          "inbox_water": {
+            "title": "Inbox Water",
+            "type": "integer"
+          },
+          "originals": {
+            "title": "Originals",
+            "type": "integer"
+          },
+          "read_water": {
+            "title": "Read Water",
+            "type": "integer"
+          },
+          "timeline_only": {
+            "title": "Timeline Only",
+            "type": "integer"
+          },
+          "timeline_water": {
+            "title": "Timeline Water",
+            "type": "integer"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/VisibilityScope"
+          }
+        },
+        "required": [
+          "id",
+          "cutoff",
+          "visibility",
+          "read_water",
+          "inbox_water",
+          "timeline_water",
+          "originals",
+          "timeline_only",
+          "image_vectors",
+          "conversation",
+          "expires_at"
+        ],
+        "title": "InboxCleanupPreview",
+        "type": "object"
+      },
+      "InboxCleanupPreviewResponse": {
+        "description": "A missing or inaccessible proposal has an explicit null value.",
+        "properties": {
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxCleanupPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "preview"
+        ],
+        "title": "InboxCleanupPreviewResponse",
+        "type": "object"
+      },
+      "InboxCleanupResponse": {
+        "description": "Confirmation after the stored proposal has been applied.",
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "cutoff": {
+            "title": "Cutoff",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image_vectors": {
+            "title": "Image Vectors",
+            "type": "integer"
+          },
+          "inbox_water": {
+            "title": "Inbox Water",
+            "type": "integer"
+          },
+          "originals": {
+            "title": "Originals",
+            "type": "integer"
+          },
+          "read_water": {
+            "title": "Read Water",
+            "type": "integer"
+          },
+          "timeline_only": {
+            "title": "Timeline Only",
+            "type": "integer"
+          },
+          "timeline_water": {
+            "title": "Timeline Water",
+            "type": "integer"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/VisibilityScope"
+          }
+        },
+        "required": [
+          "id",
+          "cutoff",
+          "visibility",
+          "read_water",
+          "inbox_water",
+          "timeline_water",
+          "originals",
+          "timeline_only",
+          "image_vectors",
+          "completed"
+        ],
+        "title": "InboxCleanupResponse",
         "type": "object"
       },
       "InboxConversationKeyResponse": {
@@ -4216,6 +4599,20 @@
         "title": "InboxConversationResponse",
         "type": "object"
       },
+      "InboxFileResponse": {
+        "description": "Platform identifier of the uploaded file.",
+        "properties": {
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "title": "InboxFileResponse",
+        "type": "object"
+      },
       "InboxImageDescriptionResponse": {
         "description": "The saved caption or the reason it is unavailable for view=description.",
         "properties": {
@@ -4271,6 +4668,24 @@
           "reason"
         ],
         "title": "InboxImageDescriptionResponse",
+        "type": "object"
+      },
+      "InboxOperationStatus": {
+        "description": "Only a disabled desktop supplies a reason.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "InboxOperationStatus",
         "type": "object"
       },
       "InboxPicture": {
@@ -4394,6 +4809,34 @@
           "index_status"
         ],
         "title": "InboxPicture",
+        "type": "object"
+      },
+      "InboxPokeResponse": {
+        "description": "QQ acknowledged the poke request.",
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "title": "InboxPokeResponse",
+        "type": "object"
+      },
+      "InboxTextResponse": {
+        "description": "Platform receipt for an operator message.",
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "InboxTextResponse",
         "type": "object"
       },
       "InboxThreadMessageResponse": {
@@ -5222,6 +5665,40 @@
         ],
         "title": "JargonStatus",
         "type": "string"
+      },
+      "JobCounts": {
+        "description": "All JobState counters, including zero counts.",
+        "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "JobCounts",
+        "type": "object"
       },
       "JsonValue": {},
       "LabeledExpressionQualityRecord": {
@@ -6204,6 +6681,125 @@
         "title": "LegacyExpressionPreview",
         "type": "object"
       },
+      "LegacyInboxMessage": {
+        "description": "Old timeline records carry only the fields originally persisted.",
+        "properties": {
+          "attachments": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "components": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Components",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "direction": {
+            "const": "incoming",
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mentioned": {
+            "title": "Mentioned",
+            "type": "boolean"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "platform_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Message Id"
+          },
+          "quoted_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quoted Message Id"
+          },
+          "sender_id": {
+            "title": "Sender Id",
+            "type": "string"
+          },
+          "sender_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Name"
+          },
+          "source": {
+            "const": "timeline",
+            "title": "Source",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/VisibilityScope"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "platform",
+          "sender_id",
+          "sender_name",
+          "direction",
+          "platform_message_id",
+          "visibility",
+          "quoted_message_id",
+          "mentioned",
+          "components",
+          "attachments",
+          "timestamp",
+          "content"
+        ],
+        "title": "LegacyInboxMessage",
+        "type": "object"
+      },
       "LegacyLiveResource": {
         "description": "All serialized MemoryHit fields, including legacy metadata defaults.",
         "properties": {
@@ -6994,6 +7590,20 @@
             "$ref": "#/components/schemas/ImageAssetsResponse"
           }
         ]
+      },
+      "MemeImportResponse": {
+        "description": "Number of imported JSON or CSV entries.",
+        "properties": {
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imported"
+        ],
+        "title": "MemeImportResponse",
+        "type": "object"
       },
       "MemoCreateBody": {
         "additionalProperties": false,
@@ -9399,6 +10009,137 @@
         ],
         "type": "string"
       },
+      "ReadModelPending": {
+        "description": "No snapshot is available yet. Retry-After carries the delay.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ReadModelPending",
+        "type": "object"
+      },
+      "ReadModelResponse": {
+        "description": "Each registered read model defines its own JSON data shape.",
+        "properties": {
+          "built_at": {
+            "title": "Built At",
+            "type": "string"
+          },
+          "data": {
+            "title": "Data"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data",
+          "built_at",
+          "stale",
+          "version"
+        ],
+        "title": "ReadModelResponse",
+        "type": "object"
+      },
+      "ReadModelStatus": {
+        "description": "Status of a registered model, including one awaiting its first build.",
+        "properties": {
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "status",
+          "built_at",
+          "stale",
+          "error"
+        ],
+        "title": "ReadModelStatus",
+        "type": "object"
+      },
+      "ReadModelSummary": {
+        "description": "Build and failure totals across registered models.",
+        "properties": {
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "built_at",
+          "stale",
+          "failed"
+        ],
+        "title": "ReadModelSummary",
+        "type": "object"
+      },
       "RecallApplyResponse": {
         "description": "Saved limit and whether a restart is required.",
         "properties": {
@@ -9851,6 +10592,47 @@
           "version_id"
         ],
         "title": "RollbackRequest",
+        "type": "object"
+      },
+      "RunningJob": {
+        "description": "Public queue fields without a job payload or lease owner.",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "priority",
+          "attempts",
+          "lease_until"
+        ],
+        "title": "RunningJob",
         "type": "object"
       },
       "RuntimeConfigResponse": {
@@ -11480,6 +12262,207 @@
         "title": "ThumbnailPreheat",
         "type": "object"
       },
+      "TimelineContext": {
+        "description": "The active memory or recent-dialogue boundary.",
+        "properties": {
+          "boundary_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boundary Id"
+          },
+          "message_limit": {
+            "title": "Message Limit",
+            "type": "integer"
+          },
+          "working_memory": {
+            "title": "Working Memory",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message_limit",
+          "boundary_id"
+        ],
+        "title": "TimelineContext",
+        "type": "object"
+      },
+      "TimelineItem": {
+        "description": "Event-specific metadata is owned by each timeline producer.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/ActorType"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "recall_feedback_available": {
+            "title": "Recall Feedback Available",
+            "type": "boolean"
+          },
+          "recall_feedback_reply_id": {
+            "title": "Recall Feedback Reply Id",
+            "type": "integer"
+          },
+          "round_id": {
+            "title": "Round Id",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/VisibilityScope"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "actor",
+          "actor_id",
+          "event_type",
+          "content",
+          "visibility",
+          "channel",
+          "metadata"
+        ],
+        "title": "TimelineItem",
+        "type": "object"
+      },
+      "TimelineMonologue": {
+        "description": "An authorized monologue linked to its reply plan.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id",
+          "content"
+        ],
+        "title": "TimelineMonologue",
+        "type": "object"
+      },
+      "TimelineOriginal": {
+        "description": "A selected memory source requested by its timeline id.",
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/TimelineItem"
+          }
+        },
+        "required": [
+          "record"
+        ],
+        "title": "TimelineOriginal",
+        "type": "object"
+      },
+      "TimelinePage": {
+        "description": "Page cursors include scanned records filtered out of the visible result.",
+        "properties": {
+          "background_images_running": {
+            "title": "Background Images Running",
+            "type": "boolean"
+          },
+          "context": {
+            "$ref": "#/components/schemas/TimelineContext"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "reply_monologues": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineMonologue"
+            },
+            "title": "Reply Monologues",
+            "type": "array"
+          },
+          "since_id": {
+            "title": "Since Id",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TimelineSummary"
+          },
+          "window_start": {
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "window_start",
+          "records",
+          "next_before_id",
+          "since_id",
+          "has_more",
+          "context"
+        ],
+        "title": "TimelinePage",
+        "type": "object"
+      },
+      "TimelineSummary": {
+        "description": "Omit the shared summary when no text has been retained.",
+        "properties": {
+          "all": {
+            "title": "All",
+            "type": "string"
+          }
+        },
+        "title": "TimelineSummary",
+        "type": "object"
+      },
       "ToolStatus": {
         "enum": [
           "requested",
@@ -11576,6 +12559,20 @@
           "candidates"
         ],
         "title": "TuningSample",
+        "type": "object"
+      },
+      "TypingResponse": {
+        "description": "Whether the requested chat has a reply in progress.",
+        "properties": {
+          "typing": {
+            "title": "Typing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "typing"
+        ],
+        "title": "TypingResponse",
         "type": "object"
       },
       "UserRequest": {
@@ -13577,11 +14574,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Read Model Api Background Read Models  Name  Get"
+                  "$ref": "#/components/schemas/ReadModelResponse"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadModelPending"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "422": {
             "content": {
@@ -13604,7 +14611,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundStatusResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13620,7 +14629,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TypingResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -14015,8 +15026,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/ChatHistoryMessage"
                   },
                   "title": "Response History Api History Get",
                   "type": "array"
@@ -14140,11 +15150,35 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "The cached avatar is current."
           },
           "422": {
             "content": {
@@ -14226,7 +15260,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/InboxCleanupPreviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -14319,7 +15355,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/InboxCleanupResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -14562,8 +15600,29 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -14795,18 +15854,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "string"
-                      }
-                    ]
-                  },
-                  "title": "Response Operation Status Api Inbox Operations Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxOperationStatus"
                 }
               }
             },
@@ -14914,11 +15962,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Upload File Api Inbox Operations File Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxFileResponse"
                 }
               }
             },
@@ -15015,11 +16059,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Send Poke Api Inbox Operations Poke Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxPokeResponse"
                 }
               }
             },
@@ -15116,11 +16156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Send Text Api Inbox Operations Text Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxTextResponse"
                 }
               }
             },
@@ -15206,7 +16242,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TypingResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -15295,9 +16333,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Uncategorized Api Inbox Uncategorized Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/InboxArchivePage"
                 }
               }
             },
@@ -15760,11 +16796,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Import Memes Api Memes Import Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemeImportResponse"
                 }
               }
             },
@@ -21901,9 +22933,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response View Timeline Api Timeline Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TimelinePage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TimelineOriginal"
+                    }
+                  ],
+                  "title": "Response View Timeline Api Timeline Get"
                 }
               }
             },

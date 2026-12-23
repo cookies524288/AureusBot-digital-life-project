@@ -12,14 +12,14 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/background/read-models/{name}` | `read_model_api_background_read_models__name__get` | path `name` `string` | — | 200 `application/json` `unspecified` |
-| `GET /api/background/status` | `background_status_api_background_status_get` | — | — | 200 `application/json` `unspecified` |
+| `GET /api/background/read-models/{name}` | `read_model_api_background_read_models__name__get` | path `name` `string` | — | 200 `application/json` `ReadModelResponse`, 202 `application/json` `ReadModelPending` |
+| `GET /api/background/status` | `background_status_api_background_status_get` | — | — | 200 `application/json` `BackgroundStatusResponse` |
 
 ## chat
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/chat/typing` | `chat_typing_api_chat_typing_get` | — | — | 200 `application/json` `unspecified` |
+| `GET /api/chat/typing` | `chat_typing_api_chat_typing_get` | — | — | 200 `application/json` `TypingResponse` |
 
 ## config
 
@@ -42,25 +42,25 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/history` | `history_api_history_get` | query `limit`? `integer`, query `replies_only`? `boolean`, query `since_id`? `integer / null`, query `before_id`? `integer / null` | — | 200 `application/json` `array<object>` |
+| `GET /api/history` | `history_api_history_get` | query `limit`? `integer`, query `replies_only`? `boolean`, query `since_id`? `integer / null`, query `before_id`? `integer / null` | — | 200 `application/json` `array<ChatHistoryMessage>` |
 
 ## inbox
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
 | `GET /api/inbox/conversations` | `list_conversations_api_inbox_conversations_get` | — | — | 200 `application/json` `InboxCatalogResponse` |
-| `GET /api/inbox/conversations/avatar` | `read_conversation_avatar_api_inbox_conversations_avatar_get` | query `sender_id`? `string / null`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `unspecified` |
-| `GET /api/inbox/history-cleanup` | `read_preview_api_inbox_history_cleanup_get` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `unspecified` |
-| `POST /api/inbox/history-cleanup` | `confirm_api_inbox_history_cleanup_post` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | `application/json` `_Confirmation` | 200 `application/json` `unspecified` |
+| `GET /api/inbox/conversations/avatar` | `read_conversation_avatar_api_inbox_conversations_avatar_get` | query `sender_id`? `string / null`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `image/gif` `binary`, `image/jpeg` `binary`, `image/png` `binary`, `image/webp` `binary` |
+| `GET /api/inbox/history-cleanup` | `read_preview_api_inbox_history_cleanup_get` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `InboxCleanupPreviewResponse` |
+| `POST /api/inbox/history-cleanup` | `confirm_api_inbox_history_cleanup_post` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | `application/json` `_Confirmation` | 200 `application/json` `InboxCleanupResponse` |
 | `GET /api/inbox/messages` | `list_messages_api_inbox_messages_get` | query `before_id`? `integer / null`, query `limit`? `integer`, query `before_source`? `inbox / timeline`, query `page`? `integer / null`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `InboxThreadResponse` |
-| `GET /api/inbox/messages/{identifier}/avatar` | `read_avatar_api_inbox_messages__identifier__avatar_get` | path `identifier` `integer`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `unspecified` |
+| `GET /api/inbox/messages/{identifier}/avatar` | `read_avatar_api_inbox_messages__identifier__avatar_get` | path `identifier` `integer`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `image/gif` `binary`, `image/jpeg` `binary`, `image/png` `binary`, `image/webp` `binary` |
 | `GET /api/inbox/messages/{identifier}/images/{position}` | `read_image_api_inbox_messages__identifier__images__position__get` | path `identifier` `integer`, path `position` `integer`, query `view`? `image / description`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `InboxImageDescriptionResponse`, `image/gif` `binary`, `image/jpeg` `binary`, `image/png` `binary`, `image/webp` `binary` |
-| `GET /api/inbox/operations` | `operation_status_api_inbox_operations_get` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `map<string, boolean / string>` |
-| `POST /api/inbox/operations/file` | `upload_file_api_inbox_operations_file_post` | query `name` `string`, query `confirmed` `string`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `map<string, string>` |
-| `POST /api/inbox/operations/poke` | `send_poke_api_inbox_operations_poke_post` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | `application/json` `PokeOperation` | 200 `application/json` `map<string, boolean>` |
-| `POST /api/inbox/operations/text` | `send_text_api_inbox_operations_text_post` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | `application/json` `TextOperation` | 200 `application/json` `map<string, string>` |
-| `GET /api/inbox/typing` | `inbox_typing_api_inbox_typing_get` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `unspecified` |
-| `GET /api/inbox/uncategorized` | `list_uncategorized_api_inbox_uncategorized_get` | query `source` `timeline / imported`, query `before_id`? `integer / null`, query `limit`? `integer`, query `page`? `integer / null` | — | 200 `application/json` `object` |
+| `GET /api/inbox/operations` | `operation_status_api_inbox_operations_get` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `InboxOperationStatus` |
+| `POST /api/inbox/operations/file` | `upload_file_api_inbox_operations_file_post` | query `name` `string`, query `confirmed` `string`, query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `InboxFileResponse` |
+| `POST /api/inbox/operations/poke` | `send_poke_api_inbox_operations_poke_post` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | `application/json` `PokeOperation` | 200 `application/json` `InboxPokeResponse` |
+| `POST /api/inbox/operations/text` | `send_text_api_inbox_operations_text_post` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | `application/json` `TextOperation` | 200 `application/json` `InboxTextResponse` |
+| `GET /api/inbox/typing` | `inbox_typing_api_inbox_typing_get` | query `platform` `string`, query `account_id` `string`, query `kind` `string`, query `recipient_id` `string`, query `temporary_group_id`? `string / null` | — | 200 `application/json` `TypingResponse` |
+| `GET /api/inbox/uncategorized` | `list_uncategorized_api_inbox_uncategorized_get` | query `source` `timeline / imported`, query `before_id`? `integer / null`, query `limit`? `integer`, query `page`? `integer / null` | — | 200 `application/json` `InboxArchivePage` |
 
 ## keys
 
@@ -106,7 +106,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `GET /api/memes/catalog` | `catalog_status_api_memes_catalog_get` | — | — | 200 `application/json` `CatalogStatus` |
 | `PUT /api/memes/catalog` | `configure_catalog_api_memes_catalog_put` | — | `application/json` `CatalogSettings` | 200 `application/json` `CatalogStatus` |
 | `POST /api/memes/catalog/update` | `update_catalog_api_memes_catalog_update_post` | — | — | 200 `application/json` `CatalogStatus` |
-| `POST /api/memes/import` | `import_memes_api_memes_import_post` | query `format` `json / csv` | — | 200 `application/json` `map<string, integer>` |
+| `POST /api/memes/import` | `import_memes_api_memes_import_post` | query `format` `json / csv` | — | 200 `application/json` `MemeImportResponse` |
 
 ## memos
 
@@ -359,7 +359,7 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/timeline` | `view_timeline_api_timeline_get` | query `hours`? `string`, query `before_id`? `string / null`, query `since_id`? `string / null`, query `limit`? `string`, query `types`? `string`, query `conversation`? `string / null`, query `include_reply_monologues`? `boolean`, query `memory_record_id`? `integer / null` | — | 200 `application/json` `object` |
+| `GET /api/timeline` | `view_timeline_api_timeline_get` | query `hours`? `string`, query `before_id`? `string / null`, query `since_id`? `string / null`, query `limit`? `string`, query `types`? `string`, query `conversation`? `string / null`, query `include_reply_monologues`? `boolean`, query `memory_record_id`? `integer / null` | — | 200 `application/json` `TimelinePage / TimelineOriginal` |
 | `GET /api/timeline/{reply_id}/recall-feedback` | `read_feedback_api_timeline__reply_id__recall_feedback_get` | path `reply_id` `integer` | — | 200 `application/json` `array<RecallFeedbackItem>` |
 | `PATCH /api/timeline/{reply_id}/recall-feedback` | `write_feedback_api_timeline__reply_id__recall_feedback_patch` | path `reply_id` `integer` | `application/json` `RecallFeedbackUpdate` | 200 `application/json` `RecallRatingResponse` |
 

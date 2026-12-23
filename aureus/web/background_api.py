@@ -15,6 +15,8 @@ from aureus.background import (
     ReadModelRegistry,
 )
 
+from .background_contracts import BackgroundStatusResponse, ReadModelPending, ReadModelResponse
+
 
 def register_background_routes(
     app: FastAPI,
@@ -24,7 +26,7 @@ def register_background_routes(
 ) -> None:
     """登记登录后的只读后台状态和通用读模型接口。"""
 
-    @app.get("/api/background/status")
+    @app.get("/api/background/status", response_model=BackgroundStatusResponse)
     async def background_status(
         _token: Annotated[str, Depends(require_ready)],
     ) -> JSONResponse:
@@ -63,7 +65,11 @@ def register_background_routes(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.get("/api/background/read-models/{name}")
+    @app.get(
+        "/api/background/read-models/{name}",
+        response_model=ReadModelResponse,
+        responses={202: {"model": ReadModelPending}},
+    )
     async def read_model(name: str, _token: Annotated[str, Depends(require_ready)]) -> Any:
         if read_models is None:
             raise HTTPException(503, "当前运行没有接入后台读模型。")

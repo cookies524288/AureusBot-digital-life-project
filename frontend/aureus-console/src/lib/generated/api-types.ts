@@ -16,6 +16,7 @@ export interface components {
       "pack": components["schemas"]["ThemePackMetadata"];
       "revision": string;
     };
+    "ActorType": "me" | "user" | "person" | "system";
     "ArchiveCounts": {
       "episodes": number;
       "fact_claims": number;
@@ -57,6 +58,15 @@ export interface components {
       "error": (string) | (null);
       "finished": boolean;
       "total": number;
+    };
+    "BackgroundStatusResponse": {
+      "failed_jobs": number;
+      "last_build_at": (string) | (null);
+      "queue": components["schemas"]["JobCounts"];
+      "queue_length": number;
+      "read_models": Array<components["schemas"]["ReadModelStatus"]>;
+      "read_models_summary": components["schemas"]["ReadModelSummary"];
+      "running": Array<components["schemas"]["RunningJob"]>;
     };
     "Body_import_pack_api_theme_packs_import_post": {
       "file": Blob;
@@ -159,6 +169,15 @@ export interface components {
     "ChangePasswordRequest": {
       "new_password": string;
       "old_password": string;
+    };
+    "ChatHistoryMessage": {
+      "channel": string;
+      "content": string;
+      "delivery_key"?: string;
+      "id": number;
+      "message_key"?: string;
+      "time": string;
+      "who": components["schemas"]["ActorType"];
     };
     "ClusterGrantAcknowledgement": Record<string, never>;
     "ClusterGrantDisabled": {
@@ -663,7 +682,27 @@ export interface components {
       "next_offset": (number) | (null);
       "total": number;
     };
+    "ImportedInboxMessage": {
+      "attachments": [];
+      "components": [];
+      "content": string;
+      "id": number;
+      "platform": null;
+      "platform_message_id": null;
+      "received_at": (string) | (null);
+      "sender_id": null;
+      "sender_name": string;
+      "source": "imported";
+      "source_reference": string;
+      "timestamp": (string) | (null);
+      "visibility": null;
+    };
     "ImpulseKind": "thought" | "social_outreach" | "boredom_lobby" | "explore_interest" | "visit_qzone" | "reminisce";
+    "InboxArchivePage": {
+      "messages": Array<(components["schemas"]["LegacyInboxMessage"]) | (components["schemas"]["ImportedInboxMessage"])>;
+      "next_before_id": (number) | (null);
+      "next_before_source"?: "timeline";
+    };
     "InboxArchiveResponse": {
       "archive": "timeline" | "imported";
       "name": string;
@@ -672,6 +711,34 @@ export interface components {
       "archives"?: Array<components["schemas"]["InboxArchiveResponse"]>;
       "conversations": Array<components["schemas"]["InboxConversationResponse"]>;
       "enabled": boolean;
+    };
+    "InboxCleanupPreview": {
+      "conversation": components["schemas"]["InboxConversationKeyResponse"];
+      "cutoff": string;
+      "expires_at": string;
+      "id": string;
+      "image_vectors": number;
+      "inbox_water": number;
+      "originals": number;
+      "read_water": number;
+      "timeline_only": number;
+      "timeline_water": number;
+      "visibility": components["schemas"]["VisibilityScope"];
+    };
+    "InboxCleanupPreviewResponse": {
+      "preview": (components["schemas"]["InboxCleanupPreview"]) | (null);
+    };
+    "InboxCleanupResponse": {
+      "completed": boolean;
+      "cutoff": string;
+      "id": string;
+      "image_vectors": number;
+      "inbox_water": number;
+      "originals": number;
+      "read_water": number;
+      "timeline_only": number;
+      "timeline_water": number;
+      "visibility": components["schemas"]["VisibilityScope"];
     };
     "InboxConversationKeyResponse": {
       "account_id": string;
@@ -690,11 +757,18 @@ export interface components {
       "name": string;
       "unread_count": number;
     };
+    "InboxFileResponse": {
+      "file_id": string;
+    };
     "InboxImageDescriptionResponse": {
       "description": (string) | (null);
       "reason": ("missing" | "failed") | (null);
       "source": ("vlm" | "emoji_catalog") | (null);
       "vlm_available"?: boolean;
+    };
+    "InboxOperationStatus": {
+      "enabled": boolean;
+      "reason"?: string;
     };
     "InboxPicture": {
       "account_id": string;
@@ -714,6 +788,12 @@ export interface components {
       "temporary_group_id": (string) | (null);
       "text": string;
       "timestamp": string;
+    };
+    "InboxPokeResponse": {
+      "accepted": boolean;
+    };
+    "InboxTextResponse": {
+      "message_id": string;
     };
     "InboxThreadMessageResponse": {
       "content": string;
@@ -841,6 +921,13 @@ export interface components {
       "total": number;
     };
     "JargonStatus": "candidate" | "confirmed" | "non_jargon";
+    "JobCounts": {
+      "cancelled": number;
+      "failed": number;
+      "queued": number;
+      "running": number;
+      "succeeded": number;
+    };
     "JsonValue": unknown;
     "LabeledExpressionQualityRecord": {
       "actions": Array<[string, string]>;
@@ -997,6 +1084,22 @@ export interface components {
       "total_count": number;
       "unmatched_count": number;
     };
+    "LegacyInboxMessage": {
+      "attachments": [];
+      "components": [];
+      "content": string;
+      "direction": "incoming";
+      "id": number;
+      "mentioned": boolean;
+      "platform": (string) | (null);
+      "platform_message_id": (string) | (number) | (null);
+      "quoted_message_id": (string) | (number) | (null);
+      "sender_id": string;
+      "sender_name": (string) | (null);
+      "source": "timeline";
+      "timestamp": string;
+      "visibility": components["schemas"]["VisibilityScope"];
+    };
     "LegacyLiveResource": {
       "_is_interest_change": boolean;
       "_source_fingerprint": null;
@@ -1128,6 +1231,9 @@ export interface components {
       "must_change_password": boolean;
     };
     "MediaCatalogResponse": (components["schemas"]["EmojiCatalogResponse"]) | (components["schemas"]["ImageAssetsResponse"]);
+    "MemeImportResponse": {
+      "imported": number;
+    };
     "MemoCreateBody": {
       "content": string;
     };
@@ -1501,6 +1607,29 @@ export interface components {
       "version"?: (string) | (null);
     };
     "Rating": "useful" | "not_useful";
+    "ReadModelPending": {
+      "detail": string;
+    };
+    "ReadModelResponse": {
+      "built_at": string;
+      "data": unknown;
+      "stale": boolean;
+      "version": number;
+    };
+    "ReadModelStatus": {
+      "built_at": (string) | (null);
+      "error": (string) | (null);
+      "name": string;
+      "stale": boolean;
+      "status": string;
+      "version": number;
+    };
+    "ReadModelSummary": {
+      "built_at": (string) | (null);
+      "count": number;
+      "failed": number;
+      "stale": boolean;
+    };
     "RecallApplyResponse": {
       "ok": boolean;
       "restart_required": boolean;
@@ -1582,6 +1711,13 @@ export interface components {
     "RollbackRequest": {
       "layer": components["schemas"]["IdentityLayer"];
       "version_id": number;
+    };
+    "RunningJob": {
+      "attempts": number;
+      "id": number;
+      "kind": string;
+      "lease_until": (number) | (null);
+      "priority": number;
     };
     "RuntimeConfigResponse": {
       "biochemical_sources": Record<string, string>;
@@ -1839,6 +1975,46 @@ export interface components {
       "skipped_count": number;
       "success": true;
     };
+    "TimelineContext": {
+      "boundary_id": (number) | (null);
+      "message_limit": number;
+      "working_memory"?: boolean;
+    };
+    "TimelineItem": {
+      "actor": components["schemas"]["ActorType"];
+      "actor_id": string;
+      "channel": string;
+      "content": string;
+      "event_type": string;
+      "id": number;
+      "metadata": Record<string, unknown>;
+      "recall_feedback_available"?: boolean;
+      "recall_feedback_reply_id"?: number;
+      "round_id"?: number;
+      "time": string;
+      "visibility": components["schemas"]["VisibilityScope"];
+    };
+    "TimelineMonologue": {
+      "content": string;
+      "plan_id": number;
+    };
+    "TimelineOriginal": {
+      "record": components["schemas"]["TimelineItem"];
+    };
+    "TimelinePage": {
+      "background_images_running"?: boolean;
+      "context": components["schemas"]["TimelineContext"];
+      "has_more": boolean;
+      "next_before_id": (number) | (null);
+      "records": Array<components["schemas"]["TimelineItem"]>;
+      "reply_monologues"?: Array<components["schemas"]["TimelineMonologue"]>;
+      "since_id": number;
+      "summary": components["schemas"]["TimelineSummary"];
+      "window_start": string;
+    };
+    "TimelineSummary": {
+      "all"?: string;
+    };
     "ToolStatus": "requested" | "completed" | "failed" | "rejected" | "not_run" | "cancelled";
     "TuningApply": {
       "candidate": components["schemas"]["_Limit"];
@@ -1852,6 +2028,9 @@ export interface components {
     "TuningSample": {
       "candidates": Array<components["schemas"]["_Limit"]>;
       "cases": Array<components["schemas"]["TuningCase"]>;
+    };
+    "TypingResponse": {
+      "typing": boolean;
     };
     "UserRequest": {
       "accounts"?: Array<components["schemas"]["AccountRequest"]>;
@@ -2199,15 +2378,15 @@ export interface ApiEndpoints {
     path: {
       "name": string;
     };
-    response: unknown;
+    response: (components["schemas"]["ReadModelResponse"]) | (components["schemas"]["ReadModelPending"]);
     responseContent: "application/json";
   };
   "GET /api/background/status": {
-    response: unknown;
+    response: components["schemas"]["BackgroundStatusResponse"];
     responseContent: "application/json";
   };
   "GET /api/chat/typing": {
-    response: unknown;
+    response: components["schemas"]["TypingResponse"];
     responseContent: "application/json";
   };
   "GET /api/config": {
@@ -2271,7 +2450,7 @@ export interface ApiEndpoints {
       "replies_only"?: boolean;
       "since_id"?: (number) | (null);
     };
-    response: Array<Record<string, unknown>>;
+    response: Array<components["schemas"]["ChatHistoryMessage"]>;
     responseContent: "application/json";
   };
   "GET /api/inbox/conversations": {
@@ -2287,8 +2466,8 @@ export interface ApiEndpoints {
       "sender_id"?: (string) | (null);
       "temporary_group_id"?: (string) | (null);
     };
-    response: unknown;
-    responseContent: "application/json";
+    response: Blob;
+    responseContent: "image/gif" | "image/jpeg" | "image/png" | "image/webp";
   };
   "GET /api/inbox/history-cleanup": {
     query: {
@@ -2298,7 +2477,7 @@ export interface ApiEndpoints {
       "recipient_id": string;
       "temporary_group_id"?: (string) | (null);
     };
-    response: unknown;
+    response: components["schemas"]["InboxCleanupPreviewResponse"];
     responseContent: "application/json";
   };
   "POST /api/inbox/history-cleanup": {
@@ -2311,7 +2490,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["_Confirmation"];
     bodyContent: "application/json";
-    response: unknown;
+    response: components["schemas"]["InboxCleanupResponse"];
     responseContent: "application/json";
   };
   "GET /api/inbox/messages": {
@@ -2340,8 +2519,8 @@ export interface ApiEndpoints {
       "recipient_id": string;
       "temporary_group_id"?: (string) | (null);
     };
-    response: unknown;
-    responseContent: "application/json";
+    response: Blob;
+    responseContent: "image/gif" | "image/jpeg" | "image/png" | "image/webp";
   };
   "GET /api/inbox/messages/{identifier}/images/{position}": {
     path: {
@@ -2367,7 +2546,7 @@ export interface ApiEndpoints {
       "recipient_id": string;
       "temporary_group_id"?: (string) | (null);
     };
-    response: Record<string, (boolean) | (string)>;
+    response: components["schemas"]["InboxOperationStatus"];
     responseContent: "application/json";
   };
   "POST /api/inbox/operations/file": {
@@ -2380,7 +2559,7 @@ export interface ApiEndpoints {
       "recipient_id": string;
       "temporary_group_id"?: (string) | (null);
     };
-    response: Record<string, string>;
+    response: components["schemas"]["InboxFileResponse"];
     responseContent: "application/json";
   };
   "POST /api/inbox/operations/poke": {
@@ -2393,7 +2572,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["PokeOperation"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["InboxPokeResponse"];
     responseContent: "application/json";
   };
   "POST /api/inbox/operations/text": {
@@ -2406,7 +2585,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["TextOperation"];
     bodyContent: "application/json";
-    response: Record<string, string>;
+    response: components["schemas"]["InboxTextResponse"];
     responseContent: "application/json";
   };
   "GET /api/inbox/typing": {
@@ -2417,7 +2596,7 @@ export interface ApiEndpoints {
       "recipient_id": string;
       "temporary_group_id"?: (string) | (null);
     };
-    response: unknown;
+    response: components["schemas"]["TypingResponse"];
     responseContent: "application/json";
   };
   "GET /api/inbox/uncategorized": {
@@ -2427,7 +2606,7 @@ export interface ApiEndpoints {
       "page"?: (number) | (null);
       "source": "timeline" | "imported";
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["InboxArchivePage"];
     responseContent: "application/json";
   };
   "GET /api/keys": {
@@ -2511,7 +2690,7 @@ export interface ApiEndpoints {
     query: {
       "format": "json" | "csv";
     };
-    response: Record<string, number>;
+    response: components["schemas"]["MemeImportResponse"];
     responseContent: "application/json";
   };
   "GET /api/memos": {
@@ -3466,7 +3645,7 @@ export interface ApiEndpoints {
       "since_id"?: (string) | (null);
       "types"?: string;
     };
-    response: Record<string, unknown>;
+    response: (components["schemas"]["TimelinePage"]) | (components["schemas"]["TimelineOriginal"]);
     responseContent: "application/json";
   };
   "GET /api/timeline/{reply_id}/recall-feedback": {
