@@ -288,7 +288,7 @@ See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background
 
 **In one sentence**: Unified entry point for all large-model calls.
 
-**Initial organs**:
+**Initial design.** The table records the early roles and suggested tiers. For current names and supported bindings see the [organ registry](../aureus/organs/topology.py) and [model routes](15-model-management.md#model-kinds-and-routes). Phase 3 uses `vlm` for image descriptions. The Planner and Replyer can also receive selected images directly on a route with `vision = true`.
 
 | Organ | Responsibility | Persona injected | Model tier |
 |---|---|---|---|
@@ -357,7 +357,7 @@ See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background
 |---|---|---|---|
 | Terminal `terminal` | Development and debugging, and the most basic conversation | Phase 0 | Entirely under our control |
 | Web `web` | The user's primary channel, also usable on a phone; includes a persona settings page | Phase 1 | Entirely under our control and unrestricted by any platform |
-| Official QQ bot `qq` | Interact with people in QQ group and private chats | Phase 3 | Legal and stable; proactive private messages are restricted; refer to MaiBot's built-in adapter |
+| QQ `qq` | Group and private conversations | Phase 3 | [QQChannel](../aureus/channels/qq.py) connects to a OneBot v11 forward WebSocket bridge |
 | WeChat ClawBot `wechat` | WeChat private chat | Later | Private chat only; refer to MaiBot's built-in adapter |
 | Game `game` | Play Minecraft together | Phase 6 | Use the game interface; do not read the screen |
 
@@ -370,18 +370,28 @@ See D41 in [10-decisions.md](10-decisions.md) for details on cadence, background
 
 **First introduced**: Phase 0 terminal; Phase 1 web; Phase 3 QQ.
 
-**Web management interface contract in 2.12b** (D84): Login is required for all endpoints and the default password must be changed; the home page HTML contains no data. See D86 and D87 under [Model Management](15-model-management.md) for subsequent model hot-reload and secret-vault changes.
+### QQ connection and account checks
 
-| Endpoint | Purpose |
+Aureus opens the connection as the client. The [2026-11-22 deployment baseline](13-references-and-migration.md#25-phase-3-target-deployment-baseline-2026-11-22) records SnowLuma 2.1.1 and snowluma-adapter 1.1.8 as the [protocol reference](../THIRD_PARTY.md#protocol-reference).
+
+[D3, D89 and D93](decisions-archive-d1-d200.md) document distinct decisions. D3 called for the official QQ bot interface only. D89 prioritized migration from the deployed MaiBot instance. D93 authorized the initial test bot for one designated group and the maintainer's ordinary private chat. The maintainer has yet to resolve the policy difference between D3 and the deployed OneBot transport.
+
+- QQ defaults to disabled. To enable it, set `enabled = true`, the bridge `endpoint` and the bot's numeric `account_id` as a string under `[qq]` in `<data root>/config/aureus.toml`. Use `ws` only for `127.0.0.1`, `localhost` or `::1`. Use `wss` elsewhere. Keep credentials, queries and fragments out of the URL. These deployment fields require a file edit and restart. [Validation](../aureus/common/config_platform.py) · [QQ settings](handbook/config.md#qq)
+- For token authentication, set the file-only `token_key` to an `AUREUS_KEY_` name. An empty name selects an unauthenticated handshake. A configured name must resolve at startup. Each connection reads the effective value again for the Bearer header and `access_token` query parameter. A web key rotation can take effect on reconnect. Changing the configured name requires restart. [Runtime wiring](../aureus/core/runtime.py) · [Activation receipts](15-model-management.md#saving-and-activation)
+- On every connection, the [transport](../aureus/channels/onebot_transport.py) checks the `user_id` returned by `get_login_info` against `account_id` before dispatching events or making the socket available for sends. On a mismatch, status reports `connected=false` and `last_error=account_mismatch`. The client waits `reconnect_seconds` and verifies the account again. Check [GET /api/qq/status](handbook/http.md#qq) for the running connection. [Binding a person's QQ account](13-references-and-migration.md#26-qq-channel-and-web-access) is a separate verification.
+- D136 made `allowed_group_id` optional. Omitting it allows group chats, ordinary private chats and temporary private chats through this filter. A quoted group ID restricts receipt and sending to that group, its temporary chats ([D340](decisions-archive-d301-d400.md#d340--32033204-planner-simulated-platform-frontend-ui-lobby-view-session-navigation-and-human-native-platform-actions-2026-12-07)) and ordinary private chats with a bound owner. The bot account must match. With a test group configured, the source group must match it too, excluding ordinary private chats. [Route checks](../aureus/channels/qq_native.py)
+
+### Web management settings
+
+[Task 2.12](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12.md) records the original 2.12b contract (D84). See [Model Management](15-model-management.md) for D86, D87 and D98 and the [HTTP reference](handbook/http.md) for current operations. The configuration version and `web.enabled`, `web.allow_remote` and `web.port` are read-only in the editor.
+
+| Console operation | When the change takes effect |
 |---|---|
-| `GET /api/overview` | Current heartbeat state, energy, tasks, and whether a restart is needed |
-| `GET /api/timeline` | Paginate by time, event type, and sequence number; context separators reuse the recent-conversation query used for actual replies, with no summary field |
-| `GET /api/models`, `PUT /api/models` | Models, organs, and thinking tier; sensitive provider changes require the password |
-| `GET /api/keys` | Secret-vault status and key names; never returns secret contents |
-| `PUT /api/keys`, `POST /api/keys/remove` | Enter or remove a key after local password confirmation; writes happen on a background thread and cannot block the heartbeat |
-| `GET /api/config`, `PUT /api/config` | Read the schema and runtime configuration, validate by field, preserve comments, and save atomically; safety/web changes require the password |
+| Save models or organ bindings | A live model runtime switches after a successful write. In-flight calls keep their routes. An offline change takes effect on startup. Sensitive provider edits require the current page's origin. |
+| Change a vault entry | A local write with password confirmation refreshes the attached resolver. QQ uses a changed credential at the next handshake. |
+| Edit or restore runtime settings | The editor saves overrides or removes them for reset. Restart to apply differences shown in `GET /api/config` under `pending_runtime`. File-only connection settings are outside this comparison. |
 
-Model and runtime configuration are written only to files and take effect after restart; `restart_required` comes from successful web writes made by this process. The configuration version and web `enabled`/`allow_remote`/`port` fields are read-only. Known limitations: local-key restrictions assume direct LAN connections with no reverse proxy; submitting the entire model configuration can overwrite manual edits made after opening the page. See [Task 2.12](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/2.12.md) for interface fields.
+The write receipt describes that operation. [GET /api/overview](handbook/http.md#overview) reports the combined restart status across pending runtime fields and changes saved without a live model runtime or resolver.
 
 ---
 

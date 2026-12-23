@@ -6,19 +6,34 @@
 
 ## 1. Goals
 
-- Users can freely choose models and providers; no specific model name is hard-coded in the project.
-- Providers, keys, models, and prices are stored in one place. Switching models requires configuration changes, not code changes.
-- Supports the four protocols specified by D24: OpenAI, OpenAI Responses, Anthropic, and Gemini (using litellm underneath).
+- Choose providers and models by configuration, then assign them to organs by name.
+- Keep model settings, prices and key references in the model file. Keep key values in the encrypted vault.
+- Match each request to the provider protocol and capabilities supported by the selected route (D24).
 
 ## 2. Three-Layer Structure
 
 | Layer | Responsibility | Main fields |
 |---|---|---|
 | Provider `providers` | Where and how to make requests | `name`, `base_url`, `protocol`, `api_key_ref` / `api_key_env`, `timeout_seconds` (120-second default, D135), `first_token_timeout_seconds`, `max_retry` |
-| Model `models` | A specific model provided by an API provider | `name` (user-defined), `identifier` (provider's model identifier), `provider`, `kind` (`llm` / `embedding`), `vision` (can only be enabled for `llm`, disabled by default), `price_in`, `price_out`, `price_cache_in` (currency per million tokens, optional, used only to display estimated cost, D37), `temperature`, `max_tokens`, `context_window_tokens`, `reasoning_levels` (levels supported by the model) |
-| Organ `organs` | Which models each organ uses | Organ name (`planner`, `replyer`, `judge`, `summarizer`, `vision`, etc.), `models` (ordered references by name), `strategy` (`sequential` / `balance` / `random`), `max_tokens`, `temperature`, `reasoning_effort` (optional reasoning level) |
+| Model `models` | A named model at a provider | `name`, `identifier`, `provider`, `kind`, `enabled`, `vision`, `price_in`, `price_out`, `price_cache_in`, `price_periods`, `temperature`, `max_tokens`, `context_window_tokens`, `reasoning_levels`, `web_search`, `extra_params` |
+| Organ `organs` | Ordered bindings and task-specific overrides | `models` (names), `strategy` (`sequential` only), `max_tokens`, `temperature`, `reasoning_effort` |
 
-Legacy configuration with `kind = "vision"` is read as `kind = "llm"` plus `vision = true`. The vision field records model capability; current benchmarks always send plain text.
+### Model kinds and routes
+
+Each model has one `kind` and one provider. The accepted protocols are `openai`, `openai_responses`, `anthropic` and `gemini`. The [configuration validator](../aureus/organs/model_config.py) checks references and computes local eligibility. The [runtime](../aureus/core/model_runtime.py) then selects the enabled, eligible models in each organ's binding list.
+
+| Model kind | Organ | Local routing rule |
+|---|---|---|
+| `llm` (default) | `planner`, `replyer`, `judge`, `summarizer` and other text organs | All four protocols. Native `web_search` adds a tool only on `openai_responses`. |
+| `llm` with `vision = true` | `vlm` | Image descriptions require vision. The Planner and Replyer can independently send selected images on a visual attempt and use text on a text-only attempt. |
+| `embedding` | `text_embedding` | `openai`, `openai_responses` or `gemini`. The runtime derives `local_expression_embedding` from the first eligible OpenAI-compatible loopback route with zero or omitted base prices. |
+| `image_embedding` | `image_embedding` | All four protocol labels pass the local filter. The adapter posts to an embeddings endpoint using the [image input format](#image-embedding-input-format-360a). The service must accept that format. |
+| `transcription` | `voice` | `openai` or `openai_responses` with an OpenAI-compatible audio transcription API. The inbox route expects MP3 audio. |
+| `reranker` | `reranker` | `openai` or `openai_responses` with an explicit HTTP(S) `base_url` including a host. Both sides of an existing binding must be reranker entries, even when disabled. |
+
+`vision` is an LLM capability, off by default. Reading legacy `kind = "vision"` yields `kind = "llm"` and `vision = true` in memory. When the editor changes either setting, it writes the separate fields. [TOML editing](../aureus/web/config_files.py) · [Chat and speech](../aureus/organs/llm_organ.py) · [Embeddings](../aureus/organs/embedding_organ.py) · [Local endpoints](../aureus/organs/http_transport.py)
+
+[GET /api/models](handbook/http.md#models) lists candidates for each organ in `eligible_models`, including compatible models the user has yet to bind. `config.organs` shows the saved bindings. When a model runtime is attached, `applied_organs` reports available organs and `applied_vision_organs` identifies visual Planner and Replyer routes. These are local checks. Credentials and remote capabilities require separate verification.
 
 ### Context windows and input budgets
 
@@ -32,7 +47,7 @@ In the heartbeat settings, `planner_context_max_tokens` defaults to zero for aut
 
 [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#5-fitting-and-evidence) revises the order of dynamic material while keeping D434's stable system prefix, speaker suffix, tool schemas and provider cache markers. Assemble optional sections by role. Include the final page, chosen media, brief, template overrides, native history and tools when estimating each request. Re-evaluate source references after fitting. A duplicate pointer is valid only if its destination survives or the role can read the indicated original.
 
-Preserve the rolling summary, protected short-term groups, current question and legal targets through normal reduction. Mark any necessary fragments at the hard ceiling and reject explicitly if the required evidence cannot be supplied. A text-only route must retain the appropriate text handoff. The planned monitor records the actual attempted route's input, including which images were sent. Compare input estimates, stable prefix reuse and simulated calls on identical fixtures before and after the change. Only provider usage can establish real cache hits or charges.
+Preserve the rolling summary, protected short-term groups, current question and legal targets through normal reduction. Mark any necessary fragments at the hard ceiling and reject explicitly if the required evidence cannot be supplied. A text-only route must retain the appropriate text handoff. The [monitor](02-architecture.md#shared-interaction-context) records the last attempted main Planner input, including which images were sent. Compare input estimates, stable prefix reuse and simulated calls on identical fixtures before and after the change. Only provider usage can establish real cache hits or charges.
 
 ### Timeouts, retries and model switching
 
@@ -40,39 +55,61 @@ If `timeout_seconds` is omitted for a provider, the default is 120 seconds (D135
 
 An ordinary streaming request waits at most `first_token_timeout_seconds` from request start until the first data chunk (D148). If omitted, it uses the lesser of 30 seconds and the provider's total timeout, so legacy configuration still loads even if its total timeout is only 5 seconds. An explicit value must be 0 (disable the first-token timeout) or 5–120 seconds, and a nonzero value must be strictly less than the total timeout. After the first token, the total request timeout still applies. Non-streaming requests use only the total timeout; manual benchmarks retain the existing 20-second streaming early-switch rule (D131, D135). A first-token timeout on an ordinary request records a real failure and follows existing retry/fallback rules; it does not send a partial reply or trigger the existing “empty stream to non-streaming” path.
 
-For business model calls, `max_retry` is the number of retries beyond the initial request (D379). The default is 2; if set to 3, an HTTP 5xx, connection interruption, or timeout can result in up to one initial request plus three retries, with a one-second wait before each retry. Setting it to 0 disables transient-failure retries. HTTP 4xx responses (including 429) are not retried on the same route. Switching an empty stream to non-streaming is a separate protocol transition. Each actual request is recorded separately, and the per-round deadline and cancellation can still end retries early. D134 and D420 use the request time for each attempt's price period. Missing provider usage requires a token estimate even if a streaming test succeeds. A missing price or unknown usage leaves the estimated currency cost unknown.
+For ordinary chat, vision and transcription calls through [LLMOrgan](../aureus/organs/llm_organ.py), `max_retry` is the number of retries beyond the initial request (D379). The default is 2. With a value of 3, an HTTP 5xx, connection interruption, or timeout can result in up to one initial request plus three retries, with a one-second wait before each retry. Setting it to 0 disables transient-failure retries. HTTP 4xx responses (including 429) are not retried on the same route. [Embedding](../aureus/organs/embedding_organ.py) and [reranking](../aureus/organs/reranker_organ.py) use separate request loops with one attempt per route. Switching an empty stream to non-streaming is a separate protocol transition. Each actual request is recorded separately, and the per-round deadline and cancellation can still end retries early. D134 and D420 use the request time for each attempt's price period. Missing provider usage requires a token estimate even if a streaming test succeeds. A missing price or unknown usage leaves the estimated currency cost unknown.
 
 `[circuit_breaker]` is a top-level section in `models.toml`, with defaults `enabled = true`, `failure_threshold = 3`, and `cooldown_seconds = 60`. Business organs share circuit-breaker state by model name (D346): if several organs reference the same model, they share its consecutive-failure count and cooldown; different models remain independent even when they use the same provider. A large-model call counts one success or failure based on the final result of the whole request group. Once failures reach the threshold, that model is skipped; after cooldown, only one probe request is allowed. Success clears the failure count; failure starts a new cooldown. A circuit-breaker skip logs its reason but creates no usage-ledger entry; a round consisting only of circuit-breaker skips does not count as a consecutive failure for the safety gateway. Other models, budgets, emergency stop, and permissions continue to apply. Manual benchmarks are not affected by this breaker. After a hot configuration switch, new organs use the new breaker state while in-flight old organs retain their old state.
 
-`aureus.toml` `[heartbeat] thought_deadline_seconds` defaults to 180 seconds; 0 disables it and the enabled range is 30–900 seconds. During assembly and model hot switching, an enabled per-round deadline must exceed the effective first-token timeout of every enabled provider. Timing starts when planning/reply generation begins and also includes scheduled revisits. On expiry, only that generation round is cancelled and “thinking timed out” is recorded; no fake delivery record is created, and previously queued segments are not cleared.
+`aureus.toml` `[heartbeat] thought_deadline_seconds` defaults to 180 seconds; 0 disables it and the enabled range is 30–900 seconds. During assembly and model hot switching, an enabled per-round deadline must exceed the effective first-token timeout of every provider with a nonzero first-token timeout. Timing starts when planning/reply generation begins and also includes scheduled revisits. On expiry, only that generation round is cancelled and “thinking timed out” is recorded; no fake delivery record is created, and previously queued segments are not cleared.
 
-To switch models, change only the referenced names under `organs`. To add a provider, add an entry under `providers` and use `aureus keys set` to enter its key (D36).
+To switch a binding, change the ordered model names under the corresponding organ. For a new provider, select a vault entry in the editor or configure the [name-based lookup](#74-resolution-order-and-code-structure).
 
-Reasoning levels (D173): models declare supported levels through `reasoning_levels`, and common levels are selected through `extra_params.reasoning_effort`. If an organ does not select a level, it inherits the model configuration. A specific organ-level selection must be available on every enabled referenced model and overrides each model's reasoning setting. “Model default” sends no reasoning parameter; an organ explicitly selects this behavior with `reasoning_effort = "default"`. “Off” (`none`) sends the provider's disabling parameter. This is available only for verified provider endpoints and specific models, and is not equivalent to omitting the parameter. Offline request bodies for each protocol are documented in [3.80](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1cd3b7ca37a99e7628a9bd35a0c3a91fd4350cc6/docs/tasks/3.80-model-config.md#d173-%E5%8D%8F%E8%AE%AE%E4%B8%8E%E8%BF%81%E7%A7%BB%E5%A4%8D%E9%AA%8C).
+Reasoning levels (D173): models declare supported levels through `reasoning_levels`, and common levels are selected through `extra_params.reasoning_effort`. If an organ does not select a level, it inherits the model configuration. A specific organ-level selection must be available on every eligible bound LLM and overrides each model's reasoning setting. “Model default” sends no reasoning parameter; an organ explicitly selects this behavior with `reasoning_effort = "default"`. “Off” (`none`) sends the provider's disabling parameter. This is available only for verified provider endpoints and specific models, and is not equivalent to omitting the parameter. Offline request bodies for each protocol are documented in [3.80](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1cd3b7ca37a99e7628a9bd35a0c3a91fd4350cc6/docs/tasks/3.80-model-config.md#d173-%E5%8D%8F%E8%AE%AE%E4%B8%8E%E8%BF%81%E7%A7%BB%E5%A4%8D%E9%AA%8C).
 
 Explicit levels and native reasoning parameters in legacy configuration are preserved. If legacy `thinking = true` has no reasoning parameter, it is read as `medium`; if only `thinking = false` is present, model default is used. Reading does not modify the file. The legacy switch is removed on the next actual model-configuration change and save; the existing TOML structure is retained.
 
 ## 3. Storage Locations
 
-- `<data root>/config/models.toml`: providers, models, and organs; contains no keys and is safe to export and share. The template is `config/models.example.toml` in the repository (created in step 0.5).
-- `<data root>/secrets.vault`: encrypted general-purpose key vault; its master key is stored beside it in `secrets.key` (D36, D87; see §7). The web interface selects an API key by name, while `providers` stores `api_key_ref = "stable id in vault"`; renaming does not break references. Legacy `api_key_env = "AUREUS_KEY_..."` remains supported with precedence environment variable > `secrets.vault` > `.env`. The two fields are mutually exclusive and neither stores the key plaintext.
-- Difference from MaiBot: MaiBot writes keys directly in configuration files. We store only key references there and keep the keys themselves in an encrypted vault (D36), so exported configuration does not expose keys.
+- `<data root>/config/models.toml` holds providers, models and organ bindings. Start from the [example](../config/models.example.toml). Supply authentication through either `api_key_ref` or `api_key_env`. Leave both absent for a provider requiring no key.
+- `<data root>/secrets.vault` stores encrypted entries. Its master key is beside it in `secrets.key` (D36, D87). See [resolution order](#74-resolution-order-and-code-structure) and [transfer](#77-export-import-and-moving-to-another-computer).
 
 ## 4. Validation and Security
 
-- If a model references a nonexistent provider, saving and startup are rejected with a Chinese-language error. Since D86, an organ may have no models or retain the name of a deleted model; the web interface clearly reports “xx has no configured model” or “xx references a nonexistent model.” Actual calls use only models that still exist; no request is sent if no route is available.
-- Prices are optional (D37): the ledger and budgets operate on token counts, not prices. Configured prices are used only to show estimated cost in the ledger and do not affect limit checks.
-- If a provider's key is missing, its models are marked unavailable and rejected before calling; no empty request is sent. If the organ's list contains another available model, processing continues with it; if none are available, an error is raised.
-- Keys must not appear in logs or errors (using the `common` secret filter). This filter only catches plaintext key values known at startup; it cannot catch URL-encoded, truncated, or split/recombined forms. Therefore code must never write keys to logs; filtering is only a safeguard.
+- Provider and model names must be unique within their respective lists. Unknown providers and newer configuration versions fail validation. The web editor allows built-in organs and preserves existing legacy organs. It rejects deleting an organ or adding an unregistered name. Clear its model list to unbind it. [Registry](../aureus/organs/topology.py) · [Editor checks](../aureus/web/config_api.py)
+- Empty lists, missing model references, `enabled = false` and incompatible capabilities normally keep the saved bindings and produce warnings. Without an eligible route, a real call to that organ sends no request. Real startup requires `models.toml` and registered Planner and Replyer organs. Ordinary text organs may register with empty routes. Embedding, `vlm`, `voice` and `reranker` registration requires an eligible route. Fake startup supplies its own Planner and Replyer. [Startup](../aureus/core/runtime.py) · [Route registration](../aureus/core/model_runtime.py)
+- `vision = true` and a positive `context_window_tokens` override are LLM-only. With a declared window, the model's `max_tokens` and each eligible organ's output override must be smaller. A reranker provider or binding mismatch fails validation. Reranker models reject declared reasoning levels, web search and overrides for `query`, `documents` or `top_n`.
+- `extra_params` must encode as JSON within 8,192 UTF-8 bytes and respect `EXTRA_PARAMS_CORE_KEYS`. Optional prices estimate costs per million tokens. Up to 12 ordered, non-overlapping daily periods can override them. Budgets use token counts. [Validation rules](../aureus/organs/model_config.py)
+- A route with a missing or mistyped key reference fails locally before dispatch. A chat organ can try its next eligible route. The editor reads current key availability separately in `key_status`. Keep plaintext out of logs and errors even when [log filtering](#76-log-filtering) is active. [Credential lookup](../aureus/organs/http_transport.py)
 
 ## 5. Existing Capabilities and Future Extensions
 
-- Budget tiers (Phase 1): organ model lists are ordered from most expensive to least expensive, and lower energy selects a later model; no new mechanism is needed. Implemented in 1.6: normal tier starts with the first model, savings tier with the second, and low-energy/overdraft-protection tiers with the last. If a model is unavailable, try cheaper models first, then more expensive ones (D59).
-- Model and organ configuration hot reload was implemented under D86: after the web interface auto-saves, subsequent calls immediately use the new route; in-flight calls retain the old organ, and the safety gateway and ledger are not rebuilt. Hot reload validates, constructs, and loads in a worker thread, then switches only after the file write succeeds; on failure it retains the original file and organ. Since D87, web key changes also refresh memory without a restart; runtime configuration and cross-process CLI key changes still require a restart.
+- [Model preference](../aureus/organs/interface.py) uses binding order (D59). Put preferred models first and cheaper models later. The normal tier starts with the first eligible route, savings with the second when available and low energy with the last. Listed prices are for estimates. They do not sort routes.
+- Model and organ changes support hot reload (D86). Web key changes refresh the running resolver (D87). See [saving and activation](#saving-and-activation) for the restart and reconnect boundaries.
 - The web model catalog fetches available models from configured API providers, supports manual refresh, and allows entering model identifiers directly.
 - D470 separates address reachability from model inference. A saved model lists the capability checks and possible charges before a click starts dispatch. Each requested step goes through the running safety gateway and is recorded in usage. Pause between steps or retry failures individually. In-flight calls can still incur charges. Show the time to first token for chat and the response time for vectors. Real benchmarks stay disabled in fake-organ mode. See [Model diagnostics](handbook/frontend.md#model-diagnostics).
-- MaiBot model configuration import: `tools/migrate/` provides a conversion command for the user to run. The user enters keys themselves with `aureus keys set`; the conversion tool does not transfer keys.
-- Public template source code in the MaiBot console contains third-party preset keys; we neither copy nor use them.
+- [Capability probes](../aureus/organs/model_probe.py) follow `probe_capabilities`. For LLMs, test text, vision when declared, tools and declared reasoning levels. Other kinds use their own text, image, audio or ranking input.
+- The Phase 3 [MaiBot migration](13-references-and-migration.md) concerns user data. Configure providers, model identifiers and credentials separately for Aureus.
+
+### Saving and activation
+
+The [console](../aureus/web/assemble.py) attaches the running model service and its shared key resolver. An offline editor can also mount the [configuration routes](../aureus/web/config_api.py) without these consumers. A write receipt describes the operation that just finished.
+
+| Operation | Saved and running state | Receipt |
+|---|---|---|
+| Changed `PUT /api/models` with a live model runtime | Validate the submission, prepare the new organs and atomically write the validated file, then switch the bus on its event loop. New calls see the new routes. In-flight calls retain their old routes, including further attempts. The gateway and ledger stay in place. | `changed=true`, `restart_required=false` |
+| Changed model save without a model runtime | Store the validated file for startup. The read response omits the applied organ lists. | `changed=true`, `restart_required=true` |
+| Unchanged model submission | Skip preparation, write and activation. | `changed=false`, `restart_required=false` in both modes |
+| Web key write | Refresh the attached resolver for subsequent lookups. Without a resolver, save for startup. | `restart_required` is true only without a resolver. An effective change to the running QQ token adds `qq_reconnect_required=true`. |
+| `PUT /api/config` or restore defaults | The saved runtime fields take effect on restart. A single reset removes the override and returns the effective saved value. | `restart_required` is true only if a field changed by this operation still differs from its running value. `changed` is a list of paths for edits and bulk resets, a boolean for single resets. |
+
+The [model editor](../frontend/aureus-console/src/routes/models/models-data.ts) submits `expected_config`. A stale snapshot returns HTTP 409 under the write lock. Changing a provider URL or key reference, adding a keyed provider or switching its protocol with a key requires a matching `Origin` in the signed-in session (D98). Model or cross-file validation errors return HTTP 422. Failure during validation, preparation or file replacement preserves the previous file and running routes. [Save tests](../tests/web/test_models_api.py) · [In-flight calls](../tests/core/test_model_runtime.py)
+
+[Cross-file checks](../aureus/web/config_files.py) compare runtime edits and resets with saved models. Model edits must satisfy both saved and running heartbeat settings. A named `planner_subagent_organ` must be registered even when dispatch is disabled. The deadline check above also applies. [Paired configuration tests](../tests/web/test_config_pairs.py)
+
+[GET /api/config](handbook/http.md#config) returns saved `config` and maps each differing editable path to its **running** value in `pending_runtime`. For example, saving `DEBUG` while `INFO` is active gives `{"log_level":"INFO"}`. Restoring the default `INFO` clears that entry and returns `restart_required=false`. [GET /api/overview](handbook/http.md#overview) can still report true for a different pending field or an earlier offline write. File-only fields such as `qq.endpoint` require a restart outside this comparison. [Runtime fields](handbook/config.md) · [Receipt handling](handbook/frontend.md#requests-and-caching)
+
+For one resettable override, use `POST /api/config/restore-default`. Protected resets require the expected value and current password. For a batch, preview the ordinary or protected scope, then confirm the same scope and snapshot with the password. A stale preview returns HTTP 409. Changes to the `safety` and `web` sections require password confirmation. [Reset flow](handbook/frontend.md#authorization-and-reset)
+
+Changing a web key leaves the current QQ socket open. Only a change to the effective value of the enabled channel's running `qq.token_key` adds the reconnect flag. The next handshake reads the new value. An unrelated key, the same value or a higher-priority environment override leaves the flag absent. Web removal or rename that would lose the only credential for the running or saved QQ configuration is rejected. [QQ connection](03-subsystems.md#qq-connection-and-account-checks) · [Handshake and rotation tests](../tests/web/test_qq_key_activation.py)
 
 ### Reply Pipeline Measurements (3.66)
 
@@ -96,7 +133,7 @@ The outgoing format becomes `input: ["data:image/<mime>;base64,..."]`, using Mai
 
 ## 6. Implementation
 
-Step 0.7 (2026-11-16) is implemented in `aureus/organs/`:
+**Historical implementation notes.** The following inventory records step 0.7 on 2026-11-16. Follow the [current routing rules](#model-kinds-and-routes) and [activation sequence](#saving-and-activation) for today’s modules and callers.
 
 - `model_config.py`: reads and validates the three configuration layers. Since D86, empty organs and references to missing models produce warnings; other errors are still rejected.
 - `api_keys.py`: reads keys by environment-variable name, with environment variables taking precedence over `.env`.
@@ -110,13 +147,12 @@ Tests use fake call functions only; they do not access the network or spend mone
 
 ## 7. Encrypted Key Storage (D36)
 
-> Added 2026-11-16 and revised the same day: the password scheme was changed to a key file (environment variables do not travel with the data directory and are not portable). This replaces the §3 approach of storing keys only in `.env`; `.env` is now the lowest-priority fallback.
+> D36 (2026-11-16) replaced the early password proposal with a random master key stored beside the encrypted vault. D87 added stable references and immediate refresh for web-managed changes.
 
 ### 7.1 What It Protects and What It Does Not
 
-- Protects: keys are no longer stored in plaintext in `.env`. `secrets.vault` is ciphertext, and even key names are hidden; disclosure of this file alone (for example, by sharing, screenshot, or accidental transfer) does not reveal keys.
-- Does not protect: theft of the entire data root. `secrets.key` and `secrets.vault` are in the same directory, so the entire directory can be decrypted. This is the initial implementation; it may be strengthened later (§7.9).
-- Neither file is included in Git or export packages (§7.7).
+- The vault encrypts values, names and types. Legacy plaintext entries can still exist in `.env` until the user removes them.
+- Anyone with the entire data root has both the ciphertext and its master key. Protect access to the directory. The [export rules](#77-export-import-and-moving-to-another-computer) exclude both files.
 
 ### 7.2 The Two Files
 
@@ -130,34 +166,30 @@ Tests use fake call functions only; they do not access the network or spend mone
 
 ### 7.3 Unlocking at Startup
 
-At startup, automatically read `secrets.key` and use it to unlock `secrets.vault`. No user input is needed, so the application can start unattended and restart after a crash. This happens once at startup. Decrypted keys are kept only in memory as `SecretStr`; this does not run in the heartbeat loop (D41, rule 3: the heartbeat must not be blocked by slow operations).
-
-Since D87, after a successful web-managed write, a worker thread unlocks the vault again and replaces the shared resolver's in-memory snapshot; model calls read memory only. The user explicitly chose to keep using the existing master key, not encrypt with the web login password, and not store plaintext web login credentials.
+The [core](../aureus/core/runtime.py) loads the vault into the shared resolver at startup. A web write refreshes that snapshot in a worker thread when the resolver is attached. Model requests read credentials from memory. The resolver keeps its startup snapshot of `.env`. Restart the running process after CLI or direct file edits. See [saving and activation](#saving-and-activation) for the QQ handshake and offline cases.
 
 ### 7.4 Resolution Order and Code Structure
 
-- Resolution order: environment variable > `secrets.vault` > `.env`. Environment variables remain for temporary overrides and tests, each supplying one key; they no longer perform “unlocking,” so portability is not a concern.
-- Encryption/decryption and file format live in `aureus/common/vault.py`, which handles files only and knows nothing about organs. The source chain lives in `aureus/organs/api_keys.py`.
-- Add a `KeySource` interface (`get(name)`, `names()`) for three sources: environment variables, vault, and `.env`. `KeyResolver` queries them in order and takes the first nonempty value. Its public `get`, `secret_values`, and existing construction pattern remain unchanged, so adapters, `models.toml`, and existing tests need no changes.
-- If the vault exists but cannot be opened, fail rather than falling back to `.env`; otherwise a lost master key could silently cause old plaintext values to be used. If the vault does not exist, skip that source.
-- If `.env` still contains keys beginning with `AUREUS_KEY_` at startup, log a warning containing variable names only and recommend migration.
+- `api_key_ref` selects a vault API key by stable ID. The editor displays its name. A rename keeps the ID. A deleted entry or an entry of another type fails lookup even if the environment contains a matching name.
+- `api_key_env` and `qq.token_key` use an `AUREUS_KEY_` name. The resolver takes the first nonempty value from the process environment, a vault API key's name or legacy alias, then the startup `.env` snapshot. A provider accepts at most one of `api_key_ref` and `api_key_env`.
+- An absent vault contributes no entries. A vault that fails to unlock stops initialization. The key listing reports `vault="unreadable"` on a read failure. [Resolver](../aureus/organs/api_keys.py) · [Vault](../aureus/common/vault.py) · [Web service](../aureus/web/config_files.py)
 
 ### 7.5 The `keys` Command
 
-For 0.7a, use the standard-library `argparse` to provide a minimal entry point containing only the `keys` subcommand: `uv run python -m aureus keys <subcommand>` (otherwise keys cannot be entered before 0.10); merge it into the full command line in 0.10. Prompt for key values without echoing them; do not pass them as command-line arguments or put them in shell history.
+Run `uv run python -m aureus --home <data root> keys <subcommand>` for the target data root. Enter secret values at the hidden prompt. Changes made by another process require a restart to refresh the running resolver. [CLI implementation](../aureus/cli/keys_command.py)
 
-- `set <name>`: enter a key; automatically create the master key and vault if no vault exists.
-- `list`: list names only, never values.
-- `remove <name>`: delete one key.
-- `migrate`: move keys beginning with `AUREUS_KEY_` from `.env` into the vault. Do not overwrite an existing same-name key; repeated runs produce the same result. Do not print keys. **Do not delete `.env`**; the user decides whether to delete it (confirm before deleting data). No password is required.
+- `set <name>` creates or updates a named API key. Names must match `AUREUS_KEY_[A-Z0-9_]+`. The first write creates the vault and any missing master key.
+- `list` prints names only.
+- `remove <name>` removes a named entry.
+- `migrate` copies eligible `AUREUS_KEY_` entries from `.env`, preserving existing values and aliases. The user controls removal of the plaintext file.
 
 ### 7.6 Log Filtering
 
-Closes a previous gap: log filtering currently receives only `Secrets.llm_api_key`, not `AUREUS_KEY_*`, so `AUREUS_KEY_STAIN` is not currently hidden from logs. New rule: pass all keys from every source to the logging module (each vault entry, plus `.env` and environment-variable entries beginning with `AUREUS_KEY_`) as well as the master key itself, whether or not `models.toml` references them. Startup order: unlock first, then configure logging; unlocking must not log. (Since D52, `Secrets.llm_api_key` and the entire `Secrets` class have been removed; all keys for log filtering come from `KeyResolver.all_secret_values()`.)
+At startup the [core](../aureus/core/runtime.py) passes `KeyResolver.all_secret_values()` to [log filtering](../aureus/common/logging_setup.py), then warns about legacy plaintext keys by name. The filter includes the master key and all vault entry types. Web writes add values before saving, and old values stay filtered until logging shuts down to cover in-flight requests. Filtering matches known plaintext. Keep credentials out of log arguments and error messages.
 
 ### 7.7 Export, Import, and Moving to Another Computer
 
-- Exports never include `secrets.vault`, `secrets.key`, or `.env` (replacing the statement in §4 of [14-user-data.md](14-user-data.md) that users may choose to include `.env`). After import, re-enter keys with `keys set` or `keys migrate`.
+- The [export selection](../aureus/core/portability.py) includes `config/models.toml` when present and excludes `secrets.vault`, `secrets.key` and `.env`. After [import](14-user-data.md), restore named credentials at the destination. If a provider uses `api_key_ref` and you create a replacement key, select the new entry in the provider editor to save its new ID.
 - To move everything as-is, manually copy the entire data root with both files. It can be unlocked on the new computer without setup because all required material is in that directory.
 
 ### 7.8 Test Boundaries
@@ -174,7 +206,9 @@ The `protection` field in `secrets.key` may later support `passphrase`: encrypt 
 
 ### 7.11 Implementation (Step 0.7a, 2026-11-16)
 
-- `aureus/common/vault.py`: master-key file and encrypted key vault (`SecretVault`), with writes staged to a temporary file and then replaced; `AureusPaths` adds `vault_file` and `master_key_file`.
+**Historical snapshot.** The following list records step 0.7a before startup integration and export. See [current startup](#73-unlocking-at-startup) and [transfer](#77-export-import-and-moving-to-another-computer) for their implemented behavior.
+
+- `aureus/common/vault.py`: master-key file and encrypted key vault (`SecretVault`), with writes staged to a temporary file and then replaced. `AureusPaths` adds `vault_file` and `master_key_file`.
 - `aureus/organs/api_keys.py`: `KeySource` interface; `KeyResolver` resolves keys in order environment variable > vault > `.env`; vault unlocks once at startup and is held in memory, failing without fallback to `.env`; `all_secret_values()` collects keys and master key from all sources for log filtering; `warn_about_plaintext_keys()` warns by name only if `.env` still contains plaintext keys.
 - `aureus/cli/` and `aureus/__main__.py`: minimal `keys` command. Invocation: `uv run python -m aureus --home <data root> keys set|list|remove|migrate`; `--home` may be a relative path and defaults to environment variable `AUREUS_HOME`.
 - Optional prices (D37): `price_in` and `price_out` may be omitted and still pass validation; if no price is configured or the provider does not return usage, cost is `None` (unknown), not 0; same for `wasted_cost`.
@@ -183,13 +217,9 @@ The `protection` field in `secrets.key` may later support `passphrase`: encrypt 
 
 ### 7.12 General Secrets and Web Management (D87, 2026-11-22)
 
-- “Keys” is a standalone page in the left navigation, supporting passwords, API keys, and other values. It accepts a name, type, plaintext value, and current web login password. Names may be Chinese, up to 128 characters, with no control characters; duplicate names are rejected rather than overwritten. Values are limited to 4096 characters. API keys are trimmed; passwords and other values are preserved exactly, and other values support multiple lines.
-- After save, only the id, name, and type are returned; there is no endpoint or button to view plaintext. Entries can be renamed or deleted; renaming does not change id, type, or value. The web UI clears secret-input fields on submit, close, or switching edit dialogs.
-- The model-provider editor selects a vault API key by name but writes the stable id; it lists only API key types. Legacy environment-variable references remain editable, and renaming a legacy key preserves its compatibility name. CLI `migrate` checks that compatibility name and does not overwrite a renamed value with an old `.env` value.
-- Explicit `api_key_ref` resolves only to a vault API key in memory; it does not fall back to environment variables, `.env`, or other key types. If a referenced key is deleted, the provider editor shows that the reference is deleted; subsequent calls fail locally without sending an empty authentication request. In-flight requests may finish normally.
-- GET `/api/keys` returns `{vault,names,entries}`, where entries contain only `{id,name,kind}`. POST `/api/keys` creates; POST `/api/keys/rename` renames by id; POST `/api/keys/remove` deletes by id. Legacy PUT and delete-by-name endpoints remain. Writes still require a local request, valid login, a changed default password, and confirmation by entering the current password again (failures count toward rate limits).
-- Add new plaintext to dynamic log filtering before writing; synchronize memory after successful writes. After deletion, keep the old value filtered until logging shuts down to protect in-flight requests. Startup filtering covers all types, not only API keys used by models. The master key remains filtered; a corrupt vault is neither bypassed nor overwritten.
-- Do not implement a tool, permission, or autofill mechanism for Bots to obtain secrets. The existing export exclusion for key files remains; disclosure of the entire data directory still permits decryption (see §7.1).
+- The [Keys page](../frontend/aureus-console/src/routes/keys/index.tsx) manages passwords, API keys and other values. Names allow up to 128 characters and exclude control characters. New entries require a unique name. Values allow up to 4,096 characters. API keys are trimmed. Other types preserve whitespace.
+- [GET /api/keys](handbook/http.md#keys) returns `vault`, `names` and `entries`. Each entry contains only `id`, `name` and `kind`. `POST /api/keys` creates an entry and returns the new ID with its [write receipt](#saving-and-activation). `POST /api/keys/update` replaces a value by ID. `POST /api/keys/rename` changes the display name. `POST /api/keys/remove` accepts an ID or a legacy name. Legacy `PUT /api/keys` creates or updates a named API key.
+- Writes require a loopback client, a signed-in session with the default password changed and current-password confirmation. Failed confirmations count toward the login limit. The [routes](../aureus/web/config_api.py) check the direct client address. [Vault tests](../tests/web/test_vault_api.py) · [Access tests](../tests/web/test_keys_api.py)
 
 ## Organ Topology Diagram (D88)
 

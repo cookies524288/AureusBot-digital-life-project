@@ -9,7 +9,7 @@
 | Name | Code name | Explanation |
 |---|---|---|
 | AureusBot | `aureus` | The project's public name (D47). Package names, commands, and environment variables in code continue to use `aureus`; they are not being renamed for now |
-| Core | `core` | The always-running main program that holds all of its state. There can only be one |
+| Core | `core` | Owns runtime state and coordinates startup and shutdown for one active instance per data root |
 | Identity | `identity` | Who it is and who it wants to become: identity facts and the four persona layers |
 | Identity facts | `facts` | Structured information for the program: name, gender, birth date, user, and the user's accounts |
 | Immutable persona | `immutable` | The foundational persona written by the user; it can never change itself. Injected into all organs |
@@ -56,7 +56,9 @@
 | Attention | `attention` | Determines what it focuses on now and what goes into the prompt |
 | Inbox | `InboxStore` | Owns platform chat originals, intake evidence and read cursors |
 | Context | `context` | Everything shown to the large model for each call |
-| Agenda | `agenda` | Goals, to-dos, commitments, and its own projects |
+| Agenda | `agenda` | Scheduled work, commitments, thoughts and memos |
+| Thought | `thoughts` | Short-lived autonomous idea whose strength decays over time under [D501](10-decisions.md#d501--separate-short-term-autonomous-thoughts-from-long-term-manual-memos-2026-12-23) |
+| Memo | `memos` | Persistent note maintained through explicit commands. Adding or listing enabled memos enforces the [capacity limit](tasks/round9.md#r118--capacity-reduction) |
 | Interests | `interests` | What it is interested in: initial interests written by the user, plus interests it changes by rule based on conversations with the user (D79); exploratory downtime selects topics from here |
 | Findings | `findings` | An interesting fact found while exploring an interest, recorded with its webpage source; it can bring it up during proactive contact (D79) |
 | Organs | `organs` | Unified entry point for all large-model calls |
@@ -65,7 +67,7 @@
 | Replyer | `replyer` | Organ that turns the planner's intent into human-like language (inspired by MaiBot) |
 | Judge | `judge` | Organ used for separate checks of expression quality, persona changes and session notes |
 | Summarizer | `summarizer` | Organ that writes diaries, distills memories, organizes impressions, and proposes persona adjustments |
-| Vision | `vision` | Organ that interprets screenshots and images |
+| Vision | `vision` | Model capability for visual input. The `vlm` organ describes images. Visual Planner and Replyer routes can also receive images [directly](15-model-management.md#model-kinds-and-routes) |
 | Actions | `actions` | Turn decisions into real actions |
 | Delegate | `delegate` | Assign specialist work to another agent and then review the result |
 | Feedback | `feedback` | Compare expectations with outcomes and learn from the difference |
@@ -76,10 +78,10 @@
 | Safety | `safety` | Permissions, approvals, auditing, budget limits, and emergency stop |
 | Permission level | L0–L4 | Risk level of an action; see 06-safety.md |
 | Emergency stop | — | Immediately pause all actions |
-| Snapshot | `snapshot` | A complete backup of `data/` at a particular point in time |
-| Time rewind | — | An event recorded in the timeline when restoring from a snapshot |
-| Single-instance lock | — | Mechanism ensuring that only one instance runs at a time |
-| Monitor | `monitor` | Read-only tool for viewing internal state |
+| Snapshot | `data/snapshots/` | Holds pre-migration database copies and pre-import ZIPs with [different coverage](14-user-data.md#4-export-and-import) |
+| Time rewind | — | Proposed restore event in the [early design](01-vision.md). Current recovery uses checked backups and explicit replacement |
+| Single-instance lock | — | Restricts each data root to one active instance |
+| Monitor | `monitor` | Standalone read-only viewer. The authenticated [console Monitor](handbook/frontend.md#pages-and-routing) also provides explicit memo commands |
 | Lab | `lab` | Tool for reproducible on/off comparison experiments |
 | Clock | `clock` | The sole source of time for all subsystems; can be accelerated during experiments |
 | Fake organ | — | Substitute organ for experiments: returns preset results and reports simulated usage without spending money |

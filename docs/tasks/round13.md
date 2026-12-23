@@ -103,6 +103,8 @@ Rewriting historical facts, reopening accepted tasks, changing runtime policy to
 
 For any contradiction between a current decision and observed behavior, record both sources, the affected users and whether the decision or implementation must change. Defer policy choices to the maintainer.
 
+**QQ transport policy.** [D3](../decisions-archive-d1-d200.md#d3--qq-只用官方机器人接口2026-11-15) selects official interfaces. [Channels](../03-subsystems.md#qq-connection-and-account-checks) implements OneBot. D93 covers the original test deployment and D340 describes group temporary sessions. The maintainer can restrict bridge support to that deployment and require a separately designed official adapter for broader use, or explicitly support selected OneBot bridges with documented compatibility, account checks and platform constraints. This decision affects the supported deployment scope.
+
 ## Acceptance Review
 
 Pending. Attach the discrepancy table, focused checks, link counts and unresolved decisions. Supply the verified operating instructions to [Round 14](round14.md).

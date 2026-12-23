@@ -135,7 +135,7 @@
 |---|---|---|
 | Q1 | Initial drafts of behavior style and expression style | Any time; fill in `config/identity.toml` |
 | Q2 | Which provider models and API keys to use for each organ | Enter them during Phase 0, step 0.5, with `aureus keys set` (D36) |
-| Q3 | QQ official bot integration details: developer authentication and whether message callbacks require a public address | Phase 3 |
+| Q3 | QQ support policy. Reconcile D3 with the [deployed OneBot bridge](03-subsystems.md#qq-connection-and-account-checks) and the D93 test authorization. An official integration also needs authentication and callback decisions. | Phase 3 |
 | Q4 | How to securely access the web channel from a phone while away | LAN only in Phase 1; evaluate in Phase 3 |
 | Q5 | Which machine should host the core long term: a laptop (has GPU, but sleeps when lid is closed) or an always-on mini PC (online 24/7, but no GPU)? | After Phase 2 |
 | Q6 | Whether to enable the “user state” signal (privacy-sensitive) | After Phase 2 |

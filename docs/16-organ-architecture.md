@@ -81,7 +81,9 @@ GlobalWorkspace:
 
 ## 4. Layered Organ Architecture (Core)
 
-Based on MaiBot's 10-layer design, with an added interoceptive feedback loop:
+> **Current routing.** In Phase 3, [organ names](../aureus/organs/topology.py) describe tasks. The five [model kinds](15-model-management.md#model-kinds-and-routes) describe the requests each route can make. See [activation](15-model-management.md#saving-and-activation) to compare configured routes with the running organ bus.
+
+The original Phase 0.5 proposal drew on MaiBot's ten-layer design and added an interoceptive feedback loop. The proposed layers, constraints, bus sketch and implementation roadmap below are historical unless marked current.
 
 ### 4.1 Decision Layer
 
@@ -127,29 +129,30 @@ Based on MaiBot's 10-layer design, with an added interoceptive feedback loop:
 
 ### 4.5 Memory Layer (Memory)
 
-**Memory and source owners**
+**Current memory and source owners**
 - Aureus stores long-term evidence and derived indexes locally in SQLite. A-Memorix is a design reference.
 - Recall uses current cues and source validity. Relationships and profiles belong to People. Attention supplies recent groups and rolling context. Heartbeat combines these with the live page.
 - [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md) keeps experiences, interpretations and current action authority distinct across all interactive calls. Specialist organs keep their task-specific evidence.
 
 ### 4.6 Embedding Layer (Embeddings)
 
-**Text embeddings (Text Embedding)**
-- Semantic search across memories, the expression library, and the jargon library.
-- Vector-database support.
+The Phase 0.5 draft proposed semantic search with a vector database and semantic image understanding.
 
-**Image embeddings (Image Embedding)**
-- Semantic image understanding when input includes images.
+**Current vector and ranking routes**
 
+- The `text_embedding` organ uses `kind = "embedding"` for text vectors. The runtime derives the local expression route from an eligible loopback binding.
+- The `image_embedding` organ uses `kind = "image_embedding"` to produce vectors for similarity search.
+- The `reranker` organ uses `kind = "reranker"` to score candidates against a query. It requires a compatible HTTP(S) endpoint.
+
+See [route selection](../aureus/organs/model_config.py) and [registration](../aureus/core/model_runtime.py) for provider checks and activation.
 ### 4.7 Perception Layer (Perception)
 
-**Visual recognition (Vision / VLM)**
-- Recognize image contents, OCR, and similar tasks.
-- Optional module (not required).
+The draft proposed optional image recognition, OCR and speech recognition.
 
-**Speech recognition (Speech)**
-- Convert speech to text.
-- Optional module (Phase 1+).
+**Current media routes**
+
+- For image descriptions, bind `vlm` to an `llm` with `vision = true`. Legacy `kind = "vision"` loads as this combination. The Planner and Replyer can receive selected images directly when their attempted LLM route supports vision. A text-only attempt uses the text handoff. [Request assembly](../aureus/organs/llm_organ.py)
+- For speech recognition, bind `voice` to a `transcription` model on `openai` or `openai_responses`. The inbox supplies audio for transcription and uses the returned text. [Inbox media](../aureus/heartbeat/inbox_media.py)
 
 ### 4.8 Interoception Layer ⭐
 
