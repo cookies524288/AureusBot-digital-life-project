@@ -28,6 +28,8 @@ from aureus.timeline.database import PrivateEvent
 from tests.heartbeat.test_memory_journey import Rover
 from tests.heartbeat.test_qzone_threads import comment
 
+_PAGE_LIMIT = 8192
+
 
 async def seed(zone: Rover, case: str) -> None:
     if case == "burst":
@@ -76,7 +78,7 @@ async def measure(zone: Rover, case: str, counts: Counter[str]) -> dict[str, Any
     await seed(zone, case)
     pending = len(zone.focus.items(-1))
     timings = []
-    visible = 0
+    visible = groups = protected = 0
     tokens = 0
     for _ in range(7):
         counts.clear()
@@ -84,6 +86,9 @@ async def measure(zone: Rover, case: str, counts: Counter[str]) -> dict[str, Any
         _, context = await zone.memory.context()
         timings.append((perf_counter() - started) * 1000)
         visible = len(context.rows)
+        # The paired baseline counts each original as one slot and exposes a retention limit.
+        groups = len(context.group_sizes) if hasattr(context, "group_sizes") else visible
+        protected = min(context.retain, visible)
         tokens = estimate_tokens(context)
     context_queries = counts.copy()
     prompts: list[int] = []
@@ -100,7 +105,7 @@ async def measure(zone: Rover, case: str, counts: Counter[str]) -> dict[str, Any
                 zone.clock.now(),
                 summarize,
                 ModelPreference.PREFERRED,
-                input_limit=8192,
+                input_limit=_PAGE_LIMIT,
             )
         )
 
@@ -109,16 +114,19 @@ async def measure(zone: Rover, case: str, counts: Counter[str]) -> dict[str, Any
     archived = await compact()
     elapsed = (perf_counter() - started) * 1000
     roll_queries = counts.copy()
-    await compact()
+    assert not await compact()
     counts.clear()
     before = len(prompts)
     for _ in range(8):
         assert not await compact()
     assert len(prompts) == before and counts["body"] == 0
+    assert max(prompts, default=0) <= _PAGE_LIMIT
     return dict(
         case=case,
         pending=pending,
         visible=visible,
+        visible_groups=groups,
+        protected_keys=protected,
         tokens=tokens,
         context_ms=[round(value, 2) for value in (min(timings), median(timings), max(timings))],
         reads=context_queries,
@@ -127,6 +135,7 @@ async def measure(zone: Rover, case: str, counts: Counter[str]) -> dict[str, Any
         roll_reads=roll_queries,
         summary_calls=len(prompts),
         summary_tokens=sum(prompts),
+        max_page_tokens=max(prompts, default=0),
         unchanged_reads=counts,
     )
 
@@ -138,7 +147,7 @@ async def sample(path: Path, case: str) -> dict[str, Any]:
     def trace(sql: str) -> None:
         if sql.lstrip().upper().startswith(("SELECT", "WITH")):
             counts["select"] += 1
-            if "FROM timeline WHERE id IN" in sql:
+            if "SELECT * FROM timeline WHERE id IN" in sql:
                 counts["body"] += 1
 
     def traced(*args: Any, **kwargs: Any) -> sqlite3.Connection:
