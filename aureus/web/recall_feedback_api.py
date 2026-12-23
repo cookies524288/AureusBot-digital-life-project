@@ -4,7 +4,7 @@ import asyncio
 from asyncio import Lock
 from collections.abc import Awaitable, Callable, Iterator
 from hashlib import sha256
-from typing import Annotated, Literal
+from typing import Annotated
 from weakref import WeakValueDictionary
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -24,8 +24,8 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-
-type Rating = Literal["useful", "not_useful"]
+from aureus.web import recall_contracts as contracts
+from aureus.web.recall_contracts import Rating
 
 
 class RecallFeedbackUpdate(BaseModel):
@@ -103,7 +103,10 @@ def register_recall_feedback_routes(
             return reply, dict(feedback_refs(reply))
         raise HTTPException(404, "没有可评价的召回依据。")
 
-    @app.get("/api/timeline/{reply_id}/recall-feedback")
+    @app.get(
+        "/api/timeline/{reply_id}/recall-feedback",
+        response_model=list[contracts.RecallFeedbackItem],
+    )
     async def read_feedback(
         reply_id: int, _token: Annotated[str, Depends(require_ready)]
     ) -> list[dict[str, str | None]]:
@@ -113,7 +116,9 @@ def register_recall_feedback_routes(
             for key, label in references.items()
         ]
 
-    @app.patch("/api/timeline/{reply_id}/recall-feedback")
+    @app.patch(
+        "/api/timeline/{reply_id}/recall-feedback", response_model=contracts.RecallRatingResponse
+    )
     async def write_feedback(
         request: Request,
         reply_id: int,

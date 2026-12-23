@@ -20,6 +20,8 @@ from aureus.memory import (
 )
 from aureus.people import PeopleDirectory
 from aureus.people.profile_maintenance import ProfileChangedError, ProfileEdit, ProfileSource
+from aureus.web import memory_maintenance_contracts as contracts
+from aureus.web.api_contracts import OkResponse
 
 
 class LifecyclePreview(BaseModel):
@@ -69,7 +71,7 @@ def register_memory_lifecycle_routes(
 
     corrections_path = "/api/resources/memory/corrections"
 
-    @app.get(corrections_path)
+    @app.get(corrections_path, response_model=contracts.MemoryCorrectionsResponse)
     async def corrections(
         request: Request,
         response: Response,
@@ -103,7 +105,10 @@ def register_memory_lifecycle_routes(
             "next_offset": end if end < total else None,
         }
 
-    @app.post(corrections_path + "/{operation_id}/rollback")
+    @app.post(
+        corrections_path + "/{operation_id}/rollback",
+        response_model=contracts.MemoryRollbackResponse,
+    )
     async def rollback(
         request: Request,
         response: Response,
@@ -128,7 +133,7 @@ def register_memory_lifecycle_routes(
         response.headers["Cache-Control"] = "no-store"
         return {"rolled_back": True}
 
-    @app.get(path + "/history")
+    @app.get(path + "/history", response_model=contracts.MemoryHistoryResponse)
     async def history(
         response: Response,
         token: Annotated[str, Depends(require_ready)],
@@ -155,7 +160,7 @@ def register_memory_lifecycle_routes(
         response.headers["Cache-Control"] = "no-store"
         return {"items": [asdict(item) for item in items], "total": total}
 
-    @app.post(path + "/preview")
+    @app.post(path + "/preview", response_model=contracts.MemoryPreviewResponse)
     async def preview(
         request: Request,
         response: Response,
@@ -184,7 +189,7 @@ def register_memory_lifecycle_routes(
         response.headers["Cache-Control"] = "no-store"
         return plan
 
-    @app.post(path + "/{plan}/{operation}")
+    @app.post(path + "/{plan}/{operation}", response_model=contracts.MemoryPlanResponse)
     async def change(
         request: Request,
         response: Response,
@@ -245,7 +250,7 @@ def register_profile_lifecycle_routes(
             raise HTTPException(409, "人物资料当前关闭。")
         return people
 
-    @app.get(path)
+    @app.get(path, response_model=contracts.ProfileMaintenanceResponse)
     async def details(
         response: Response,
         token: Annotated[str, Depends(require_ready)],
@@ -268,7 +273,7 @@ def register_profile_lifecycle_routes(
         response.headers["Cache-Control"] = "no-store"
         return result
 
-    @app.post(path + "/preview")
+    @app.post(path + "/preview", response_model=contracts.ProfilePreviewResponse)
     async def preview(
         request: Request,
         response: Response,
@@ -294,7 +299,7 @@ def register_profile_lifecycle_routes(
         response.headers["Cache-Control"] = "no-store"
         return result
 
-    @app.post(path + "/{plan}/{operation}")
+    @app.post(path + "/{plan}/{operation}", response_model=OkResponse)
     async def change(
         request: Request,
         response: Response,

@@ -805,6 +805,47 @@
         ],
         "type": "string"
       },
+      "CorrectionOperation": {
+        "description": "维护页展示的纠错元数据，不包含任何记忆正文。",
+        "properties": {
+          "can_rollback": {
+            "title": "Can Rollback",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "rolled_back_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolled Back At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "status",
+          "created_at",
+          "rolled_back_at",
+          "can_rollback"
+        ],
+        "title": "CorrectionOperation",
+        "type": "object"
+      },
       "CrashSummary": {
         "description": "写给维护者的崩溃摘要；字段都不包含异常正文。",
         "properties": {
@@ -837,6 +878,136 @@
           "log_file"
         ],
         "title": "CrashSummary",
+        "type": "object"
+      },
+      "CurationOutcome": {
+        "description": "A public decision stripped of private source material.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "exact",
+              "unused",
+              "duplicate",
+              "persona",
+              "stale_review",
+              "enriched"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "CurationOutcome",
+        "type": "object"
+      },
+      "CurationReportsResponse": {
+        "description": "Curation history ordered by recording time.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CurationRun"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "CurationReportsResponse",
+        "type": "object"
+      },
+      "CurationRun": {
+        "description": "Summary of a stored run with sanitized item outcomes.",
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "enriched": {
+            "title": "Enriched",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CurationOutcome"
+                },
+                {
+                  "$ref": "#/components/schemas/JargonReviewOutcome"
+                }
+              ]
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "reverified": {
+            "title": "Reverified",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "scanned": {
+            "title": "Scanned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "mode",
+          "kind",
+          "recorded_at",
+          "scanned",
+          "merged",
+          "disabled",
+          "enriched",
+          "reverified",
+          "items"
+        ],
+        "title": "CurationRun",
         "type": "object"
       },
       "EditRequest": {
@@ -923,6 +1094,43 @@
           }
         },
         "title": "EditRequest",
+        "type": "object"
+      },
+      "EffectiveProfile": {
+        "description": "Profile content with positions into the visible evidence choices.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "summary",
+          "aliases",
+          "evidence"
+        ],
+        "title": "EffectiveProfile",
         "type": "object"
       },
       "EmojiBatch": {
@@ -1500,6 +1708,224 @@
           "content"
         ],
         "title": "FocusMemoryItemResponse",
+        "type": "object"
+      },
+      "GraphAcknowledgement": {
+        "additionalProperties": false,
+        "description": "The access probe and grant update both send an empty JSON object.",
+        "properties": {},
+        "title": "GraphAcknowledgement",
+        "type": "object"
+      },
+      "GraphBatch": {
+        "description": "供维护者选择的已发布批次标识，不包含图资料和未授权计数。",
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/GraphCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id",
+          "instance",
+          "categories"
+        ],
+        "title": "GraphBatch",
+        "type": "object"
+      },
+      "GraphCategory": {
+        "enum": [
+          "entities",
+          "relations",
+          "evidence"
+        ],
+        "type": "string"
+      },
+      "GraphEndpoint": {
+        "description": "The reduced node embedded in a visible relation.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name"
+        ],
+        "title": "GraphEndpoint",
+        "type": "object"
+      },
+      "GraphEntity": {
+        "description": "An entity plus its authorized evidence keys.",
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "kind": {
+            "const": "entity",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "kind",
+          "evidence"
+        ],
+        "title": "GraphEntity",
+        "type": "object"
+      },
+      "GraphGrantsResponse": {
+        "description": "Published batches and their selected display categories.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GraphBatch"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "items"
+        ],
+        "title": "GraphGrantsResponse",
+        "type": "object"
+      },
+      "GraphItem": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/GraphEntity"
+          },
+          {
+            "$ref": "#/components/schemas/GraphRelation"
+          }
+        ]
+      },
+      "GraphPageResponse": {
+        "description": "Graph results for a single authorization revision.",
+        "properties": {
+          "covered": {
+            "title": "Covered",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GraphItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "covered",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "GraphPageResponse",
+        "type": "object"
+      },
+      "GraphRelation": {
+        "description": "A visible predicate and both endpoint labels.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "kind": {
+            "const": "relation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "object": {
+            "$ref": "#/components/schemas/GraphEndpoint"
+          },
+          "predicate": {
+            "title": "Predicate",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/GraphEndpoint"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "predicate",
+          "subject",
+          "object",
+          "confidence",
+          "evidence"
+        ],
+        "title": "GraphRelation",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2105,6 +2531,29 @@
         "title": "JargonFields",
         "type": "object"
       },
+      "JargonReviewOutcome": {
+        "description": "A validated historical review count, available only for pass or fail.",
+        "properties": {
+          "evidence_count": {
+            "title": "Evidence Count",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "evidence_count"
+        ],
+        "title": "JargonReviewOutcome",
+        "type": "object"
+      },
       "JargonStatus": {
         "description": "黑话定性与释义、启停或召回授权相互独立。",
         "enum": [
@@ -2115,6 +2564,7 @@
         "title": "JargonStatus",
         "type": "string"
       },
+      "JsonValue": {},
       "LanguageBatch": {
         "description": "整批目标编号。",
         "properties": {
@@ -2517,6 +2967,47 @@
           "restore"
         ],
         "type": "string"
+      },
+      "LifecycleOperation": {
+        "description": "已执行操作的审计摘要；不重复保存或呈现证据原文。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "applied_at": {
+            "title": "Applied At",
+            "type": "string"
+          },
+          "can_undo": {
+            "title": "Can Undo",
+            "type": "boolean"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "plan_id",
+          "action",
+          "applied_at",
+          "undone_at",
+          "can_undo"
+        ],
+        "title": "LifecycleOperation",
+        "type": "object"
       },
       "LifecyclePreview": {
         "additionalProperties": false,
@@ -3076,6 +3567,59 @@
         "title": "MemoryBatch",
         "type": "object"
       },
+      "MemoryChangeCount": {
+        "description": "Number of entries changed by a confirmed batch.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "title": "MemoryChangeCount",
+        "type": "object"
+      },
+      "MemoryCorrectionsResponse": {
+        "description": "Paginated correction history without source text.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CorrectionOperation"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "MemoryCorrectionsResponse",
+        "type": "object"
+      },
       "MemoryEventType": {
         "enum": [
           "profile_created",
@@ -3212,12 +3756,260 @@
         "title": "MemoryFlowResponse",
         "type": "object"
       },
+      "MemoryHistoryResponse": {
+        "description": "Audit entries for one authorized source.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LifecycleOperation"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MemoryHistoryResponse",
+        "type": "object"
+      },
+      "MemoryInspectionCheck": {
+        "description": "One diagnostic count within the visible local text index.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "disabled",
+              "removed",
+              "visibility_mismatch"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "detail",
+          "count"
+        ],
+        "title": "MemoryInspectionCheck",
+        "type": "object"
+      },
+      "MemoryInspectionResponse": {
+        "description": "Coverage and checks for the current channel.",
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryInspectionCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "coverage": {
+            "title": "Coverage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coverage",
+          "checked",
+          "checks"
+        ],
+        "title": "MemoryInspectionResponse",
+        "type": "object"
+      },
       "MemoryKind": {
         "enum": [
           "history",
           "live"
         ],
         "type": "string"
+      },
+      "MemoryOperationsResponse": {
+        "description": "Visible removal, restore and permanent removal operations.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryRemovalOperation"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "MemoryOperationsResponse",
+        "type": "object"
+      },
+      "MemoryPlanResponse": {
+        "description": "State after applying or undoing an existing plan.",
+        "properties": {
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MemoryState"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "undone"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "plan_id",
+          "status"
+        ],
+        "title": "MemoryPlanResponse",
+        "type": "object"
+      },
+      "MemoryPreviewResponse": {
+        "description": "Original and proposed text with the version and expiry for confirmation.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/LifecycleAction"
+          },
+          "after_text": {
+            "title": "After Text",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/MemoryState"
+          },
+          "before_text": {
+            "title": "Before Text",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "original_version": {
+            "title": "Original Version",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MemoryState"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "plan_id",
+          "before",
+          "expires_at",
+          "action",
+          "original_version",
+          "before_text",
+          "after_text"
+        ],
+        "title": "MemoryPreviewResponse",
+        "type": "object"
+      },
+      "MemoryRemovalOperation": {
+        "description": "一次批量操作在指定可见范围内的摘要。",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "remove",
+              "restore",
+              "permanent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "occurred_at",
+          "changed"
+        ],
+        "title": "MemoryRemovalOperation",
+        "type": "object"
+      },
+      "MemoryRollbackResponse": {
+        "description": "Acknowledgement of a completed correction rollback.",
+        "properties": {
+          "rolled_back": {
+            "title": "Rolled Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rolled_back"
+        ],
+        "title": "MemoryRollbackResponse",
+        "type": "object"
       },
       "MemorySource": {
         "description": "3.2 的实例、库角色、表及有序原主键。",
@@ -3249,6 +4041,47 @@
           "key"
         ],
         "title": "MemorySource",
+        "type": "object"
+      },
+      "MemoryState": {
+        "description": "All fields are present even when their values match LifecycleState defaults.",
+        "properties": {
+          "edited_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited Content"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_frozen": {
+            "title": "Is Frozen",
+            "type": "boolean"
+          },
+          "is_protected": {
+            "title": "Is Protected",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edited_content",
+          "is_enabled",
+          "is_removed",
+          "is_frozen",
+          "is_protected"
+        ],
+        "title": "MemoryState",
         "type": "object"
       },
       "MemoryTarget": {
@@ -4023,6 +4856,42 @@
         "title": "ProfileAliasUpdate",
         "type": "object"
       },
+      "ProfileChange": {
+        "description": "An applied plan and its current undo eligibility.",
+        "properties": {
+          "applied_at": {
+            "title": "Applied At",
+            "type": "string"
+          },
+          "can_undo": {
+            "title": "Can Undo",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "id",
+          "applied_at",
+          "undone_at",
+          "can_undo"
+        ],
+        "title": "ProfileChange",
+        "type": "object"
+      },
       "ProfileEdit": {
         "additionalProperties": false,
         "description": "None 保留来源值，空列表可明确不使用已有证据。",
@@ -4085,6 +4954,90 @@
         "title": "ProfileEdit",
         "type": "object"
       },
+      "ProfileMaintenanceResponse": {
+        "description": "Original evidence choices, visible profile, edits and audit history.",
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "edit": {
+            "$ref": "#/components/schemas/ProfileOverrides"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/EffectiveProfile"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileChange"
+            },
+            "title": "History",
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices",
+          "effective",
+          "edit",
+          "history"
+        ],
+        "title": "ProfileMaintenanceResponse",
+        "type": "object"
+      },
+      "ProfileOverrides": {
+        "description": "Editable overrides excluding the internal snapshot anchor.",
+        "properties": {
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "summary",
+          "aliases",
+          "evidence"
+        ],
+        "title": "ProfileOverrides",
+        "type": "object"
+      },
       "ProfilePreview": {
         "additionalProperties": false,
         "description": "完整画像原件键及本机拟议值。",
@@ -4104,6 +5057,41 @@
           "edit"
         ],
         "title": "ProfilePreview",
+        "type": "object"
+      },
+      "ProfilePreviewResponse": {
+        "description": "Projected profile values for a specific source version.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/EffectiveProfile"
+          },
+          "before": {
+            "$ref": "#/components/schemas/EffectiveProfile"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "version",
+          "choices",
+          "before",
+          "after"
+        ],
+        "title": "ProfilePreviewResponse",
         "type": "object"
       },
       "ProgressKind": {
@@ -4569,6 +5557,179 @@
         ],
         "type": "string"
       },
+      "RecallApplyResponse": {
+        "description": "Saved limit and whether a restart is required.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "restart_required": {
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "saved",
+          "restart_required"
+        ],
+        "title": "RecallApplyResponse",
+        "type": "object"
+      },
+      "RecallCandidateResult": {
+        "description": "Results for a limit and differences from the running setting.",
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/RecallCaseResult"
+            },
+            "title": "Cases",
+            "type": "array"
+          },
+          "empty_cases": {
+            "title": "Empty Cases",
+            "type": "integer"
+          },
+          "found_delta": {
+            "title": "Found Delta",
+            "type": "integer"
+          },
+          "found_total": {
+            "title": "Found Total",
+            "type": "integer"
+          },
+          "is_running": {
+            "title": "Is Running",
+            "type": "boolean"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "result_count_delta": {
+            "title": "Result Count Delta",
+            "type": "integer"
+          },
+          "result_count_total": {
+            "title": "Result Count Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "is_running",
+          "found_total",
+          "empty_cases",
+          "result_count_total",
+          "cases",
+          "found_delta",
+          "result_count_delta"
+        ],
+        "title": "RecallCandidateResult",
+        "type": "object"
+      },
+      "RecallCaseResult": {
+        "description": "Matches and omissions for one sample query.",
+        "properties": {
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/RecallMatch"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "result_count": {
+            "title": "Result Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "result_count",
+          "found",
+          "missing"
+        ],
+        "title": "RecallCaseResult",
+        "type": "object"
+      },
+      "RecallCompareResponse": {
+        "description": "Comparison signed for a particular runtime configuration.",
+        "properties": {
+          "coverage": {
+            "title": "Coverage",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RecallCandidateResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "saved",
+          "revision",
+          "coverage",
+          "results"
+        ],
+        "title": "RecallCompareResponse",
+        "type": "object"
+      },
+      "RecallFeedbackItem": {
+        "description": "An evidence label bound to a delivered reply.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "rating",
+          "key",
+          "label"
+        ],
+        "title": "RecallFeedbackItem",
+        "type": "object"
+      },
       "RecallFeedbackUpdate": {
         "additionalProperties": false,
         "description": "只接收已绑定到该回复的证据键和人工评价；空值表示撤销。",
@@ -4594,6 +5755,86 @@
           "rating"
         ],
         "title": "RecallFeedbackUpdate",
+        "type": "object"
+      },
+      "RecallMatch": {
+        "description": "The one-based rank of an expected fact.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "rank"
+        ],
+        "title": "RecallMatch",
+        "type": "object"
+      },
+      "RecallRatingResponse": {
+        "description": "The current rating, or null after withdrawal.",
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "rating"
+        ],
+        "title": "RecallRatingResponse",
+        "type": "object"
+      },
+      "RecallSample": {
+        "description": "A visible summary fact available for evaluation.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "RecallSample",
+        "type": "object"
+      },
+      "RecallSamplesResponse": {
+        "description": "Authorized samples with the filtered total.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecallSample"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "RecallSamplesResponse",
         "type": "object"
       },
       "ReplyReferenceResponse": {
@@ -12478,9 +13719,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Corrections Api Resources Memory Corrections Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryCorrectionsResponse"
                 }
               }
             },
@@ -12520,11 +13759,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Rollback Api Resources Memory Corrections  Operation Id  Rollback Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryRollbackResponse"
                 }
               }
             },
@@ -12577,9 +13812,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Reports Api Resources Memory Curation Reports Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CurationReportsResponse"
                 }
               }
             },
@@ -12834,10 +14067,27 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GraphPageResponse"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Aureus-Graph-Revision": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -12861,10 +14111,27 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GraphAcknowledgement"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Aureus-Graph-Revision": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Graph Access"
@@ -12889,10 +14156,27 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GraphItem"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "X-Aureus-Graph-Revision": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -12916,7 +14200,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GraphGrantsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12944,7 +14230,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GraphAcknowledgement"
+                }
               }
             },
             "description": "Successful Response"
@@ -12970,7 +14258,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryInspectionResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13023,9 +14313,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response History Api Resources Memory Maintenance History Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryHistoryResponse"
                 }
               }
             },
@@ -13063,9 +14351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Preview Api Resources Memory Maintenance Preview Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryPreviewResponse"
                 }
               }
             },
@@ -13113,9 +14399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Change Api Resources Memory Maintenance  Plan   Operation  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryPlanResponse"
                 }
               }
             },
@@ -13168,7 +14452,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryOperationsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13205,11 +14491,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Permanently Remove Memory Api Resources Memory Permanent Removal Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryChangeCount"
                 }
               }
             },
@@ -13247,9 +14529,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Apply Candidate Api Resources Memory Recall Tuning Apply Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecallApplyResponse"
                 }
               }
             },
@@ -13287,9 +14567,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Compare Candidates Api Resources Memory Recall Tuning Compare Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecallCompareResponse"
                 }
               }
             },
@@ -13353,9 +14631,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Samples Api Resources Memory Recall Tuning Samples Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecallSamplesResponse"
                 }
               }
             },
@@ -13606,9 +14882,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Details Api Resources Profiles Maintenance Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfileMaintenanceResponse"
                 }
               }
             },
@@ -13646,9 +14920,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Preview Api Resources Profiles Maintenance Preview Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfilePreviewResponse"
                 }
               }
             },
@@ -13696,11 +14968,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Change Api Resources Profiles Maintenance  Plan   Operation  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -14769,17 +16037,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "type": "object"
+                    "$ref": "#/components/schemas/RecallFeedbackItem"
                   },
                   "title": "Response Read Feedback Api Timeline  Reply Id  Recall Feedback Get",
                   "type": "array"
@@ -14829,18 +16087,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/Rating"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "title": "Response Write Feedback Api Timeline  Reply Id  Recall Feedback Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecallRatingResponse"
                 }
               }
             },

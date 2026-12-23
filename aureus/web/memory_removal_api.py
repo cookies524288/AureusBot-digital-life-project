@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.memory import MemoryIndex, SummaryScope
+from aureus.web import memory_maintenance_contracts as contracts
 
 MAX_BATCH = 100
 
@@ -41,7 +42,7 @@ def register_permanent_removal(
 ) -> None:
     """Require the logged-in console and recheck the complete selection at commit."""
 
-    @app.post("/api/resources/memory/permanent-removal")
+    @app.post("/api/resources/memory/permanent-removal", response_model=contracts.MemoryChangeCount)
     async def permanently_remove_memory(
         request: Request, body: PermanentRemoval, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, int]:

@@ -141,12 +141,40 @@ export interface components {
       "removal_version": string;
     };
     "ContentLevel": "knowledge" | "full";
+    "CorrectionOperation": {
+      "can_rollback": boolean;
+      "created_at": string;
+      "operation_id": string;
+      "rolled_back_at": (string) | (null);
+      "status": string;
+    };
     "CrashSummary": {
       "exception_type": string;
       "location": string;
       "log_file": string;
       "task_name": string;
       "time": string;
+    };
+    "CurationOutcome": {
+      "outcome": "exact" | "unused" | "duplicate" | "persona" | "stale_review" | "enriched";
+    };
+    "CurationReportsResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["CurationRun"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
+    "CurationRun": {
+      "disabled": number;
+      "enriched": number;
+      "items": Array<(components["schemas"]["CurationOutcome"]) | (components["schemas"]["JargonReviewOutcome"])>;
+      "kind": string;
+      "merged": number;
+      "mode": string;
+      "recorded_at": string;
+      "reverified": number;
+      "run_id": string;
+      "scanned": number;
     };
     "EditRequest": {
       "expected_accounts"?: (Array<components["schemas"]["AccountRequest"]>) | (null);
@@ -157,6 +185,11 @@ export interface components {
       "revoke_accounts"?: Array<components["schemas"]["AccountRequest"]>;
       "text"?: components["schemas"]["TextRequest"];
       "user"?: (components["schemas"]["UserRequest"]) | (null);
+    };
+    "EffectiveProfile": {
+      "aliases": Array<string>;
+      "evidence": Array<number>;
+      "summary": (string) | (null);
     };
     "EmojiBatch": {
       "emoji_ids": Array<number>;
@@ -244,6 +277,43 @@ export interface components {
       "source_kind"?: "timeline" | "inbox";
       "why": string;
     };
+    "GraphAcknowledgement": Record<string, never>;
+    "GraphBatch": {
+      "batch_id": string;
+      "categories": Array<components["schemas"]["GraphCategory"]>;
+      "instance": string;
+    };
+    "GraphCategory": "entities" | "relations" | "evidence";
+    "GraphEndpoint": {
+      "name": string;
+      "source": string;
+    };
+    "GraphEntity": {
+      "evidence": Array<string>;
+      "kind": "entity";
+      "name": string;
+      "source": string;
+    };
+    "GraphGrantsResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["GraphBatch"]>;
+    };
+    "GraphItem": (components["schemas"]["GraphEntity"]) | (components["schemas"]["GraphRelation"]);
+    "GraphPageResponse": {
+      "covered": boolean;
+      "items": Array<components["schemas"]["GraphItem"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
+    "GraphRelation": {
+      "confidence": (number) | (null);
+      "evidence": Array<string>;
+      "kind": "relation";
+      "object": components["schemas"]["GraphEndpoint"];
+      "predicate": string;
+      "source": string;
+      "subject": components["schemas"]["GraphEndpoint"];
+    };
     "HTTPValidationError": {
       "detail"?: Array<components["schemas"]["ValidationError"]>;
     };
@@ -326,7 +396,12 @@ export interface components {
       "session_id"?: (string) | (null);
       "session_ids"?: (Array<string>) | (null);
     };
+    "JargonReviewOutcome": {
+      "evidence_count": number;
+      "outcome": "passed" | "failed";
+    };
     "JargonStatus": "candidate" | "confirmed" | "non_jargon";
+    "JsonValue": unknown;
     "LanguageBatch": {
       "chat_id"?: (string) | (null);
       "ids"?: (Array<number>) | (null);
@@ -388,6 +463,13 @@ export interface components {
       "target_chat_ids"?: Array<string>;
     };
     "LifecycleAction": "correct" | "enable" | "disable" | "freeze" | "unfreeze" | "protect" | "unprotect" | "remove" | "restore";
+    "LifecycleOperation": {
+      "action": string;
+      "applied_at": string;
+      "can_undo": boolean;
+      "plan_id": string;
+      "undone_at": (string) | (null);
+    };
     "LifecyclePreview": {
       "action": components["schemas"]["LifecycleAction"];
       "source": string;
@@ -487,6 +569,15 @@ export interface components {
       "removed": boolean;
       "targets": Array<components["schemas"]["MemoryTarget"]>;
     };
+    "MemoryChangeCount": {
+      "changed": number;
+    };
+    "MemoryCorrectionsResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["CorrectionOperation"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
     "MemoryEventType": "profile_created" | "profile_updated" | "profile_snapshot" | "profile_override_set" | "person_merged" | "relation_frozen" | "delete_executed" | "delete_restored";
     "MemoryFlowItem": {
       "conversations": Array<string>;
@@ -504,12 +595,65 @@ export interface components {
       "start": (string) | (null);
       "total": number;
     };
+    "MemoryHistoryResponse": {
+      "items": Array<components["schemas"]["LifecycleOperation"]>;
+      "total": number;
+    };
+    "MemoryInspectionCheck": {
+      "count": number;
+      "detail": string;
+      "key": "disabled" | "removed" | "visibility_mismatch";
+      "label": string;
+    };
+    "MemoryInspectionResponse": {
+      "checked": number;
+      "checks": Array<components["schemas"]["MemoryInspectionCheck"]>;
+      "coverage": string;
+    };
     "MemoryKind": "history" | "live";
+    "MemoryOperationsResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["MemoryRemovalOperation"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
+    "MemoryPlanResponse": {
+      "plan_id": string;
+      "source": components["schemas"]["MemorySource"];
+      "state": components["schemas"]["MemoryState"];
+      "status": "applied" | "undone";
+    };
+    "MemoryPreviewResponse": {
+      "action": components["schemas"]["LifecycleAction"];
+      "after_text": string;
+      "before": components["schemas"]["MemoryState"];
+      "before_text": string;
+      "expires_at": string;
+      "original_version": string;
+      "plan_id": string;
+      "source": components["schemas"]["MemorySource"];
+      "state": components["schemas"]["MemoryState"];
+    };
+    "MemoryRemovalOperation": {
+      "changed": number;
+      "kind": "remove" | "restore" | "permanent";
+      "occurred_at": string;
+    };
+    "MemoryRollbackResponse": {
+      "rolled_back": boolean;
+    };
     "MemorySource": {
       "instance": string;
       "key": Array<components["schemas"]["SourceValue"]>;
       "role": string;
       "table": string;
+    };
+    "MemoryState": {
+      "edited_content": (string) | (null);
+      "is_enabled": boolean;
+      "is_frozen": boolean;
+      "is_protected": boolean;
+      "is_removed": boolean;
     };
     "MemoryTarget": {
       "entry_id": number;
@@ -635,15 +779,39 @@ export interface components {
     "ProfileAliasUpdate": {
       "aliases": (Array<string>) | (null);
     };
+    "ProfileChange": {
+      "applied_at": string;
+      "can_undo": boolean;
+      "id": string;
+      "undone_at": (string) | (null);
+    };
     "ProfileEdit": {
       "aliases"?: (Array<string>) | (null);
       "anchor"?: (number) | (null);
       "evidence"?: (Array<number>) | (null);
       "summary"?: (string) | (null);
     };
+    "ProfileMaintenanceResponse": {
+      "choices": Array<components["schemas"]["JsonValue"]>;
+      "edit": components["schemas"]["ProfileOverrides"];
+      "effective": components["schemas"]["EffectiveProfile"];
+      "history": Array<components["schemas"]["ProfileChange"]>;
+    };
+    "ProfileOverrides": {
+      "aliases": (Array<string>) | (null);
+      "evidence": (Array<number>) | (null);
+      "summary": (string) | (null);
+    };
     "ProfilePreview": {
       "edit": components["schemas"]["ProfileEdit"];
       "source": string;
+    };
+    "ProfilePreviewResponse": {
+      "after": components["schemas"]["EffectiveProfile"];
+      "before": components["schemas"]["EffectiveProfile"];
+      "choices": Array<components["schemas"]["JsonValue"]>;
+      "plan_id": string;
+      "version": string;
     };
     "ProgressKind": "expression" | "images" | "emoji_emotion" | "emoji_content" | "emoji_image" | "emoji_sample" | "knowledge" | "memory_semantic" | "memory_rerank";
     "ProgressState": "disabled" | "no_model" | "unavailable" | "on_demand" | "empty" | "missing" | "partial" | "complete";
@@ -714,9 +882,56 @@ export interface components {
       "version"?: (string) | (null);
     };
     "Rating": "useful" | "not_useful";
+    "RecallApplyResponse": {
+      "ok": boolean;
+      "restart_required": boolean;
+      "saved": number;
+    };
+    "RecallCandidateResult": {
+      "cases": Array<components["schemas"]["RecallCaseResult"]>;
+      "empty_cases": number;
+      "found_delta": number;
+      "found_total": number;
+      "is_running": boolean;
+      "limit": number;
+      "result_count_delta": number;
+      "result_count_total": number;
+    };
+    "RecallCaseResult": {
+      "found": Array<components["schemas"]["RecallMatch"]>;
+      "missing": Array<string>;
+      "result_count": number;
+    };
+    "RecallCompareResponse": {
+      "coverage": string;
+      "results": Array<components["schemas"]["RecallCandidateResult"]>;
+      "revision": string;
+      "running": number;
+      "saved": number;
+    };
+    "RecallFeedbackItem": {
+      "key": string;
+      "label": string;
+      "rating": (components["schemas"]["Rating"]) | (null);
+    };
     "RecallFeedbackUpdate": {
       "evidence_key": string;
       "rating": (components["schemas"]["Rating"]) | (null);
+    };
+    "RecallMatch": {
+      "key": string;
+      "rank": number;
+    };
+    "RecallRatingResponse": {
+      "rating": (components["schemas"]["Rating"]) | (null);
+    };
+    "RecallSample": {
+      "key": string;
+      "text": string;
+    };
+    "RecallSamplesResponse": {
+      "items": Array<components["schemas"]["RecallSample"]>;
+      "total": number;
     };
     "ReplyReferenceResponse": {
       "channel": unknown;
@@ -1925,14 +2140,14 @@ export interface ApiEndpoints {
       "limit"?: number;
       "offset"?: number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["MemoryCorrectionsResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/corrections/{operation_id}/rollback": {
     path: {
       "operation_id": string;
     };
-    response: Record<string, boolean>;
+    response: components["schemas"]["MemoryRollbackResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/curation-reports": {
@@ -1940,7 +2155,7 @@ export interface ApiEndpoints {
       "limit"?: number;
       "offset"?: number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["CurationReportsResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/facts/detail": {
@@ -1970,33 +2185,33 @@ export interface ApiEndpoints {
       "offset"?: number;
       "q"?: string;
     };
-    response: unknown;
+    response: components["schemas"]["GraphPageResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/graph/access": {
-    response: unknown;
+    response: components["schemas"]["GraphAcknowledgement"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/graph/detail": {
     query?: {
       "source"?: string;
     };
-    response: unknown;
+    response: components["schemas"]["GraphItem"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/graph/grants": {
-    response: unknown;
+    response: components["schemas"]["GraphGrantsResponse"];
     responseContent: "application/json";
   };
   "PUT /api/resources/memory/graph/grants/{batch_id}": {
     path: {
       "batch_id": string;
     };
-    response: unknown;
+    response: components["schemas"]["GraphAcknowledgement"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/inspection": {
-    response: unknown;
+    response: components["schemas"]["MemoryInspectionResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/maintenance/history": {
@@ -2005,13 +2220,13 @@ export interface ApiEndpoints {
       "offset"?: number;
       "source": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["MemoryHistoryResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/maintenance/preview": {
     body: components["schemas"]["LifecyclePreview"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["MemoryPreviewResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/maintenance/{plan}/{operation}": {
@@ -2019,7 +2234,7 @@ export interface ApiEndpoints {
       "operation": string;
       "plan": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["MemoryPlanResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/operations": {
@@ -2027,25 +2242,25 @@ export interface ApiEndpoints {
       "limit"?: number;
       "offset"?: number;
     };
-    response: unknown;
+    response: components["schemas"]["MemoryOperationsResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/permanent-removal": {
     body: components["schemas"]["PermanentRemoval"];
     bodyContent: "application/json";
-    response: Record<string, number>;
+    response: components["schemas"]["MemoryChangeCount"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/recall-tuning/apply": {
     body: components["schemas"]["TuningApply"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["RecallApplyResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/memory/recall-tuning/compare": {
     body: components["schemas"]["TuningSample"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["RecallCompareResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/recall-tuning/samples": {
@@ -2054,7 +2269,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "q"?: string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["RecallSamplesResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/transfer": {
@@ -2093,13 +2308,13 @@ export interface ApiEndpoints {
     query: {
       "source": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["ProfileMaintenanceResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/profiles/maintenance/preview": {
     body: components["schemas"]["ProfilePreview"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["ProfilePreviewResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/profiles/maintenance/{plan}/{operation}": {
@@ -2107,7 +2322,7 @@ export interface ApiEndpoints {
       "operation": string;
       "plan": string;
     };
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/profiles/{profile_id}/aliases": {
@@ -2282,7 +2497,7 @@ export interface ApiEndpoints {
     path: {
       "reply_id": number;
     };
-    response: Array<Record<string, (string) | (null)>>;
+    response: Array<components["schemas"]["RecallFeedbackItem"]>;
     responseContent: "application/json";
   };
   "PATCH /api/timeline/{reply_id}/recall-feedback": {
@@ -2291,7 +2506,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["RecallFeedbackUpdate"];
     bodyContent: "application/json";
-    response: Record<string, (components["schemas"]["Rating"]) | (null)>;
+    response: components["schemas"]["RecallRatingResponse"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/batch/delete": {

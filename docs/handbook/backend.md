@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Graph responses](../../aureus/web/memory_graph_contracts.py) include nullable relation confidence. Check `X-Aureus-Graph-Revision` on access, page and detail with `no-store`. [Maintenance responses](../../aureus/web/memory_maintenance_contracts.py) distinguish previews from applied or undone plans and preserve historical profile choices as JSON. [Recall contracts](../../aureus/web/recall_contracts.py) distinguish per-reply feedback, tuning samples, comparison results and curation counts.
+
 [Memory transfer](../../aureus/web/memory_transfer_api.py) serves a JSONL archive as `application/x-ndjson` and portable bundles as ZIP. The legacy GET export rejects with 409. POST requires a reviewed selection. The [response types](../../aureus/web/memory_transfer_contracts.py) enumerate six fixed archive counts. Bundle counts and exclusions depend on the selected tables, media and source decisions.
 
 [Web assembly](../../aureus/web/server.py) passes the live [Heartbeat view and conversation filters](../../aureus/web/heartbeat_view.py) to the [timeline](../../aureus/web/timeline_api.py), [overview](../../aureus/web/overview_api.py), [Planner inspection](../../aureus/web/pseudo_cli_api.py) and [live round](../../aureus/web/live_round_api.py) registrars. Keep the approved overview snapshot cache local to the application. Resolve live access, maintenance and restart state on each request.

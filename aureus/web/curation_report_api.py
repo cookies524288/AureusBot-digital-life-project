@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.language_curation import CURATION_REPORT_ITEM_LIMIT
+from aureus.web import recall_contracts as contracts
 
 
 def _safe_items(kind: str, payload: str) -> list[dict[str, str | int]]:
@@ -81,7 +82,9 @@ def register_curation_report_routes(
 ) -> None:
     """注册认证后的分页只读策展报告。"""
 
-    @app.get("/api/resources/memory/curation-reports")
+    @app.get(
+        "/api/resources/memory/curation-reports", response_model=contracts.CurationReportsResponse
+    )
     async def reports(
         request: Request,
         response: Response,

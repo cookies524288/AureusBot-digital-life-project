@@ -15,6 +15,7 @@ from aureus.common import ConfigError, RuntimeConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.memory import MemoryIndex, MemorySource, SummaryScope
 from aureus.memory.summary_store import SummaryVisibilityChangedError
+from aureus.web import recall_contracts as contracts
 
 from .config_files import ConfigService
 
@@ -134,7 +135,7 @@ def register_recall_tuning_routes(
         if not same_origin(request):
             raise HTTPException(403, "请在当前网页上操作。", headers=_NO_STORE)
 
-    @app.get(path + "/samples")
+    @app.get(path + "/samples", response_model=contracts.RecallSamplesResponse)
     async def browse_samples(
         response: Response,
         token: Annotated[str, Depends(require_inspection_access)],
@@ -208,7 +209,7 @@ def register_recall_tuning_routes(
         revision = hmac.digest(revision_key, payload, "sha256").hex()
         return running, saved, _results(sample, rankings, running), versions, revision
 
-    @app.post(path + "/compare")
+    @app.post(path + "/compare", response_model=contracts.RecallCompareResponse)
     async def compare_candidates(
         request: Request,
         response: Response,
@@ -229,7 +230,7 @@ def register_recall_tuning_routes(
             "results": results,
         }
 
-    @app.post(path + "/apply")
+    @app.post(path + "/apply", response_model=contracts.RecallApplyResponse)
     async def apply_candidate(
         request: Request,
         response: Response,

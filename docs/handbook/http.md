@@ -268,33 +268,33 @@ A response shown as “unspecified” means the contract does not describe its s
 | `GET /api/resources/memory/bundles/sources` | `export_sources_api_resources_memory_bundles_sources_get` | — | — | 200 `application/json` `BundleSourcesResponse` |
 | `GET /api/resources/memory/bundles/{installation_id}/download` | `download_api_resources_memory_bundles__installation_id__download_get` | path `installation_id` `string` | — | 200 `application/zip` `binary` |
 | `POST /api/resources/memory/bundles/{installation_id}/{action}` | `set_installed_api_resources_memory_bundles__installation_id___action__post` | path `installation_id` `string`, path `action` `uninstall / restore` | — | 200 `application/json` `BundleStateResponse` |
-| `GET /api/resources/memory/corrections` | `corrections_api_resources_memory_corrections_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
-| `POST /api/resources/memory/corrections/{operation_id}/rollback` | `rollback_api_resources_memory_corrections__operation_id__rollback_post` | path `operation_id` `string` | — | 200 `application/json` `map<string, boolean>` |
-| `GET /api/resources/memory/curation-reports` | `reports_api_resources_memory_curation_reports_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/corrections` | `corrections_api_resources_memory_corrections_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `MemoryCorrectionsResponse` |
+| `POST /api/resources/memory/corrections/{operation_id}/rollback` | `rollback_api_resources_memory_corrections__operation_id__rollback_post` | path `operation_id` `string` | — | 200 `application/json` `MemoryRollbackResponse` |
+| `GET /api/resources/memory/curation-reports` | `reports_api_resources_memory_curation_reports_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `CurationReportsResponse` |
 | `GET /api/resources/memory/facts/detail` | `browse_summary_fact_api_resources_memory_facts_detail_get` | query `source` `string` | — | 200 `application/json` `object` |
 | `GET /api/resources/memory/flow` | `memory_flow_api_resources_memory_flow_get` | query `offset`? `integer`, query `limit`? `integer`, query `event_type`? `MemoryEventType / null`, query `conversation`? `string`, query `start`? `date-time / null`, query `end`? `date-time / null`, query `hours`? `integer / null` | — | 200 `application/json` `MemoryFlowResponse` |
-| `GET /api/resources/memory/graph` | `read_graph_api_resources_memory_graph_get` | query `q`? `string`, query `neighbor_of`? `string / null`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/graph/access` | `graph_access_api_resources_memory_graph_access_get` | — | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/graph/detail` | `read_detail_api_resources_memory_graph_detail_get` | query `source`? `string` | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/graph/grants` | `list_grants_api_resources_memory_graph_grants_get` | — | — | 200 `application/json` `unspecified` |
-| `PUT /api/resources/memory/graph/grants/{batch_id}` | `set_grants_api_resources_memory_graph_grants__batch_id__put` | path `batch_id` `string` | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/inspection` | `read_inspection_api_resources_memory_inspection_get` | — | — | 200 `application/json` `unspecified` |
-| `GET /api/resources/memory/maintenance/history` | `history_api_resources_memory_maintenance_history_get` | query `source` `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
-| `POST /api/resources/memory/maintenance/preview` | `preview_api_resources_memory_maintenance_preview_post` | — | `application/json` `LifecyclePreview` | 200 `application/json` `object` |
-| `POST /api/resources/memory/maintenance/{plan}/{operation}` | `change_api_resources_memory_maintenance__plan___operation__post` | path `plan` `string`, path `operation` `string` | — | 200 `application/json` `object` |
-| `GET /api/resources/memory/operations` | `read_operations_api_resources_memory_operations_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `unspecified` |
-| `POST /api/resources/memory/permanent-removal` | `permanently_remove_memory_api_resources_memory_permanent_removal_post` | — | `application/json` `PermanentRemoval` | 200 `application/json` `map<string, integer>` |
-| `POST /api/resources/memory/recall-tuning/apply` | `apply_candidate_api_resources_memory_recall_tuning_apply_post` | — | `application/json` `TuningApply` | 200 `application/json` `object` |
-| `POST /api/resources/memory/recall-tuning/compare` | `compare_candidates_api_resources_memory_recall_tuning_compare_post` | — | `application/json` `TuningSample` | 200 `application/json` `object` |
-| `GET /api/resources/memory/recall-tuning/samples` | `browse_samples_api_resources_memory_recall_tuning_samples_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
+| `GET /api/resources/memory/graph` | `read_graph_api_resources_memory_graph_get` | query `q`? `string`, query `neighbor_of`? `string / null`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `GraphPageResponse` |
+| `GET /api/resources/memory/graph/access` | `graph_access_api_resources_memory_graph_access_get` | — | — | 200 `application/json` `GraphAcknowledgement` |
+| `GET /api/resources/memory/graph/detail` | `read_detail_api_resources_memory_graph_detail_get` | query `source`? `string` | — | 200 `application/json` `GraphItem` |
+| `GET /api/resources/memory/graph/grants` | `list_grants_api_resources_memory_graph_grants_get` | — | — | 200 `application/json` `GraphGrantsResponse` |
+| `PUT /api/resources/memory/graph/grants/{batch_id}` | `set_grants_api_resources_memory_graph_grants__batch_id__put` | path `batch_id` `string` | — | 200 `application/json` `GraphAcknowledgement` |
+| `GET /api/resources/memory/inspection` | `read_inspection_api_resources_memory_inspection_get` | — | — | 200 `application/json` `MemoryInspectionResponse` |
+| `GET /api/resources/memory/maintenance/history` | `history_api_resources_memory_maintenance_history_get` | query `source` `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `MemoryHistoryResponse` |
+| `POST /api/resources/memory/maintenance/preview` | `preview_api_resources_memory_maintenance_preview_post` | — | `application/json` `LifecyclePreview` | 200 `application/json` `MemoryPreviewResponse` |
+| `POST /api/resources/memory/maintenance/{plan}/{operation}` | `change_api_resources_memory_maintenance__plan___operation__post` | path `plan` `string`, path `operation` `string` | — | 200 `application/json` `MemoryPlanResponse` |
+| `GET /api/resources/memory/operations` | `read_operations_api_resources_memory_operations_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `MemoryOperationsResponse` |
+| `POST /api/resources/memory/permanent-removal` | `permanently_remove_memory_api_resources_memory_permanent_removal_post` | — | `application/json` `PermanentRemoval` | 200 `application/json` `MemoryChangeCount` |
+| `POST /api/resources/memory/recall-tuning/apply` | `apply_candidate_api_resources_memory_recall_tuning_apply_post` | — | `application/json` `TuningApply` | 200 `application/json` `RecallApplyResponse` |
+| `POST /api/resources/memory/recall-tuning/compare` | `compare_candidates_api_resources_memory_recall_tuning_compare_post` | — | `application/json` `TuningSample` | 200 `application/json` `RecallCompareResponse` |
+| `GET /api/resources/memory/recall-tuning/samples` | `browse_samples_api_resources_memory_recall_tuning_samples_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `RecallSamplesResponse` |
 | `GET /api/resources/memory/transfer` | `export_memory_api_resources_memory_transfer_get` | — | — | 200 `application/x-ndjson` `binary` |
 | `POST /api/resources/memory/transfer` | `import_memory_api_resources_memory_transfer_post` | — | — | 200 `application/json` `ArchiveImportResponse` |
 | `POST /api/resources/memory/transfer/preview` | `preview_memory_api_resources_memory_transfer_preview_post` | — | — | 200 `application/json` `ArchivePreviewResponse` |
 | `GET /api/resources/pictures` | `list_pictures_api_resources_pictures_get` | query `q`? `string`, query `availability`? ` / archived / reference`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `object` |
 | `GET /api/resources/profiles` | `browse_profiles_api_resources_profiles_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer`, query `include_versions`? `boolean` | — | 200 `application/json` `object` |
-| `GET /api/resources/profiles/maintenance` | `details_api_resources_profiles_maintenance_get` | query `source` `string` | — | 200 `application/json` `object` |
-| `POST /api/resources/profiles/maintenance/preview` | `preview_api_resources_profiles_maintenance_preview_post` | — | `application/json` `ProfilePreview` | 200 `application/json` `object` |
-| `POST /api/resources/profiles/maintenance/{plan}/{operation}` | `change_api_resources_profiles_maintenance__plan___operation__post` | path `plan` `string`, path `operation` `string` | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/resources/profiles/maintenance` | `details_api_resources_profiles_maintenance_get` | query `source` `string` | — | 200 `application/json` `ProfileMaintenanceResponse` |
+| `POST /api/resources/profiles/maintenance/preview` | `preview_api_resources_profiles_maintenance_preview_post` | — | `application/json` `ProfilePreview` | 200 `application/json` `ProfilePreviewResponse` |
+| `POST /api/resources/profiles/maintenance/{plan}/{operation}` | `change_api_resources_profiles_maintenance__plan___operation__post` | path `plan` `string`, path `operation` `string` | — | 200 `application/json` `OkResponse` |
 | `GET /api/resources/profiles/{profile_id}/aliases` | `get_profile_aliases_api_resources_profiles__profile_id__aliases_get` | path `profile_id` `integer` | — | 200 `application/json` `map<string, array<string> / null>` |
 | `PATCH /api/resources/profiles/{profile_id}/aliases` | `set_profile_aliases_api_resources_profiles__profile_id__aliases_patch` | path `profile_id` `integer` | `application/json` `ProfileAliasUpdate` | 200 `application/json` `map<string, array<string> / null>` |
 
@@ -360,8 +360,8 @@ A response shown as “unspecified” means the contract does not describe its s
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
 | `GET /api/timeline` | `view_timeline_api_timeline_get` | query `hours`? `string`, query `before_id`? `string / null`, query `since_id`? `string / null`, query `limit`? `string`, query `types`? `string`, query `conversation`? `string / null`, query `include_reply_monologues`? `boolean`, query `memory_record_id`? `integer / null` | — | 200 `application/json` `object` |
-| `GET /api/timeline/{reply_id}/recall-feedback` | `read_feedback_api_timeline__reply_id__recall_feedback_get` | path `reply_id` `integer` | — | 200 `application/json` `array<map<string, string / null>>` |
-| `PATCH /api/timeline/{reply_id}/recall-feedback` | `write_feedback_api_timeline__reply_id__recall_feedback_patch` | path `reply_id` `integer` | `application/json` `RecallFeedbackUpdate` | 200 `application/json` `map<string, Rating / null>` |
+| `GET /api/timeline/{reply_id}/recall-feedback` | `read_feedback_api_timeline__reply_id__recall_feedback_get` | path `reply_id` `integer` | — | 200 `application/json` `array<RecallFeedbackItem>` |
+| `PATCH /api/timeline/{reply_id}/recall-feedback` | `write_feedback_api_timeline__reply_id__recall_feedback_patch` | path `reply_id` `integer` | `application/json` `RecallFeedbackUpdate` | 200 `application/json` `RecallRatingResponse` |
 
 ## webui
 

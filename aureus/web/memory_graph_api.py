@@ -24,6 +24,7 @@ from aureus.memory import (
     MemoryIndex,
     MemorySource,
 )
+from aureus.web import memory_graph_contracts as contracts
 
 from .auth import MAX_PASSWORD_LENGTH, LoginLockedError, LoginRejectedError, WebAuth
 from .resource_api import DEFAULT_SIZE, MAX_SIZE
@@ -32,6 +33,14 @@ type GraphGrants = Callable[[str], Collection[MemorySource]]
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _REVISION_HEADER = "X-Aureus-Graph-Revision"
+_REVISION_RESPONSE: dict[int | str, dict[str, Any]] = {
+    200: {
+        "headers": {
+            _REVISION_HEADER: {"schema": {"type": "string"}, "required": True},
+            "Cache-Control": {"schema": {"type": "string", "const": "no-store"}, "required": True},
+        }
+    }
+}
 _MISSING = "找不到这条图谱资料。"
 _UNAVAILABLE = "暂时无法读取图谱资料。"
 _PAGE_CHANGED = "图谱可见范围已变更，请刷新。"
@@ -112,14 +121,22 @@ def register_memory_graph_routes(
         if not await asyncio.to_thread(session_is_active, token):
             raise HTTPException(401, "请先登录。", headers=_NO_STORE)
 
-    @app.get("/api/resources/memory/graph/access")
+    @app.get(
+        "/api/resources/memory/graph/access",
+        response_model=contracts.GraphAcknowledgement,
+        responses=_REVISION_RESPONSE,
+    )
     async def graph_access(token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         """只核对当前会话与授权范围的版本，不读取记忆。"""
         original = await snapshot(token)
         await ensure_active(token)
         return JSONResponse({}, headers=revision_headers(token, original))
 
-    @app.get("/api/resources/memory/graph")
+    @app.get(
+        "/api/resources/memory/graph",
+        response_model=contracts.GraphPageResponse,
+        responses=_REVISION_RESPONSE,
+    )
     async def read_graph(
         token: Annotated[str, Depends(require_ready)],
         q: Annotated[str, Query(max_length=200)] = "",
@@ -155,7 +172,11 @@ def register_memory_graph_routes(
             headers=revision_headers(token, original),
         )
 
-    @app.get("/api/resources/memory/graph/detail")
+    @app.get(
+        "/api/resources/memory/graph/detail",
+        response_model=contracts.GraphItem,
+        responses=_REVISION_RESPONSE,
+    )
     async def read_detail(
         token: Annotated[str, Depends(require_ready)], source: str = ""
     ) -> JSONResponse:
@@ -191,7 +212,7 @@ def register_memory_graph_grant_routes(
     on_change: 授权变更成功后按资源名通知网页刷新（3.151）；为 None 时不通知。
     """
 
-    @app.get("/api/resources/memory/graph/grants")
+    @app.get("/api/resources/memory/graph/grants", response_model=contracts.GraphGrantsResponse)
     async def list_grants(token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         """只返回批次标识并标注勾选状态，不预览内容。"""
         try:
@@ -205,7 +226,10 @@ def register_memory_graph_grant_routes(
             headers=_NO_STORE,
         )
 
-    @app.put("/api/resources/memory/graph/grants/{batch_id}")
+    @app.put(
+        "/api/resources/memory/graph/grants/{batch_id}",
+        response_model=contracts.GraphAcknowledgement,
+    )
     async def set_grants(
         batch_id: str, request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> JSONResponse:

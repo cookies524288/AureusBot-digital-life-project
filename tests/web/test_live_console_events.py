@@ -324,7 +324,18 @@ def test_memory_and_people_and_recall_tuning_callbacks() -> None:
         def apply_lifecycle(
             self, plan: str, can_show: Any, active: Any, *, undo: bool = False
         ) -> dict[str, object] | None:
-            return {"plan": plan, "undo": undo}
+            return {
+                "plan_id": plan,
+                "status": "undone" if undo else "applied",
+                "source": {"instance": "test", "role": "memory", "table": "messages", "key": [1]},
+                "state": {
+                    "edited_content": None,
+                    "is_enabled": True,
+                    "is_removed": False,
+                    "is_frozen": False,
+                    "is_protected": False,
+                },
+            }
 
         def import_archive(self, file: Any) -> tuple[int, int]:
             return (1, 0)

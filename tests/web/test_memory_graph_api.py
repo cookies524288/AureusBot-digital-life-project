@@ -21,6 +21,7 @@ from aureus.memory import (
 )
 from aureus.web.app_context import WebServiceDeps, WebStoreDeps
 from aureus.web.memory_graph_api import GraphGrants
+from aureus.web.schema_app import build_schema_app
 from aureus.web.server import SESSION_COOKIE
 from tests.web.app_builder import build_web_app
 from tests.web.test_server import GOOD, FakeHeartbeat, Rig, set_password
@@ -37,6 +38,20 @@ EDGE = MemorySource("合成实例", "memory", "relations", ("edge",))
 HIDDEN = MemorySource("合成实例", "memory", "entities", ("hidden",))
 EVIDENCE = MemorySource("合成实例", "memory", "paragraphs", ("evidence",))
 LINK = MemorySource("合成实例", "memory", "paragraph_relations", ("link",))
+
+
+def test_graph_schema_keeps_revision_headers_and_empty_json_acknowledgements() -> None:
+    schema = build_schema_app().openapi()
+    paths = schema["paths"]
+    for path in (ACCESS, GRAPH, DETAIL):
+        headers = paths[path]["get"]["responses"]["200"]["headers"]
+        assert headers[REVISION]["required"] and headers[REVISION]["schema"]["type"] == "string"
+        assert headers["Cache-Control"]["schema"]["const"] == "no-store"
+    for path, method in ((ACCESS, "get"), (GRANTS + "/{batch_id}", "put")):
+        content = paths[path][method]["responses"]["200"]["content"]
+        model = content["application/json"]["schema"]["$ref"].split("/")[-1]
+        empty = schema["components"]["schemas"][model]
+        assert empty["properties"] == {} and empty["additionalProperties"] is False
 
 
 @pytest.fixture
@@ -136,6 +151,7 @@ def test_granted_browse_counts_before_paging_and_hides_unauthorized_detail(
         assert relation["subject"]["source"] == LEFT.encode()
         assert relation["object"]["source"] == RIGHT.encode()
         assert relation["evidence"] == []
+        assert relation["confidence"] is None
         missing = client.get(DETAIL, params={"source": HIDDEN.encode()})
         assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"
         for source in ("invalid", '["合成实例","memory","entities",["unknown"]]'):

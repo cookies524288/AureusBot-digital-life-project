@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from aureus.memory import MemoryIndex
 from aureus.timeline import VisibilityScope
+from aureus.web import memory_maintenance_contracts as contracts
 
 from .resource_api import DEFAULT_SIZE, MAX_SIZE
 
@@ -35,7 +36,7 @@ def register_memory_inspection_routes(
 ) -> None:
     """注册仅查询的检修入口；范围由网页通道决定，不能由请求扩大。"""
 
-    @app.get("/api/resources/memory/inspection")
+    @app.get("/api/resources/memory/inspection", response_model=contracts.MemoryInspectionResponse)
     async def read_inspection(_token: Annotated[str, Depends(require_ready)]) -> JSONResponse:
         if memory is None:
             raise HTTPException(409, "长期记忆当前未启用，没有执行检修。")
@@ -56,7 +57,7 @@ def register_memory_inspection_routes(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.get("/api/resources/memory/operations")
+    @app.get("/api/resources/memory/operations", response_model=contracts.MemoryOperationsResponse)
     async def read_operations(
         _token: Annotated[str, Depends(require_ready)],
         offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
