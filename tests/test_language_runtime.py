@@ -5,7 +5,7 @@ import contextlib
 import json
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from sqlite3 import Connection, OperationalError
 from threading import Event, current_thread
@@ -945,7 +945,7 @@ async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requ
         heart = core.heartbeat
         heart.attach_channel("scope_test", lambda _message: None)
         heart.wake_up()
-        for target in (first, second, private):
+        for index, target in enumerate((first, second, private)):
             requests.clear()
             assert target.route is not None
             assert heart.submit(message(target.route.kind, target.route.recipient_id, 2))
@@ -966,7 +966,16 @@ async def test_language_scope_labels_do_not_filter_real_planner_and_replyer_requ
                 1 if clustered else 2
             )
             assert "不可信来源会话" not in plan.prompt and "不可信来源会话" not in reply_text
-            assert all(key not in reply_text for key in keys)
+            # D500 preserves the source of each prior tool attempt in short-term memory.
+            history = reply_text.partition("[近期自我轨迹] 意向和尝试不能证明成功。\n")[2]
+            activity = history.partition("\n\n")[0].splitlines()
+            keyed_lines = [line for line in reply_text.splitlines() if any(k in line for k in keys)]
+            assert keyed_lines == [line for line in activity if " | tool | reply" in line]
+            for line, source in zip(keyed_lines, keys[:index], strict=True):
+                timestamp, label, kind, action = line.split(" | ")
+                assert datetime.fromisoformat(timestamp) == NOW
+                assert label == source and kind == "tool"
+                assert action == "reply -> 计划：选择回复，送达结果未知"
         assert store.update_entry(
             LanguageKind.JARGON, empty, LanguageContent("GG", "新增义项"), None
         )
