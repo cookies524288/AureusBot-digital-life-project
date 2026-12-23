@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 # 旧记录的 metadata 实在读不出来时，原文放在这个键下面，不丢、也不报错（D41 第 9 条）。
 UNREADABLE_METADATA_KEY = "unreadable_metadata"
 _READ_WORKERS = 6
+AfterInsert = Callable[[sqlite3.Connection, list[TimelineRecord]], None]
 
 
 @dataclass(frozen=True)
@@ -448,10 +449,15 @@ class TimelineDatabase:
                     raise
 
     async def audited_change[T](
-        self, change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]]
+        self,
+        change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]],
+        *,
+        after_insert: AfterInsert | None = None,
     ) -> T:
         """由单写线程原子提交子系统变更与只追加审计，提交前不通知网页。"""
-        result, _records = await self._await_write(self.submit_audited_change(change))
+        result, _records = await self._await_write(
+            self.submit_audited_change(change, after_insert=after_insert)
+        )
         return result
 
     def submit_audited_change[T](
@@ -459,6 +465,7 @@ class TimelineDatabase:
         change: Callable[[sqlite3.Connection], tuple[T, list[PrivateEvent]]],
         *,
         priority: WritePriority = WritePriority.FOREGROUND,
+        after_insert: AfterInsert | None = None,
     ) -> Future[tuple[T, list[TimelineRecord]]]:
         """Expose the writer receipt for work that can outlive a cancelled awaiter."""
         if not self._open:
@@ -482,6 +489,8 @@ class TimelineDatabase:
                 )
                 for event in events
             ]
+            if after_insert is not None:
+                after_insert(connection, records)
             return result, records
 
         def notify(committed: tuple[T, list[TimelineRecord]]) -> None:

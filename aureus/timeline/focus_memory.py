@@ -145,22 +145,48 @@ class FocusMemoryStore:
     ) -> None:
         """按原始编号幂等写入精选消息与审阅状态。"""
         with write_transaction(self.database_path, operation="focus_memory.items") as connection:
-            # A cancelled page review can still be waiting for the SQLite writer (D433).
-            if generation is not None and generation != self.generation:
-                return
-            if current is not None and not current():
-                return
-            timestamp = now.isoformat()
-            connection.executemany(
-                "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?, ?)",
-                [
-                    (*_key(key), source, why[:32], scope_label, timestamp)
-                    for key, why in items
-                    if eligible is None or eligible(connection, _key(key))
-                ],
+            self.add_items_in_transaction(
+                connection,
+                items,
+                source=source,
+                scope_label=scope_label,
+                now=now,
+                seen_ids=seen_ids,
+                generation=generation,
+                current=current,
+                eligible=eligible,
             )
-            if seen_ids:
-                self._mark_seen(connection, [_key(key) for key in seen_ids], timestamp)
+
+    def add_items_in_transaction(
+        self,
+        connection: sqlite3.Connection,
+        items: Sequence[tuple[FocusItemKey | int, str]],
+        *,
+        source: str,
+        scope_label: str,
+        now: datetime,
+        seen_ids: Sequence[FocusItemKey | int] | None = None,
+        generation: int | None = None,
+        current: Callable[[], bool] | None = None,
+        eligible: Callable[[sqlite3.Connection, FocusItemKey], bool] | None = None,
+    ) -> None:
+        """Keep exact receipt IDs and their admission in one owner transaction."""
+        # A cancelled page review can still be waiting for the SQLite writer (D433).
+        if generation is not None and generation != self.generation:
+            return
+        if current is not None and not current():
+            return
+        timestamp = now.isoformat()
+        connection.executemany(
+            "INSERT OR IGNORE INTO working_memory_focus_items VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (*_key(key), source, why[:32], scope_label, timestamp)
+                for key, why in items
+                if eligible is None or eligible(connection, _key(key))
+            ],
+        )
+        if seen_ids:
+            self._mark_seen(connection, [_key(key) for key in seen_ids], timestamp)
 
     @staticmethod
     def clear_active(connection: sqlite3.Connection) -> None:

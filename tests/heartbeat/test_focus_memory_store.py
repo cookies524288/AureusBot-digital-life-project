@@ -2,12 +2,55 @@
 
 import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from aureus.common import ManualClock
-from aureus.timeline import TimelineDatabase
+from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
+from aureus.timeline.database import PrivateEvent
 from aureus.timeline.focus_memory import FocusItemKey, FocusMemoryStore
+
+
+@pytest.mark.asyncio
+async def test_failed_admission_rolls_back_original_seen_and_notification(tmp_path: Path) -> None:
+    database = tmp_path / "focus.db"
+    clock = ManualClock(datetime(2026, 12, 8, tzinfo=UTC))
+    timeline = TimelineDatabase(database, clock)
+    store = FocusMemoryStore(database)
+    timeline.open()
+    store.open()
+    notified: list[TimelineRecord] = []
+    timeline.add_append_listener(notified.append)
+
+    def fail(connection: sqlite3.Connection, records: list[TimelineRecord]) -> None:
+        [event] = records
+        store.add_items_in_transaction(
+            connection,
+            [(event.id, "测试")],
+            source="rule",
+            scope_label="web",
+            now=clock.now(),
+            seen_ids=[event.id],
+        )
+        assert (
+            connection.execute("SELECT record_id FROM working_memory_focus_seen").fetchone()[0]
+            == event.id
+        )
+        raise sqlite3.IntegrityError("admission interrupted")
+
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="admission interrupted"):
+            await timeline.audited_change(
+                lambda _: (None, [PrivateEvent("message", "测试", ActorType.USER, {})]),
+                after_insert=fail,
+            )
+        assert timeline.count_records() == 0 and store.items() == []
+        assert store.unseen([1]) == [1]
+        valid = timeline.append("message", "下一条", ActorType.USER)
+        assert notified == [valid]
+    finally:
+        timeline.close()
 
 
 def test_focus_store_deduplicates_records_and_keeps_activity_order(tmp_path) -> None:
