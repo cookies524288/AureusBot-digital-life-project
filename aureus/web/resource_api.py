@@ -44,9 +44,12 @@ from aureus.memory.expression_ranking import display_version
 from aureus.memory.language_matching import JargonStatus
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
+from aureus.web import resource_contracts as contracts
+from aureus.web.api_contracts import OkResponse
 from aureus.web.emoji_package_api import register_emoji_package_routes
 from aureus.web.emoji_requests import EmojiReplacementConfirm, EmojiReviewUpdate, EmojiUpdate
 from aureus.web.media_resource_api import register_media_resource_routes
+from aureus.web.memory_maintenance_contracts import MemoryChangeCount
 from aureus.web.memory_removal_api import MAX_BATCH, register_permanent_removal
 from aureus.web.picture_api import register_picture_routes
 from aureus.web.profile_sources import ProfileSources
@@ -250,7 +253,7 @@ def register_resource_routes(
             raise HTTPException(409, "表情库当前关闭。")
         return emojis
 
-    @app.post("/api/resources/emoji")
+    @app.post("/api/resources/emoji", response_model=contracts.EmojiUploadResponse)
     async def upload_emoji(
         request: Request, store: Annotated[EmojiStore, Depends(require_emoji_editor)]
     ) -> dict[str, str | bool]:
@@ -283,7 +286,10 @@ def register_resource_routes(
             result["registered"] = await asyncio.to_thread(store.is_registered, digest)
         return result
 
-    @app.get("/api/resources/emoji/replacement/{incoming}")
+    @app.get(
+        "/api/resources/emoji/replacement/{incoming}",
+        response_model=contracts.EmojiReplacementOptionsResponse,
+    )
     async def preview_emoji_replacement(
         incoming: str,
         _token: Annotated[str, Depends(require_ready)],
@@ -304,7 +310,10 @@ def register_resource_routes(
             "suggestion_enabled": suggest_emoji_replacement is not None,
         }
 
-    @app.post("/api/resources/emoji/replacement/{incoming}/suggest")
+    @app.post(
+        "/api/resources/emoji/replacement/{incoming}/suggest",
+        response_model=contracts.EmojiSuggestionResponse,
+    )
     async def propose_emoji_replacement(
         incoming: str,
         store: Annotated[EmojiStore, Depends(require_emoji_editor)],
@@ -344,7 +353,7 @@ def register_resource_routes(
             return {"item": None}
         return {"item": replacement_payload(rows[selected - 1])}
 
-    @app.post("/api/resources/emoji/replacement/confirm")
+    @app.post("/api/resources/emoji/replacement/confirm", response_model=OkResponse)
     async def confirm_emoji_replacement(
         body: EmojiReplacementConfirm,
         store: Annotated[EmojiStore, Depends(require_emoji_editor)],
@@ -375,13 +384,15 @@ def register_resource_routes(
         response.headers["Cache-Control"] = "no-store"
         return await asyncio.to_thread(store.preview_integrity, DEFAULT_SIZE)
 
-    @app.get("/api/resources/emoji/thumbnail-cache")
+    @app.get(
+        "/api/resources/emoji/thumbnail-cache", response_model=contracts.EmojiThumbnailCacheResponse
+    )
     async def emoji_thumbnail_cache(
         _token: Annotated[str, Depends(require_ready)],
     ) -> dict[str, bool | int]:
         return {"persistent": False, "total": 0}
 
-    @app.patch("/api/resources/emoji/batch")
+    @app.patch("/api/resources/emoji/batch", response_model=OkResponse)
     async def batch_emoji(
         body: ResourceRemoval, store: Annotated[EmojiStore, Depends(require_emoji_editor)]
     ) -> dict[str, bool]:
@@ -393,7 +404,7 @@ def register_resource_routes(
             raise HTTPException(404, "未找到全部选中的表情，没有修改。")
         return {"ok": True}
 
-    @app.patch("/api/resources/emoji/{digest}")
+    @app.patch("/api/resources/emoji/{digest}", response_model=OkResponse)
     async def update_emoji(
         digest: str, body: EmojiUpdate, store: Annotated[EmojiStore, Depends(require_emoji_editor)]
     ) -> dict[str, bool]:
@@ -433,7 +444,7 @@ def register_resource_routes(
         MAX_SIZE,
     )
 
-    @app.get("/api/resources/profiles")
+    @app.get("/api/resources/profiles", response_model=contracts.ProfileCatalogResponse)
     async def browse_profiles(
         request: Request,
         _token: Annotated[str, Depends(require_ready)],
@@ -465,7 +476,7 @@ def register_resource_routes(
 
     aliases_path = "/api/resources/profiles/{profile_id}/aliases"
 
-    @app.get(aliases_path)
+    @app.get(aliases_path, response_model=contracts.ProfileAliasesResponse)
     async def get_profile_aliases(
         profile_id: int, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, list[str] | None]:
@@ -476,7 +487,7 @@ def register_resource_routes(
             raise HTTPException(404, "找不到已关联账号的画像来源。")
         return {**asdict(details), "effective_aliases": details.effective_aliases}
 
-    @app.patch(aliases_path)
+    @app.patch(aliases_path, response_model=contracts.ProfileAliasesResponse)
     async def set_profile_aliases(
         profile_id: int,
         body: ProfileAliasUpdate,
@@ -501,7 +512,7 @@ def register_resource_routes(
         app, require_ready, stores.database, memory, images, DEFAULT_SIZE, MAX_SIZE
     )
 
-    @app.get("/api/resources/learning")
+    @app.get("/api/resources/learning", response_model=contracts.LearningCatalogResponse)
     async def browse_learning(
         _token: Annotated[str, Depends(require_ready)],
         kind: LanguageKind = LanguageKind.EXPRESSION,
@@ -547,14 +558,19 @@ def register_resource_routes(
             "next_offset": offset + limit if offset + limit < total else None,
         }
 
-    @app.get("/api/resources/learning/origins")
+    @app.get(
+        "/api/resources/learning/origins", response_model=contracts.LearningConversationsResponse
+    )
     async def list_learning_origins(
         _token: Annotated[str, Depends(require_ready)],
     ) -> dict[str, Any]:
         targets = await asyncio.to_thread(known_conversations, include_temporary=True)
         return {"items": [{"key": key, "label": label} for key, label in targets.items()]}
 
-    @app.patch("/api/resources/learning/jargon/classification")
+    @app.patch(
+        "/api/resources/learning/jargon/classification",
+        response_model=contracts.JargonClassificationResponse,
+    )
     async def classify_jargons(
         request: Request, body: JargonClassification, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, int | JargonStatus]:
@@ -569,14 +585,16 @@ def register_resource_routes(
             raise HTTPException(404, "选中条目有误或已移除；没有写入定性记录。")
         return {"changed": changed, "status": body.status}
 
-    @app.get("/api/resources/learning/scope")
+    @app.get(
+        "/api/resources/learning/scope", response_model=contracts.LearningConversationsResponse
+    )
     async def list_learning_scope_targets(
         _token: Annotated[str, Depends(require_ready)],
     ) -> dict[str, Any]:
         targets = await asyncio.to_thread(known_conversations)
         return {"items": [{"key": key, "label": label} for key, label in targets.items()]}
 
-    @app.post("/api/resources/learning/scope")
+    @app.post("/api/resources/learning/scope", response_model=contracts.LearningScopeResponse)
     async def update_learning_scope(
         request: Request,
         body: LearningScopeUpdate,
@@ -601,7 +619,7 @@ def register_resource_routes(
             "confirmed": body.confirm,
         }
 
-    @app.get("/api/resources/memory")
+    @app.get("/api/resources/memory", response_model=contracts.MemoryCatalogResponse)
     async def browse_memory(
         _token: Annotated[str, Depends(require_ready)],
         kind: Literal["all", "history", "live"] = "all",
@@ -684,7 +702,7 @@ def register_resource_routes(
             "next_offset": offset + limit if offset + limit < total else None,
         }
 
-    @app.get("/api/resources/memory/facts/detail")
+    @app.get("/api/resources/memory/facts/detail", response_model=contracts.HistoricalResource)
     async def browse_summary_fact(
         _token: Annotated[str, Depends(require_ready)],
         response: Response,
@@ -703,7 +721,9 @@ def register_resource_routes(
         response.headers["Cache-Control"] = "no-store"
         return asdict(row)
 
-    @app.post("/api/resources/learning", status_code=201)
+    @app.post(
+        "/api/resources/learning", status_code=201, response_model=contracts.LearningCreateResponse
+    )
     async def add_learning(
         body: LearningCreate,
         _token: Annotated[str, Depends(require_ready)],
@@ -716,7 +736,7 @@ def register_resource_routes(
             raise HTTPException(422, str(error)) from error
         return {"entry_key": key}
 
-    @app.patch("/api/resources/learning")
+    @app.patch("/api/resources/learning", response_model=OkResponse)
     async def update_learning(
         body: LearningUpdate,
         _token: Annotated[str, Depends(require_ready)],
@@ -736,7 +756,7 @@ def register_resource_routes(
             raise HTTPException(404, "找不到这条学习记录。")
         return {"ok": True}
 
-    @app.patch("/api/resources/learning/batch")
+    @app.patch("/api/resources/learning/batch", response_model=OkResponse)
     async def batch_learning(
         request: Request, body: LearningBatch, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
@@ -750,7 +770,7 @@ def register_resource_routes(
             raise HTTPException(404, "未找到全部选中的学习记录，没有修改。")
         return {"ok": True}
 
-    @app.patch("/api/resources/memory/batch")
+    @app.patch("/api/resources/memory/batch", response_model=MemoryChangeCount)
     async def update_memory_batch(
         request: Request, body: MemoryBatch, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, int]:
@@ -773,7 +793,7 @@ def register_resource_routes(
             on_change("memory")
         return {"changed": len(targets)}
 
-    @app.patch("/api/resources/memory")
+    @app.patch("/api/resources/memory", response_model=OkResponse)
     async def update_memory(
         body: MemoryUpdate,
         _token: Annotated[str, Depends(require_ready)],

@@ -12,6 +12,7 @@ from fastapi.responses import Response
 
 from aureus.memory import EmojiStore, MemoryIndex
 from aureus.memory.emoji import EmojiFormat, EmojiReview, EmojiSort, EmojiStatus, emoji_media_type
+from aureus.web import media_resource_contracts as contracts
 
 _ATTACHMENT = re.compile(r"attachments/([a-f0-9]{64})")
 
@@ -43,7 +44,7 @@ def register_media_resource_routes(
 ) -> None:
     """Register media reads independently of picture search and catalog edits."""
 
-    @app.get("/api/resources/media")
+    @app.get("/api/resources/media", response_model=contracts.MediaCatalogResponse)
     async def browse_media(
         _token: Annotated[str, Depends(require_ready)],
         kind: Literal["emoji", "image_assets"] = "emoji",
@@ -136,7 +137,24 @@ def register_media_resource_routes(
             ],
         }
 
-    @app.get("/api/resources/media/{digest}")
+    @app.get(
+        "/api/resources/media/{digest}",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {
+                    f"image/{suffix}": {"schema": {"type": "string", "format": "binary"}}
+                    for suffix in ("png", "jpeg", "gif", "webp", "bmp", "tiff")
+                },
+                "headers": {
+                    "X-Content-Type-Options": {
+                        "schema": {"type": "string", "const": "nosniff"},
+                        "required": True,
+                    }
+                },
+            }
+        },
+    )
     async def read_media(
         digest: str,
         _token: Annotated[str, Depends(require_ready)],

@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Resource catalogs](../../aureus/web/resource_contracts.py) keep source-dependent `counts` and the original `HistoricalRecord` evidence. [Picture and media responses](../../aureus/web/media_resource_contracts.py) distinguish archived rows from inbox references. A missing vector leaves an inbox picture visible with a nullable ID. `vector_coverage` carries route statistics, a separately registered callback’s JSON object, or null. The original image endpoint serves PNG, JPEG, GIF, WebP, BMP and TIFF with `nosniff`.
+
 [Graph responses](../../aureus/web/memory_graph_contracts.py) include nullable relation confidence. Check `X-Aureus-Graph-Revision` on access, page and detail with `no-store`. [Maintenance responses](../../aureus/web/memory_maintenance_contracts.py) distinguish previews from applied or undone plans and preserve historical profile choices as JSON. [Recall contracts](../../aureus/web/recall_contracts.py) distinguish per-reply feedback, tuning samples, comparison results and curation counts.
 
 [Memory transfer](../../aureus/web/memory_transfer_api.py) serves a JSONL archive as `application/x-ndjson` and portable bundles as ZIP. The legacy GET export rejects with 409. POST requires a reviewed selection. The [response types](../../aureus/web/memory_transfer_contracts.py) enumerate six fixed archive counts. Bundle counts and exclusions depend on the selected tables, media and source decisions.

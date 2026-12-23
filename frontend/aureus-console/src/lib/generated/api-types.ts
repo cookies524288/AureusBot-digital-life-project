@@ -33,6 +33,25 @@ export interface components {
       "total": number;
       "version": number;
     };
+    "ArchivedPicture": {
+      "account_id": null;
+      "attachment": null;
+      "conversation": null;
+      "conversation_kind": null;
+      "digest": (string) | (null);
+      "id": number;
+      "index_status": null;
+      "kind": "archive";
+      "message_id": null;
+      "platform": null;
+      "position": null;
+      "recipient_id": null;
+      "source": components["schemas"]["MemorySource"];
+      "status": components["schemas"]["MemoryStatus"];
+      "temporary_group_id": null;
+      "text": string;
+      "timestamp": (string) | (null);
+    };
     "Body_import_pack_api_theme_packs_import_post": {
       "file": Blob;
       "overwrite"?: boolean;
@@ -194,6 +213,50 @@ export interface components {
     "EmojiBatch": {
       "emoji_ids": Array<number>;
     };
+    "EmojiCapacity": {
+      "active": number;
+      "candidate_count": number;
+      "limit": number;
+      "vector_coverage": (components["schemas"]["EmojiVectorCoverage"]) | (Record<string, components["schemas"]["JsonValue"]>) | (null);
+    };
+    "EmojiCatalogCounts": {
+      "banned": number;
+      "known": number;
+      "registered": number;
+      "removed": number;
+      "total": number;
+      "unknown": number;
+      "unregistered": number;
+    };
+    "EmojiCatalogItem": {
+      "collected_at": (number) | (null);
+      "collection_count": number;
+      "content_tags": Array<string>;
+      "description": string;
+      "digest": (string) | (null);
+      "emotion_tags": Array<string>;
+      "entry_key": string;
+      "has_file": boolean;
+      "is_banned": boolean;
+      "is_registered": boolean;
+      "is_removed": boolean;
+      "last_used_at": (number) | (null);
+      "media_kind": "emoji";
+      "media_type": (string) | (null);
+      "review": components["schemas"]["EmojiReview-Output"];
+      "source": (string) | (null);
+      "tags": Array<string>;
+      "text": string;
+      "use_count": number;
+    };
+    "EmojiCatalogResponse": {
+      "capacity": (components["schemas"]["EmojiCapacity"]) | (null);
+      "counts": (components["schemas"]["EmojiCatalogCounts"]) | (null);
+      "enabled": boolean;
+      "items": Array<components["schemas"]["EmojiCatalogItem"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
     "EmojiFields": {
       "description"?: (string) | (null);
       "emotion"?: (string) | (null);
@@ -214,6 +277,23 @@ export interface components {
       "outgoing_version": number;
       "token": string;
     };
+    "EmojiReplacementOption": {
+      "expires": number;
+      "incoming": string;
+      "incoming_description": string;
+      "incoming_version": number;
+      "outgoing": string;
+      "outgoing_description": string;
+      "outgoing_version": number;
+      "token": string;
+    };
+    "EmojiReplacementOptionsResponse": {
+      "has_next": boolean;
+      "items": Array<components["schemas"]["EmojiReplacementOption"]>;
+      "page_size": number;
+      "suggestion_enabled": boolean;
+    };
+    "EmojiReview-Output": "unreviewed" | "approved" | "rejected";
     "EmojiReviewResult": {
       "is_registered": boolean;
       "reason"?: (string) | (null);
@@ -222,11 +302,39 @@ export interface components {
     "EmojiReviewUpdate": {
       "verdict": components["schemas"]["EmojiVerdict"];
     };
+    "EmojiSuggestionResponse": {
+      "item": (components["schemas"]["EmojiReplacementOption"]) | (null);
+    };
+    "EmojiTextVectors": {
+      "content": components["schemas"]["EmojiVectorCount"];
+      "emotion": components["schemas"]["EmojiVectorCount"];
+    };
+    "EmojiThumbnailCacheResponse": {
+      "persistent": boolean;
+      "total": number;
+    };
     "EmojiUpdate": {
       "description"?: (string) | (null);
       "is_banned"?: (boolean) | (null);
       "is_registered"?: (boolean) | (null);
       "tags"?: (Array<string>) | (null);
+    };
+    "EmojiUploadResponse": {
+      "created": boolean;
+      "digest": string;
+      "registered"?: boolean;
+    };
+    "EmojiVectorCount": {
+      "eligible": number;
+      "established": number;
+    };
+    "EmojiVectorCoverage": {
+      "candidate_count": number;
+      "image_vectors": components["schemas"]["EmojiVectorCount"];
+      "routes": Array<components["schemas"]["IndexProgressItemResponse"]>;
+      "sample_count": (number) | (null);
+      "sendable_count": number;
+      "text_vectors": components["schemas"]["EmojiTextVectors"];
     };
     "EmojiVerdict": "approved" | "rejected";
     "ExperienceGroupResponse": {
@@ -254,6 +362,7 @@ export interface components {
     };
     "ExpressionQualityAction": "rescued" | "withdrawn";
     "ExpressionQualityStatus": "passed" | "rejected" | "error";
+    "ExpressionReviewStatus": "pending" | "approved" | "rejected";
     "ExtractText": {
       "kind": components["schemas"]["LanguageKind"];
       "text": string;
@@ -317,7 +426,68 @@ export interface components {
     "HTTPValidationError": {
       "detail"?: Array<components["schemas"]["ValidationError"]>;
     };
+    "HistoricalKind": "person_info" | "person_state" | "relation_edge" | "events" | "thread_item" | "person_profile_snapshots" | "person_profile_overrides" | "person_profile_alias_overrides" | "local_profile_aliases" | "local_profile_content";
+    "HistoricalRecord": {
+      "account"?: ([string, string]) | (null);
+      "aliases"?: (Array<string>) | (null);
+      "bundle_origin"?: (string) | (null);
+      "due_at"?: components["schemas"]["JsonValue"];
+      "event_type"?: (string) | (null);
+      "evidence"?: components["schemas"]["JsonValue"];
+      "expires_at"?: components["schemas"]["JsonValue"];
+      "group_cardname"?: components["schemas"]["JsonValue"];
+      "hardness"?: components["schemas"]["JsonValue"];
+      "impression"?: (string) | (null);
+      "instance": string;
+      "kind": components["schemas"]["HistoricalKind"];
+      "known_since"?: components["schemas"]["JsonValue"];
+      "memory_points"?: components["schemas"]["JsonValue"];
+      "name"?: (string) | (null);
+      "name_reason"?: (string) | (null);
+      "nickname"?: (string) | (null);
+      "occurred_at"?: components["schemas"]["JsonValue"];
+      "original"?: (Record<string, components["schemas"]["JsonValue"]>) | (null);
+      "other_key"?: (string) | (null);
+      "profile_version"?: (number) | (null);
+      "relation_type"?: (string) | (null);
+      "relationship_state"?: components["schemas"]["JsonValue"];
+      "source_key": string;
+      "subject_key"?: (string) | (null);
+      "summary"?: (string) | (null);
+      "weight"?: (number) | (number) | (null);
+    };
+    "HistoricalResource": {
+      "actor_label": string;
+      "entry_id": (number) | (null);
+      "evidence": Array<components["schemas"]["ResourceEvidence"]>;
+      "is_enabled": boolean;
+      "is_recallable": boolean;
+      "is_removed": boolean;
+      "original_text": (string) | (null);
+      "person_key": (string) | (null);
+      "received_at": (string) | (null);
+      "recorded_at": (string) | (null);
+      "source": components["schemas"]["MemorySource"];
+      "status": components["schemas"]["MemoryStatus"];
+      "text": string;
+      "time_precision": (string) | (null);
+      "valid_from": (string) | (null);
+      "valid_to": (string) | (null);
+    };
     "IdentityLayer": "facts" | "immutable" | "mutable" | "behavior_style" | "expression_style";
+    "ImageAsset": {
+      "digest": (string) | (null);
+      "media_kind": string;
+      "source": components["schemas"]["MemorySource"];
+      "status": components["schemas"]["MemoryStatus"];
+      "text": string;
+    };
+    "ImageAssetsResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["ImageAsset"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
     "ImpulseKind": "thought" | "social_outreach" | "boredom_lobby" | "explore_interest" | "visit_qzone" | "reminisce";
     "InboxArchiveResponse": {
       "archive": "timeline" | "imported";
@@ -351,6 +521,25 @@ export interface components {
       "source": ("vlm" | "emoji_catalog") | (null);
       "vlm_available"?: boolean;
     };
+    "InboxPicture": {
+      "account_id": string;
+      "attachment": string;
+      "conversation": string;
+      "conversation_kind": string;
+      "digest": (string) | (null);
+      "id": (number) | (null);
+      "index_status": "ready" | "disabled" | "retry" | "stale" | "missing";
+      "kind": "inbox";
+      "message_id": number;
+      "platform": string;
+      "position": number;
+      "recipient_id": string;
+      "source": null;
+      "status": null;
+      "temporary_group_id": (string) | (null);
+      "text": string;
+      "timestamp": string;
+    };
     "InboxThreadMessageResponse": {
       "content": string;
       "id": number;
@@ -373,6 +562,27 @@ export interface components {
     "IndexProgressResponse": {
       "items": Array<components["schemas"]["IndexProgressItemResponse"]>;
     };
+    "IndexedImage": {
+      "account_id": string;
+      "attachment": string;
+      "conversation": string;
+      "conversation_kind": string;
+      "digest": (string) | (null);
+      "id": number;
+      "message_id": number;
+      "platform": string;
+      "position": number;
+      "recipient_id": string;
+      "temporary_group_id": (string) | (null);
+      "text": (string) | (null);
+      "timestamp": string;
+    };
+    "IndexedImagesResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["IndexedImage"]>;
+      "next_before": (number) | (null);
+      "total": number;
+    };
     "InvalidThemePack": {
       "directory": string;
       "errors": Array<string>;
@@ -385,6 +595,10 @@ export interface components {
     "JargonClassification": {
       "entry_keys": Array<string>;
       "status": "confirmed" | "non_jargon";
+    };
+    "JargonClassificationResponse": {
+      "changed": number;
+      "status": components["schemas"]["JargonStatus"];
     };
     "JargonFields": {
       "content"?: (string) | (null);
@@ -408,6 +622,29 @@ export interface components {
       "include_chat_info"?: boolean;
       "is_global"?: boolean;
       "session_id"?: (string) | (null);
+    };
+    "LanguageCatalogEntry": {
+      "cluster_display_version"?: string;
+      "count": number;
+      "created_at": (number) | (null);
+      "created_by": ("AI" | "MANUAL") | (null);
+      "detail": string;
+      "entry_key": string;
+      "evidence_ids": Array<number>;
+      "example": string;
+      "is_enabled": boolean;
+      "is_removed": boolean;
+      "jargon_status": (components["schemas"]["JargonStatus"]) | (null);
+      "learning_source": (string) | (null);
+      "original": ([string, string, string]) | (null);
+      "package_source": (string) | (null);
+      "pending_scope": boolean;
+      "restricted_scope": (string) | (null);
+      "review_status": (components["schemas"]["ExpressionReviewStatus"]) | (null);
+      "scope_keys": Array<string>;
+      "source_refs": Array<string>;
+      "speakers": Array<string>;
+      "text": string;
     };
     "LanguageExport": {
       "chat_id"?: (string) | (null);
@@ -434,9 +671,30 @@ export interface components {
       "kind": components["schemas"]["LanguageKind"];
       "removed": boolean;
     };
+    "LearningCatalogResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["LanguageCatalogEntry"]>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
+    "LearningConversation": {
+      "key": string;
+      "label": string;
+    };
+    "LearningConversationsResponse": {
+      "items": Array<components["schemas"]["LearningConversation"]>;
+    };
     "LearningCreate": {
       "content": components["schemas"]["LanguageFields"];
       "kind": components["schemas"]["LanguageKind"];
+    };
+    "LearningCreateResponse": {
+      "entry_key": string;
+    };
+    "LearningScopeResponse": {
+      "after": Array<string>;
+      "before": Array<string>;
+      "confirmed": boolean;
     };
     "LearningScopeUpdate": {
       "confirm"?: boolean;
@@ -457,6 +715,26 @@ export interface components {
       "db_path": string;
       "mappings": Array<components["schemas"]["LegacyMapping"]>;
     };
+    "LegacyLiveResource": {
+      "_is_interest_change": boolean;
+      "_source_fingerprint": null;
+      "actor_label": string;
+      "candidate_speaker": null;
+      "evidence": Array<components["schemas"]["ResourceEvidence"]>;
+      "first_person": null;
+      "is_enabled": boolean;
+      "is_recallable": boolean;
+      "matched_by_name": boolean;
+      "original_text": (string) | (null);
+      "record_id": number;
+      "recorded_at": (string) | (null);
+      "relevance": (number) | (number);
+      "requires_resource_recheck": boolean;
+      "source": null;
+      "sparse_score": number;
+      "text": string;
+      "time_precision": null;
+    };
     "LegacyMapping": {
       "old_chat_id": string;
       "target_chat_id"?: (string) | (null);
@@ -474,6 +752,21 @@ export interface components {
       "action": components["schemas"]["LifecycleAction"];
       "source": string;
       "text"?: (string) | (null);
+    };
+    "LiveCatalogResource": {
+      "actor_label": string;
+      "entry_id": number;
+      "is_enabled": boolean;
+      "is_recallable": boolean;
+      "is_removed": boolean;
+      "kind": "live";
+      "labels": ["paragraphs" | "fact_claims" | "episodes"];
+      "lived_episode"?: true;
+      "original_text": (string) | (null);
+      "record_id": number;
+      "recorded_at": (string) | (null);
+      "removal_version": string;
+      "text": string;
     };
     "LiveRoundBackground": {
       "conversation": components["schemas"]["InboxConversationKeyResponse"];
@@ -548,6 +841,7 @@ export interface components {
     "LoginResponse": {
       "must_change_password": boolean;
     };
+    "MediaCatalogResponse": (components["schemas"]["EmojiCatalogResponse"]) | (components["schemas"]["ImageAssetsResponse"]);
     "MemoCreateBody": {
       "content": string;
     };
@@ -568,6 +862,14 @@ export interface components {
     "MemoryBatch": {
       "removed": boolean;
       "targets": Array<components["schemas"]["MemoryTarget"]>;
+    };
+    "MemoryCatalogResponse": {
+      "counts": Record<string, number>;
+      "enabled": boolean;
+      "has_legacy_removals"?: boolean;
+      "items": (Array<(components["schemas"]["StoredCatalogResource"]) | (components["schemas"]["LiveCatalogResource"])>) | (Array<components["schemas"]["LegacyLiveResource"]>) | (Array<components["schemas"]["HistoricalResource"]>);
+      "next_offset": (number) | (null);
+      "total": number;
     };
     "MemoryChangeCount": {
       "changed": number;
@@ -655,6 +957,7 @@ export interface components {
       "is_protected": boolean;
       "is_removed": boolean;
     };
+    "MemoryStatus": "active" | "inactive" | "conflicted" | "superseded" | "retracted" | "deleted" | "missing";
     "MemoryTarget": {
       "entry_id": number;
       "kind": components["schemas"]["MemoryKind"];
@@ -742,6 +1045,12 @@ export interface components {
       "confirmed_count": number;
       "targets": Array<components["schemas"]["ConfirmedMemory"]>;
     };
+    "PicturesResponse": {
+      "enabled": boolean;
+      "items": Array<(components["schemas"]["ArchivedPicture"]) | (components["schemas"]["InboxPicture"])>;
+      "next_offset": (number) | (null);
+      "total": number;
+    };
     "PlannerImageResponse": {
       "image_ref": string;
       "label": string;
@@ -778,6 +1087,27 @@ export interface components {
     };
     "ProfileAliasUpdate": {
       "aliases": (Array<string>) | (null);
+    };
+    "ProfileAliasesResponse": {
+      "effective_aliases": Array<string>;
+      "local_aliases": (Array<string>) | (null);
+      "original_aliases": Array<string>;
+    };
+    "ProfileCatalogEntry": {
+      "can_edit_aliases": boolean;
+      "entry_type": "profile";
+      "id": number;
+      "name": (string) | (null);
+      "other_person_id": (number) | (null);
+      "pending_reason": (string) | (null);
+      "person_id": number;
+      "record": components["schemas"]["HistoricalRecord"];
+    };
+    "ProfileCatalogResponse": {
+      "enabled": boolean;
+      "items": Array<components["schemas"]["ProfileCatalogEntry"]>;
+      "next_offset": (number) | (null);
+      "total": number;
     };
     "ProfileChange": {
       "applied_at": string;
@@ -939,6 +1269,12 @@ export interface components {
       "time": string;
       "visibility": string;
     };
+    "ResourceEvidence": {
+      "kind": string;
+      "reference": string;
+      "source": (components["schemas"]["MemorySource"]) | (null);
+      "status": (components["schemas"]["MemoryStatus"]) | (null);
+    };
     "ResourceRemoval": {
       "entry_keys": Array<string>;
       "removed": boolean;
@@ -1070,12 +1406,56 @@ export interface components {
       "source_count": number;
       "visible_groups": number;
     };
+    "SimilarImage": {
+      "account_id": string;
+      "attachment": string;
+      "conversation": string;
+      "conversation_kind": string;
+      "digest": (string) | (null);
+      "id": number;
+      "message_id": number;
+      "platform": string;
+      "position": number;
+      "recipient_id": string;
+      "score": number;
+      "temporary_group_id": (string) | (null);
+      "text": (string) | (null);
+      "timestamp": string;
+    };
+    "SimilarImagesResponse": {
+      "enabled": true;
+      "items": Array<components["schemas"]["SimilarImage"]>;
+      "next_before": null;
+    };
     "SourceValue": (string) | (number) | (number) | (Record<string, string>);
     "SpecialChange": {
       "special": boolean;
     };
     "StartBackfill": {
       "space": string;
+    };
+    "StoredCatalogResource": {
+      "actor_label": string;
+      "entry_id": (number) | (null);
+      "evidence": Array<components["schemas"]["ResourceEvidence"]>;
+      "is_enabled": boolean;
+      "is_frozen"?: boolean;
+      "is_protected"?: boolean;
+      "is_recallable": boolean;
+      "is_removed": boolean;
+      "kind": "history" | "summary" | "summary_delta";
+      "labels": ["paragraphs" | "fact_claims" | "episodes"];
+      "original_text": (string) | (null);
+      "person_key": (string) | (null);
+      "received_at": (string) | (null);
+      "recorded_at": (string) | (null);
+      "removal_version": string;
+      "source": components["schemas"]["MemorySource"];
+      "status": components["schemas"]["MemoryStatus"];
+      "text": string;
+      "time_precision": (string) | (null);
+      "valid_from": (string) | (null);
+      "valid_to": (string) | (null);
     };
     "SubagentStatusItem": {
       "duration_ms": number;
@@ -1810,13 +2190,13 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "POST /api/resources/emoji": {
-    response: Record<string, (string) | (boolean)>;
+    response: components["schemas"]["EmojiUploadResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/emoji/batch": {
     body: components["schemas"]["ResourceRemoval"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/emoji/integrity-preview": {
@@ -1840,7 +2220,7 @@ export interface ApiEndpoints {
   "POST /api/resources/emoji/replacement/confirm": {
     body: components["schemas"]["EmojiReplacementConfirm"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/emoji/replacement/{incoming}": {
@@ -1850,18 +2230,18 @@ export interface ApiEndpoints {
     query?: {
       "offset"?: number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["EmojiReplacementOptionsResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/emoji/replacement/{incoming}/suggest": {
     path: {
       "incoming": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["EmojiSuggestionResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/emoji/thumbnail-cache": {
-    response: Record<string, (boolean) | (number)>;
+    response: components["schemas"]["EmojiThumbnailCacheResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/emoji/{digest}": {
@@ -1870,7 +2250,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["EmojiUpdate"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/emoji/{digest}/review": {
@@ -1888,7 +2268,7 @@ export interface ApiEndpoints {
       "limit"?: number;
       "similar_to"?: (number) | (null);
     };
-    response: Record<string, unknown>;
+    response: (components["schemas"]["IndexedImagesResponse"]) | (components["schemas"]["SimilarImagesResponse"]);
     responseContent: "application/json";
   };
   "GET /api/resources/learning": {
@@ -1905,25 +2285,25 @@ export interface ApiEndpoints {
       "removed"?: boolean;
       "shared"?: boolean;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["LearningCatalogResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/learning": {
     body: components["schemas"]["LearningUpdate"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/learning": {
     body: components["schemas"]["LearningCreate"];
     bodyContent: "application/json";
-    response: Record<string, string>;
+    response: components["schemas"]["LearningCreateResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/learning/batch": {
     body: components["schemas"]["LearningBatch"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/learning/clusters": {
@@ -1957,11 +2337,11 @@ export interface ApiEndpoints {
   "PATCH /api/resources/learning/jargon/classification": {
     body: components["schemas"]["JargonClassification"];
     bodyContent: "application/json";
-    response: Record<string, (number) | (components["schemas"]["JargonStatus"])>;
+    response: components["schemas"]["JargonClassificationResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/learning/origins": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["LearningConversationsResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/learning/package/{kind}": {
@@ -2003,13 +2383,13 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/resources/learning/scope": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["LearningConversationsResponse"];
     responseContent: "application/json";
   };
   "POST /api/resources/learning/scope": {
     body: components["schemas"]["LearningScopeUpdate"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["LearningScopeResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/learning/vector-spaces": {
@@ -2041,7 +2421,7 @@ export interface ApiEndpoints {
       "sort"?: "recent" | "most_used" | "most_collected" | "last_used";
       "status"?: "" | "registered" | "unregistered" | "known" | "unknown" | "banned";
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["MediaCatalogResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/media/{digest}": {
@@ -2051,8 +2431,8 @@ export interface ApiEndpoints {
     query?: {
       "kind"?: "emoji" | "image_assets";
     };
-    response: unknown;
-    responseContent: "application/json";
+    response: Blob;
+    responseContent: "image/bmp" | "image/gif" | "image/jpeg" | "image/png" | "image/tiff" | "image/webp";
   };
   "GET /api/resources/memory": {
     query?: {
@@ -2067,19 +2447,19 @@ export interface ApiEndpoints {
       "source_table"?: string;
       "status"?: "" | "active" | "inactive" | "conflicted" | "superseded" | "retracted" | "deleted" | "missing";
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["MemoryCatalogResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/memory": {
     body: components["schemas"]["MemoryUpdate"];
     bodyContent: "application/json";
-    response: Record<string, boolean>;
+    response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/memory/batch": {
     body: components["schemas"]["MemoryBatch"];
     bodyContent: "application/json";
-    response: Record<string, number>;
+    response: components["schemas"]["MemoryChangeCount"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/bundles": {
@@ -2162,7 +2542,7 @@ export interface ApiEndpoints {
     query: {
       "source": string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["HistoricalResource"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/flow": {
@@ -2291,7 +2671,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "q"?: string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["PicturesResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/profiles": {
@@ -2301,7 +2681,7 @@ export interface ApiEndpoints {
       "offset"?: number;
       "q"?: string;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["ProfileCatalogResponse"];
     responseContent: "application/json";
   };
   "GET /api/resources/profiles/maintenance": {
@@ -2329,7 +2709,7 @@ export interface ApiEndpoints {
     path: {
       "profile_id": number;
     };
-    response: Record<string, (Array<string>) | (null)>;
+    response: components["schemas"]["ProfileAliasesResponse"];
     responseContent: "application/json";
   };
   "PATCH /api/resources/profiles/{profile_id}/aliases": {
@@ -2338,7 +2718,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["ProfileAliasUpdate"];
     bodyContent: "application/json";
-    response: Record<string, (Array<string>) | (null)>;
+    response: components["schemas"]["ProfileAliasesResponse"];
     responseContent: "application/json";
   };
   "POST /api/restart": {

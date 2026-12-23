@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.memory import MemoryIndex
+from aureus.web import media_resource_contracts as contracts
 from aureus.web.picture_catalog import browse_pictures
 
 
@@ -23,7 +24,7 @@ def register_picture_routes(
 ) -> None:
     """注册归档图片目录和收件箱图片索引接口。"""
 
-    @app.get("/api/resources/pictures")
+    @app.get("/api/resources/pictures", response_model=contracts.PicturesResponse)
     async def list_pictures(
         _token: Annotated[str, Depends(require_ready)],
         q: Annotated[str, Query(max_length=200)] = "",
@@ -52,7 +53,10 @@ def register_picture_routes(
             "next_offset": offset + limit if offset + limit < total else None,
         }
 
-    @app.get("/api/resources/images")
+    @app.get(
+        "/api/resources/images",
+        response_model=contracts.IndexedImagesResponse | contracts.SimilarImagesResponse,
+    )
     async def browse_images(
         _token: Annotated[str, Depends(require_ready)],
         before: Annotated[int | None, Query(gt=0)] = None,

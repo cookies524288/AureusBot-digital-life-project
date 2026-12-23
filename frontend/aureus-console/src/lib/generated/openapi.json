@@ -170,6 +170,114 @@
         "title": "ArchivePreviewResponse",
         "type": "object"
       },
+      "ArchivedPicture": {
+        "description": "Imported image metadata includes null placeholders for inbox columns.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "null"
+          },
+          "attachment": {
+            "title": "Attachment",
+            "type": "null"
+          },
+          "conversation": {
+            "title": "Conversation",
+            "type": "null"
+          },
+          "conversation_kind": {
+            "title": "Conversation Kind",
+            "type": "null"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "index_status": {
+            "title": "Index Status",
+            "type": "null"
+          },
+          "kind": {
+            "const": "archive",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "null"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "null"
+          },
+          "position": {
+            "title": "Position",
+            "type": "null"
+          },
+          "recipient_id": {
+            "title": "Recipient Id",
+            "type": "null"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "temporary_group_id": {
+            "title": "Temporary Group Id",
+            "type": "null"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "text",
+          "source",
+          "status",
+          "digest",
+          "timestamp",
+          "attachment",
+          "message_id",
+          "conversation",
+          "position",
+          "platform",
+          "account_id",
+          "conversation_kind",
+          "recipient_id",
+          "temporary_group_id",
+          "index_status"
+        ],
+        "title": "ArchivedPicture",
+        "type": "object"
+      },
       "Body_import_pack_api_theme_packs_import_post": {
         "properties": {
           "file": {
@@ -1153,6 +1261,301 @@
         "title": "EmojiBatch",
         "type": "object"
       },
+      "EmojiCapacity": {
+        "description": "Registration capacity and optional runtime embedding coverage.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "vector_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmojiVectorCoverage"
+              },
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector Coverage"
+          }
+        },
+        "required": [
+          "active",
+          "limit",
+          "candidate_count",
+          "vector_coverage"
+        ],
+        "title": "EmojiCapacity",
+        "type": "object"
+      },
+      "EmojiCatalogCounts": {
+        "description": "Whole-store counts independent of the current search and page.",
+        "properties": {
+          "banned": {
+            "title": "Banned",
+            "type": "integer"
+          },
+          "known": {
+            "title": "Known",
+            "type": "integer"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          },
+          "unregistered": {
+            "title": "Unregistered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "removed",
+          "banned",
+          "registered",
+          "unregistered",
+          "known",
+          "unknown"
+        ],
+        "title": "EmojiCatalogCounts",
+        "type": "object"
+      },
+      "EmojiCatalogItem": {
+        "description": "The digest is hidden when the catalog record has no accessible original.",
+        "properties": {
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At"
+          },
+          "collection_count": {
+            "title": "Collection Count",
+            "type": "integer"
+          },
+          "content_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Content Tags",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "emotion_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Emotion Tags",
+            "type": "array"
+          },
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          },
+          "has_file": {
+            "title": "Has File",
+            "type": "boolean"
+          },
+          "is_banned": {
+            "title": "Is Banned",
+            "type": "boolean"
+          },
+          "is_registered": {
+            "title": "Is Registered",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "media_kind": {
+            "const": "emoji",
+            "title": "Media Kind",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "review": {
+            "$ref": "#/components/schemas/EmojiReview-Output"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "use_count": {
+            "title": "Use Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "description",
+          "tags",
+          "is_registered",
+          "is_banned",
+          "collection_count",
+          "use_count",
+          "has_file",
+          "source",
+          "is_removed",
+          "media_type",
+          "review",
+          "collected_at",
+          "last_used_at",
+          "emotion_tags",
+          "content_tags",
+          "text",
+          "entry_key",
+          "media_kind"
+        ],
+        "title": "EmojiCatalogItem",
+        "type": "object"
+      },
+      "EmojiCatalogResponse": {
+        "description": "Sticker catalog with optional capacity and store statistics.",
+        "properties": {
+          "capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmojiCapacity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmojiCatalogCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmojiCatalogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "total",
+          "counts",
+          "capacity",
+          "next_offset",
+          "items"
+        ],
+        "title": "EmojiCatalogResponse",
+        "type": "object"
+      },
       "EmojiFields": {
         "additionalProperties": false,
         "description": "目录状态与独立审批保持各自接口。",
@@ -1290,6 +1693,95 @@
         "title": "EmojiReplacementConfirm",
         "type": "object"
       },
+      "EmojiReplacementOption": {
+        "description": "Reviewable versions with a short-lived confirmation token.",
+        "properties": {
+          "expires": {
+            "title": "Expires",
+            "type": "integer"
+          },
+          "incoming": {
+            "title": "Incoming",
+            "type": "string"
+          },
+          "incoming_description": {
+            "title": "Incoming Description",
+            "type": "string"
+          },
+          "incoming_version": {
+            "title": "Incoming Version",
+            "type": "integer"
+          },
+          "outgoing": {
+            "title": "Outgoing",
+            "type": "string"
+          },
+          "outgoing_description": {
+            "title": "Outgoing Description",
+            "type": "string"
+          },
+          "outgoing_version": {
+            "title": "Outgoing Version",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incoming",
+          "outgoing",
+          "incoming_version",
+          "outgoing_version",
+          "incoming_description",
+          "outgoing_description",
+          "expires",
+          "token"
+        ],
+        "title": "EmojiReplacementOption",
+        "type": "object"
+      },
+      "EmojiReplacementOptionsResponse": {
+        "description": "Candidate page and availability of automatic suggestions.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmojiReplacementOption"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "suggestion_enabled": {
+            "title": "Suggestion Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "has_next",
+          "page_size",
+          "suggestion_enabled"
+        ],
+        "title": "EmojiReplacementOptionsResponse",
+        "type": "object"
+      },
+      "EmojiReview-Output": {
+        "enum": [
+          "unreviewed",
+          "approved",
+          "rejected"
+        ],
+        "type": "string"
+      },
       "EmojiReviewResult": {
         "description": "同一事务内的审批与实际登记结果。",
         "properties": {
@@ -1331,6 +1823,62 @@
           "verdict"
         ],
         "title": "EmojiReviewUpdate",
+        "type": "object"
+      },
+      "EmojiSuggestionResponse": {
+        "description": "The selected option, or null if the suggestion was declined.",
+        "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmojiReplacementOption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "EmojiSuggestionResponse",
+        "type": "object"
+      },
+      "EmojiTextVectors": {
+        "description": "Separate emotion and content text embeddings.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/EmojiVectorCount"
+          },
+          "emotion": {
+            "$ref": "#/components/schemas/EmojiVectorCount"
+          }
+        },
+        "required": [
+          "emotion",
+          "content"
+        ],
+        "title": "EmojiTextVectors",
+        "type": "object"
+      },
+      "EmojiThumbnailCacheResponse": {
+        "description": "Persistence and count for the thumbnail cache.",
+        "properties": {
+          "persistent": {
+            "title": "Persistent",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "persistent",
+          "total"
+        ],
+        "title": "EmojiThumbnailCacheResponse",
         "type": "object"
       },
       "EmojiUpdate": {
@@ -1389,6 +1937,95 @@
           }
         },
         "title": "EmojiUpdate",
+        "type": "object"
+      },
+      "EmojiUploadResponse": {
+        "description": "Only a newly created asset with a description has a registration result.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "digest",
+          "created"
+        ],
+        "title": "EmojiUploadResponse",
+        "type": "object"
+      },
+      "EmojiVectorCount": {
+        "description": "Best route coverage for one vector axis.",
+        "properties": {
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "established": {
+            "title": "Established",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "established",
+          "eligible"
+        ],
+        "title": "EmojiVectorCount",
+        "type": "object"
+      },
+      "EmojiVectorCoverage": {
+        "description": "EmbeddingProgress route rows and the legacy best-route totals.",
+        "properties": {
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "image_vectors": {
+            "$ref": "#/components/schemas/EmojiVectorCount"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/IndexProgressItemResponse"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Count"
+          },
+          "sendable_count": {
+            "title": "Sendable Count",
+            "type": "integer"
+          },
+          "text_vectors": {
+            "$ref": "#/components/schemas/EmojiTextVectors"
+          }
+        },
+        "required": [
+          "candidate_count",
+          "sample_count",
+          "sendable_count",
+          "routes",
+          "text_vectors",
+          "image_vectors"
+        ],
+        "title": "EmojiVectorCoverage",
         "type": "object"
       },
       "EmojiVerdict": {
@@ -1572,6 +2209,16 @@
           "error"
         ],
         "title": "ExpressionQualityStatus",
+        "type": "string"
+      },
+      "ExpressionReviewStatus": {
+        "description": "表达方式的人工审核结论，与启用状态分别保存。",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ],
+        "title": "ExpressionReviewStatus",
         "type": "string"
       },
       "ExtractText": {
@@ -1941,6 +2588,407 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HistoricalKind": {
+        "description": "由人际子系统发布的来源表。",
+        "enum": [
+          "person_info",
+          "person_state",
+          "relation_edge",
+          "events",
+          "thread_item",
+          "person_profile_snapshots",
+          "person_profile_overrides",
+          "person_profile_alias_overrides",
+          "local_profile_aliases",
+          "local_profile_content"
+        ],
+        "title": "HistoricalKind",
+        "type": "string"
+      },
+      "HistoricalRecord": {
+        "description": "发布接口的人际记录。来源键为调用方传入的稳定标识。",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "bundle_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Origin"
+          },
+          "due_at": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "event_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Type"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "group_cardname": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "hardness": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "impression": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impression"
+          },
+          "instance": {
+            "title": "Instance",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HistoricalKind"
+          },
+          "known_since": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "memory_points": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "name_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Reason"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original"
+          },
+          "other_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Key"
+          },
+          "profile_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Version"
+          },
+          "relation_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relation Type"
+          },
+          "relationship_state": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "source_key": {
+            "title": "Source Key",
+            "type": "string"
+          },
+          "subject_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Key"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "required": [
+          "instance",
+          "kind",
+          "source_key"
+        ],
+        "title": "HistoricalRecord",
+        "type": "object"
+      },
+      "HistoricalResource": {
+        "description": "The legacy history page and individual summary detail use this projection.",
+        "properties": {
+          "actor_label": {
+            "title": "Actor Label",
+            "type": "string"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_recallable": {
+            "title": "Is Recallable",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "person_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Key"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_precision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Precision"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "text",
+          "actor_label",
+          "recorded_at",
+          "is_enabled",
+          "is_recallable",
+          "original_text",
+          "source",
+          "person_key",
+          "time_precision",
+          "status",
+          "valid_from",
+          "valid_to",
+          "evidence",
+          "received_at",
+          "entry_id",
+          "is_removed"
+        ],
+        "title": "HistoricalResource",
+        "type": "object"
+      },
       "IdentityLayer": {
         "description": "身份里分开记版本的几部分。",
         "enum": [
@@ -1952,6 +3000,84 @@
         ],
         "title": "IdentityLayer",
         "type": "string"
+      },
+      "ImageAsset": {
+        "description": "A historical image reference and any matching archived digest.",
+        "properties": {
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "media_kind": {
+            "title": "Media Kind",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "source",
+          "status",
+          "digest",
+          "media_kind"
+        ],
+        "title": "ImageAsset",
+        "type": "object"
+      },
+      "ImageAssetsResponse": {
+        "description": "The historical catalog omits sticker-specific statistics entirely.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImageAsset"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "total",
+          "next_offset",
+          "items"
+        ],
+        "title": "ImageAssetsResponse",
+        "type": "object"
       },
       "ImpulseKind": {
         "description": "可参与竞争的空闲行动。",
@@ -2179,6 +3305,129 @@
         "title": "InboxImageDescriptionResponse",
         "type": "object"
       },
+      "InboxPicture": {
+        "description": "An archived or indexed inbox attachment, possibly lacking a vector id.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "attachment": {
+            "title": "Attachment",
+            "type": "string"
+          },
+          "conversation": {
+            "title": "Conversation",
+            "type": "string"
+          },
+          "conversation_kind": {
+            "title": "Conversation Kind",
+            "type": "string"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "index_status": {
+            "enum": [
+              "ready",
+              "disabled",
+              "retry",
+              "stale",
+              "missing"
+            ],
+            "title": "Index Status",
+            "type": "string"
+          },
+          "kind": {
+            "const": "inbox",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "recipient_id": {
+            "title": "Recipient Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "null"
+          },
+          "status": {
+            "title": "Status",
+            "type": "null"
+          },
+          "temporary_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Group Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachment",
+          "message_id",
+          "timestamp",
+          "conversation",
+          "digest",
+          "position",
+          "platform",
+          "account_id",
+          "conversation_kind",
+          "recipient_id",
+          "temporary_group_id",
+          "kind",
+          "id",
+          "text",
+          "source",
+          "status",
+          "index_status"
+        ],
+        "title": "InboxPicture",
+        "type": "object"
+      },
       "InboxThreadMessageResponse": {
         "additionalProperties": true,
         "description": "会话页中的平台原件或旧时间线消息。",
@@ -2341,6 +3590,140 @@
         "title": "IndexProgressResponse",
         "type": "object"
       },
+      "IndexedImage": {
+        "description": "Public vector metadata and the permitted caption, without embeddings.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "attachment": {
+            "title": "Attachment",
+            "type": "string"
+          },
+          "conversation": {
+            "title": "Conversation",
+            "type": "string"
+          },
+          "conversation_kind": {
+            "title": "Conversation Kind",
+            "type": "string"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "recipient_id": {
+            "title": "Recipient Id",
+            "type": "string"
+          },
+          "temporary_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Group Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachment",
+          "message_id",
+          "timestamp",
+          "conversation",
+          "digest",
+          "position",
+          "platform",
+          "account_id",
+          "conversation_kind",
+          "recipient_id",
+          "temporary_group_id",
+          "id",
+          "text"
+        ],
+        "title": "IndexedImage",
+        "type": "object"
+      },
+      "IndexedImagesResponse": {
+        "description": "Standard cursor page with a total count.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IndexedImage"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_before"
+        ],
+        "title": "IndexedImagesResponse",
+        "type": "object"
+      },
       "InvalidThemePack": {
         "description": "可展示的目录和错误信息。",
         "properties": {
@@ -2422,6 +3805,24 @@
           "status"
         ],
         "title": "JargonClassification",
+        "type": "object"
+      },
+      "JargonClassificationResponse": {
+        "description": "Count and classification after an atomic operation.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JargonStatus"
+          }
+        },
+        "required": [
+          "changed",
+          "status"
+        ],
+        "title": "JargonClassificationResponse",
         "type": "object"
       },
       "JargonFields": {
@@ -2622,6 +4023,202 @@
         "title": "LanguageBatch",
         "type": "object"
       },
+      "LanguageCatalogEntry": {
+        "description": "Serialized language entry plus a display version for expressions only.",
+        "properties": {
+          "cluster_display_version": {
+            "title": "Cluster Display Version",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "AI",
+                  "MANUAL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "example": {
+            "title": "Example",
+            "type": "string"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "jargon_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JargonStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "learning_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learning Source"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original"
+          },
+          "package_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Source"
+          },
+          "pending_scope": {
+            "title": "Pending Scope",
+            "type": "boolean"
+          },
+          "restricted_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restricted Scope"
+          },
+          "review_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpressionReviewStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope Keys",
+            "type": "array"
+          },
+          "source_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "speakers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Speakers",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "detail",
+          "example",
+          "count",
+          "evidence_ids",
+          "speakers",
+          "source_refs",
+          "entry_key",
+          "is_enabled",
+          "original",
+          "pending_scope",
+          "is_removed",
+          "review_status",
+          "scope_keys",
+          "package_source",
+          "learning_source",
+          "restricted_scope",
+          "jargon_status",
+          "created_by",
+          "created_at"
+        ],
+        "title": "LanguageCatalogEntry",
+        "type": "object"
+      },
       "LanguageExport": {
         "additionalProperties": false,
         "description": "上游导出请求可选指定 ID；不与批量移除契约共用请求模型。",
@@ -2779,6 +4376,81 @@
         "title": "LearningBatch",
         "type": "object"
       },
+      "LearningCatalogResponse": {
+        "description": "Expression or jargon entries with filtered pagination.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageCatalogEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "LearningCatalogResponse",
+        "type": "object"
+      },
+      "LearningConversation": {
+        "description": "A selectable conversation key and human-readable label.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "LearningConversation",
+        "type": "object"
+      },
+      "LearningConversationsResponse": {
+        "description": "Origins or eligible scope targets selected by the endpoint.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LearningConversation"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LearningConversationsResponse",
+        "type": "object"
+      },
       "LearningCreate": {
         "description": "新增一条手工指定的学习材料。",
         "properties": {
@@ -2794,6 +4466,50 @@
           "content"
         ],
         "title": "LearningCreate",
+        "type": "object"
+      },
+      "LearningCreateResponse": {
+        "description": "Stable key of a newly created language entry.",
+        "properties": {
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_key"
+        ],
+        "title": "LearningCreateResponse",
+        "type": "object"
+      },
+      "LearningScopeResponse": {
+        "description": "Displayed scope changes for preview and confirmation.",
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "confirmed"
+        ],
+        "title": "LearningScopeResponse",
         "type": "object"
       },
       "LearningScopeUpdate": {
@@ -2913,6 +4629,130 @@
           "mappings"
         ],
         "title": "LegacyConfirmation",
+        "type": "object"
+      },
+      "LegacyLiveResource": {
+        "description": "All serialized MemoryHit fields, including legacy metadata defaults.",
+        "properties": {
+          "_is_interest_change": {
+            "title": "Is Interest Change",
+            "type": "boolean"
+          },
+          "_source_fingerprint": {
+            "title": "Source Fingerprint",
+            "type": "null"
+          },
+          "actor_label": {
+            "title": "Actor Label",
+            "type": "string"
+          },
+          "candidate_speaker": {
+            "title": "Candidate Speaker",
+            "type": "null"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "first_person": {
+            "title": "First Person",
+            "type": "null"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_recallable": {
+            "title": "Is Recallable",
+            "type": "boolean"
+          },
+          "matched_by_name": {
+            "title": "Matched By Name",
+            "type": "boolean"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "relevance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Relevance"
+          },
+          "requires_resource_recheck": {
+            "title": "Requires Resource Recheck",
+            "type": "boolean"
+          },
+          "source": {
+            "title": "Source",
+            "type": "null"
+          },
+          "sparse_score": {
+            "title": "Sparse Score",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_precision": {
+            "title": "Time Precision",
+            "type": "null"
+          }
+        },
+        "required": [
+          "text",
+          "actor_label",
+          "recorded_at",
+          "is_enabled",
+          "is_recallable",
+          "original_text",
+          "record_id",
+          "source",
+          "time_precision",
+          "evidence",
+          "relevance",
+          "sparse_score",
+          "_source_fingerprint",
+          "_is_interest_change",
+          "first_person",
+          "candidate_speaker",
+          "matched_by_name",
+          "requires_resource_recheck"
+        ],
+        "title": "LegacyLiveResource",
         "type": "object"
       },
       "LegacyMapping": {
@@ -3040,6 +4880,108 @@
           "action"
         ],
         "title": "LifecyclePreview",
+        "type": "object"
+      },
+      "LiveCatalogResource": {
+        "description": "A timeline record projected into the unified catalog.",
+        "properties": {
+          "actor_label": {
+            "title": "Actor Label",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_recallable": {
+            "title": "Is Recallable",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "live",
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "maxItems": 1,
+            "minItems": 1,
+            "prefixItems": [
+              {
+                "enum": [
+                  "paragraphs",
+                  "fact_claims",
+                  "episodes"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Labels",
+            "type": "array"
+          },
+          "lived_episode": {
+            "const": true,
+            "title": "Lived Episode",
+            "type": "boolean"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "removal_version": {
+            "title": "Removal Version",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "actor_label",
+          "recorded_at",
+          "is_enabled",
+          "is_recallable",
+          "original_text",
+          "removal_version",
+          "labels",
+          "kind",
+          "record_id",
+          "entry_id",
+          "is_removed"
+        ],
+        "title": "LiveCatalogResource",
         "type": "object"
       },
       "LiveRoundBackground": {
@@ -3451,6 +5393,16 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MediaCatalogResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EmojiCatalogResponse"
+          },
+          {
+            "$ref": "#/components/schemas/ImageAssetsResponse"
+          }
+        ]
+      },
       "MemoCreateBody": {
         "additionalProperties": false,
         "description": "Request body for adding a memo from the console.",
@@ -3565,6 +5517,80 @@
           "removed"
         ],
         "title": "MemoryBatch",
+        "type": "object"
+      },
+      "MemoryCatalogResponse": {
+        "description": "Unified, live and history views with source-dependent category counts.",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_legacy_removals": {
+            "title": "Has Legacy Removals",
+            "type": "boolean"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StoredCatalogResource"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LiveCatalogResource"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LegacyLiveResource"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HistoricalResource"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Items"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "counts",
+          "next_offset"
+        ],
+        "title": "MemoryCatalogResponse",
         "type": "object"
       },
       "MemoryChangeCount": {
@@ -4083,6 +6109,18 @@
         ],
         "title": "MemoryState",
         "type": "object"
+      },
+      "MemoryStatus": {
+        "enum": [
+          "active",
+          "inactive",
+          "conflicted",
+          "superseded",
+          "retracted",
+          "deleted",
+          "missing"
+        ],
+        "type": "string"
       },
       "MemoryTarget": {
         "description": "文字记忆在统一目录中的稳定定位。",
@@ -4617,6 +6655,52 @@
         "title": "PermanentRemoval",
         "type": "object"
       },
+      "PicturesResponse": {
+        "description": "Image archive and inbox references in one filtered snapshot.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ArchivedPicture"
+                },
+                {
+                  "$ref": "#/components/schemas/InboxPicture"
+                }
+              ]
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "PicturesResponse",
+        "type": "object"
+      },
       "PlannerImageResponse": {
         "description": "One submitted image, available only while its originating request remains current.",
         "properties": {
@@ -4854,6 +6938,155 @@
           "aliases"
         ],
         "title": "ProfileAliasUpdate",
+        "type": "object"
+      },
+      "ProfileAliasesResponse": {
+        "description": "Null local aliases inherit the source list; an empty list overrides it.",
+        "properties": {
+          "effective_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Effective Aliases",
+            "type": "array"
+          },
+          "local_aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Aliases"
+          },
+          "original_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Original Aliases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "original_aliases",
+          "local_aliases",
+          "effective_aliases"
+        ],
+        "title": "ProfileAliasesResponse",
+        "type": "object"
+      },
+      "ProfileCatalogEntry": {
+        "description": "A visible historical or automatically refreshed profile revision.",
+        "properties": {
+          "can_edit_aliases": {
+            "title": "Can Edit Aliases",
+            "type": "boolean"
+          },
+          "entry_type": {
+            "const": "profile",
+            "title": "Entry Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "other_person_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Person Id"
+          },
+          "pending_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Reason"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "integer"
+          },
+          "record": {
+            "$ref": "#/components/schemas/HistoricalRecord"
+          }
+        },
+        "required": [
+          "entry_type",
+          "id",
+          "name",
+          "can_edit_aliases",
+          "record",
+          "person_id",
+          "other_person_id",
+          "pending_reason"
+        ],
+        "title": "ProfileCatalogEntry",
+        "type": "object"
+      },
+      "ProfileCatalogResponse": {
+        "description": "Bound profiles after the requested version and search filters.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileCatalogEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "total",
+          "next_offset"
+        ],
+        "title": "ProfileCatalogResponse",
         "type": "object"
       },
       "ProfileChange": {
@@ -5865,6 +8098,47 @@
         "title": "ReplyReferenceResponse",
         "type": "object"
       },
+      "ResourceEvidence": {
+        "description": "The complete serialized evidence, including unresolved references.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemorySource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "reference",
+          "source",
+          "status"
+        ],
+        "title": "ResourceEvidence",
+        "type": "object"
+      },
       "ResourceRemoval": {
         "description": "批量移除标记不改变原有的启用设置。",
         "properties": {
@@ -6646,6 +8920,134 @@
         "title": "ShortTermResponse",
         "type": "object"
       },
+      "SimilarImage": {
+        "description": "An indexed image scored against the selected source.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "attachment": {
+            "title": "Attachment",
+            "type": "string"
+          },
+          "conversation": {
+            "title": "Conversation",
+            "type": "string"
+          },
+          "conversation_kind": {
+            "title": "Conversation Kind",
+            "type": "string"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "recipient_id": {
+            "title": "Recipient Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "temporary_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Group Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachment",
+          "message_id",
+          "timestamp",
+          "conversation",
+          "digest",
+          "position",
+          "platform",
+          "account_id",
+          "conversation_kind",
+          "recipient_id",
+          "temporary_group_id",
+          "id",
+          "text",
+          "score"
+        ],
+        "title": "SimilarImage",
+        "type": "object"
+      },
+      "SimilarImagesResponse": {
+        "description": "Similarity results omit the total and have no next page.",
+        "properties": {
+          "enabled": {
+            "const": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SimilarImage"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "title": "Next Before",
+            "type": "null"
+          }
+        },
+        "required": [
+          "enabled",
+          "items",
+          "next_before"
+        ],
+        "title": "SimilarImagesResponse",
+        "type": "object"
+      },
       "SourceValue": {
         "anyOf": [
           {
@@ -6694,6 +9096,196 @@
           "space"
         ],
         "title": "StartBackfill",
+        "type": "object"
+      },
+      "StoredCatalogResource": {
+        "description": "Imported or derived records in the unified catalog.",
+        "properties": {
+          "actor_label": {
+            "title": "Actor Label",
+            "type": "string"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_frozen": {
+            "title": "Is Frozen",
+            "type": "boolean"
+          },
+          "is_protected": {
+            "title": "Is Protected",
+            "type": "boolean"
+          },
+          "is_recallable": {
+            "title": "Is Recallable",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "history",
+              "summary",
+              "summary_delta"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "maxItems": 1,
+            "minItems": 1,
+            "prefixItems": [
+              {
+                "enum": [
+                  "paragraphs",
+                  "fact_claims",
+                  "episodes"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Labels",
+            "type": "array"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "person_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Key"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "removal_version": {
+            "title": "Removal Version",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_precision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Precision"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "text",
+          "actor_label",
+          "recorded_at",
+          "is_enabled",
+          "is_recallable",
+          "original_text",
+          "source",
+          "person_key",
+          "time_precision",
+          "status",
+          "valid_from",
+          "valid_to",
+          "evidence",
+          "received_at",
+          "entry_id",
+          "is_removed",
+          "removal_version",
+          "labels",
+          "kind"
+        ],
+        "title": "StoredCatalogResource",
         "type": "object"
       },
       "SubagentStatusItem": {
@@ -11478,18 +14070,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "boolean"
-                      }
-                    ]
-                  },
-                  "title": "Response Upload Emoji Api Resources Emoji Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmojiUploadResponse"
                 }
               }
             },
@@ -11517,11 +14098,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Batch Emoji Api Resources Emoji Batch Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -11672,11 +14249,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Confirm Emoji Replacement Api Resources Emoji Replacement Confirm Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -11726,9 +14299,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Preview Emoji Replacement Api Resources Emoji Replacement  Incoming  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmojiReplacementOptionsResponse"
                 }
               }
             },
@@ -11767,9 +14338,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Propose Emoji Replacement Api Resources Emoji Replacement  Incoming  Suggest Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmojiSuggestionResponse"
                 }
               }
             },
@@ -11797,18 +14366,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "boolean"
-                      },
-                      {
-                        "type": "integer"
-                      }
-                    ]
-                  },
-                  "title": "Response Emoji Thumbnail Cache Api Resources Emoji Thumbnail Cache Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EmojiThumbnailCacheResponse"
                 }
               }
             },
@@ -11847,11 +14405,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Update Emoji Api Resources Emoji  Digest  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -11976,9 +14530,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Images Api Resources Images Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/IndexedImagesResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SimilarImagesResponse"
+                    }
+                  ],
+                  "title": "Response Browse Images Api Resources Images Get"
                 }
               }
             },
@@ -12132,9 +14692,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Learning Api Resources Learning Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LearningCatalogResponse"
                 }
               }
             },
@@ -12170,11 +14728,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Update Learning Api Resources Learning Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -12210,11 +14764,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Add Learning Api Resources Learning Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LearningCreateResponse"
                 }
               }
             },
@@ -12252,11 +14802,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Batch Learning Api Resources Learning Batch Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -12459,18 +15005,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "$ref": "#/components/schemas/JargonStatus"
-                      }
-                    ]
-                  },
-                  "title": "Response Classify Jargons Api Resources Learning Jargon Classification Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/JargonClassificationResponse"
                 }
               }
             },
@@ -12498,9 +15033,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Learning Origins Api Resources Learning Origins Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LearningConversationsResponse"
                 }
               }
             },
@@ -12780,9 +15313,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Learning Scope Targets Api Resources Learning Scope Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LearningConversationsResponse"
                 }
               }
             },
@@ -12808,9 +15339,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Learning Scope Api Resources Learning Scope Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LearningScopeResponse"
                 }
               }
             },
@@ -13048,9 +15577,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Media Api Resources Media Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MediaCatalogResponse"
                 }
               }
             },
@@ -13101,11 +15628,53 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "image/bmp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/tiff": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Content-Type-Options": {
+                "required": true,
+                "schema": {
+                  "const": "nosniff",
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -13265,9 +15834,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Memory Api Resources Memory Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryCatalogResponse"
                 }
               }
             },
@@ -13303,11 +15870,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Update Memory Api Resources Memory Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkResponse"
                 }
               }
             },
@@ -13345,11 +15908,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Update Memory Batch Api Resources Memory Batch Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MemoryChangeCount"
                 }
               }
             },
@@ -13853,9 +16412,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Summary Fact Api Resources Memory Facts Detail Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/HistoricalResource"
                 }
               }
             },
@@ -14763,9 +17320,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Pictures Api Resources Pictures Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PicturesResponse"
                 }
               }
             },
@@ -14839,9 +17394,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Browse Profiles Api Resources Profiles Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfileCatalogResponse"
                 }
               }
             },
@@ -15007,21 +17560,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": "array"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "title": "Response Get Profile Aliases Api Resources Profiles  Profile Id  Aliases Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfileAliasesResponse"
                 }
               }
             },
@@ -15068,21 +17607,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": "array"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "title": "Response Set Profile Aliases Api Resources Profiles  Profile Id  Aliases Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProfileAliasesResponse"
                 }
               }
             },

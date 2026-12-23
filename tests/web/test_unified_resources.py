@@ -1,11 +1,14 @@
 """合成资料验证资源目录的业务分类、稳定定位与只读边界。"""
 
 from contextlib import closing
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 
 from aureus.common import ManualClock
 from aureus.common.sqlite import open_connection
@@ -107,6 +110,13 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             assert [item["text"] for item in legacy_history["items"]] == ["同期迁入总结"]
             legacy_live = client.get(endpoint, params={"kind": "live", "q": "现场"}).json()
             assert legacy_live["total"] == 1 and not legacy_live["next_offset"]
+            raw, _ = memory.browse_live_page("", 0, 100)
+            original = next(row for row in raw if row.record_id == live.id)
+            # The original endpoint serialized an asdict() result via dict[str, Any].
+            expected = TypeAdapter(dict[str, Any]).dump_python(asdict(original), mode="json")
+            assert legacy_live["items"] == [expected]
+            assert "_source_fingerprint" in expected and "_is_interest_change" in expected
+            assert "kind" not in expected and "labels" not in expected
             assert [item["text"] for item in legacy_live["items"]] == ["同期现场日记"]
             for text in (excluded.content, "同期图片原件"):
                 assert client.get(endpoint, params={"q": text}).json()["total"] == 0

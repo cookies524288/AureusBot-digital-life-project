@@ -86,6 +86,24 @@ def test_media_routes_preserve_read_contract(tmp_path: Path) -> None:
             operations=ResourceOperations(emoji_vector_coverage=coverage),
         )
         with TestClient(app) as client:
+            schema = app.openapi()
+            models = schema["components"]["schemas"]
+            coverage_types = models["EmojiCapacity"]["properties"]["vector_coverage"]["anyOf"]
+            assert {"$ref": "#/components/schemas/EmojiVectorCoverage"} in coverage_types
+            assert any(item.get("additionalProperties") for item in coverage_types)
+            assert {"type": "null"} in coverage_types
+            operation = schema["paths"][MEDIA + "/{digest}"]["get"]
+            success = operation["responses"]["200"]
+            assert set(success["content"]) == {
+                "image/png",
+                "image/jpeg",
+                "image/gif",
+                "image/webp",
+                "image/bmp",
+                "image/tiff",
+            }
+            assert all(item["schema"]["format"] == "binary" for item in success["content"].values())
+            assert success["headers"]["X-Content-Type-Options"]["schema"]["const"] == "nosniff"
             originals = [
                 (f"{MEDIA}/{emoji}?kind=emoji", sticker, "image/gif"),
                 (f"{MEDIA}/{bundle_key}", bundled, "image/png"),
@@ -212,9 +230,11 @@ async def test_image_resource_returns_ranked_sources_only_to_signed_in_user(tmp_
         second = client.get(endpoint, params={"before": first["next_before"]}).json()
         assert first["total"] == second["total"] == 3
         assert second["next_before"] is None
-        [match] = client.get(endpoint, params={"similar_to": second["items"][1]["id"]}).json()[
-            "items"
-        ]
+        assert "score" not in second["items"][1]
+        similar = client.get(endpoint, params={"similar_to": second["items"][1]["id"]}).json()
+        assert set(similar) == {"enabled", "items", "next_before"}
+        assert similar["next_before"] is None
+        [match] = similar["items"]
         assert match["attachment"] == "two" and match["conversation"] == "合成私聊"
         assert "vector" not in match and match["score"] > 0.9
 
@@ -250,9 +270,11 @@ def test_learning_resources_filter_and_page_real_observations(tmp_path: Path) ->
         assert second["next_offset"] is None
         entries = first["items"] + second["items"]
         assert {entry["text"] for entry in entries} == {"月兔冲线", "月兔加油"}
+        assert all(len(entry["cluster_display_version"]) == 64 for entry in entries)
         assert all(entry["example"].startswith("跑步时说") for entry in entries)
         jargon = client.get(endpoint, params={"kind": "jargon", "q": "go"}).json()
         [entry] = jargon["items"]
+        assert "cluster_display_version" not in entry
         assert entry["detail"] == "集合完成"
         assert entry["evidence_ids"] == [3, 4, 5, 6]
 
