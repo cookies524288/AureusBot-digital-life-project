@@ -125,13 +125,13 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 
 | Evidence | Status | Record at review |
 |---|---|---|
-| R138 candidate | Passed | Windows candidate below |
+| R138 candidate | Passed | Two clean checkouts prepared. Recheck with the integrated repairs. |
 | R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
-| R141 Windows and package | In progress | Both installed environments passed. Three desktop tests failed to compile. Repeat on the corrected candidate. |
+| R141 Windows and package | In progress | Both pairs of installations passed. The first suite failed three desktop and seven browser cases. A separate QQ replay exposed a concurrent account lookup failure. |
 | R142 sustained operation | Pending | Trial, full run, strict results and resource trends |
 | R143 maintainer and release | Pending | Observations, exceptions, owner, release decision and next phase |
 
-### R138 · Windows candidate
+### R138 · First Windows candidate
 
 The detached checkout `aur-p3-477bdebaa` reported `477bdebaa3b97154da233d5a77711d893de58206` and an empty `git status --porcelain --untracked-files=all` before dependency preparation and again before the release suite. The proxy push and [manual Windows run](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51448781976) resolved to that same commit. Input reviews cover Round 9 through `88c0aa2a1`, Round 10 through `adfa13042` plus `c63aeb06c`, Round 11 through `1ca40e7e9`, Round 12 through `bc615a388` with the J07 inventory update, and Round 13 through `640ab6f97`. Q1–Q4 and the QQ support policy remain with the maintainer.
 
@@ -189,3 +189,35 @@ Reviewed the AGPL-3.0 license, [ported components and notices](../../THIRD_PARTY
 At `477bdebaa`, `uv run --no-sync python scripts/check.py --all --release` reached the unfiltered suite after the documentation, export, formatting, Pyright and 11 import checks passed. The first three failures reproduced in 3.52 s (3 failed, zero skipped, exit 1) with `uv run --no-sync --offline python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short tests/cli/test_supervisor_process.py tests/cli/test_watchdog_process.py`. The [desktop fixture](../../tests/cli/desktop_window_fixture.cs) still accepted only the no-argument call after `002a45bba` introduced an optional `nativeCaption` argument in [DesktopWindow](../../scripts/DesktopWindow.cs). The [supervisor](../../scripts/LauncherWindow.cs) supplies `true` during crash waiting and retry. Compilation stopped with CS1501 before the synthetic launch, recovery and 180-second watchdog cases could execute. Keep `process14.log` with the original result.
 
 The separate `-m qq_integration` replay passed 333, skipped zero and deselected 8,949 with 446 warnings in 415.62 s (`qq14.log`, exit 0). In `aur-p3-r141-desktop-477bdebaa` the fixture now accepts `ShowStatus(bool nativeCaption = false)`. Its navigation recording and all process assertions are intact. The same three cases passed in 225.09 s, including the original 180-second restart and shutdown deadlines. Thirteen related desktop cases passed in 10.54 s. Neither selection skipped any test. Repeat integrated acceptance at the replacement commit.
+
+### R138–R141 · Replacement candidate
+
+The detached Windows checkout `aur-p3-3c5d99129` and [manual workflow 51452958936](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51452958936) resolved to `3c5d991296b89fe9cf6097ec946353750ca7b4f5`. The parent is the first Windows candidate. Only the desktop fixture signature and this task record changed. The checkout was clean before preparation and before the unfiltered suite. Evidence under `p3-results-3c5d99129` uses the same file names, commands, environment and external fixtures as the first attempt.
+
+The three lock digests and both manifest digests matched the R138 table. Repeated the locked offline installation, both npm installations, 121-package compatibility check, 23-character PDF and 3,240-byte audio checks. The independent build passed 518 tests in 93 files in 9.84 s and matched all 158 assets and the manifest. Collection took 33.05 s for all 9,282 tests. The browser marker selected 235 in 24.28 s including all four plugin snapshot cases. All commands exited 0.
+
+All 263 joint executions repeated the observations in the R139–R140 table with zero skips and exit 0. J06 again observed successful stale edits and deletes and permanent pruning on the first permitted read. The maintainer owns Q2 and Q3.
+
+| Selection | Passed / seconds | Selection | Passed / seconds |
+|---|---:|---|---:|
+| storage | 10 / 19.52 | J03 | 4 / 6.15 |
+| J04 | 7 / 11.38 | J05 | 20 / 10.60 |
+| memo | 10 / 19.09 | J07 | 26 / 14.79 |
+| J07extra | 31 / 12.88 | receipts | 9 / 18.08 |
+| J09 | 82 / 43.38 | inbox | 2 / 15.01 |
+| overview | 1 / 8.47 | J11 | 61 / 70.40 |
+
+Repeated both 91-package installs in 102.64 s (exit 0). Both installed origins were under the corresponding environment's `Lib/site-packages/aureus`. Creation, upgrade from 0023, reopening, restoration, homepage, notices, 51 JS assets and both 1,281-file source downloads passed. The same dependency, notice and distribution review applies. The console notice digest matched the first candidate.
+
+| Artifact | SHA-256 |
+|---|---|
+| aureus-0.0.1-py3-none-any.whl | `56745e8700f7caa596606de0ec60aecf1fc94a08af77c56a27bc325c7f9288d8` |
+| Console source | `1ab3da03d168ed250b3f8625a20ed8c0517d0208648a49717894c26919863f15` |
+
+### R141 · QQ process failure
+
+At `3c5d99129`, `-m qq_integration` selected 333. The first replay returned 332 passes, one failure, zero skips, 8,949 deselections and 446 warnings in 507.91 s (exit 1, `qq14.log`). [Deployment scope replay](../../tests/channels/test_qq_persistent_scope.py) stopped in the first CLI exchange while waiting for the reply. The worker exited with a `TypeError` before the tray stage. During cognitive-state publication the focus projection asked the QQ route filter for the account owner. `AccountOwnership.find` obtained a person ID, then `_load` indexed an absent row. On the retained synthetic home `PRAGMA quick_check` returned `ok`, foreign-key violations and orphan account references were zero and the expected QQ owner and contact were present. A single replay of `test_deployment_scope_cli_then_windows_launcher` passed in 23.44 s (exit 0, `qqsingle.log`).
+
+On CPython 3.13.17 with SQLite 3.50.4 three threads each performed 2,000 lookups against fixed synthetic accounts. `probe-current.log` records 4,184 correct results, 520 missing results, 53 wrong identities and 254 exceptions at the original line among other errors. A single JOIN still returned 168 wrong identities. Both controls, separate connections and disabled statement caching, returned 6,000 correct results each. Mixing `get` and `find` reproduced the same exception 282 times and returned 33 wrong identities. A controlled interleaving paused the first cursor after binding the platform. The second lookup used the same account string on another platform. The QQ lookup could then return the Web owner.
+
+[PeopleDirectory](../../aureus/people/directory.py) now requests `shared_reader=True` for its persistent read-only connection. The [SQLite factory](../../aureus/common/sqlite.py) disables prepared statement caching on that connection so concurrent cursors bind independently. [Regression cases](../../tests/people/test_people_directory.py) verify platform identity, transaction visibility, rollback and propagation of errors on a closed connection. The original probes in `aur-p3-r141-people-3c5d99129/.bench/r141` each returned 6,000 correct results. The isolated selection passed 194 including the original QQ deployment test, zero skips, 11 warnings in 165.90 s (exit 0, `focused.log`). The integrated directory suite passed 33 in 7.39 s. Repeat QQ and full Windows checks at the next candidate.

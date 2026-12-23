@@ -2,9 +2,11 @@
 
 import sqlite3
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -64,6 +66,43 @@ def test_an_unknown_account_is_not_found(directory: PeopleDirectory) -> None:
     directory.ensure_user("阿明", USER_ACCOUNTS)
 
     assert directory.find("qq", "20000") is None
+
+
+def test_concurrent_lookups_keep_their_own_platform(directory: PeopleDirectory) -> None:
+    owner = directory.ensure_user("Owner", [("web", "same")])
+    contact = directory.meet("qq", "same")
+    binding, resume = Event(), Event()
+
+    class DelayedAccount(str):
+        def __conform__(self, protocol: object) -> str:
+            # Pause between binding the platform and account on the first cursor.
+            assert protocol is sqlite3.PrepareProtocol
+            binding.set()
+            assert resume.wait(timeout=5)
+            return str(self)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reading = pool.submit(directory.find, "qq", DelayedAccount("same"))
+        try:
+            assert binding.wait(timeout=5)
+            assert directory.find("web", "same") == owner
+        finally:
+            resume.set()
+        assert reading.result() == contact
+
+
+def test_find_uses_the_callers_transaction_and_propagates_errors(
+    directory: PeopleDirectory, tmp_path: Path
+) -> None:
+    with closing(open_connection(tmp_path / "aureus.db")) as conn:
+        conn.execute("BEGIN")
+        person_id = directory.meet_robot_account(conn, "qq", "pending")
+        person = directory.find("qq", "pending", connection=conn)
+        assert person is not None and person.id == person_id
+        assert directory.find("qq", "pending") is None
+        conn.rollback()
+    with pytest.raises(sqlite3.ProgrammingError):
+        directory.find("qq", "pending", connection=conn)
 
 
 def test_robot_mark_reads_share_uncommitted_account_and_rollback(

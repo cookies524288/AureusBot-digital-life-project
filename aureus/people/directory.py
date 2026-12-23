@@ -73,7 +73,7 @@ class PeopleDirectory(AccountOwnership):
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         with write_transaction(self._db_path, operation="people.open") as conn:
             self._init_schema(conn)
-        self._conn = open_connection(self._db_path, read_only=True)
+        self._conn = open_connection(self._db_path, read_only=True, shared_reader=True)
 
     def close(self) -> None:
         """关闭数据库连接。"""

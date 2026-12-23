@@ -9,6 +9,7 @@ from _thread import LockType
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from threading import Condition, Lock, current_thread
 from time import monotonic
@@ -382,6 +383,7 @@ def open_connection(
     read_only: bool = False,
     busy_timeout: float | None = None,
     create: bool = True,
+    shared_reader: bool = False,
 ) -> sqlite3.Connection:
     """打开一个数据库连接，等锁的时间有上限。
 
@@ -392,6 +394,8 @@ def open_connection(
             账本写入在工作线程里等得更久（D126），由调用方传入。
         create: 可写打开时是否允许创建数据库；False 使用 SQLite URI 的 mode=rw，
             目标不存在时直接失败。
+        shared_reader: Disable statement reuse when threads read concurrently on this
+            connection. CPython cursors can otherwise bind the same statement at once.
 
     Returns:
         新的连接，行用 sqlite3.Row 表示，提交刷盘级别为 SQLITE_SYNCHRONOUS。
@@ -401,7 +405,8 @@ def open_connection(
     """
     uri = read_only or not create
     mode = "ro" if read_only else "rw"
-    connection = sqlite3.connect(
+    connect = partial(sqlite3.connect, cached_statements=0) if shared_reader else sqlite3.connect
+    connection = connect(
         f"{db_path.resolve().as_uri()}?mode={mode}" if uri else str(db_path),
         timeout=SQLITE_BUSY_TIMEOUT_SECONDS if busy_timeout is None else busy_timeout,
         check_same_thread=False,
