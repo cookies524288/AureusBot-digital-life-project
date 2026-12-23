@@ -76,7 +76,7 @@ class InboxFocusSource(Protocol):
         ...
 
     def get_remembered_records(self, identifiers: Sequence[int]) -> dict[int, TimelineRecord]:
-        """Read originals already selected for private working memory."""
+        """Read originals already admitted to shared working memory."""
         ...
 
     def focus_original_current(self, connection: Connection, record: TimelineRecord) -> bool:
@@ -620,6 +620,7 @@ class FocusMemory:
         self._nightly_reflection = text
 
     async def _revision(self, *, public: bool = False) -> int | None:
+        """Use live withdrawal checks for selection and the cleanup cursor for acquired memory."""
         if self.inbox_store is None:
             return None
         return await self.timeline.async_read(
@@ -665,7 +666,7 @@ class FocusMemory:
     async def summary(
         self, *, reflection_text: str | None = None, public: bool = False
     ) -> SummaryText:
-        """Read reflection and rolling text independently, sharing the display adapter."""
+        """Read reflection and rolling text independently. The legacy public flag is ignored."""
         summaries = await self.timeline.async_read(self.store.summaries, 1)
         rolling, archive = await self._summary_parts(summaries, await self._revision())
         reflection = self._nightly_reflection if reflection_text is None else reflection_text
@@ -746,7 +747,7 @@ class FocusMemory:
             generation = self.view_generation
             revision = await self._revision()
             rows = await self._visible_items(backlog=backlog)
-            summary = await self.summary(reflection_text=reflection_text, public=public)
+            summary = await self.summary(reflection_text=reflection_text)
             activities = await self.timeline.async_read(self.store.activities, activity_limit)
             if revision != await self._revision() or generation != self.view_generation:
                 raise FocusChangedError("工作记忆来源已变化")
@@ -790,9 +791,7 @@ class FocusMemory:
         self, activity_limit: int = 10, *, reflection_text: str | None = None, public: bool = False
     ) -> tuple[str, FocusContext]:
         """Expose the same frozen sources to lobby, drafting and inspection."""
-        snapshot = await self.snapshot(
-            activity_limit, reflection_text=reflection_text, public=public
-        )
+        snapshot = await self.snapshot(activity_limit, reflection_text=reflection_text)
         rows = snapshot.rows
         context = json.dumps({"精选消息": rows, **self._activity(snapshot)}, ensure_ascii=False)
         return snapshot.summary, FocusContext(
