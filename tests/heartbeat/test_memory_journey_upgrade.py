@@ -123,7 +123,7 @@ def _legacy(paths: AureusPaths, settings: _Settings, monkeypatch: pytest.MonkeyP
     return summary.id
 
 
-async def _extract(zone: Rover, inbox: InboxStore, index: MemoryIndex) -> None:
+async def _extract(zone: Rover | MemoryEnv, inbox: InboxStore, index: MemoryIndex) -> None:
     source = PlatformSummarySource(inbox, index, clock=zone.clock)
     source.allows = lambda key: key == _GROUP
     index.summary_evidence = source.check_evidence

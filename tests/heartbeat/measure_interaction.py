@@ -17,6 +17,7 @@ from alembic import command
 from PIL import Image
 
 from aureus.attention.focus_memory import FocusContext
+from aureus.common.prompt_text import PromptText
 from aureus.common.token_estimate import estimate_tokens
 from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Perception, TrustLevel
@@ -75,12 +76,25 @@ class Capture(ScriptedOrgans):
         return OrganResponse("planner", "", tool_calls=(action,))
 
 
+def _page_tokens(text: str) -> int:
+    # Stop at the D500 page section, including controls and nested template material.
+    # D499 bound each entire screen (and any off-page supplement) to DialogueText.
+    if isinstance(text, DialogueText):
+        return estimate_tokens(text)
+    if not isinstance(text, PromptText) or not text.parts:
+        return 0
+    if text.parts[0] == "【当前页面信息】":
+        return estimate_tokens(text)
+    return sum(_page_tokens(item) for item in text.parts)
+
+
 def measure(case: str, requests: list[OrganRequest], reads: int = 0) -> dict[str, Any]:
     last = requests[-1]
     budget = PlannerBudget(_TARGET)
     sections = list(_sections(last.prompt))
     focus = [p for p in sections if isinstance(p, FocusContext)]
-    pages = [p for p in sections if isinstance(p, DialogueText)]
+    page = _page_tokens(last.prompt)
+    assert page > 0
     tokens = [budget.estimate(r) for r in requests]
     prompt = estimate_tokens(last.prompt)
     static = estimate_tokens(last.system_context)
@@ -105,7 +119,7 @@ def measure(case: str, requests: list[OrganRequest], reads: int = 0) -> dict[str
         static=static,
         prompt=prompt,
         memory=sum(map(estimate_tokens, focus)),
-        page=sum(map(estimate_tokens, pages)),
+        page=page,
         other=tokens[-1] - static - prompt,
         protected=protected,
         reads=reads,
