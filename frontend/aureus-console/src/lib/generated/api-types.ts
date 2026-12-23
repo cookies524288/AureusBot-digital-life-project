@@ -52,6 +52,12 @@ export interface components {
       "text": string;
       "timestamp": (string) | (null);
     };
+    "BackfillProgress": {
+      "done": number;
+      "error": (string) | (null);
+      "finished": boolean;
+      "total": number;
+    };
     "Body_import_pack_api_theme_packs_import_post": {
       "file": Blob;
       "overwrite"?: boolean;
@@ -383,6 +389,25 @@ export interface components {
       "text": string;
       "timeline_id": (number) | (null);
     };
+    "ExportedExpression": {
+      "checked": false;
+      "content_list": string;
+      "count": number;
+      "create_time": null;
+      "last_active_time": null;
+      "modified_by": null;
+      "situation": string;
+      "style": string;
+    };
+    "ExportedJargon": {
+      "content": string;
+      "count": number;
+      "created_by": "MANUAL";
+      "is_complete": boolean;
+      "is_global": false;
+      "is_jargon": boolean;
+      "meaning": string;
+    };
     "ExpressionBackfillJob": {
       "id": string;
       "state": "running" | "writing" | "written" | "unchanged" | "failed" | "cancelled";
@@ -419,6 +444,15 @@ export interface components {
     "ExpressionEmbeddingFingerprint": {
       "dimension"?: number;
       "hash": string;
+    };
+    "ExpressionExport": {
+      "count": number;
+      "exported_at": string;
+      "expressions": Array<components["schemas"]["ExportedExpression"]>;
+      "source_chat_name": string;
+      "success": true;
+      "type": "maibot.expression.export";
+      "version": 1;
     };
     "ExpressionFields": {
       "chat_id"?: (string) | (null);
@@ -460,6 +494,27 @@ export interface components {
       "version": string;
     };
     "ExpressionReviewStatus": "pending" | "approved" | "rejected";
+    "ExpressionRow": {
+      "chat_id": string;
+      "chat_name": string;
+      "checked": boolean;
+      "create_date": (number) | (null);
+      "entry_key": string;
+      "id": number;
+      "is_enabled": boolean;
+      "is_removed": boolean;
+      "last_active_time": (number) | (number);
+      "modified_by": null;
+      "situation": string;
+      "style": string;
+    };
+    "ExpressionStatistics": {
+      "chat_count": number;
+      "disabled_count": number;
+      "recent_7days": number;
+      "top_chats": Record<string, number>;
+      "total": number;
+    };
     "ExpressionVectorSpace": {
       "available": boolean;
       "eligible": number;
@@ -708,6 +763,15 @@ export interface components {
       "changed": number;
       "status": components["schemas"]["JargonStatus"];
     };
+    "JargonExport": {
+      "count": number;
+      "exported_at": string;
+      "include_chat_info": false;
+      "jargons": Array<components["schemas"]["ExportedJargon"]>;
+      "success": true;
+      "type": "maibot.jargon.export";
+      "version": 1;
+    };
     "JargonFields": {
       "content"?: (string) | (null);
       "created_by"?: ("AI" | "MANUAL") | (null);
@@ -730,6 +794,39 @@ export interface components {
     "JargonReviewOutcome": {
       "evidence_count": number;
       "outcome": "passed" | "failed";
+    };
+    "JargonRow": {
+      "chat_name": string;
+      "chat_names": Array<string>;
+      "content": string;
+      "count": number;
+      "created_by": "AI" | "MANUAL";
+      "created_timestamp": (number) | (null);
+      "entry_key": string;
+      "id": number;
+      "is_complete": boolean;
+      "is_enabled": boolean;
+      "is_global": boolean;
+      "is_jargon": boolean;
+      "is_legacy_empty_meaning": boolean;
+      "is_removed": boolean;
+      "jargon_status": components["schemas"]["JargonStatus"];
+      "meaning": string;
+      "session_id": string;
+      "session_ids": Array<string>;
+      "updated_timestamp": (number) | (null);
+    };
+    "JargonStatistics": {
+      "chat_count": number;
+      "complete_count": number;
+      "confirmed_jargon": number;
+      "confirmed_not_jargon": number;
+      "disabled_count": number;
+      "global_count": number;
+      "manual_jargon": number;
+      "pending": number;
+      "top_chats": Record<string, number>;
+      "total": number;
     };
     "JargonStatus": "candidate" | "confirmed" | "non_jargon";
     "JsonValue": unknown;
@@ -861,6 +958,33 @@ export interface components {
       "db_path": string;
       "mappings": Array<components["schemas"]["LegacyMapping"]>;
     };
+    "LegacyExpressionGroup": {
+      "chat_type": null;
+      "expression_count": number;
+      "matched": boolean;
+      "matched_chat_name": (string) | (null);
+      "matched_session_id": (string) | (null);
+      "matched_sessions": Array<components["schemas"]["LegacySession"]>;
+      "old_chat_id": string;
+      "platform": null;
+      "target_id": null;
+    };
+    "LegacyExpressionImport": {
+      "failed_count": number;
+      "ignored_group_count": number;
+      "imported_count": number;
+      "message": string;
+      "skipped_count": number;
+      "success": true;
+    };
+    "LegacyExpressionPreview": {
+      "db_path": string;
+      "groups": Array<components["schemas"]["LegacyExpressionGroup"]>;
+      "matched_count": number;
+      "success": true;
+      "total_count": number;
+      "unmatched_count": number;
+    };
     "LegacyLiveResource": {
       "_is_interest_change": boolean;
       "_source_fingerprint": null;
@@ -885,6 +1009,10 @@ export interface components {
       "old_chat_id": string;
       "target_chat_id"?: (string) | (null);
       "target_chat_ids"?: Array<string>;
+    };
+    "LegacySession": {
+      "chat_name": string;
+      "session_id": string;
     };
     "LifecycleAction": "correct" | "enable" | "disable" | "freeze" | "unfreeze" | "protect" | "unprotect" | "remove" | "restore";
     "LifecycleOperation": {
@@ -1514,6 +1642,14 @@ export interface components {
     "SessionLanguageDisable": {
       "scope": string;
     };
+    "SessionLanguageDisabled": {
+      "disabled_count": number;
+      "expression_disabled_count": number;
+      "jargon_disabled_count": number;
+      "message": string;
+      "scope": string;
+      "success": true;
+    };
     "SessionLearningBody": {
       "learning_enabled": boolean;
     };
@@ -1712,6 +1848,26 @@ export interface components {
       "month_remaining"?: (number) | (null);
       "optional_ceiling"?: (number) | (null);
     };
+    "WorkbenchChat": {
+      "account_id"?: string;
+      "chat_id": string;
+      "chat_name": string;
+      "enable_learning": boolean;
+      "expression_count": number;
+      "is_group": boolean;
+      "jargon_count": number;
+      "learning_enabled"?: boolean;
+      "platform": (string) | (null);
+      "session_id": string;
+      "settings_scope"?: string;
+      "target_id"?: string;
+      "use_expression": boolean;
+    };
+    "WorkbenchChats": {
+      "data": Array<components["schemas"]["WorkbenchChat"]>;
+      "success": true;
+      "total": number;
+    };
     "WorkbenchCluster": {
       "cluster_id": number;
       "embedding_profile_marker": string;
@@ -1743,6 +1899,44 @@ export interface components {
       "success": true;
       "total_members": number;
     };
+    "WorkbenchData_ExpressionRow_": {
+      "data": components["schemas"]["ExpressionRow"];
+      "success": true;
+    };
+    "WorkbenchData_ExpressionStatistics_": {
+      "data": components["schemas"]["ExpressionStatistics"];
+      "success": true;
+    };
+    "WorkbenchData_JargonRow_": {
+      "data": components["schemas"]["JargonRow"];
+      "success": true;
+    };
+    "WorkbenchData_JargonStatistics_": {
+      "data": components["schemas"]["JargonStatistics"];
+      "success": true;
+    };
+    "WorkbenchDeletion": {
+      "deleted_count": number;
+      "message": string;
+      "success": true;
+    };
+    "WorkbenchGroups": {
+      "data": [];
+      "groups": [];
+      "success": true;
+    };
+    "WorkbenchImport": {
+      "failed_count": number;
+      "imported_count": number;
+      "message": string;
+      "skipped_count": number;
+      "success": true;
+    };
+    "WorkbenchJargonClassification": {
+      "changed": number;
+      "message": string;
+      "success": true;
+    };
     "WorkbenchMember": {
       "chat_id": (string) | (null);
       "chat_name": (string) | (null);
@@ -1752,6 +1946,33 @@ export interface components {
       "modified_by": ("ai" | "user") | (null);
       "situation": string;
       "style": string;
+    };
+    "WorkbenchPage_ExpressionRow_": {
+      "data": Array<components["schemas"]["ExpressionRow"]>;
+      "page": number;
+      "page_size": number;
+      "success": true;
+      "total": number;
+    };
+    "WorkbenchPage_JargonRow_": {
+      "data": Array<components["schemas"]["JargonRow"]>;
+      "page": number;
+      "page_size": number;
+      "success": true;
+      "total": number;
+    };
+    "WorkbenchRejection": {
+      "detail": string;
+    };
+    "WorkbenchUpdate_ExpressionRow_": {
+      "data": components["schemas"]["ExpressionRow"];
+      "message": string;
+      "success": true;
+    };
+    "WorkbenchUpdate_JargonRow_": {
+      "data": components["schemas"]["JargonRow"];
+      "message": string;
+      "success": true;
     };
     "WorkbenchVectorProgress": {
       "completed": number;
@@ -3257,28 +3478,27 @@ export interface ApiEndpoints {
   "POST /api/webui/expression/": {
     body: components["schemas"]["ExpressionFields"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_ExpressionRow_"];
     responseContent: "application/json";
   };
   "POST /api/webui/expression/batch/delete": {
     body: components["schemas"]["LanguageBatch"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchDeletion"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/chat-targets": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchChats"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/chats": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchChats"];
     responseContent: "application/json";
   };
   "POST /api/webui/expression/clear": {
     body: Record<string, string>;
     bodyContent: "application/json";
-    response: Record<string, unknown>;
-    responseContent: "application/json";
+    response: never;
   };
   "GET /api/webui/expression/clusters": {
     query?: {
@@ -3305,31 +3525,30 @@ export interface ApiEndpoints {
   "POST /api/webui/expression/export": {
     body: components["schemas"]["LanguageExport"];
     bodyContent: "application/json";
-    response: unknown;
+    response: components["schemas"]["ExpressionExport"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/groups": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchGroups"];
     responseContent: "application/json";
   };
   "POST /api/webui/expression/import": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchImport"];
     responseContent: "application/json";
   };
   "POST /api/webui/expression/legacy-import/import": {
     body: components["schemas"]["LegacyConfirmation"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["LegacyExpressionImport"];
     responseContent: "application/json";
   };
   "POST /api/webui/expression/legacy-import/preview": {
-    response: Record<string, unknown>;
-    responseContent: "application/json";
+    response: never;
   };
   "POST /api/webui/expression/legacy-import/preview-file": {
     body: components["schemas"]["Body_legacy_preview_api_webui_expression_legacy_import_preview_file_post"];
     bodyContent: "multipart/form-data";
-    response: Record<string, unknown>;
+    response: components["schemas"]["LegacyExpressionPreview"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/list": {
@@ -3348,7 +3567,7 @@ export interface ApiEndpoints {
       "session_ids"?: (Array<string>) | (null);
       "sort_by"?: "time" | "time_asc" | "created" | "created_asc";
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchPage_ExpressionRow_"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/runtime/vectors/spaces": {
@@ -3356,7 +3575,7 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/webui/expression/stats/summary": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_ExpressionStatistics_"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/vector-build-progress": {
@@ -3367,14 +3586,14 @@ export interface ApiEndpoints {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchDeletion"];
     responseContent: "application/json";
   };
   "GET /api/webui/expression/{identifier}": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_ExpressionRow_"];
     responseContent: "application/json";
   };
   "PATCH /api/webui/expression/{identifier}": {
@@ -3383,53 +3602,52 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["ExpressionFields"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_ExpressionRow_"];
     responseContent: "application/json";
   };
   "POST /api/webui/jargon/": {
     body: components["schemas"]["JargonFields"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_JargonRow_"];
     responseContent: "application/json";
   };
   "POST /api/webui/jargon/batch/delete": {
     body: components["schemas"]["LanguageBatch"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchDeletion"];
     responseContent: "application/json";
   };
   "POST /api/webui/jargon/batch/set-jargon": {
     body: components["schemas"]["JargonBatch"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchJargonClassification"];
     responseContent: "application/json";
   };
   "GET /api/webui/jargon/chat-targets": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchChats"];
     responseContent: "application/json";
   };
   "GET /api/webui/jargon/chats": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchChats"];
     responseContent: "application/json";
   };
   "POST /api/webui/jargon/clear": {
     body: Record<string, string>;
     bodyContent: "application/json";
-    response: Record<string, unknown>;
-    responseContent: "application/json";
+    response: never;
   };
   "POST /api/webui/jargon/export": {
     body: components["schemas"]["LanguageExport"];
     bodyContent: "application/json";
-    response: unknown;
+    response: components["schemas"]["JargonExport"];
     responseContent: "application/json";
   };
   "GET /api/webui/jargon/groups": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchGroups"];
     responseContent: "application/json";
   };
   "POST /api/webui/jargon/import": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchImport"];
     responseContent: "application/json";
   };
   "GET /api/webui/jargon/list": {
@@ -3448,25 +3666,25 @@ export interface ApiEndpoints {
       "session_ids"?: (Array<string>) | (null);
       "sort_by"?: "time" | "time_asc" | "created" | "created_asc";
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchPage_JargonRow_"];
     responseContent: "application/json";
   };
   "GET /api/webui/jargon/stats/summary": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_JargonStatistics_"];
     responseContent: "application/json";
   };
   "DELETE /api/webui/jargon/{identifier}": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchDeletion"];
     responseContent: "application/json";
   };
   "GET /api/webui/jargon/{identifier}": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_JargonRow_"];
     responseContent: "application/json";
   };
   "PATCH /api/webui/jargon/{identifier}": {
@@ -3475,7 +3693,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["JargonFields"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_JargonRow_"];
     responseContent: "application/json";
   };
   "POST /api/webui/learning/text/extract": {
@@ -3493,11 +3711,11 @@ export interface ApiEndpoints {
   "POST /api/webui/session/disable-language": {
     body: components["schemas"]["SessionLanguageDisable"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["SessionLanguageDisabled"];
     responseContent: "application/json";
   };
   "GET /api/webui/workbench-ids/status": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["BackfillProgress"];
     responseContent: "application/json";
   };
 }

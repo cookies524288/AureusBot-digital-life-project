@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Learning workbench responses](../../aureus/web/learning_workbench_contracts.py) include selected rows and per-chat `top_chats` counts. Jargon downloads use `MANUAL` and the resource package reader accepts `manual`. Both clear commands reject with 409. The retired legacy path preview rejects with 422. Upload the database to `preview-file` for a usable preview.
+
 [Cluster grants](../../aureus/web/expression_cluster_api.py) omit selections when disabled and return `{}` on update. [Vector spaces](../../aureus/web/expression_vector_api.py) omit unmeasured dimensions and an inactive target. A backfill starts with HTTP 202 and a job ID. [Quality checks](../../aureus/web/expression_quality_api.py) distinguish rescue previews from operation receipts.
 
 Memory owns the [emoji material format](../../aureus/memory/emoji_package.py) and both [language formats](../../aureus/memory/language_package.py). Web returns the encoded bytes as named JSON attachments with `no-store`. Language imports distinguish a preview digest from saved and skipped totals. [Text learning](../../aureus/web/text_learning.py) reports prepared chunks and candidates separately.

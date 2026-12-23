@@ -30,6 +30,7 @@ from aureus.memory import LanguageKind
 from aureus.memory.language import LanguagePackageRow
 from aureus.memory.language_package import read_package
 from aureus.memory.workbench_id_backfill import BackfillProgress, WorkbenchIdBackfill
+from aureus.web import learning_workbench_contracts as contracts
 from aureus.web.learning_workbench_emoji import register_workbench_emoji_routes
 from aureus.web.learning_workbench_models import (
     ExpressionFields,
@@ -94,7 +95,7 @@ def register_learning_workbench_routes(
     workbench_clock = clock or service.clock
     previews: dict[str, tuple[str, datetime, dict[str, list[LanguagePackageRow]]]] = {}
 
-    @router.get("/workbench-ids/status")
+    @router.get("/workbench-ids/status", response_model=BackfillProgress)
     async def workbench_ids_status() -> dict[str, Any]:
         """整理进度只读公开；没有接入整理任务时视为已完成（D208 第四条）。"""
         snapshot = (
@@ -123,8 +124,25 @@ def register_learning_workbench_routes(
 
     def register_language(kind: LanguageKind) -> None:
         path = f"/{kind}"
+        expression = kind == LanguageKind.EXPRESSION
+        page_model = (
+            contracts.WorkbenchPage[contracts.ExpressionRow]
+            if expression
+            else contracts.WorkbenchPage[contracts.JargonRow]
+        )
+        detail_model = (
+            contracts.WorkbenchData[contracts.ExpressionRow]
+            if expression
+            else contracts.WorkbenchData[contracts.JargonRow]
+        )
+        stats_model = (
+            contracts.WorkbenchData[contracts.ExpressionStatistics]
+            if expression
+            else contracts.WorkbenchData[contracts.JargonStatistics]
+        )
+        export_model = contracts.ExpressionExport if expression else contracts.JargonExport
 
-        @router.get(path + "/list")
+        @router.get(path + "/list", response_model=page_model)
         async def listing(query: Annotated[LanguageListQuery, Query()]) -> dict[str, Any]:
             if service.language is None:
                 raise HTTPException(422, "学习功能当前关闭。")
@@ -175,28 +193,28 @@ def register_learning_workbench_routes(
                 "data": items,
             }
 
-        @router.get(path + "/chats")
-        @router.get(path + "/chat-targets")
+        @router.get(path + "/chats", response_model=contracts.WorkbenchChats)
+        @router.get(path + "/chat-targets", response_model=contracts.WorkbenchChats)
         async def chats() -> dict[str, Any]:
             targets = await run(service.language_chats, kind)
             return {"success": True, "total": len(targets), "data": targets}
 
-        @router.get(path + "/groups")
+        @router.get(path + "/groups", response_model=contracts.WorkbenchGroups)
         async def groups() -> dict[str, Any]:
             return {"success": True, "data": [], "groups": []}
 
-        @router.get(path + "/stats/summary")
+        @router.get(path + "/stats/summary", response_model=stats_model)
         async def stats() -> dict[str, Any]:
             return {"success": True, "data": await run(service.language_statistics, kind)}
 
-        @router.post(path + "/batch/delete")
+        @router.post(path + "/batch/delete", response_model=contracts.WorkbenchDeletion)
         async def remove(body: LanguageBatch) -> dict[str, Any]:
             count = await run(service.remove_language, kind, body.ids)
             if count is None:
                 raise HTTPException(409, "条目状态已变化，没有修改。")
             return {"success": True, "message": "已移入回收站。", "deleted_count": count}
 
-        @router.post(path + "/export")
+        @router.post(path + "/export", response_model=export_model)
         async def export(body: LanguageExport) -> Response:
             scope = body.chat_id
             if body.ids == []:
@@ -246,7 +264,7 @@ def register_learning_workbench_routes(
                 },
             )
 
-        @router.post(path + "/import")
+        @router.post(path + "/import", response_model=contracts.WorkbenchImport)
         async def import_entries(
             request: Request,
             token: Annotated[str, Depends(authenticated)],
@@ -325,24 +343,24 @@ def register_learning_workbench_routes(
                 "message": "导入已完成。",
             }
 
-        @router.post(path + "/clear")
+        @router.post(path + "/clear", status_code=409, response_model=contracts.WorkbenchRejection)
         async def clear(body: dict[str, str]) -> dict[str, Any]:
             raise HTTPException(409, "按群清除已停用；请在全局目录中选择具体条目后移除。")
 
-        @router.get(path + "/{identifier}")
+        @router.get(path + "/{identifier}", response_model=detail_model)
         async def detail(identifier: int) -> dict[str, Any]:
             await run(service.language_target, kind, identifier)
             rows = await run(service.language_payloads, kind)
             return {"success": True, "data": next(row for row in rows if row["id"] == identifier)}
 
-        @router.delete(path + "/{identifier}")
+        @router.delete(path + "/{identifier}", response_model=contracts.WorkbenchDeletion)
         async def delete(identifier: int) -> dict[str, Any]:
             return await remove(LanguageBatch(ids=[identifier]))
 
     for kind in LanguageKind:
         register_language(kind)
 
-    @router.post("/session/disable-language")
+    @router.post("/session/disable-language", response_model=contracts.SessionLanguageDisabled)
     async def disable_session_language(
         body: SessionLanguageDisable,
         token: Annotated[str, Depends(authenticated)],
@@ -368,11 +386,17 @@ def register_learning_workbench_routes(
             "message": message,
         }
 
-    @router.post("/expression/legacy-import/preview")
+    @router.post(
+        "/expression/legacy-import/preview",
+        status_code=422,
+        response_model=contracts.WorkbenchRejection,
+    )
     async def legacy_path_preview() -> dict[str, Any]:
         raise HTTPException(422, "只支持上传旧版数据库，不能访问服务器文件路径。")
 
-    @router.post("/expression/legacy-import/preview-file")
+    @router.post(
+        "/expression/legacy-import/preview-file", response_model=contracts.LegacyExpressionPreview
+    )
     async def legacy_preview(
         token: Annotated[str, Depends(authenticated)],
         file: Annotated[UploadFile, File(...)],
@@ -423,7 +447,9 @@ def register_learning_workbench_routes(
             ],
         }
 
-    @router.post("/expression/legacy-import/import")
+    @router.post(
+        "/expression/legacy-import/import", response_model=contracts.LegacyExpressionImport
+    )
     async def legacy_import(
         body: LegacyConfirmation,
         token: Annotated[str, Depends(authenticated)],
@@ -466,7 +492,7 @@ def register_learning_workbench_routes(
             "ignored_group_count": len(saved) - len(groups),
         }
 
-    @router.post("/expression/")
+    @router.post("/expression/", response_model=contracts.WorkbenchUpdate[contracts.ExpressionRow])
     async def create_expression(body: ExpressionFields) -> dict[str, Any]:
         if body.style is None or body.situation is None:
             raise HTTPException(422, "请填写情境和表达方式。")
@@ -481,7 +507,10 @@ def register_learning_workbench_routes(
         )
         return {"success": True, "message": "已保存表达。", "data": row}
 
-    @router.patch("/expression/{identifier}")
+    @router.patch(
+        "/expression/{identifier}",
+        response_model=contracts.WorkbenchUpdate[contracts.ExpressionRow],
+    )
     async def update_expression(identifier: int, body: ExpressionFields) -> dict[str, Any]:
         if body.chat_id is not None or body.is_global:
             raise HTTPException(422, "来源由原件确定，请通过会话授权入口维护。")
@@ -495,7 +524,7 @@ def register_learning_workbench_routes(
         )
         return {"success": True, "message": "已保存修订。", "data": row}
 
-    @router.post("/jargon/")
+    @router.post("/jargon/", response_model=contracts.WorkbenchUpdate[contracts.JargonRow])
     async def create_jargon(body: JargonFields) -> dict[str, Any]:
         if body.content is None:
             raise HTTPException(422, "请填写黑话。")
@@ -511,7 +540,9 @@ def register_learning_workbench_routes(
         )
         return {"success": True, "message": "已保存黑话。", "data": row}
 
-    @router.patch("/jargon/{identifier}")
+    @router.patch(
+        "/jargon/{identifier}", response_model=contracts.WorkbenchUpdate[contracts.JargonRow]
+    )
     async def update_jargon(
         identifier: int,
         body: JargonFields,
@@ -540,7 +571,7 @@ def register_learning_workbench_routes(
         )
         return {"success": True, "message": "已保存黑话。", "data": row}
 
-    @router.post("/jargon/batch/set-jargon")
+    @router.post("/jargon/batch/set-jargon", response_model=contracts.WorkbenchJargonClassification)
     async def classify(
         body: JargonBatch,
         token: Annotated[str, Depends(authenticated)],

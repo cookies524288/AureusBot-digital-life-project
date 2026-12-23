@@ -384,41 +384,41 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/webui/emoji/{identifier}/register` | `register_emoji_api_webui_emoji__identifier__register_post` | path `identifier` `integer` | — | 200 `application/json` `object` |
 | `PATCH /api/webui/emoji/{identifier}/review` | `review_emoji_api_webui_emoji__identifier__review_patch` | path `identifier` `integer` | `application/json` `aureus__web__learning_workbench_api__EmojiReview` | 200 `application/json` `object` |
 | `GET /api/webui/emoji/{identifier}/thumbnail` | `media_api_webui_emoji__identifier__thumbnail_get` | path `identifier` `integer`, query `original`? `boolean` | — | 200 `application/json` `unspecified` |
-| `POST /api/webui/expression/` | `create_expression_api_webui_expression__post` | — | `application/json` `ExpressionFields` | 200 `application/json` `object` |
-| `POST /api/webui/expression/batch/delete` | `remove_api_webui_expression_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `object` |
-| `GET /api/webui/expression/chat-targets` | `chats_api_webui_expression_chat_targets_get` | — | — | 200 `application/json` `object` |
-| `GET /api/webui/expression/chats` | `chats_api_webui_expression_chats_get` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/expression/clear` | `clear_api_webui_expression_clear_post` | — | `application/json` `map<string, string>` | 200 `application/json` `object` |
+| `POST /api/webui/expression/` | `create_expression_api_webui_expression__post` | — | `application/json` `ExpressionFields` | 200 `application/json` `WorkbenchUpdate_ExpressionRow_` |
+| `POST /api/webui/expression/batch/delete` | `remove_api_webui_expression_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `WorkbenchDeletion` |
+| `GET /api/webui/expression/chat-targets` | `chats_api_webui_expression_chat_targets_get` | — | — | 200 `application/json` `WorkbenchChats` |
+| `GET /api/webui/expression/chats` | `chats_api_webui_expression_chats_get` | — | — | 200 `application/json` `WorkbenchChats` |
+| `POST /api/webui/expression/clear` | `clear_api_webui_expression_clear_post` | — | `application/json` `map<string, string>` | — |
 | `GET /api/webui/expression/clusters` | `workbench_list_api_webui_expression_clusters_get` | query `offset`? `integer`, query `limit`? `integer`, query `search`? `string`, query `multi_only`? `boolean` | — | 200 `application/json` `WorkbenchClusterList` |
 | `GET /api/webui/expression/clusters/{cluster_id}/members` | `workbench_members_api_webui_expression_clusters__cluster_id__members_get` | path `cluster_id` `integer`, query `profile_marker` `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `WorkbenchClusterMembers` |
-| `POST /api/webui/expression/export` | `export_api_webui_expression_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `unspecified` |
-| `GET /api/webui/expression/groups` | `groups_api_webui_expression_groups_get` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/expression/import` | `import_entries_api_webui_expression_import_post` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/expression/legacy-import/import` | `legacy_import_api_webui_expression_legacy_import_import_post` | — | `application/json` `LegacyConfirmation` | 200 `application/json` `object` |
-| `POST /api/webui/expression/legacy-import/preview` | `legacy_path_preview_api_webui_expression_legacy_import_preview_post` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/expression/legacy-import/preview-file` | `legacy_preview_api_webui_expression_legacy_import_preview_file_post` | — | `multipart/form-data` `Body_legacy_preview_api_webui_expression_legacy_import_preview_file_post` | 200 `application/json` `object` |
-| `GET /api/webui/expression/list` | `listing_api_webui_expression_list_get` | query `page`? `integer`, query `page_size`? `integer`, query `search`? `string`, query `chat_id`? `string`, query `session_id`? `string`, query `chat_ids`? `array<string> / null`, query `session_ids`? `array<string> / null`, query `sort_by`? `time / time_asc / created / created_asc`, query `jargon_status`? `string / null`, query `is_jargon`? `boolean / null`, query `is_global`? `boolean / null`, query `is_complete`? `boolean / null`, query `removed`? `boolean` | — | 200 `application/json` `object` |
+| `POST /api/webui/expression/export` | `export_api_webui_expression_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `ExpressionExport` |
+| `GET /api/webui/expression/groups` | `groups_api_webui_expression_groups_get` | — | — | 200 `application/json` `WorkbenchGroups` |
+| `POST /api/webui/expression/import` | `import_entries_api_webui_expression_import_post` | — | — | 200 `application/json` `WorkbenchImport` |
+| `POST /api/webui/expression/legacy-import/import` | `legacy_import_api_webui_expression_legacy_import_import_post` | — | `application/json` `LegacyConfirmation` | 200 `application/json` `LegacyExpressionImport` |
+| `POST /api/webui/expression/legacy-import/preview` | `legacy_path_preview_api_webui_expression_legacy_import_preview_post` | — | — | — |
+| `POST /api/webui/expression/legacy-import/preview-file` | `legacy_preview_api_webui_expression_legacy_import_preview_file_post` | — | `multipart/form-data` `Body_legacy_preview_api_webui_expression_legacy_import_preview_file_post` | 200 `application/json` `LegacyExpressionPreview` |
+| `GET /api/webui/expression/list` | `listing_api_webui_expression_list_get` | query `page`? `integer`, query `page_size`? `integer`, query `search`? `string`, query `chat_id`? `string`, query `session_id`? `string`, query `chat_ids`? `array<string> / null`, query `session_ids`? `array<string> / null`, query `sort_by`? `time / time_asc / created / created_asc`, query `jargon_status`? `string / null`, query `is_jargon`? `boolean / null`, query `is_global`? `boolean / null`, query `is_complete`? `boolean / null`, query `removed`? `boolean` | — | 200 `application/json` `WorkbenchPage_ExpressionRow_` |
 | `GET /api/webui/expression/runtime/vectors/spaces` | `workbench_list_api_webui_expression_runtime_vectors_spaces_get` | — | — | 200 `application/json` `WorkbenchVectorSpaces` |
-| `GET /api/webui/expression/stats/summary` | `stats_api_webui_expression_stats_summary_get` | — | — | 200 `application/json` `object` |
+| `GET /api/webui/expression/stats/summary` | `stats_api_webui_expression_stats_summary_get` | — | — | 200 `application/json` `WorkbenchData_ExpressionStatistics_` |
 | `GET /api/webui/expression/vector-build-progress` | `workbench_progress_api_webui_expression_vector_build_progress_get` | — | — | 200 `application/json` `WorkbenchVectorProgress` |
-| `DELETE /api/webui/expression/{identifier}` | `delete_api_webui_expression__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `GET /api/webui/expression/{identifier}` | `detail_api_webui_expression__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `PATCH /api/webui/expression/{identifier}` | `update_expression_api_webui_expression__identifier__patch` | path `identifier` `integer` | `application/json` `ExpressionFields` | 200 `application/json` `object` |
-| `POST /api/webui/jargon/` | `create_jargon_api_webui_jargon__post` | — | `application/json` `JargonFields` | 200 `application/json` `object` |
-| `POST /api/webui/jargon/batch/delete` | `remove_api_webui_jargon_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `object` |
-| `POST /api/webui/jargon/batch/set-jargon` | `classify_api_webui_jargon_batch_set_jargon_post` | — | `application/json` `JargonBatch` | 200 `application/json` `object` |
-| `GET /api/webui/jargon/chat-targets` | `chats_api_webui_jargon_chat_targets_get` | — | — | 200 `application/json` `object` |
-| `GET /api/webui/jargon/chats` | `chats_api_webui_jargon_chats_get` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/jargon/clear` | `clear_api_webui_jargon_clear_post` | — | `application/json` `map<string, string>` | 200 `application/json` `object` |
-| `POST /api/webui/jargon/export` | `export_api_webui_jargon_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `unspecified` |
-| `GET /api/webui/jargon/groups` | `groups_api_webui_jargon_groups_get` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/jargon/import` | `import_entries_api_webui_jargon_import_post` | — | — | 200 `application/json` `object` |
-| `GET /api/webui/jargon/list` | `listing_api_webui_jargon_list_get` | query `page`? `integer`, query `page_size`? `integer`, query `search`? `string`, query `chat_id`? `string`, query `session_id`? `string`, query `chat_ids`? `array<string> / null`, query `session_ids`? `array<string> / null`, query `sort_by`? `time / time_asc / created / created_asc`, query `jargon_status`? `string / null`, query `is_jargon`? `boolean / null`, query `is_global`? `boolean / null`, query `is_complete`? `boolean / null`, query `removed`? `boolean` | — | 200 `application/json` `object` |
-| `GET /api/webui/jargon/stats/summary` | `stats_api_webui_jargon_stats_summary_get` | — | — | 200 `application/json` `object` |
-| `DELETE /api/webui/jargon/{identifier}` | `delete_api_webui_jargon__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `GET /api/webui/jargon/{identifier}` | `detail_api_webui_jargon__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `PATCH /api/webui/jargon/{identifier}` | `update_jargon_api_webui_jargon__identifier__patch` | path `identifier` `integer` | `application/json` `JargonFields` | 200 `application/json` `object` |
+| `DELETE /api/webui/expression/{identifier}` | `delete_api_webui_expression__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchDeletion` |
+| `GET /api/webui/expression/{identifier}` | `detail_api_webui_expression__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchData_ExpressionRow_` |
+| `PATCH /api/webui/expression/{identifier}` | `update_expression_api_webui_expression__identifier__patch` | path `identifier` `integer` | `application/json` `ExpressionFields` | 200 `application/json` `WorkbenchUpdate_ExpressionRow_` |
+| `POST /api/webui/jargon/` | `create_jargon_api_webui_jargon__post` | — | `application/json` `JargonFields` | 200 `application/json` `WorkbenchUpdate_JargonRow_` |
+| `POST /api/webui/jargon/batch/delete` | `remove_api_webui_jargon_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `WorkbenchDeletion` |
+| `POST /api/webui/jargon/batch/set-jargon` | `classify_api_webui_jargon_batch_set_jargon_post` | — | `application/json` `JargonBatch` | 200 `application/json` `WorkbenchJargonClassification` |
+| `GET /api/webui/jargon/chat-targets` | `chats_api_webui_jargon_chat_targets_get` | — | — | 200 `application/json` `WorkbenchChats` |
+| `GET /api/webui/jargon/chats` | `chats_api_webui_jargon_chats_get` | — | — | 200 `application/json` `WorkbenchChats` |
+| `POST /api/webui/jargon/clear` | `clear_api_webui_jargon_clear_post` | — | `application/json` `map<string, string>` | — |
+| `POST /api/webui/jargon/export` | `export_api_webui_jargon_export_post` | — | `application/json` `LanguageExport` | 200 `application/json` `JargonExport` |
+| `GET /api/webui/jargon/groups` | `groups_api_webui_jargon_groups_get` | — | — | 200 `application/json` `WorkbenchGroups` |
+| `POST /api/webui/jargon/import` | `import_entries_api_webui_jargon_import_post` | — | — | 200 `application/json` `WorkbenchImport` |
+| `GET /api/webui/jargon/list` | `listing_api_webui_jargon_list_get` | query `page`? `integer`, query `page_size`? `integer`, query `search`? `string`, query `chat_id`? `string`, query `session_id`? `string`, query `chat_ids`? `array<string> / null`, query `session_ids`? `array<string> / null`, query `sort_by`? `time / time_asc / created / created_asc`, query `jargon_status`? `string / null`, query `is_jargon`? `boolean / null`, query `is_global`? `boolean / null`, query `is_complete`? `boolean / null`, query `removed`? `boolean` | — | 200 `application/json` `WorkbenchPage_JargonRow_` |
+| `GET /api/webui/jargon/stats/summary` | `stats_api_webui_jargon_stats_summary_get` | — | — | 200 `application/json` `WorkbenchData_JargonStatistics_` |
+| `DELETE /api/webui/jargon/{identifier}` | `delete_api_webui_jargon__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchDeletion` |
+| `GET /api/webui/jargon/{identifier}` | `detail_api_webui_jargon__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchData_JargonRow_` |
+| `PATCH /api/webui/jargon/{identifier}` | `update_jargon_api_webui_jargon__identifier__patch` | path `identifier` `integer` | `application/json` `JargonFields` | 200 `application/json` `WorkbenchUpdate_JargonRow_` |
 | `POST /api/webui/learning/text/extract` | `extract_api_webui_learning_text_extract_post` | — | `application/json` `ExtractText` | 200 `application/json` `LearningTextCandidates` |
 | `POST /api/webui/learning/text/prepare` | `prepare_api_webui_learning_text_prepare_post` | — | `application/json` `PrepareText` | 200 `application/json` `PreparedLearningText` |
-| `POST /api/webui/session/disable-language` | `disable_session_language_api_webui_session_disable_language_post` | — | `application/json` `SessionLanguageDisable` | 200 `application/json` `object` |
-| `GET /api/webui/workbench-ids/status` | `workbench_ids_status_api_webui_workbench_ids_status_get` | — | — | 200 `application/json` `object` |
+| `POST /api/webui/session/disable-language` | `disable_session_language_api_webui_session_disable_language_post` | — | `application/json` `SessionLanguageDisable` | 200 `application/json` `SessionLanguageDisabled` |
+| `GET /api/webui/workbench-ids/status` | `workbench_ids_status_api_webui_workbench_ids_status_get` | — | — | 200 `application/json` `BackfillProgress` |

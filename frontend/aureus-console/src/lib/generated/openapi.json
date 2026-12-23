@@ -278,6 +278,42 @@
         "title": "ArchivedPicture",
         "type": "object"
       },
+      "BackfillProgress": {
+        "description": "整理任务的只读进度快照。",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total",
+          "finished",
+          "error"
+        ],
+        "title": "BackfillProgress",
+        "type": "object"
+      },
       "Body_import_pack_api_theme_packs_import_post": {
         "properties": {
           "file": {
@@ -2299,6 +2335,102 @@
         "title": "ExperienceResponse",
         "type": "object"
       },
+      "ExportedExpression": {
+        "description": "Selected expressions retain the legacy empty timestamp fields.",
+        "properties": {
+          "checked": {
+            "const": false,
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "content_list": {
+            "title": "Content List",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "create_time": {
+            "title": "Create Time",
+            "type": "null"
+          },
+          "last_active_time": {
+            "title": "Last Active Time",
+            "type": "null"
+          },
+          "modified_by": {
+            "title": "Modified By",
+            "type": "null"
+          },
+          "situation": {
+            "title": "Situation",
+            "type": "string"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "situation",
+          "style",
+          "content_list",
+          "count",
+          "last_active_time",
+          "create_time",
+          "checked",
+          "modified_by"
+        ],
+        "title": "ExportedExpression",
+        "type": "object"
+      },
+      "ExportedJargon": {
+        "description": "Workbench exports retain the uppercase author spelling.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "created_by": {
+            "const": "MANUAL",
+            "title": "Created By",
+            "type": "string"
+          },
+          "is_complete": {
+            "title": "Is Complete",
+            "type": "boolean"
+          },
+          "is_global": {
+            "const": false,
+            "title": "Is Global",
+            "type": "boolean"
+          },
+          "is_jargon": {
+            "title": "Is Jargon",
+            "type": "boolean"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "meaning",
+          "count",
+          "is_jargon",
+          "is_complete",
+          "is_global",
+          "created_by"
+        ],
+        "title": "ExportedJargon",
+        "type": "object"
+      },
       "ExpressionBackfillJob": {
         "description": "Only committed writes count towards the result.",
         "properties": {
@@ -2509,6 +2641,56 @@
           "hash"
         ],
         "title": "ExpressionEmbeddingFingerprint",
+        "type": "object"
+      },
+      "ExpressionExport": {
+        "description": "Selected expression rows exported from the shared catalog.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "exported_at": {
+            "title": "Exported At",
+            "type": "string"
+          },
+          "expressions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedExpression"
+            },
+            "title": "Expressions",
+            "type": "array"
+          },
+          "source_chat_name": {
+            "title": "Source Chat Name",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "maibot.expression.export",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "version",
+          "exported_at",
+          "count",
+          "type",
+          "source_chat_name",
+          "expressions"
+        ],
+        "title": "ExpressionExport",
         "type": "object"
       },
       "ExpressionFields": {
@@ -2764,6 +2946,126 @@
         ],
         "title": "ExpressionReviewStatus",
         "type": "string"
+      },
+      "ExpressionRow": {
+        "description": "Current expression and visible source metadata.",
+        "properties": {
+          "chat_id": {
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "chat_name": {
+            "title": "Chat Name",
+            "type": "string"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "create_date": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Create Date"
+          },
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "last_active_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Last Active Time"
+          },
+          "modified_by": {
+            "title": "Modified By",
+            "type": "null"
+          },
+          "situation": {
+            "title": "Situation",
+            "type": "string"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "entry_key",
+          "is_enabled",
+          "is_removed",
+          "chat_name",
+          "chat_id",
+          "situation",
+          "style",
+          "last_active_time",
+          "create_date",
+          "checked",
+          "modified_by"
+        ],
+        "title": "ExpressionRow",
+        "type": "object"
+      },
+      "ExpressionStatistics": {
+        "description": "Recently created expressions with known timestamps.",
+        "properties": {
+          "chat_count": {
+            "title": "Chat Count",
+            "type": "integer"
+          },
+          "disabled_count": {
+            "title": "Disabled Count",
+            "type": "integer"
+          },
+          "recent_7days": {
+            "title": "Recent 7Days",
+            "type": "integer"
+          },
+          "top_chats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Top Chats",
+            "type": "object"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "chat_count",
+          "top_chats",
+          "disabled_count",
+          "recent_7days"
+        ],
+        "title": "ExpressionStatistics",
+        "type": "object"
       },
       "ExpressionVectorSpace": {
         "description": "Current coverage in one saved or active space.",
@@ -4431,6 +4733,57 @@
         "title": "JargonClassificationResponse",
         "type": "object"
       },
+      "JargonExport": {
+        "description": "Selected jargon rows without private chat metadata.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "exported_at": {
+            "title": "Exported At",
+            "type": "string"
+          },
+          "include_chat_info": {
+            "const": false,
+            "title": "Include Chat Info",
+            "type": "boolean"
+          },
+          "jargons": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedJargon"
+            },
+            "title": "Jargons",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "maibot.jargon.export",
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "version",
+          "exported_at",
+          "count",
+          "type",
+          "include_chat_info",
+          "jargons"
+        ],
+        "title": "JargonExport",
+        "type": "object"
+      },
       "JargonFields": {
         "additionalProperties": false,
         "description": "黑话含义与定性分别维护。",
@@ -4609,6 +4962,195 @@
           "evidence_count"
         ],
         "title": "JargonReviewOutcome",
+        "type": "object"
+      },
+      "JargonRow": {
+        "description": "Origin keys survive even if their display labels are unavailable.",
+        "properties": {
+          "chat_name": {
+            "title": "Chat Name",
+            "type": "string"
+          },
+          "chat_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chat Names",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "created_by": {
+            "enum": [
+              "AI",
+              "MANUAL"
+            ],
+            "title": "Created By",
+            "type": "string"
+          },
+          "created_timestamp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Timestamp"
+          },
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_complete": {
+            "title": "Is Complete",
+            "type": "boolean"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_global": {
+            "title": "Is Global",
+            "type": "boolean"
+          },
+          "is_jargon": {
+            "title": "Is Jargon",
+            "type": "boolean"
+          },
+          "is_legacy_empty_meaning": {
+            "title": "Is Legacy Empty Meaning",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "jargon_status": {
+            "$ref": "#/components/schemas/JargonStatus"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Session Ids",
+            "type": "array"
+          },
+          "updated_timestamp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "entry_key",
+          "is_enabled",
+          "is_removed",
+          "chat_name",
+          "content",
+          "meaning",
+          "session_id",
+          "session_ids",
+          "chat_names",
+          "count",
+          "is_jargon",
+          "jargon_status",
+          "is_complete",
+          "is_legacy_empty_meaning",
+          "is_global",
+          "created_by",
+          "created_timestamp",
+          "updated_timestamp"
+        ],
+        "title": "JargonRow",
+        "type": "object"
+      },
+      "JargonStatistics": {
+        "description": "Classification, scope and completeness counts.",
+        "properties": {
+          "chat_count": {
+            "title": "Chat Count",
+            "type": "integer"
+          },
+          "complete_count": {
+            "title": "Complete Count",
+            "type": "integer"
+          },
+          "confirmed_jargon": {
+            "title": "Confirmed Jargon",
+            "type": "integer"
+          },
+          "confirmed_not_jargon": {
+            "title": "Confirmed Not Jargon",
+            "type": "integer"
+          },
+          "disabled_count": {
+            "title": "Disabled Count",
+            "type": "integer"
+          },
+          "global_count": {
+            "title": "Global Count",
+            "type": "integer"
+          },
+          "manual_jargon": {
+            "title": "Manual Jargon",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "top_chats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Top Chats",
+            "type": "object"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "chat_count",
+          "top_chats",
+          "disabled_count",
+          "confirmed_jargon",
+          "confirmed_not_jargon",
+          "pending",
+          "manual_jargon",
+          "global_count",
+          "complete_count"
+        ],
+        "title": "JargonStatistics",
         "type": "object"
       },
       "JargonStatus": {
@@ -5448,6 +5990,160 @@
         "title": "LegacyConfirmation",
         "type": "object"
       },
+      "LegacyExpressionGroup": {
+        "description": "Source mapping for one chat in the uploaded database.",
+        "properties": {
+          "chat_type": {
+            "title": "Chat Type",
+            "type": "null"
+          },
+          "expression_count": {
+            "title": "Expression Count",
+            "type": "integer"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "boolean"
+          },
+          "matched_chat_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Chat Name"
+          },
+          "matched_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Session Id"
+          },
+          "matched_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/LegacySession"
+            },
+            "title": "Matched Sessions",
+            "type": "array"
+          },
+          "old_chat_id": {
+            "title": "Old Chat Id",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "null"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "null"
+          }
+        },
+        "required": [
+          "old_chat_id",
+          "expression_count",
+          "platform",
+          "target_id",
+          "chat_type",
+          "matched_session_id",
+          "matched_chat_name",
+          "matched",
+          "matched_sessions"
+        ],
+        "title": "LegacyExpressionGroup",
+        "type": "object"
+      },
+      "LegacyExpressionImport": {
+        "description": "A confirmed import also counts unselected source groups.",
+        "properties": {
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "ignored_group_count": {
+            "title": "Ignored Group Count",
+            "type": "integer"
+          },
+          "imported_count": {
+            "title": "Imported Count",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "imported_count",
+          "skipped_count",
+          "failed_count",
+          "ignored_group_count"
+        ],
+        "title": "LegacyExpressionImport",
+        "type": "object"
+      },
+      "LegacyExpressionPreview": {
+        "description": "A session-bound upload handle and its matching statistics.",
+        "properties": {
+          "db_path": {
+            "title": "Db Path",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/LegacyExpressionGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "matched_count": {
+            "title": "Matched Count",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "unmatched_count": {
+            "title": "Unmatched Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "db_path",
+          "total_count",
+          "matched_count",
+          "unmatched_count",
+          "groups"
+        ],
+        "title": "LegacyExpressionPreview",
+        "type": "object"
+      },
       "LegacyLiveResource": {
         "description": "All serialized MemoryHit fields, including legacy metadata defaults.",
         "properties": {
@@ -5609,6 +6305,25 @@
           "old_chat_id"
         ],
         "title": "LegacyMapping",
+        "type": "object"
+      },
+      "LegacySession": {
+        "description": "An authorized target matching an old chat.",
+        "properties": {
+          "chat_name": {
+            "title": "Chat Name",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "chat_name"
+        ],
+        "title": "LegacySession",
         "type": "object"
       },
       "LifecycleAction": {
@@ -9519,6 +10234,46 @@
         "title": "SessionLanguageDisable",
         "type": "object"
       },
+      "SessionLanguageDisabled": {
+        "description": "Per-kind counts for the selected session.",
+        "properties": {
+          "disabled_count": {
+            "title": "Disabled Count",
+            "type": "integer"
+          },
+          "expression_disabled_count": {
+            "title": "Expression Disabled Count",
+            "type": "integer"
+          },
+          "jargon_disabled_count": {
+            "title": "Jargon Disabled Count",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "scope",
+          "expression_disabled_count",
+          "jargon_disabled_count",
+          "disabled_count"
+        ],
+        "title": "SessionLanguageDisabled",
+        "type": "object"
+      },
       "SessionLearningBody": {
         "additionalProperties": false,
         "description": "Session opt-in for future expression and jargon learning.",
@@ -10851,6 +11606,111 @@
         "title": "VitalSignsSnapshot",
         "type": "object"
       },
+      "WorkbenchChat": {
+        "description": "Inbox and session settings add fields only when connected.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "chat_id": {
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "chat_name": {
+            "title": "Chat Name",
+            "type": "string"
+          },
+          "enable_learning": {
+            "title": "Enable Learning",
+            "type": "boolean"
+          },
+          "expression_count": {
+            "title": "Expression Count",
+            "type": "integer"
+          },
+          "is_group": {
+            "title": "Is Group",
+            "type": "boolean"
+          },
+          "jargon_count": {
+            "title": "Jargon Count",
+            "type": "integer"
+          },
+          "learning_enabled": {
+            "title": "Learning Enabled",
+            "type": "boolean"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "settings_scope": {
+            "title": "Settings Scope",
+            "type": "string"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "use_expression": {
+            "title": "Use Expression",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat_id",
+          "session_id",
+          "chat_name",
+          "platform",
+          "is_group",
+          "enable_learning",
+          "use_expression",
+          "expression_count",
+          "jargon_count"
+        ],
+        "title": "WorkbenchChat",
+        "type": "object"
+      },
+      "WorkbenchChats": {
+        "description": "Visible chat targets under both supported route names.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbenchChat"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "total",
+          "data"
+        ],
+        "title": "WorkbenchChats",
+        "type": "object"
+      },
       "WorkbenchCluster": {
         "description": "原工作台簇及其成员的响应字段。",
         "properties": {
@@ -11027,6 +11887,196 @@
         "title": "WorkbenchClusterMembers",
         "type": "object"
       },
+      "WorkbenchData_ExpressionRow_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExpressionRow"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
+      "WorkbenchData_ExpressionStatistics_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExpressionStatistics"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
+      "WorkbenchData_JargonRow_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JargonRow"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
+      "WorkbenchData_JargonStatistics_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JargonStatistics"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
+      "WorkbenchDeletion": {
+        "description": "Entries moved to the recycle bin.",
+        "properties": {
+          "deleted_count": {
+            "title": "Deleted Count",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "deleted_count"
+        ],
+        "title": "WorkbenchDeletion",
+        "type": "object"
+      },
+      "WorkbenchGroups": {
+        "description": "The retired group selector retains both empty arrays.",
+        "properties": {
+          "data": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Data",
+            "type": "array"
+          },
+          "groups": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Groups",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "groups"
+        ],
+        "title": "WorkbenchGroups",
+        "type": "object"
+      },
+      "WorkbenchImport": {
+        "description": "Counts after committing the selected records.",
+        "properties": {
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "imported_count": {
+            "title": "Imported Count",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "imported_count",
+          "skipped_count",
+          "failed_count"
+        ],
+        "title": "WorkbenchImport",
+        "type": "object"
+      },
+      "WorkbenchJargonClassification": {
+        "description": "Number of entries updated by the batch operation.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "changed"
+        ],
+        "title": "WorkbenchJargonClassification",
+        "type": "object"
+      },
       "WorkbenchMember": {
         "description": "原工作台簇成员的响应字段。",
         "properties": {
@@ -11099,6 +12149,144 @@
           "modified_by"
         ],
         "title": "WorkbenchMember",
+        "type": "object"
+      },
+      "WorkbenchPage_ExpressionRow_": {
+        "description": "A filtered page with its full matching count.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ExpressionRow"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "total",
+          "page",
+          "page_size",
+          "data"
+        ],
+        "title": "WorkbenchPage",
+        "type": "object"
+      },
+      "WorkbenchPage_JargonRow_": {
+        "description": "A filtered page with its full matching count.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/JargonRow"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "total",
+          "page",
+          "page_size",
+          "data"
+        ],
+        "title": "WorkbenchPage",
+        "type": "object"
+      },
+      "WorkbenchRejection": {
+        "description": "Explanation from an operation that always rejects requests.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "WorkbenchRejection",
+        "type": "object"
+      },
+      "WorkbenchUpdate_ExpressionRow_": {
+        "description": "A successful edit with the resulting entry.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExpressionRow"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "title": "WorkbenchUpdate",
+        "type": "object"
+      },
+      "WorkbenchUpdate_JargonRow_": {
+        "description": "A successful edit with the resulting entry.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JargonRow"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "title": "WorkbenchUpdate",
         "type": "object"
       },
       "WorkbenchVectorProgress": {
@@ -20882,9 +22070,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Expression Api Webui Expression  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_ExpressionRow_"
                 }
               }
             },
@@ -20922,9 +22108,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Remove Api Webui Expression Batch Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchDeletion"
                 }
               }
             },
@@ -20952,9 +22136,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Chats Api Webui Expression Chat Targets Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchChats"
                 }
               }
             },
@@ -20972,9 +22154,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Chats Api Webui Expression Chats Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchChats"
                 }
               }
             },
@@ -21002,13 +22182,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Clear Api Webui Expression Clear Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchRejection"
                 }
               }
             },
@@ -21191,7 +22369,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExpressionExport"
+                }
               }
             },
             "description": "Successful Response"
@@ -21218,9 +22398,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Groups Api Webui Expression Groups Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchGroups"
                 }
               }
             },
@@ -21238,9 +22416,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Entries Api Webui Expression Import Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchImport"
                 }
               }
             },
@@ -21268,9 +22444,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Legacy Import Api Webui Expression Legacy Import Import Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LegacyExpressionImport"
                 }
               }
             },
@@ -21294,13 +22468,11 @@
       "post": {
         "operationId": "legacy_path_preview_api_webui_expression_legacy_import_preview_post",
         "responses": {
-          "200": {
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Legacy Path Preview Api Webui Expression Legacy Import Preview Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchRejection"
                 }
               }
             },
@@ -21328,9 +22500,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Legacy Preview Api Webui Expression Legacy Import Preview File Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LegacyExpressionPreview"
                 }
               }
             },
@@ -21542,9 +22712,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Listing Api Webui Expression List Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchPage_ExpressionRow_"
                 }
               }
             },
@@ -21590,9 +22758,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Stats Api Webui Expression Stats Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_ExpressionStatistics_"
                 }
               }
             },
@@ -21639,9 +22805,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Api Webui Expression  Identifier  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchDeletion"
                 }
               }
             },
@@ -21678,9 +22842,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Detail Api Webui Expression  Identifier  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_ExpressionRow_"
                 }
               }
             },
@@ -21727,9 +22889,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Expression Api Webui Expression  Identifier  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_ExpressionRow_"
                 }
               }
             },
@@ -21767,9 +22927,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Jargon Api Webui Jargon  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_JargonRow_"
                 }
               }
             },
@@ -21807,9 +22965,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Remove Api Webui Jargon Batch Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchDeletion"
                 }
               }
             },
@@ -21847,9 +23003,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Classify Api Webui Jargon Batch Set Jargon Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchJargonClassification"
                 }
               }
             },
@@ -21877,9 +23031,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Chats Api Webui Jargon Chat Targets Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchChats"
                 }
               }
             },
@@ -21897,9 +23049,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Chats Api Webui Jargon Chats Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchChats"
                 }
               }
             },
@@ -21927,13 +23077,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Clear Api Webui Jargon Clear Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchRejection"
                 }
               }
             },
@@ -21970,7 +23118,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/JargonExport"
+                }
               }
             },
             "description": "Successful Response"
@@ -21997,9 +23147,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Groups Api Webui Jargon Groups Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchGroups"
                 }
               }
             },
@@ -22017,9 +23165,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Entries Api Webui Jargon Import Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchImport"
                 }
               }
             },
@@ -22221,9 +23367,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Listing Api Webui Jargon List Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchPage_JargonRow_"
                 }
               }
             },
@@ -22251,9 +23395,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Stats Api Webui Jargon Stats Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_JargonStatistics_"
                 }
               }
             },
@@ -22282,9 +23424,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Api Webui Jargon  Identifier  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchDeletion"
                 }
               }
             },
@@ -22321,9 +23461,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Detail Api Webui Jargon  Identifier  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_JargonRow_"
                 }
               }
             },
@@ -22370,9 +23508,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Jargon Api Webui Jargon  Identifier  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_JargonRow_"
                 }
               }
             },
@@ -22487,9 +23623,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Disable Session Language Api Webui Session Disable Language Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SessionLanguageDisabled"
                 }
               }
             },
@@ -22518,9 +23652,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Workbench Ids Status Api Webui Workbench Ids Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BackfillProgress"
                 }
               }
             },

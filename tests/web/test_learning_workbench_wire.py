@@ -1,8 +1,10 @@
 """学习页原请求形状与实际持久状态。"""
 
+from contextlib import closing
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
+from sqlite3 import connect
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +24,81 @@ from tests.web.test_expression_vector_api import VectorRig
 from tests.web.test_expression_workbench_alias_api import _add_source
 from tests.web.test_learning_workbench_api import _client
 from tests.web.test_server import FakeHeartbeat
+
+
+def test_legacy_expression_preview_and_selected_import(tmp_path: Path) -> None:
+    client, _, scopes = _client(tmp_path)
+    source = tmp_path / "legacy.db"
+    with closing(connect(source)) as database, database:
+        database.execute("CREATE TABLE expression (chat_id TEXT, situation TEXT, style TEXT)")
+        database.executemany(
+            "INSERT INTO expression VALUES (?, ?, ?)",
+            [
+                ("source-a", "庆祝", "到终点啦"),
+                ("other", "出发", "冲呀"),
+            ],
+        )
+    path = "/api/webui/expression/legacy-import"
+    with client:
+        assert client.post(path + "/preview").status_code == 422
+        preview = (
+            client.post(path + "/preview-file", files={"file": (source.name, source.read_bytes())})
+            .raise_for_status()
+            .json()
+        )
+        assert (preview["total_count"], preview["matched_count"], preview["unmatched_count"]) == (
+            2,
+            1,
+            1,
+        )
+        matched, other = preview["groups"]
+        assert matched["matched_sessions"] == [
+            {"session_id": "source-a", "chat_name": scopes["source-a"]}
+        ]
+        assert other == {
+            "old_chat_id": "other",
+            "expression_count": 1,
+            "platform": None,
+            "target_id": None,
+            "chat_type": None,
+            "matched_session_id": None,
+            "matched_chat_name": None,
+            "matched": False,
+            "matched_sessions": [],
+        }
+        body = {
+            "db_path": preview["db_path"],
+            "mappings": [{"old_chat_id": "source-a", "target_chat_id": "source-a"}],
+        }
+        receipt = client.post(path + "/import", json=body).raise_for_status().json()
+        assert receipt == {
+            "success": True,
+            "message": "旧版表达已导入。",
+            "imported_count": 1,
+            "skipped_count": 0,
+            "failed_count": 0,
+            "ignored_group_count": 1,
+        }
+        assert client.post(path + "/import", json=body).status_code == 409
+
+
+@pytest.mark.parametrize("kind", list(LanguageKind))
+def test_language_workbench_read_and_download_contract(tmp_path: Path, kind: LanguageKind) -> None:
+    client, service, _ = _client(tmp_path)
+    assert service.language is not None
+    service.language.add_entry(kind, LanguageContent("合成资料", "合成义项"))
+    path = f"/api/webui/{kind}"
+    with client:
+        assert client.get(path + "/groups").json() == {"success": True, "data": [], "groups": []}
+        assert client.post(path + "/clear", json={}).status_code == 409
+        assert client.get(path + "/chats").json()["data"] == service.language_chats(kind)
+        [expected] = service.language_payloads(kind)
+        assert client.get(path + "/list").json()["data"] == [expected]
+        assert client.get(f"{path}/{expected['id']}").json() == {"success": True, "data": expected}
+        exported = client.post(path + "/export", json={"ids": [expected["id"]]})
+        assert exported.headers["cache-control"] == "no-store"
+        field = "expressions" if kind == LanguageKind.EXPRESSION else "jargons"
+        assert exported.json()[field] == service.export_language(kind, [expected["id"]])
 
 
 def test_summary_fields_follow_clock_and_current_records(tmp_path: Path) -> None:
