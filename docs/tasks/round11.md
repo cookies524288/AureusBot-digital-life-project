@@ -158,3 +158,9 @@ The [comparison](evidence/round11-contracts.md#operations) covers 235 operations
 | R128 communication, settings, plugins, contacts, models | 88348a658, b57c70990, 9123a1434, 9e600f4fa, edbd92472 |
 
 R125 pytest flags with tests/web/test_console_live_recovery.py tests/web/test_live_round_browser.py tests/web/test_live_round_api.py tests/web/test_app_context.py tests/test_export_handbook.py tests/test_openapi_export.py passed 42. npm run check passed 517 across 93 files. Both export checks, D311, D312, all 11 import contracts and the final independent 158-file comparison passed, exit 0 with zero skips in these joint checks. D77 accepted the response contracts. R141 retains the separate People cold-render budget and Windows symlink check. Q4 remains with the maintainer.
+
+### R128 · People entry follow-up
+
+At parent `501acd38b`, the first populated People view could wait for the full 450 ms reveal deadline even after the initial data had rendered. Source `f415e7e62` marks that point with `data-route-ready`. The controller still checks blockers, retains the animation and slow-read deadline, and cleans up on navigation. Package `1ca40e7e9` passed the normal build and an independent `--check` with 518 frontend tests and 158 matching files. The separate checkout and `--verify-only` agreed.
+
+Run the shared pytest command on `tests/web/test_console_people_profiles.py`, `tests/web/test_console_people_candidate.py` and `tests/web/test_console_memory_profiles.py`. All 16 browser cases passed in the separate checkout (71.99 seconds) and main (71.13 seconds), including the four original 1,000 ms cold-entry budgets. Both exited 0 with zero skips. D77 accepted the fix. R141 checks the integrated package again.

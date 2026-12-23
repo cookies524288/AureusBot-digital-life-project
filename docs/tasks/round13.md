@@ -1,6 +1,6 @@
 # Phase 3 · Round 13 · Documentation and runtime agreement
 
-Status: In progress · P2 · R133–R137
+Status: Reviewed · QQ support policy pending · P2 · R133–R137
 
 Design: [D502](../10-decisions.md), D28, D31, D86–D87, D311, D409, D432 and D499–D501. Reconcile the contracts delivered by [Round 9](round9.md), [Round 11](round11.md) and [Round 12](round12.md).
 
@@ -86,10 +86,10 @@ Read declared defaults, schema metadata and fabricated test fixtures. Check both
 
 ## Self-Check
 
-- [ ] Every numbered document has a disposition. Every changed statement links to its authority or has an evidence row.
-- [ ] Resolve defaults, optional paths and failures for R134–R136 against tests and real entry points.
-- [ ] Verify current local links, headings and pinned references. Check D311 and decision-file CRLF.
-- [ ] Run the [shared checks](README.md#verification-and-evidence) for handbook and HTTP drift and record the walkthrough.
+- [x] Every numbered document has a disposition. Every changed statement links to its authority or has an evidence row.
+- [x] Resolve defaults, optional paths and failures for R134–R136 against tests and real entry points.
+- [x] Verify current local links, headings and pinned references. Check D311 and decision-file CRLF.
+- [x] Run the [shared checks](README.md#verification-and-evidence) for handbook and HTTP drift and record the walkthrough.
 
 ## Known Pitfalls
 
@@ -107,4 +107,45 @@ For any contradiction between a current decision and observed behavior, record b
 
 ## Acceptance Review
 
-Pending. Attach the discrepancy table, focused checks, link counts and unresolved decisions. Supply the verified operating instructions to [Round 14](round14.md).
+### R133–R137 · Discrepancy register
+
+| Page and scope | Previous claim or ambiguity | Verified behavior and replacement | Reproduction |
+|---|---|---|---|
+| README and English companion · mixed | Earlier launch and update steps assumed a new source instance | Quick start distinguishes attaching, fake startup, Windows real mode, tray exit and the backup required for an update. The subsystem table labels later expansion. | Parse the CLI examples, follow WindowsLauncher.cs and host.py, then run the launcher and cutover tests. |
+| 01 and 02 · mixed | A restore event, a fixed beat sequence and uniform model transport appeared current | Vision marks the proposed event. Architecture §7 describes the single data root and separate viewers. The beat sketch allows later completion and points to runtime routing. | Check the lock, migration and transfer suites and the transport tests below. |
+| 03 · mixed | Official QQ interface and a generic restart rule | Channels gives the OneBot client, account and D340 temporary-session filters. Web management separates activation by operation. Organs labels the original table. | R134, including the account mismatch and reconnect cases. |
+| 04 · mixed | Simplified daily energy and reply behavior | §4 calculates allowance from earlier spending, remaining days and the configured budget boundary. Optional calls use the reserve threshold. | R135 covers default 04:00, zero allowance, unlimited energy and user replies. |
+| 05 · mixed | Original account linking and merging proposals | Account ownership follows the web session, QQ verification and the independent D455 grant sources. | AccountLink and tests/people/test_account_link.py. |
+| 06 · mixed | Group evidence, read-only observation, reserve and monthly limits were conflated with earlier proposals | §§1–3 and 12 describe the persona eligibility checks, explicit memo commands, read pruning, monthly admission and daily reserve. Q3 in decision log 10 retains the QQ policy conflict. | R135 and the two QQ scope tests. |
+| 07 · mixed | A single LLM transport and Monitor, historical deployment estimates | §1.1 lists direct HTTP and LiteLLM routes and the separate viewers. The original survey, estimates and exclusions are dated design context. | Check tests/organs/test_llm_adapter.py and the Monitor command. |
+| 08 · mixed | Dated pending labels could reopen accepted work | Phase 3 gives precedence to the accepted revision through 13b80d9de. Finalization locates D89 scheduling. | Compare the pinned roadmap and the task register. |
+| 09 · current terms and historical names | Vision named as an organ, snapshot described as full backup, time rewind as implemented | §1 distinguishes the vision capability and vlm, data-root ownership, D501 terms, backup types and monitor actions. §4 retains aliases. | Check topology, the D501 migration, exports and R118. |
+| 10 · current index and historical decisions | The assessment found a stale latest pointer. D393 in the historical volume linked a renamed heading. | Active D501–D504, next D505. D393 links to the original guideline. D409 governs current language. | Check headings across all five volumes, fixed Git objects and CRLF. |
+| 11 · current | Incomplete package tree, root-only imports and ambiguous build checks | §§2.1–2.2, 2.8 and 3.8 list tracked packages, D504, legacy verification, independent builds, strict candidate requirements and the writing command. | Compare tracked files, the R132 register and R136 build tests. |
+| 12 · historical plan with scheduling update | Part One limits and E1–E7 could be read as current requirements | Original boundaries, delivered memory and channel changes, separate D89 schedule in §6. | Compare D89, 08 and the experiment list. |
+| 13 · mixed | Cutover assumptions and older migration versions appeared general | §2.5 remains the dated deployment. §2.6 gives current QQ filtering, account binding and access. Migration examples identify the corresponding source and CLI. | Parse the ten migration examples and run the migration command tests. |
+| 14 and default-home cutover · mixed | One assumed root and incomplete transfer tree | §§2–4 distinguish explicit home, environment, launcher pointer and installed defaults. ZIP-root manifest, selection, backup and rollback are explicit. The cutover rehearsal uses temporary paths. | R136 and the synthetic stopped-home rehearsal. |
+| 15 · mixed | Model types, validation and restart guidance had diverged | Model kinds and routes and Saving and activation give five kinds, provider eligibility, legacy vision, in-flight requests, offline writes, resets and reconnect. The early vault snapshot is dated. | R134 and a parsed TOML and active-line comparison of the example. |
+| 16 · historical proposal with current callouts | Phase 0.5 organ sketches read like live bindings | Current memory, media, vector and ranking callouts point to 15 and the runtime. | Compare model_config.py, topology.py and model_runtime.py. |
+| 17, 18 and 19 · historical | Proposed equations, design percentages and the Phase 0 review appeared current | Opening notes identify each scope and retain the original findings and the later 3.66 follow-up. | Compare D52, D69, D89 and the dated headings. |
+| Handbook · current | Multiple sources for features and declarations | Index leads to backend ownership, behavior and frontend consumers. Generated config and HTTP pages give the declarations. Events gives persisted labels. | Run both exporters and compare source callers with the API, configuration and event entries. |
+| Handoff and task register · current with historical links | Superseded structural findings and an implied one-file rule | Handoff lists pending decisions and current evidence. The register explains round files and links to historical tasks at fixed revisions. | Follow the active round links, R131 measurements and the acceptance baseline. |
+
+### Independent walkthrough
+
+From the root quick start, follow the data-root link before picking a launcher or making an export. A relative CLI home resolves from the working directory. For the same external desktop root, pass its resolved path to the CLI. From the handbook, find QQ and model settings, follow the write routes and compare the operation receipt with the next running read. A model switch can leave an in-flight call on its original route. A changed QQ credential can await reconnect while a runtime field awaits restart.
+
+Follow Monitor to the actual status request. The UI requests `include_memory=false`, while the API default is true. A successful list can still enforce memo capacity. Check the selected persona evidence against both the allowed groups and the affinity threshold. Follow the energy entry into admission. With a 10,000-token day and the default reserve, 8,500 recorded tokens block the next optional call. A user reply still faces the monthly limit. From development §3.8 use `--verify-only` for an existing package and `--check` for a source comparison. Review the strict candidate prerequisites separately.
+
+The independent 501acd38b checkout used Python 3.13.17 and all locked extras. With both frontend dependencies initially absent the build preflight case failed (621 passed, 1 failed, exit 1). After npm ci --offline --no-audit --no-fund in both projects, the identical command passed 622, one warning, zero skips, exit 0 in 227.86 seconds. Run from the root with the selections below in order. The three lines of file arguments form a single invocation.
+
+```powershell
+uv run --offline --no-sync python -X utf8 -m pytest -q -rs --disable-warnings --tb=short `
+  tests/channels/test_qq_runtime.py tests/channels/test_qq_components.py tests/web/test_qq_key_activation.py tests/organs/test_model_config.py tests/web/test_models_api.py tests/web/test_config_api.py tests/web/test_qq_status_api.py tests/web/test_model_reranker_api.py tests/web/test_config_pairs.py `
+  tests/heartbeat/test_persona_growth_upgrade.py tests/body/test_energy.py tests/heartbeat/test_conversation_energy.py tests/web/test_web_pseudo_cli_api.py tests/agenda/test_memos.py tests/web/test_memo_api.py tests/heartbeat/test_memo_tool.py tests/safety/test_gateway.py tests/heartbeat/test_reply_strategy.py tests/body/test_signals.py `
+  tests/common/test_paths.py tests/core/test_export_import.py tests/core/test_export_media.py tests/core/test_import_recovery.py tests/test_build_console.py tests/cli/test_windows_launcher.py tests/cli/test_portability_commands.py tests/test_home_cutover.py
+```
+
+The R133 rehearsal also parsed ten migration commands, six bilingual examples and the settings command. Its 145 tests passed with six warnings and zero skips. It covered the seven `tests/cli/test_maibot_*` command, migration, memory, memory_graph, people, language and emoji files, home cutover, Windows launcher, init and monitor commands, paths, account link, lab registry, the two QQ scope tests and the five direct/remote chat, embedding and image-protocol cases in test_llm_adapter.py. All fixtures used synthetic data.
+
+R133–R136 integrated in order from parent `df34c8ee7` at `b03dc5145`, `42f695b80`, `f47201e86` and `f37587cd8`. The fresh R137 checkout at `f37587cd8` passed 622 with one warning, zero skips and exit 0 in 238.02 seconds. The lock check found 121 compatible packages. Both generated reference checks, D311 and verification of 158 console files passed. The audit covered 44 tracked pages, 2,075 local references including 527 Markdown anchors (109 on the same page) and 642 pinned references to 283 distinct paths with 59 anchors. Resolve relative paths and heading slugs from the containing page and pinned paths with `git cat-file --batch`. All resolved. Decision headings cover D1–D504 continuously and the active volume uses CRLF. D77 accepted the corrections. The maintainer owns the QQ policy above. Use these operating instructions for [Round 14](round14.md).
