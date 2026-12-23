@@ -159,6 +159,17 @@ export function parseConfigValue(field: ConfigField, raw: string | boolean): { v
     return ids.some(id => !/^(?:0|[1-9][0-9]{0,9})$/.test(id))
       ? { error: '每个表情 ID 须为 1–10 位数字，不含多余前导零。' } : { value: ids }
   }
+  if (field.key === 'chinese_typo.correction_delay_seconds') {
+    const match = /^(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?$/.exec(text)
+    if (!match) return { error: '请填写 0–30 秒内的数字或范围（如 1.5-3）。' }
+    const low = Number(match[1])
+    const high = match[2] !== undefined ? Number(match[2]) : low
+    if (!Number.isFinite(low) || !Number.isFinite(high) || low < 0 || high > 30) {
+      return { error: '纠错延迟须在 0–30 秒之间。' }
+    }
+    if (low > high) return { error: '范围下限不能大于上限（如 1.5-3）。' }
+    return { value: match[2] !== undefined ? `${match[1]}-${match[2]}` : match[1] }
+  }
   if (!text && field.canRestore && field.defaultValue === null) return { value: null }
   if (field.key === 'speech_rules.active' || field.key === 'qzone.bot_work_directory') return { value: text }
   if (structuredLabels[field.key]) return parseRows(field.key, text)

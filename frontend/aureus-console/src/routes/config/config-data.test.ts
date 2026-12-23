@@ -187,3 +187,24 @@ test('当前操作的反馈区分无改动、与运行值一致及等待重启',
   expect(configReceipt('已保存', true, false)).toBe('已保存，与当前运行值一致。')
   expect(configReceipt('已恢复默认', true, true)).toBe('已恢复默认，重启后生效。')
 })
+
+test('纠错延迟校验支持数字和范围，拒绝非法格式、倒挂和越界', () => {
+  const data: ConfigData = {
+    biochemical_sources: {}, chat_meme_glossary_count: 0,
+    exists: true, readonly: [], password_sections: [], no_default: [],
+    config: { chinese_typo: { correction_delay_seconds: '1.5-3' } },
+    schema: { properties: { chinese_typo: { properties: {
+      correction_delay_seconds: { type: 'string', default: '1.5-3',
+        'x-aureus-meta': { title: '纠错延迟', hint: '', tab: 'chinese_typo', order: 35 } },
+    } } } },
+  }
+  const [field] = configFields(data)
+  expect(parseConfigValue(field, '1.5-3')).toEqual({ value: '1.5-3' })
+  expect(parseConfigValue(field, ' 1.5 - 3 ')).toEqual({ value: '1.5-3' })
+  expect(parseConfigValue(field, '2')).toEqual({ value: '2' })
+  expect(parseConfigValue(field, '0')).toEqual({ value: '0' })
+  expect(parseConfigValue(field, '0-30')).toEqual({ value: '0-30' })
+  for (const invalid of ['', 'abc', '1.5-', '-1', '1-2-3', '1.5~3', '3-1.5', '30.1', '1-31']) {
+    expect(parseConfigValue(field, invalid).error).toBeTruthy()
+  }
+})

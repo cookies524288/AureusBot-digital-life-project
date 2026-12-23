@@ -321,7 +321,10 @@ TRANSLATIONS: dict[str, str] = {
     ),
     "chinese_typo.error_rate.title": "Character Replacement Probability",
     "chinese_typo.error_rate.hint": (
-        "Probability that a character is replaced with a commonly confused character."
+        "Probability that each character tries to be replaced with a homophone when whole-word "
+        "replacement does not trigger or match (still filtered by character-frequency weights). "
+        "Only after single-character replacement triggers can Tone Error Probability mix in "
+        "other-tone candidates."
     ),
     "chinese_typo.min_freq.title": "Minimum Character Frequency",
     "chinese_typo.min_freq.hint": (
@@ -370,15 +373,16 @@ TRANSLATIONS: dict[str, str] = {
     "chinese_typo.last_correction_probability.hint": (
         "When delayed correction is allowed, probability of postponing it until the final segment."
     ),
-    "chinese_typo.recall_delay_seconds.title": "Recall Delay (Seconds)",
-    "chinese_typo.recall_delay_seconds.hint": (
-        "Corrections wait a random 1–2.5 seconds by default. "
-        "Set a fixed pre-recall delay here; resending after recall waits again by the multiplier."
+    "chinese_typo.correction_delay_seconds.title": "Correction Delay",
+    "chinese_typo.correction_delay_seconds.hint": (
+        "Wait time in seconds shared by all typo correction modes (direct, quote, recall). "
+        "Accepts a range (e.g. 1.5-3 for a uniform random delay) or a fixed value (e.g. 2) "
+        "within 0–30 seconds."
     ),
     "chinese_typo.recall_resend_delay_multiplier.title": "Recall Resend Delay Multiplier",
     "chinese_typo.recall_resend_delay_multiplier.hint": (
-        "After a successful recall, wait pre-recall delay × multiplier before resending. "
-        "Default 1.0 matches the pre-recall delay (~2× total delay); 0.0 resends immediately."
+        "After a successful recall, wait correction delay × multiplier before resending. "
+        "Default 1.5; set to 0 to resend immediately."
     ),
     "chinese_typo.disable_recall_in_private.title": "Disable Recall-Correction in Direct Messages",
     "chinese_typo.disable_recall_in_private.hint": (

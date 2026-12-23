@@ -156,6 +156,7 @@ async def test_a_reply_is_sent_as_several_short_messages(
         typing_other_seconds=0.1,
         typing_jitter_min_seconds=1.0,
         typing_jitter_max_seconds=1.0,
+        typing_speed_multiplier=1.0,
     )
     await rig.say("我今天不太顺")
 
@@ -178,6 +179,7 @@ async def test_new_message_hurries_remaining_segments(
         typing_han_seconds=1,
         typing_jitter_min_seconds=0,
         typing_jitter_max_seconds=0,
+        typing_speed_multiplier=1.0,
         replies=[REPLY, "收到"],
     )
     await rig.say("第一条")
@@ -420,6 +422,7 @@ async def test_typing_uses_han_other_and_each_jitter_draw(
         typing_other_seconds=0.1,
         typing_jitter_min_seconds=0.3,
         typing_jitter_max_seconds=1.7,
+        typing_speed_multiplier=1.0,
     )
     await rig.say("开始")
     assert rig.replies() == ["开头"]
@@ -448,6 +451,7 @@ async def test_next_planner_sees_only_delivered_parts_and_queue_stays_in_order(
         typing_other_seconds=0,
         typing_jitter_min_seconds=2,
         typing_jitter_max_seconds=2,
+        typing_speed_multiplier=1.0,
     )
     group = MessageRoute("bot", "group", "group-one", "first")
     await rig.say("第一次来信", sender_id="first-person", route=group)

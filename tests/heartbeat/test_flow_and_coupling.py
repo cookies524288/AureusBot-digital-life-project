@@ -250,6 +250,7 @@ async def test_high_flow_changes_when_second_bubble_is_sent(
             typing_han_seconds=1.0,
             typing_jitter_min_seconds=0.0,
             typing_jitter_max_seconds=0.0,
+            typing_speed_multiplier=1.0,
         ),
     )
     heart = rig.heartbeat

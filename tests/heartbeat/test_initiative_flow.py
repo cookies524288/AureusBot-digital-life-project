@@ -323,6 +323,7 @@ async def test_initiative_uses_inline_segmentation_and_records_pending_parts(env
             typing_other_seconds=0.5,
             typing_jitter_min_seconds=0,
             typing_jitter_max_seconds=0,
+            typing_speed_multiplier=1.0,
         ),
     )
     rig.heartbeat.update_available_organs(frozenset({"planner", "replyer", "fast_model"}))

@@ -102,3 +102,12 @@ test('A disabled invalid draft is recoverable and cannot block the parent write'
   expect(recovered.raw).toEqual({})
   expect(child.original).toBe(7)
 })
+
+test('Correction delay renders a text range input with example placeholder', () => {
+  const field = { ...setting('chinese_typo.correction_delay_seconds', '1.5-3'),
+    schema: { type: 'string' }, defaultValue: '1.5-3' } as ConfigField
+  const markup = renderToStaticMarkup(<FieldControl field={field} raw={undefined} isQQ={false} onChange={vi.fn()} />)
+  expect(markup).toContain('type="text"')
+  expect(markup).toContain('placeholder="例如 1.5-3"')
+  expect(markup).toContain('value="1.5-3"')
+})

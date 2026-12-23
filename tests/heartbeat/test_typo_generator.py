@@ -119,7 +119,13 @@ async def test_typo_rechecks_original_and_clear_before_each_send(
         assert heart._typos is None
         heart.enable_qq_actions(True)
         heart._quote_routes["qq"] = lambda _: True
-        heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=1))
+        heart._typos = _generator(
+            TypoConfig(
+                enabled=True,
+                correction_delay_seconds="1",
+                recall_resend_delay_multiplier=1.0,
+            )
+        )
         monkeypatch.setattr(
             heart._typos, "plan", lambda *a, **kw: TypoPlan("因", "音", "音", mode, False)
         )
@@ -203,11 +209,11 @@ async def test_each_text_correction_waits_from_its_eligible_receipt(
     sent: list[OutgoingMessage] = []
     heart = rig.heartbeat
     heart.attach_channel("qq", sent.append, confirms_delivery=True, can_quote=lambda _: True)
-    heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=0))
-    delays = iter((1.0, 2.5))
+    heart._typos = _generator(TypoConfig(enabled=True, correction_delay_seconds="1.5-3"))
+    delays = iter((1.5, 3.0))
 
     def draw(low: float, high: float) -> float:
-        assert (low, high) == (1.0, 2.5)
+        assert (low, high) == (1.5, 3.0)
         return next(delays)
 
     monkeypatch.setattr(heart._typos.rng, "uniform", draw)
@@ -222,7 +228,7 @@ async def test_each_text_correction_waits_from_its_eligible_receipt(
         receipt(1, "first")
         receipt(1, "duplicate")
         receipt(2, "second")
-        env.clock.advance(timedelta(milliseconds=999))
+        env.clock.advance(timedelta(milliseconds=1499))
         await heart._deliver_due_typo_corrections()
         assert sent == []
         env.clock.advance(timedelta(milliseconds=1))
@@ -231,7 +237,7 @@ async def test_each_text_correction_waits_from_its_eligible_receipt(
         assert direct.content == "音" and not direct.quote_source
 
         receipt(3, "last")
-        env.clock.advance(timedelta(milliseconds=2499))
+        env.clock.advance(timedelta(milliseconds=2999))
         await heart._deliver_due_typo_corrections()
         assert sent == [direct]
         env.clock.advance(timedelta(milliseconds=1))
@@ -245,17 +251,17 @@ async def test_each_text_correction_waits_from_its_eligible_receipt(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("override", [None, 0.0, 1.0])
+@pytest.mark.parametrize("override", ["1.5-3", "0", "1"])
 async def test_failed_recall_neither_corrects_nor_changes_delivered_history(
-    tmp_path: Path, override: float | None
+    tmp_path: Path, override: str
 ) -> None:
     env = Env(tmp_path)
     rig, _, _ = env.build([], agenda_enabled=False)
     sent: list[OutgoingMessage] = []
     heart = rig.heartbeat
     heart.attach_channel("qq", sent.append, confirms_delivery=True, can_quote=lambda _: True)
-    heart._typos = _generator(TypoConfig(enabled=True, recall_delay_seconds=override))
-    delay = Random(1).uniform(1.0, 2.5) if override is None else override
+    heart._typos = _generator(TypoConfig(enabled=True, correction_delay_seconds=override))
+    delay = Random(1).uniform(1.5, 3.0) if override == "1.5-3" else float(override)
     target = _group_target()
     original = rig.timeline.append("message", "因", ActorType.ME, visibility=VisibilityScope.GROUP)
     try:
@@ -451,17 +457,17 @@ def test_correction_max_text_chars_skips_correction_but_keeps_typo() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("recall_delay", "multiplier", "expected_recall_delay", "expected_resend_delay"),
+    ("correction_delay", "multiplier", "expected_recall_delay", "expected_resend_delay"),
     [
-        (None, 1.0, 1.8, 1.8),
-        (1.5, 2.0, 1.5, 3.0),
-        (1.5, 0.0, 1.5, 0.0),
+        ("1.5-3", 1.5, 2.0, 3.0),
+        ("1.5", 2.0, 1.5, 3.0),
+        ("1.5", 0.0, 1.5, 0.0),
     ],
 )
 async def test_recall_resend_waits_by_configured_multiplier(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    recall_delay: float | None,
+    correction_delay: str,
     multiplier: float,
     expected_recall_delay: float,
     expected_resend_delay: float,
@@ -474,14 +480,14 @@ async def test_recall_resend_waits_by_configured_multiplier(
     heart._typos = _generator(
         TypoConfig(
             enabled=True,
-            recall_delay_seconds=recall_delay,
+            correction_delay_seconds=correction_delay,
             recall_resend_delay_multiplier=multiplier,
         )
     )
 
     def draw(low: float, high: float) -> float:
-        assert (low, high) == (1.0, 2.5)
-        return 1.8
+        assert (low, high) == (1.5, 3.0)
+        return 2.0
 
     monkeypatch.setattr(heart._typos.rng, "uniform", draw)
     target = _group_target()
@@ -534,7 +540,9 @@ async def test_recall_resend_cancelled_when_invalidated_during_delay(
     try:
         heart.enable_qq_actions(True)
         heart._typos = _generator(
-            TypoConfig(enabled=True, recall_delay_seconds=1.0, recall_resend_delay_multiplier=2.0)
+            TypoConfig(
+                enabled=True, correction_delay_seconds="1", recall_resend_delay_multiplier=2.0
+            )
         )
         monkeypatch.setattr(
             heart._typos, "plan", lambda *a, **kw: TypoPlan("因", "音", "音", "recall", False)

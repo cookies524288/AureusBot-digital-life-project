@@ -19,8 +19,6 @@ from aureus.timeline import ActorType
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
 
-_TYPO_CORRECTION_DELAY_SECONDS = (1.0, 2.5)
-
 
 def _typo_receipt(
     self: Heartbeat,
@@ -36,9 +34,8 @@ def _typo_receipt(
 
     def queue(plan: TypoPlan, message_id: str) -> None:
         correction_target = replace(target, route=replace(route, message_id=message_id))
-        delay = typos.config.recall_delay_seconds if plan.mode == "recall" else None
-        if delay is None:
-            delay = typos.rng.uniform(*_TYPO_CORRECTION_DELAY_SECONDS)
+        low, high = typos.config.correction_delay_range
+        delay = low if low == high else typos.rng.uniform(low, high)
         resend_delay = (
             delay * typos.config.recall_resend_delay_multiplier if plan.mode == "recall" else 0.0
         )

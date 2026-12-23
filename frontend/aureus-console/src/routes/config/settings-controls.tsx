@@ -44,6 +44,7 @@ export function FieldControl({ field, raw, onChange, error, dependencyReason, gr
   const options = modes[field.key]
   const input = <Input {...attributes} type={numeric ? 'number' : 'text'} step={field.schema.type === 'integer' ? 1 : 'any'}
     min={field.schema.minimum ?? field.schema.exclusiveMinimum} max={field.schema.maximum ?? field.schema.exclusiveMaximum}
+    placeholder={field.key === 'chinese_typo.correction_delay_seconds' ? '例如 1.5-3' : undefined}
     value={raw === undefined && Array.isArray(field.original) ? field.original.join(', ') : value}
     onChange={event => onChange(event.target.value)} />
   if (!numeric || !options) return input

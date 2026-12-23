@@ -677,7 +677,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             "heartbeat",
             order=107,
         ),
-    ] = Field(default=1.0, ge=0.1, le=10, allow_inf_nan=False)
+    ] = Field(default=2.0, ge=0.1, le=10, allow_inf_nan=False)
     typing_han_seconds: Annotated[
         float,
         meta_field(

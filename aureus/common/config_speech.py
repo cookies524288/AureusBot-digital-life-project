@@ -1,11 +1,35 @@
 """发言规则、出站文字处理与注意力漂移设置。"""
 
+import math
 import re
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from aureus.common.config_meta import meta_field
+
+_CORRECTION_DELAY_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*$")
+_MAX_CORRECTION_DELAY_SECONDS = 30.0
+
+
+def parse_correction_delay_range(value: str) -> tuple[float, float]:
+    """Parse a single delay or inclusive ``low-high`` range within 0–30 seconds."""
+    if not isinstance(value, str):
+        raise ValueError("纠错延迟格式无效，请填写 0–30 秒内的数字或范围（如 1.5-3）")
+    match = _CORRECTION_DELAY_RE.fullmatch(value)
+    if match is None:
+        raise ValueError("纠错延迟格式无效，请填写 0–30 秒内的数字或范围（如 1.5-3）")
+    low = float(match.group(1))
+    high = float(match.group(2)) if match.group(2) is not None else low
+    if (
+        not (math.isfinite(low) and math.isfinite(high))
+        or low < 0.0
+        or high > _MAX_CORRECTION_DELAY_SECONDS
+    ):
+        raise ValueError("纠错延迟须在 0–30 秒之间")
+    if low > high:
+        raise ValueError("纠错延迟下限不能大于上限")
+    return low, high
 
 
 class StyleRule(BaseModel):
@@ -172,7 +196,13 @@ class TypoConfig(BaseModel):
     ] = False
     error_rate: Annotated[
         float,
-        meta_field("单字替换概率", "单个字符被替换为易混字的概率。", "chinese_typo", order=23),
+        meta_field(
+            "单字替换概率",
+            "未触发或未命中整词替换时，每个汉字尝试替换为同音易混字的概率（实际替换还受字频权重筛选）。"
+            "仅在触发单字替换后，才会按「错声调概率」额外混入其他声调候选。",
+            "chinese_typo",
+            order=23,
+        ),
     ] = Field(default=0.01, ge=0.0, le=0.5)
     min_freq: Annotated[
         int,
@@ -250,25 +280,25 @@ class TypoConfig(BaseModel):
             order=34,
         ),
     ] = Field(default=0.5, ge=0.0, le=1.0)
-    recall_delay_seconds: Annotated[
-        float | None,
+    correction_delay_seconds: Annotated[
+        str,
         meta_field(
-            "撤回延迟秒数",
-            "纠错前默认随机等待 1–2.5 秒。填写后撤回前使用指定秒数，撤回后重发按倍率再次等待。",
+            "纠错延迟",
+            "所有错别字纠错方式（直接补发、引用、撤回）共用的等待秒数。"
+            "支持填写范围（如 1.5-3，表示区间内随机等待）或固定秒数（如 2），范围 0–30 秒。",
             "chinese_typo",
             order=35,
         ),
-    ] = Field(default=None, ge=0.0, le=30.0)
+    ] = Field(default="1.5-3")
     recall_resend_delay_multiplier: Annotated[
         float,
         meta_field(
             "撤回重发延迟倍率",
-            "撤回成功后再等待“撤回前延迟 × 倍率”后重发，"
-            "默认 1 倍（与撤回前等待相同，总计约 2 倍原延迟）；设为 0 则撤回后立即重发。",
+            "撤回成功后再等待“纠错延迟 × 倍率”后重发，默认 1.5 倍；设为 0 则撤回后立即重发。",
             "chinese_typo",
             order=35,
         ),
-    ] = Field(default=1.0, ge=0.0, le=10.0)
+    ] = Field(default=1.5, ge=0.0, le=10.0)
     disable_recall_in_private: Annotated[
         bool,
         meta_field(
@@ -278,6 +308,18 @@ class TypoConfig(BaseModel):
             order=36,
         ),
     ] = True
+
+    @field_validator("correction_delay_seconds")
+    @classmethod
+    def validate_correction_delay_seconds(cls, value: str) -> str:
+        """Validate and normalize spacing around the range separator."""
+        parse_correction_delay_range(value)
+        return "-".join(part.strip() for part in value.strip().split("-"))
+
+    @property
+    def correction_delay_range(self) -> tuple[float, float]:
+        """Return the validated ``(low, high)`` delay interval in seconds."""
+        return parse_correction_delay_range(self.correction_delay_seconds)
 
 
 AttentionDriftLevel = Literal["subtle", "active", "scattered", "wild"]

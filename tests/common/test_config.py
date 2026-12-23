@@ -1362,10 +1362,13 @@ def test_min_freq_rejects_above_normalized_max() -> None:
         TypoConfig(min_freq=1001)
 
 
-def test_typo_correction_length_and_resend_multiplier_bounds() -> None:
+def test_typo_correction_length_and_resend_multiplier_bounds(tmp_path: Path) -> None:
     defaults = TypoConfig()
     assert defaults.correction_max_text_chars == 25
-    assert defaults.recall_resend_delay_multiplier == 1.0
+    assert defaults.correction_delay_seconds == "1.5-3"
+    assert defaults.correction_delay_range == (1.5, 3.0)
+    assert defaults.recall_resend_delay_multiplier == 1.5
+    assert HeartbeatConfig().typing_speed_multiplier == 2.0
     assert TypoConfig(correction_max_text_chars=0).correction_max_text_chars == 0
     assert TypoConfig(correction_max_text_chars=500).correction_max_text_chars == 500
     assert TypoConfig(recall_resend_delay_multiplier=0.0).recall_resend_delay_multiplier == 0.0
@@ -1376,6 +1379,23 @@ def test_typo_correction_length_and_resend_multiplier_bounds() -> None:
     for value in (-0.1, 10.1):
         with pytest.raises(ValidationError):
             TypoConfig(recall_resend_delay_multiplier=value)
+    for raw, normalized, bounds in (
+        ("1.5-3", "1.5-3", (1.5, 3.0)),
+        (" 0 - 30 ", "0-30", (0.0, 30.0)),
+        ("2", "2", (2.0, 2.0)),
+        ("0", "0", (0.0, 0.0)),
+    ):
+        cfg = TypoConfig(correction_delay_seconds=raw)
+        assert cfg.correction_delay_seconds == normalized
+        assert cfg.correction_delay_range == bounds
+    for invalid in ("", "abc", "1.5-", "-1", "1-2-3", "1.5~3", "3-1.5", "31", "1-30.5"):
+        with pytest.raises(ValidationError):
+            TypoConfig(correction_delay_seconds=invalid)
+    paths = AureusPaths(tmp_path)
+    write_runtime_config(paths, "[chinese_typo]\nrecall_delay_seconds = 2.0\n")
+    migrated = load_runtime_config(paths).chinese_typo
+    assert migrated.correction_delay_seconds == "2"
+    assert migrated.correction_delay_range == (2.0, 2.0)
 
 
 def test_d232_image_cooldown_defaults_and_legacy_override(tmp_path: Path) -> None:

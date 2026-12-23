@@ -100,6 +100,7 @@ const legacyNames: Record<string, string> = {
   'heartbeat.idle_priority_handoff_enabled': 'heartbeat.priority_handoff_enabled',
   'memory.heuristic_fact_max_results': 'memory.heuristic_max_results',
   'style_guard.block_upstream_policy_errors': 'style_guard.intercept_model_errors',
+  'chinese_typo.recall_delay_seconds': 'chinese_typo.correction_delay_seconds',
 }
 
 export function settingKey(key: string) {
@@ -114,6 +115,7 @@ const aliases: Record<string, string> = {
   'heartbeat.qq_emoji_followup_cooldown_seconds': '表情频率 表情包频率 表情包发送频率 发图间隔 少发表情',
   'heartbeat.qq_emoji_duel_cooldown_seconds': '斗图频率 表情包发送频率 发图间隔',
   'heartbeat.typing_speed_multiplier': '回复快慢 回复速度 打字速度 回复太慢 回得慢',
+  'chinese_typo.correction_delay_seconds': '撤回延迟 撤回延迟秒数 纠错等待 纠错延迟秒数',
   'heartbeat.message_debounce_mode': '等待连发 等待连续来信 防抖 快速回复 inbox_debounce_enabled',
   'initiative.enabled': '主动找我 主动说话 主动联系 主动聊天',
   'time.timezone': '时区 城市 当地时间 亚洲 北京时间 换日',

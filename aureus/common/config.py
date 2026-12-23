@@ -8,6 +8,7 @@
 软件升级时新增的字段必须有默认值，旧配置文件照样能读（见 docs/14-user-data.md 第 3 节）。
 """
 
+import math
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -240,6 +241,22 @@ def validate_runtime_config(raw: Mapping[str, Any], source: str) -> RuntimeConfi
         old = migrated.pop("block_upstream_policy_errors")
         migrated.setdefault("intercept_model_errors", old)
         raw = {**raw, "style_guard": migrated}
+    typo = raw.get("chinese_typo")
+    if isinstance(typo, Mapping) and "recall_delay_seconds" in typo:
+        migrated = dict(typo)
+        old = migrated.pop("recall_delay_seconds")
+        if "correction_delay_seconds" not in migrated and old is not None:
+            if isinstance(old, bool):
+                migrated["correction_delay_seconds"] = old
+            elif isinstance(old, int):
+                migrated["correction_delay_seconds"] = str(old)
+            elif isinstance(old, float):
+                migrated["correction_delay_seconds"] = (
+                    f"{old:.6f}".rstrip("0").rstrip(".") if math.isfinite(old) else str(old)
+                )
+            else:
+                migrated["correction_delay_seconds"] = old
+        raw = {**raw, "chinese_typo": migrated}
     try:
         config = RuntimeConfig.model_validate(raw)
     except ValidationError as error:

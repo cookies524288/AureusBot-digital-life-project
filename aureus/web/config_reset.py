@@ -16,6 +16,7 @@ RETIRED_OVERRIDES = {
     "heartbeat.priority_handoff_enabled": "idle_priority_handoff_enabled",
     "style_guard.intercept_model_errors": "block_upstream_policy_errors",
     "memory.heuristic_max_results": "heuristic_fact_max_results",
+    "chinese_typo.correction_delay_seconds": "recall_delay_seconds",
 }
 
 
