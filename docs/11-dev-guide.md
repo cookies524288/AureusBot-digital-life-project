@@ -75,38 +75,48 @@ There are no restrictions for private use. If the project is publicly released l
 
 ### 2.1 Directories Correspond to Subsystems
 
-Code directories correspond one-to-one with the subsystem overview in the [README](../README.md):
+The [README](../README.md) names the subsystems. The tree also includes the entry points, integration packages and development assets that support them.
 
 ```text
 AureusBot Project/
 ├── aureus/                 Python package
-│   ├── core/               Startup and shutdown; assembles subsystems
-│   ├── common/             Truly shared utilities: clock, configuration, logging
-│   ├── host/               Host process: serves public static web assets and supervises worker (D248)
-│   ├── identity/           Identity
-│   ├── body/               Body
+│   ├── core/               Runtime assembly, startup and shutdown
+│   ├── common/             Clock, configuration, logging and shared utilities
+│   ├── cli/                CLI commands, desktop launch, host and worker entry points
+│   ├── host/               Public static assets, reverse proxy and worker supervision
+│   ├── web/                Console routes, application assembly and static package
+│   ├── background/         Background jobs and read models
+│   ├── identity/           Identity and persona history
+│   ├── body/               Bodily signals
 │   ├── hormones/           Hormones
-│   ├── mood/                Mood
-│   ├── timeline/            Timeline
-│   ├── memory/              Memory
-│   ├── people/              People
-│   ├── heartbeat/           Heartbeat
-│   ├── attention/           Attention
-│   ├── agenda/              Agenda
-│   ├── organs/              Organs
-│   ├── actions/             Actions
-│   ├── feedback/            Feedback
-│   ├── channels/            Channels (terminal/, web/, ...)
-│   ├── safety/              Safety
-│   ├── monitor/             Monitor (D64)
-│   ├── lab/                 Lab (D82)
-│   └── tools/
-│       └── migrate/         Migration tools: inventory external data sources such as MaiBot (see document 13)
-├── tests/                   Tests, organized by subsystem
-├── scripts/                 Small development scripts, such as a one-command check runner
-├── config/                  Configuration templates (user-specific settings are not committed)
-├── aureus_home/             User configuration and runtime data (not committed; default data root for source runs)
-└── docs/                    Design documents
+│   ├── mood/               Mood
+│   ├── timeline/           Timeline
+│   ├── memory/             Memory
+│   ├── people/             People
+│   ├── heartbeat/          Heartbeat
+│   ├── attention/          Attention
+│   ├── agenda/             Agenda and memos
+│   ├── organs/             Organs
+│   ├── actions/            Actions
+│   ├── feedback/           Feedback
+│   ├── channels/           Channel adapters including terminal.py, web.py and qq.py
+│   ├── safety/             Safety and usage accounting
+│   ├── skills/             Skills
+│   ├── plugins/            Plugin runtime
+│   ├── builtin_plugins/    Bundled plugins
+│   ├── monitor/            Standalone read-only Monitor (D64)
+│   ├── lab/                Lab (D82)
+│   └── tools/migrate/      External data inventory and migration (document 13)
+├── frontend/
+│   ├── aureus-console/     Console source and frontend tests
+│   └── maibot-learning/    Learning workbench
+├── migrations/             Alembic database revisions
+├── assets/                 Project assets
+├── tests/                  Python tests and integration fixtures
+├── scripts/                Development, build and verification tools
+├── config/                 Configuration templates
+├── aureus_home/            Default source data root, ignored by Git
+└── docs/                   Design documents and developer handbook
 ```
 
 Create a directory only when implementing that subsystem; do not create empty directories in advance.
@@ -162,8 +172,8 @@ Each database table belongs to one subsystem. Other subsystems that need to writ
 
 ### 2.8 Console Release Package (D312)
 
-- In normal small-step commits, commit frontend source and tests. For real-device acceptance or a release, run `uv run python scripts/build_console.py` to check and regenerate `aureus/web/static/console/`, then commit the static package separately.
-- Use `uv run python scripts/build_console.py --verify-only` to validate an existing static package. The script checks entry-point references, hashed assets, and the build manifest.
+- Commit frontend source and tests during development. For device acceptance or release, run `uv run --no-sync python scripts/build_console.py` with no arguments. It checks the frontend, builds in staging, writes compressed assets and a manifest, verifies the result and replaces `aureus/web/static/console/`. Commit the regenerated package separately.
+- Use `--verify-only` for internal consistency and `--check` for an independent rebuild comparison. Both preserve the existing package. See [Console verification](#38-use-the-tools) for manifest requirements. [Build script](../scripts/build_console.py)
 - Web assembly receives dependencies via `WebAppContext`, grouped by core infrastructure, storage, services, and feature switches. Add new dependencies to the appropriate group; route registration must continue to declare its dependencies explicitly.
 
 ## 3. Keep Code Readable at All Times
@@ -272,7 +282,14 @@ For manual candidates the runner also builds a verified release wheel and create
 
 For automatic runs, after the maintainer confirms the run budget, set repository variable `AUREUS_CI_ENABLED` to `true` to run the daily suite on pushes to `main` and pull requests, and the full suite every Sunday at 17:17 UTC. When disabled, scheduled jobs skip; this is not a pass. Verify the run's commit hash, exit code for every step, skip reasons, and strict report `release-gate-<commit-hash>` (retained for 14 days). Missing reports or interrupted jobs cannot be approved. The workflow does not deploy, release, or restart an instance.
 
-**Console verification (D381):** Return to the repository root and run `uv run --no-sync python scripts/build_console.py --check`. In a temporary directory it runs frontend checks, tests, and a build, then compares files intended for release and the manifest without overwriting the existing package. `--verify-only` checks internal consistency of existing assets only; it does not prove they match the source. A build with no arguments replaces the release directory and must be used only when creating a new package.
+**Console verification (D381).** Run these commands from the repository root. The two flags are mutually exclusive. [Build implementation](../scripts/build_console.py) · [Legacy and candidate tests](../tests/test_build_console.py)
+
+| Command | Evidence |
+|---|---|
+| `uv run --no-sync python scripts/build_console.py --verify-only` | Check JS and CSS entries, referenced chunks, asset filenames, available gzip sidecars and unreferenced assets. A legacy package may omit `build-manifest.json`. When present, its parsed version and file hashes must match the verified files. This mode needs neither source dependencies nor a rebuild. |
+| `uv run --no-sync python scripts/build_console.py --check` | Check third-party notices, run TypeScript, UI checks, Vitest and Vite in an independent build, then compare the staged and current packages. Both must have matching asset hashes and byte-identical manifests, with only `index.html`, `assets/` and `build-manifest.json` at the root. A missing manifest or a line-ending difference fails this comparison. |
+
+The [full release preflight](../scripts/check.py) uses the same strict package comparison for `AUREUS_PLUGIN_TEST_CONSOLE` before the suite starts. It also verifies that Python resolves `aureus` to the candidate checkout. The later `--check` rebuild supplies the source comparison.
 
 **Development package verification (D381):** In a clean candidate commit, run `uv run --no-sync python scripts/check_wheel.py`; build dependencies must be cached locally. It builds a Python wheel offline in a temporary directory and checks runtime code, static assets, database migrations, the main license, and the third-party inventory. A path to an ordinary development `.whl` can also be supplied at the end of the command to check that file only. This check compares against the checked-out bytes and is not for a release wheel containing companion source.
 
