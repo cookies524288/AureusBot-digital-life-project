@@ -49,6 +49,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from aureus.timeline.database import AfterInsert
 from tests.heartbeat.test_busy_group_debounce import _IDENTITY
 from tests.heartbeat.test_inbox_attention import Organs
 from tests.heartbeat.test_vision_selection import image_bytes
@@ -124,6 +125,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
             visibility: VisibilityScope,
             metadata: dict | None,
             in_transaction: Callable[[sqlite3.Connection], None] | None = None,
+            after_insert: AfterInsert | None = None,
         ) -> TimelineRecord:
             if event_type == EVENT_BACKGROUND_IMAGES:
                 raise WriteGateTimeoutError("timeline.write", path, 30.0)
@@ -137,6 +139,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
                 visibility,
                 metadata,
                 in_transaction,
+                after_insert,
             )
 
         monkeypatch.setattr(timeline, "_write_record", write_with_timeout)
