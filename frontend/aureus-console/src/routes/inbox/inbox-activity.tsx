@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiData } from '../../lib/api'
 import type { ConsoleLive } from '../../lib/console-live'
-import { RoundFlow } from '../overview'
+import { readLiveRound } from '../live-round-data'
+import { RoundFlow } from '../round-flow'
 import { ShellIcon } from '../../shell-icons'
 import type { TimelinePage } from '../timeline-data'
 import { conversationId, conversationScope, isAccessDenied, scopeId } from './inbox-data'
@@ -12,8 +13,12 @@ import { activityAccessError, activityKeys, createActivityRefresh } from './inbo
 
 const activityTimeout = 5000
 
+function sampleSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(activityTimeout)])
+}
+
 async function sample<T>(path: string, signal: AbortSignal) {
-  return apiData<T>(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(activityTimeout)]) })
+  return apiData<T>(path, { signal: sampleSignal(signal) })
 }
 
 export function InboxActivity({ entry, live, setTyping, onDenied }: {
@@ -37,7 +42,7 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   const typing = roundTyping ?? (!typingQuery.error && typingQuery.data?.typing === true)
   const sampleRound = typing || activity.data?.background_images_running === true
   const round = useQuery({ queryKey: roundKey, enabled: sampleRound, staleTime: 0,
-    queryFn: ({ signal }) => sample<{ active: boolean; round: Parameters<typeof RoundFlow>[0]['live'] }>(`/api/live-round?${scoped}`, signal),
+    queryFn: ({ signal }) => readLiveRound(sampleSignal(signal), entry.key),
     refetchInterval: state => sampleRound && state.state.data?.active !== false && !isAccessDenied(state.state.error) ? 1000 : false })
 
   const accessError = activityAccessError(activity.error, round.error, typingQuery.error)

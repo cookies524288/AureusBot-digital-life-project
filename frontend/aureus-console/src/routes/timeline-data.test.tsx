@@ -7,7 +7,8 @@ import { logout, refreshAuth } from '../lib/auth';
 import { accessRevoked, eventName, mergeTimelinePages, readMemoryRecord, readTimeline, refreshTimeline, summarySource, timelineFilters } from './timeline-data';
 import type { TimelinePage, TimelineRecord } from './timeline-data';
 import { appendOlderTimeline, timelineOptions } from './timeline-query';
-import { callModelName, latestRound, readLiveRound, RoundFlow, visiblePlanActions } from './overview';
+import { callModelName, latestRound, RoundFlow, visiblePlanActions } from './round-flow';
+import { readOverviewRound } from './overview';
 import { plannerAction, TimelineItem } from './timeline-item';
 
 function record(id: number, eventType = 'message', extra: Partial<TimelineRecord> = {}): TimelineRecord {
@@ -47,7 +48,8 @@ describe('时间线真实接口与显示合同', () => {
   test('时间线与总览共用子代理派发的中文名称', () => {
     expect(plannerAction('subagent')).toBe('派发子代理');
     const html = renderToStaticMarkup(<RoundFlow records={[record(1)]} live={{
-      id: 1, calls: [], tools: [{ action: 'subagent', status: 'completed', duration_ms: 20 }],
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
+      id: 1, calls: [], tools: [{ action: 'subagent', status: 'completed', duration_ms: 20, reason: '' }],
       suggestion: null, total_first_token_ms: null,
     }} />);
     expect(html).toContain('派发子代理');
@@ -226,6 +228,7 @@ describe('时间线真实接口与显示合同', () => {
   test('Planner displays incoming emotion without a separate Judge call', () => {
     const incoming = record(10);
     const waiting = renderToStaticMarkup(<RoundFlow records={[incoming]} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 10, calls: [], tools: [], suggestion: null, total_first_token_ms: null,
     }} />);
     expect(waiting).not.toContain('<strong>判断</strong>');
@@ -242,18 +245,19 @@ describe('时间线真实接口与显示合同', () => {
       metadata: { actions: [{ action: 'reply', status: 'completed', reference: '历史参考' }] },
     })];
     const html = renderToStaticMarkup(<RoundFlow records={records} replyMonologues={[{ plan_id: 11, content: '历史独白' }]} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 10,
       calls: [
-        { organ: 'judge', label: '判断', model: '判定模型', status: 'completed', duration_ms: 120 },
-        { organ: 'text_embedding', label: '文本向量', model: '向量模型', status: 'running', duration_ms: 830 },
-        { organ: 'fast_model', label: '表达选择', model: '快速模型', status: 'completed', duration_ms: 45 },
+        { organ: 'judge', label: '判断', model: '判定模型', status: 'completed', duration_ms: 120, reason: '' },
+        { organ: 'text_embedding', label: '文本向量', model: '向量模型', status: 'running', duration_ms: 830, reason: '' },
+        { organ: 'fast_model', label: '表达选择', model: '快速模型', status: 'completed', duration_ms: 45, reason: '' },
         { organ: 'replyer', label: '回复器', model: '回复模型', status: 'failed', duration_ms: 250, reason: '合成失败' },
-        { organ: 'unknown_organ', label: '其它器官', model: '', status: 'completed', duration_ms: 0 },
-        { organ: 'fast_model', label: '分段', model: '回复模型', status: 'completed', duration_ms: 90 },
-        { organ: 'image_embedding', label: '图片向量', model: '向量模型', status: 'completed', duration_ms: 10 },
+        { organ: 'unknown_organ', label: '其它器官', model: '', status: 'completed', duration_ms: 0, reason: '' },
+        { organ: 'fast_model', label: '分段', model: '回复模型', status: 'completed', duration_ms: 90, reason: '' },
+        { organ: 'image_embedding', label: '图片向量', model: '向量模型', status: 'completed', duration_ms: 10, reason: '' },
       ],
-      tools: [{ action: 'query_memory', status: 'completed', duration_ms: 31 }],
-      suggestion: { should_reply: true, monologue: '我想先安慰，然后问问她。' },
+      tools: [{ action: 'query_memory', status: 'completed', duration_ms: 31, reason: '' }],
+      suggestion: { should_reply: true, intent: '', reason: '', length: null, monologue: '我想先安慰，然后问问她。' },
       total_first_token_ms: null,
     }} />);
     expect(html).toContain('向量召回');
@@ -272,10 +276,11 @@ describe('时间线真实接口与显示合同', () => {
 
   test('重排序单独成组，不并入其它', () => {
     const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 10,
       calls: [
-        { organ: 'reranker', label: '重排序', model: '排序模型', status: 'completed', duration_ms: 200 },
-        { organ: 'reranker', label: 'reranker', model: '旧标签', status: 'completed', duration_ms: 100 },
+        { organ: 'reranker', label: '重排序', model: '排序模型', status: 'completed', duration_ms: 200, reason: '' },
+        { organ: 'reranker', label: 'reranker', model: '旧标签', status: 'completed', duration_ms: 100, reason: '' },
       ],
       tools: [], suggestion: null, total_first_token_ms: null,
     }} />);
@@ -305,19 +310,20 @@ describe('时间线真实接口与显示合同', () => {
 
   test('调用详情卡片的器官行只显示纯模型名称，不带供应商名和器官名', () => {
     const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 10,
       calls: [
-        { organ: 'replyer', label: '回复器', model: '[openai]gpt-5', status: 'completed', duration_ms: 250 },
-        { organ: 'text_embedding', label: '文本向量', model: '[siliconflow]BAAI/bge-m3', status: 'completed', duration_ms: 120 },
-        { organ: 'image_embedding', label: '图片向量', model: 'Pro/jina/jina-clip-v2', status: 'completed', duration_ms: 80 },
-        { organ: 'reranker', label: 'reranker', model: '[Ollama]bge-reranker:latest', status: 'completed', duration_ms: 90 },
-        { organ: 'focus', label: 'FOCUS', model: 'deepseek-ai/DeepSeek-V3', status: 'completed', duration_ms: 150 },
-        { organ: 'fast_model', label: '分段', model: '[合成厂商] fast-chat', status: 'completed', duration_ms: 60 },
-        { organ: 'unknown_organ', label: '其它器官', model: '', status: 'completed', duration_ms: 0 },
+        { organ: 'replyer', label: '回复器', model: '[openai]gpt-5', status: 'completed', duration_ms: 250, reason: '' },
+        { organ: 'text_embedding', label: '文本向量', model: '[siliconflow]BAAI/bge-m3', status: 'completed', duration_ms: 120, reason: '' },
+        { organ: 'image_embedding', label: '图片向量', model: 'Pro/jina/jina-clip-v2', status: 'completed', duration_ms: 80, reason: '' },
+        { organ: 'reranker', label: 'reranker', model: '[Ollama]bge-reranker:latest', status: 'completed', duration_ms: 90, reason: '' },
+        { organ: 'focus', label: 'FOCUS', model: 'deepseek-ai/DeepSeek-V3', status: 'completed', duration_ms: 150, reason: '' },
+        { organ: 'fast_model', label: '分段', model: '[合成厂商] fast-chat', status: 'completed', duration_ms: 60, reason: '' },
+        { organ: 'unknown_organ', label: '其它器官', model: '', status: 'completed', duration_ms: 0, reason: '' },
       ],
       tools: [
-        { action: 'query_memory', status: 'completed', duration_ms: 31 },
-        { action: 'subagent', status: 'completed', duration_ms: 20 },
+        { action: 'query_memory', status: 'completed', duration_ms: 31, reason: '' },
+        { action: 'subagent', status: 'completed', duration_ms: 20, reason: '' },
       ],
       suggestion: null,
       total_first_token_ms: null,
@@ -340,9 +346,10 @@ describe('时间线真实接口与显示合同', () => {
 
   test('被新消息打断的调用显示为已取消而不是失败', () => {
     const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 10,
       calls: [{ organ: 'replyer', label: '回复器', model: '回复模型', status: 'cancelled', duration_ms: 300, reason: '' }],
-      tools: [{ action: 'query_memory', status: 'cancelled', duration_ms: 200 }],
+      tools: [{ action: 'query_memory', status: 'cancelled', duration_ms: 200, reason: '' }],
       suggestion: null, total_first_token_ms: null,
     }} />);
     expect(html).toContain('已取消 · 0.3 秒');
@@ -356,6 +363,7 @@ describe('时间线真实接口与显示合同', () => {
     const interrupted = record(21, 'planning_interrupted', { round_id: 20, content: '新消息中断了本次规划，未投递。' });
     const records = [record(10), done, record(20), interrupted];
     const running = renderToStaticMarkup(<RoundFlow records={records} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 20, calls: [], tools: [], suggestion: null, total_first_token_ms: null,
     }} />);
     expect(running).toContain('上一轮用时 · 2.50 秒 · 端到端 2.80 秒');
@@ -367,8 +375,9 @@ describe('时间线真实接口与显示合同', () => {
 
   test('总览调用详情隐藏空步骤、终态状态词并保留运行光标', () => {
     const html = renderToStaticMarkup(<RoundFlow records={[record(10)]} live={{
+      started_at: null, conversation: null, stage_timings: {}, total_end_to_end_ms: null,
       id: 10,
-      calls: [{ organ: 'judge', label: '判断', model: '', status: 'running', duration_ms: 0 }],
+      calls: [{ organ: 'judge', label: '判断', model: '', status: 'running', duration_ms: 0, reason: '' }],
       tools: [],
       suggestion: null,
       total_first_token_ms: null,
@@ -492,10 +501,10 @@ describe('时间线真实接口与显示合同', () => {
       init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
     })));
     const controller = new AbortController();
-    const timed = readLiveRound(controller.signal).catch(error => error);
+    const timed = readOverviewRound(controller.signal).catch(error => error);
     await vi.advanceTimersByTimeAsync(5000);
     expect(await timed).toMatchObject({ message: '实时读取超时。' });
-    const leaving = readLiveRound(controller.signal).catch(error => error);
+    const leaving = readOverviewRound(controller.signal).catch(error => error);
     controller.abort(new Error('合成离页'));
     expect(await leaving).toMatchObject({ message: '合成离页' });
     expect(vi.getTimerCount()).toBe(0);

@@ -7,7 +7,7 @@ import { createConsoleQueryClient } from '../lib/query'
 import { InboxActivity } from './inbox/inbox-activity'
 import { activityKeys } from './inbox/inbox-activity-refresh'
 import { conversationId } from './inbox/inbox-data'
-import { RoundFlow } from './overview'
+import { RoundFlow } from './round-flow'
 import type { TimelineRecord } from './timeline-data'
 
 function receipt(segment: number, failure = '', reply = 20): TimelineRecord {
@@ -32,7 +32,8 @@ function render(records: TimelineRecord[], inbox: boolean) {
 
 test('回复生成后仍等待实际投递证据', () => {
   const html = renderToStaticMarkup(<RoundFlow records={[]} live={{ id: 10, tools: [], total_first_token_ms: null,
-    calls: [{ organ: 'replyer', status: 'completed' }] }} />)
+    started_at: null, stage_timings: {}, conversation: null, suggestion: null, total_end_to_end_ms: null,
+    calls: [{ organ: 'replyer', status: 'completed', label: 'replyer', model: '', duration_ms: 10, reason: '' }] }} />)
   expect(html).toContain('等待投递回执')
   expect(html).not.toContain('已送达')
 })

@@ -76,7 +76,7 @@ Reuse current feature flags, query keys, refresh periods and request cancellatio
 - [ ] Attach the R124 and R128 counts and dispositions by method/path. Explain any changed operation count.
 - [x] Compare response bodies and headers for each moved route, including omitted fields, errors and permission changes.
 - [x] Show image and JSON representations in both generated artifacts and the handbook.
-- [ ] Verify Overview, Inbox and Monitor via independent entry points, scoped refresh and reconnect tests.
+- [x] Verify Overview, Inbox and Monitor via independent entry points, scoped refresh and reconnect tests.
 - [ ] Pass D312 and all [shared checks](README.md#verification-and-evidence) for Web and frontend changes.
 
 ## Known Pitfalls
@@ -89,7 +89,7 @@ Changing endpoint URLs, adding a new transport, redesigning the console, constra
 
 ## Open Design Questions
 
-Record any fixed response whose actual variants conflict with its documented promise. Provide current callers, a minimal payload pair and a compatibility proposal before changing the wire format.
+**Q4 · Overview before the first successful live read.** With no cached result the next fetch clears the current error. This resets the counter in `overview.tsx`. In the [threshold replay](../../tests/web/test_live_round_browser.py), start with three slow 500 responses, holding the third instead of the fourth, and observe for five seconds. The warning can stay hidden. After a successful sample three failures display the warning. Keeping the current behavior limits transient startup alerts and can hide a persistent outage. Counting settled requests across in-flight retries would expose the third cold-start failure and increase startup alerts. The maintainer owns this choice under D503.
 
 ## Acceptance Review
 
@@ -111,4 +111,6 @@ Legacy, context and schema assemblies registered the five GET operations once ea
 
 ### R127 · Live round
 
-**Wire contract.** Parent `ea9d37904`. The [producer replay](../../tests/web/test_live_round_api.py) compares a foreground snapshot with the response including a matched image trace. Check both route identity and originating round. Background-only snapshots omit `total_end_to_end_ms`. Idle and filtered reads return an inactive result. Forbidden explicit reads return 404. Sparse doubles now supply the same required fields as the producer. D77 passed. The implementation selection passed 31 and `uv run --no-sync --offline python -X utf8 -m pytest -q -rs tests/web/test_live_round_api.py tests/web/test_app_context.py tests/test_openapi_export.py tests/test_export_handbook.py` passed 27, zero skips, exit 0. Both exporter checks, Ruff and Pyright passed.
+**Wire contract.** `ea9d37904` → `dbb040134`. The [producer replay](../../tests/web/test_live_round_api.py) compares a foreground snapshot with the response including a matched image trace. Check both route identity and originating round. Background-only snapshots omit `total_end_to_end_ms`. Idle and filtered reads return an inactive result. Forbidden explicit reads return 404. Sparse doubles now supply the same required fields as the producer. D77 passed. The implementation selection passed 31 and `uv run --no-sync --offline python -X utf8 -m pytest -q -rs tests/web/test_live_round_api.py tests/web/test_app_context.py tests/test_openapi_export.py tests/test_export_handbook.py` passed 27, zero skips, exit 0. Both exporter checks, Ruff and Pyright passed.
+
+**Console.** Parent `dbb040134`. The [reader](../../frontend/aureus-console/src/routes/live-round-data.ts) derives the non-null round from `EndpointResponse`. Both lazy routes use [RoundFlow](../../frontend/aureus-console/src/routes/round-flow.tsx) with its own styles. D77 passed. `uv run --no-sync --offline python -X utf8 -m pytest -q -rs tests/web/test_live_round_browser.py tests/web/test_inbox_candidate_browser.py` passed 18 in 91 seconds (exit 0, zero skips). Direct entry at 390 and 1,200 pixels covered keyboard operation, loading and idle, long tool output, cancelled requests, stale and current 404s, reconnect, three errors after a successful read, and recovery. Monitor retains `include_memory=false`. See Q4 for the cold-start observation. The combined build and independent `scripts/build_console.py --check` each passed 515 tests across 92 files and verified 158 packaged files. The release assets follow separately.
