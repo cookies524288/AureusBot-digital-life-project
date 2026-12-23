@@ -277,8 +277,23 @@ async def test_legacy_qq_response_starts_at_confirmation(env: Env, mode: str) ->
     assert heart._dialogue_feedback is not None
     await heart._dialogue_feedback.settle()
     [result] = rig.records(EVENT_INITIATIVE_RESULT)
-    assert result.metadata == {"answered": mode != "before_only", "message_id": message.timeline_id}
     assert message.timeline_id is not None
+    answered = mode != "before_only"
+    assert result.metadata == {
+        "answered": answered,
+        "message_id": message.timeline_id,
+        "action_memory": {
+            "version": 1,
+            "action": "initiative",
+            "status": "answered" if answered else "expired",
+            "text": "主动联系后，在观察期内收到回应。"
+            if answered
+            else "主动联系后，观察期内未收到回应。",
+            "account_id": "",
+            "target": str(message.timeline_id),
+            "observation_id": None,
+        },
+    }
     record = env.feedback.find_by_source(PROACTIVE_CONTACT, message.timeline_id)
     outcome = Outcome.FAILURE if mode == "before_only" else Outcome.SUCCESS
     assert record and record.outcome is outcome

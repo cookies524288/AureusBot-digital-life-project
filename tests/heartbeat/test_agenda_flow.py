@@ -140,8 +140,14 @@ def env(tmp_path: Path) -> Iterator[Env]:
     environment.close()
 
 
-def _planner_prompts(rig: Rig) -> list[str]:
-    return [r.prompt for r in rig.organs.requests if r.organ_id == "planner"]
+def _agenda_contexts(rig: Rig) -> tuple[str, str]:
+    planner = next(r for r in reversed(rig.organs.requests) if r.organ_id == "planner")
+    replyer = next(r for r in reversed(rig.organs.requests) if r.organ_id == "replyer")
+    # D500 places ongoing activity before the Replyer's current task.
+    assert "【日程】" not in replyer.prompt
+    return planner.prompt, "\n".join(
+        text for role, text in replyer.preceding_messages if role == "user"
+    )
 
 
 def _reply_tool_properties(rig: Rig) -> set[str]:
@@ -149,10 +155,6 @@ def _reply_tool_properties(rig: Rig) -> set[str]:
     request = next(r for r in rig.organs.requests if r.organ_id == "planner")
     [reply] = [tool for tool in request.tools if tool.name == "reply"]
     return set(reply.parameters["properties"])
-
-
-def _replyer_context(rig: Rig) -> str:
-    return [r for r in rig.organs.requests if r.organ_id == "replyer"][-1].prompt
 
 
 def assert_transition(rig: Rig, item: AgendaItem, state: str) -> None:
@@ -539,8 +541,9 @@ async def test_due_item_is_noticed_once_and_shows_up_next_time(env: Env) -> None
     assert "已到期 1 条" in rig.heartbeat.describe_state()
 
     await rig.exchange("在吗")
-    context = _replyer_context(rig)
-    assert "【日程】" in context and "已经到期" in context
+    for context in _agenda_contexts(rig):
+        assert context.count("【日程】") == 1
+        assert "下午两点提醒他开会" in context.split("【日程】")[1] and "已经到期" in context
 
 
 async def test_due_check_keeps_event_loop_responsive_during_slow_write(
@@ -682,4 +685,5 @@ async def test_agenda_switched_off_records_and_shows_nothing(env: Env) -> None:
     await rig.exchange("到时候提醒我")
     assert "commit" not in _reply_tool_properties(rig)
     assert rig.records("agenda_added") == []
-    assert "【日程】" not in _replyer_context(rig)
+    for context in _agenda_contexts(rig):
+        assert "【日程】" not in context and "已经到期" not in context
