@@ -118,6 +118,8 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
+[Configuration responses](../../aureus/web/config_contracts.py) preserve optional first-token timeouts, provider-defined JSON in `extra_params`, capability probe inputs and ID-keyed routing. Compare persisted values with the supplied `applied_*` fields when the runtime is connected. A key change can also request QQ reconnection.
+
 [Contact projections](../../aureus/web/people_contracts.py) preserve platform and account pairs. The selected profile service can omit `profile_refresh` or return null. The optional social ledger shares `TopicThread` and `SocialEdge` with the owning subsystem. Link edits may omit a reason.
 
 [Plugin listings](../../aureus/web/plugin_ui_contracts.py) expose the public UI and `apiVersion` for a local manifest. Marketplace versions list UI and backend permissions independently. A missing marketplace source returns `configured=false` with an empty list. Installation state comes from `InstalledPluginStatus`.

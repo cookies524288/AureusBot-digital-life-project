@@ -23,6 +23,10 @@ export interface components {
       "revision": string;
     };
     "ActorType": "me" | "user" | "person" | "system";
+    "AppliedPlannerContext": {
+      "limit": (number) | (null);
+      "target": number;
+    };
     "ArchiveCounts": {
       "episodes": number;
       "fact_claims": number;
@@ -185,6 +189,11 @@ export interface components {
       "time": string;
       "who": components["schemas"]["ActorType"];
     };
+    "CircuitBreakerSettings": {
+      "cooldown_seconds": number;
+      "enabled": boolean;
+      "failure_threshold": number;
+    };
     "ClusterGrantAcknowledgement": Record<string, never>;
     "ClusterGrantDisabled": {
       "enabled": false;
@@ -246,10 +255,55 @@ export interface components {
       "text"?: components["schemas"]["TextRequest"];
       "user"?: (components["schemas"]["UserRequest"]) | (null);
     };
+    "EditableModel": {
+      "context_window_tokens": (number) | (null);
+      "enabled": boolean;
+      "extra_params": Record<string, unknown>;
+      "identifier": string;
+      "kind": "llm" | "embedding" | "image_embedding" | "transcription" | "reranker";
+      "max_tokens": (number) | (null);
+      "name": string;
+      "price_cache_in": (number) | (null);
+      "price_in": (number) | (null);
+      "price_out": (number) | (null);
+      "price_periods": Array<components["schemas"]["PricePeriod"]>;
+      "provider": string;
+      "reasoning_levels": Array<"none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default">;
+      "temperature": (number) | (null);
+      "vision": boolean;
+      "web_search": boolean;
+    };
+    "EditableModelsConfig": {
+      "circuit_breaker": components["schemas"]["CircuitBreakerSettings"];
+      "config_version": number;
+      "models": Array<components["schemas"]["EditableModel"]>;
+      "organs": Record<string, components["schemas"]["EditableOrgan"]>;
+      "providers": Array<components["schemas"]["EditableProvider"]>;
+    };
+    "EditableOrgan": {
+      "max_tokens": (number) | (null);
+      "models": Array<string>;
+      "reasoning_effort": ("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default") | (null);
+      "strategy": "sequential";
+      "temperature": (number) | (null);
+    };
+    "EditableProvider": {
+      "api_key_env": (string) | (null);
+      "api_key_ref": (string) | (null);
+      "base_url": (string) | (null);
+      "first_token_timeout_seconds"?: number;
+      "max_retry": number;
+      "name": string;
+      "protocol": "openai" | "openai_responses" | "anthropic" | "gemini";
+      "timeout_seconds": number;
+    };
     "EffectiveProfile": {
       "aliases": Array<string>;
       "evidence": Array<number>;
       "summary": (string) | (null);
+    };
+    "EmbeddingProbeInput": {
+      "input": (Array<string>) | (Array<components["schemas"]["ProbeEmbeddingImage"]>);
     };
     "EmojiBatch": {
       "emoji_ids": Array<number>;
@@ -991,6 +1045,27 @@ export interface components {
       "succeeded": number;
     };
     "JsonValue": unknown;
+    "KeyChangeResponse": {
+      "ok": boolean;
+      "qq_reconnect_required"?: boolean;
+      "restart_required": boolean;
+    };
+    "KeyCreatedResponse": {
+      "id": string;
+      "ok": boolean;
+      "qq_reconnect_required"?: boolean;
+      "restart_required": boolean;
+    };
+    "KeyMetadata": {
+      "id": string;
+      "kind": "password" | "api_key" | "other";
+      "name": string;
+    };
+    "KeysResponse": {
+      "entries": Array<components["schemas"]["KeyMetadata"]>;
+      "names": Array<string>;
+      "vault": "none" | "unreadable" | "ok";
+    };
     "LabeledExpressionQualityRecord": {
       "actions": Array<[string, string]>;
       "detail": string;
@@ -1053,6 +1128,11 @@ export interface components {
       "added": number;
       "can_recall": (number) | (null);
       "skipped": number;
+    };
+    "LanguageProbeInput": {
+      "messages": Array<components["schemas"]["ProbeMessage"]>;
+      "reasoning_effort"?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default";
+      "tools": Array<components["schemas"]["ProbeTool"]>;
     };
     "LastImpulseSnapshot": {
       "decided_at": string;
@@ -1484,6 +1564,74 @@ export interface components {
       "state": "empty" | "pending" | "ready" | "stale" | "cleared" | "error";
       "updated_at": (string) | (null);
     };
+    "ModelDefaults": {
+      "context_window_tokens": (number) | (null);
+      "enabled": boolean;
+      "kind": "llm" | "embedding" | "image_embedding" | "transcription" | "reranker";
+      "max_tokens": (number) | (null);
+      "price_cache_in": (number) | (null);
+      "price_in": (number) | (null);
+      "price_out": (number) | (null);
+      "price_periods": Array<components["schemas"]["PricePeriod"]>;
+      "reasoning_levels": Array<"none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default">;
+      "temperature": (number) | (null);
+      "vision": boolean;
+      "web_search": boolean;
+    };
+    "ModelEditorChoices": {
+      "kinds": Array<"llm" | "embedding" | "image_embedding" | "transcription" | "reranker">;
+      "protocols": Array<"openai" | "openai_responses" | "anthropic" | "gemini">;
+      "reasoning_levels": Array<"none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "default">;
+      "reasoning_off": components["schemas"]["ReasoningOffProtocols"];
+      "strategies": Array<"sequential">;
+    };
+    "ModelEditorDefaults": {
+      "models": components["schemas"]["ModelDefaults"];
+      "organs": components["schemas"]["EditableOrgan"];
+      "providers": components["schemas"]["ProviderDefaults"];
+    };
+    "ModelProbeCheck": {
+      "capability": string;
+      "error"?: string;
+      "input": (components["schemas"]["LanguageProbeInput"]) | (components["schemas"]["EmbeddingProbeInput"]) | (components["schemas"]["TranscriptionProbeInput"]) | (components["schemas"]["RerankerProbeInput"]);
+      "latency_ms"?: number;
+      "reply": string;
+      "sent": boolean;
+    };
+    "ModelProbeResponse": {
+      "checks": Array<components["schemas"]["ModelProbeCheck"]>;
+      "kind": "llm" | "embedding" | "image_embedding" | "transcription" | "reranker";
+      "latency_ms": (number) | (null);
+      "model": string;
+      "provider": string;
+    };
+    "ModelsEditResponse": {
+      "changed": boolean;
+      "ok": boolean;
+      "restart_required": boolean;
+      "warnings": Array<string>;
+    };
+    "ModelsResponse": {
+      "applied_organs"?: Array<string>;
+      "applied_planner_context"?: components["schemas"]["AppliedPlannerContext"];
+      "applied_vision_organs"?: Array<string>;
+      "builtin_organs": Array<string>;
+      "choices": components["schemas"]["ModelEditorChoices"];
+      "config": components["schemas"]["EditableModelsConfig"];
+      "defaults": components["schemas"]["ModelEditorDefaults"];
+      "detected_context_windows": Record<string, number>;
+      "eligible_models": Record<string, Array<string>>;
+      "exists": boolean;
+      "expression_rerank_enabled": boolean;
+      "key_entries": Array<components["schemas"]["KeyMetadata"]>;
+      "key_status": Record<string, boolean>;
+      "language_curation_enabled": boolean;
+      "local_expression_embedding"?: boolean;
+      "organ_connections": Array<components["schemas"]["OrganConnection"]>;
+      "planner_organ"?: string;
+      "probe_capabilities": Record<string, Array<string>>;
+      "warnings": Array<string>;
+    };
     "Moderation": "off" | "mute" | "kick" | "kick_reject";
     "ModerationBody": {
       "expected": components["schemas"]["Moderation"];
@@ -1523,6 +1671,12 @@ export interface components {
     };
     "OkResponse": {
       "ok": boolean;
+    };
+    "OrganConnection": {
+      "kind": "call" | "return" | "relay";
+      "label": string;
+      "source": (string) | (null);
+      "target": (string) | (null);
     };
     "OverviewResponse": {
       "background_images_running"?: boolean;
@@ -1712,6 +1866,31 @@ export interface components {
     "PreparedLearningText": {
       "chunks": Array<string>;
     };
+    "PricePeriod": {
+      "end": string;
+      "price_cache_in": number;
+      "price_in": number;
+      "price_out": number;
+      "start": string;
+    };
+    "ProbeEmbeddingImage": {
+      "image": string;
+    };
+    "ProbeImagePart": {
+      "image_url": components["schemas"]["ProbeImageURL"];
+      "type": "image_url";
+    };
+    "ProbeImageURL": {
+      "url": string;
+    };
+    "ProbeMessage": {
+      "content": (string) | (Array<(components["schemas"]["PromptTextPart"]) | (components["schemas"]["ProbeImagePart"])>);
+      "role": "user";
+    };
+    "ProbeTool": {
+      "function": components["schemas"]["PlannerToolResponse"];
+      "type": "function";
+    };
     "ProfileAliasUpdate": {
       "aliases": (Array<string>) | (null);
     };
@@ -1817,6 +1996,21 @@ export interface components {
     };
     "PromptUpdate": {
       "source": string;
+    };
+    "ProviderCatalogResponse": {
+      "models": Array<string>;
+    };
+    "ProviderDefaults": {
+      "api_key_env": (string) | (null);
+      "api_key_ref": (string) | (null);
+      "base_url": (string) | (null);
+      "first_token_timeout_seconds": number;
+      "max_retry": number;
+      "timeout_seconds": number;
+    };
+    "ProviderProbeResponse": {
+      "latency_ms": number;
+      "status": number;
     };
     "PseudoCliSnapshotResponse": {
       "active_scope": (string) | (null);
@@ -1965,6 +2159,16 @@ export interface components {
       "failed": number;
       "stale": boolean;
     };
+    "ReasoningOffProtocols": {
+      "anthropic": components["schemas"]["ReasoningOffSupport"];
+      "gemini": components["schemas"]["ReasoningOffSupport"];
+      "openai": components["schemas"]["ReasoningOffSupport"];
+      "openai_responses": components["schemas"]["ReasoningOffSupport"];
+    };
+    "ReasoningOffSupport": {
+      "hostname": string;
+      "identifiers": Array<string>;
+    };
     "RecallApplyResponse": {
       "ok": boolean;
       "restart_required": boolean;
@@ -2021,6 +2225,11 @@ export interface components {
       "content": string;
       "time": string;
       "visibility": string;
+    };
+    "RerankerProbeInput": {
+      "documents": Array<string>;
+      "query": string;
+      "top_n": number;
     };
     "ResourceEvidence": {
       "kind": string;
@@ -2413,6 +2622,9 @@ export interface components {
       "source_scope": string;
       "status": "open" | "fulfilled" | "expired" | "dismissed";
       "topic": string;
+    };
+    "TranscriptionProbeInput": {
+      "file": string;
     };
     "TuningApply": {
       "candidate": components["schemas"]["_Limit"];
@@ -3012,27 +3224,27 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/keys": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["KeysResponse"];
     responseContent: "application/json";
   };
   "POST /api/keys": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["KeyCreatedResponse"];
     responseContent: "application/json";
   };
   "PUT /api/keys": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["KeyChangeResponse"];
     responseContent: "application/json";
   };
   "POST /api/keys/remove": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["KeyChangeResponse"];
     responseContent: "application/json";
   };
   "POST /api/keys/rename": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["KeyChangeResponse"];
     responseContent: "application/json";
   };
   "POST /api/keys/update": {
-    response: Record<string, boolean>;
+    response: components["schemas"]["KeyChangeResponse"];
     responseContent: "application/json";
   };
   "GET /api/live-round": {
@@ -3121,23 +3333,23 @@ export interface ApiEndpoints {
     responseContent: "application/json";
   };
   "GET /api/models": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["ModelsResponse"];
     responseContent: "application/json";
   };
   "PUT /api/models": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["ModelsEditResponse"];
     responseContent: "application/json";
   };
   "POST /api/models/catalog": {
-    response: Record<string, Array<string>>;
+    response: components["schemas"]["ProviderCatalogResponse"];
     responseContent: "application/json";
   };
   "POST /api/models/provider-test": {
-    response: Record<string, number>;
+    response: components["schemas"]["ProviderProbeResponse"];
     responseContent: "application/json";
   };
   "POST /api/models/test": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["ModelProbeResponse"];
     responseContent: "application/json";
   };
   "GET /api/monitor/issues": {

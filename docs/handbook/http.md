@@ -66,12 +66,12 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/keys` | `view_keys_api_keys_get` | — | — | 200 `application/json` `object` |
-| `POST /api/keys` | `create_key_api_keys_post` | — | — | 200 `application/json` `object` |
-| `PUT /api/keys` | `edit_key_api_keys_put` | — | — | 200 `application/json` `map<string, boolean>` |
-| `POST /api/keys/remove` | `remove_key_api_keys_remove_post` | — | — | 200 `application/json` `map<string, boolean>` |
-| `POST /api/keys/rename` | `rename_key_api_keys_rename_post` | — | — | 200 `application/json` `map<string, boolean>` |
-| `POST /api/keys/update` | `update_key_api_keys_update_post` | — | — | 200 `application/json` `map<string, boolean>` |
+| `GET /api/keys` | `view_keys_api_keys_get` | — | — | 200 `application/json` `KeysResponse` |
+| `POST /api/keys` | `create_key_api_keys_post` | — | — | 200 `application/json` `KeyCreatedResponse` |
+| `PUT /api/keys` | `edit_key_api_keys_put` | — | — | 200 `application/json` `KeyChangeResponse` |
+| `POST /api/keys/remove` | `remove_key_api_keys_remove_post` | — | — | 200 `application/json` `KeyChangeResponse` |
+| `POST /api/keys/rename` | `rename_key_api_keys_rename_post` | — | — | 200 `application/json` `KeyChangeResponse` |
+| `POST /api/keys/update` | `update_key_api_keys_update_post` | — | — | 200 `application/json` `KeyChangeResponse` |
 
 ## live-round
 
@@ -121,11 +121,11 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/models` | `view_models_api_models_get` | — | — | 200 `application/json` `object` |
-| `PUT /api/models` | `edit_models_api_models_put` | — | — | 200 `application/json` `object` |
-| `POST /api/models/catalog` | `catalog_api_models_catalog_post` | — | — | 200 `application/json` `map<string, array<string>>` |
-| `POST /api/models/provider-test` | `test_provider_api_models_provider_test_post` | — | — | 200 `application/json` `map<string, integer>` |
-| `POST /api/models/test` | `test_model_api_models_test_post` | — | — | 200 `application/json` `object` |
+| `GET /api/models` | `view_models_api_models_get` | — | — | 200 `application/json` `ModelsResponse` |
+| `PUT /api/models` | `edit_models_api_models_put` | — | — | 200 `application/json` `ModelsEditResponse` |
+| `POST /api/models/catalog` | `catalog_api_models_catalog_post` | — | — | 200 `application/json` `ProviderCatalogResponse` |
+| `POST /api/models/provider-test` | `test_provider_api_models_provider_test_post` | — | — | 200 `application/json` `ProviderProbeResponse` |
+| `POST /api/models/test` | `test_model_api_models_test_post` | — | — | 200 `application/json` `ModelProbeResponse` |
 
 ## monitor
 

@@ -129,6 +129,32 @@
         "title": "ActorType",
         "type": "string"
       },
+      "AppliedPlannerContext": {
+        "description": "Running Planner target and optional known input limit.",
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "target": {
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "limit"
+        ],
+        "title": "AppliedPlannerContext",
+        "type": "object"
+      },
       "ArchiveCounts": {
         "description": "The JSONL preview always includes all six category counts.",
         "properties": {
@@ -1044,6 +1070,30 @@
         "title": "ChatHistoryMessage",
         "type": "object"
       },
+      "CircuitBreakerSettings": {
+        "description": "All effective circuit breaker settings, including defaults.",
+        "properties": {
+          "cooldown_seconds": {
+            "title": "Cooldown Seconds",
+            "type": "number"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "failure_threshold": {
+            "title": "Failure Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "failure_threshold",
+          "cooldown_seconds"
+        ],
+        "title": "CircuitBreakerSettings",
+        "type": "object"
+      },
       "ClusterGrantAcknowledgement": {
         "additionalProperties": false,
         "description": "An empty JSON object acknowledges the update.",
@@ -1435,6 +1485,347 @@
         "title": "EditRequest",
         "type": "object"
       },
+      "EditableModel": {
+        "description": "Provider-specific extra parameters retain arbitrary nested JSON values.",
+        "properties": {
+          "context_window_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window Tokens"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "extra_params": {
+            "additionalProperties": true,
+            "title": "Extra Params",
+            "type": "object"
+          },
+          "identifier": {
+            "title": "Identifier",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "llm",
+              "embedding",
+              "image_embedding",
+              "transcription",
+              "reranker"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_cache_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache In"
+          },
+          "price_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price In"
+          },
+          "price_out": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Out"
+          },
+          "price_periods": {
+            "items": {
+              "$ref": "#/components/schemas/PricePeriod"
+            },
+            "title": "Price Periods",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reasoning_levels": {
+            "items": {
+              "enum": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "default"
+              ],
+              "type": "string"
+            },
+            "title": "Reasoning Levels",
+            "type": "array"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "vision": {
+            "title": "Vision",
+            "type": "boolean"
+          },
+          "web_search": {
+            "title": "Web Search",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "vision",
+          "enabled",
+          "price_in",
+          "price_out",
+          "price_cache_in",
+          "price_periods",
+          "temperature",
+          "max_tokens",
+          "context_window_tokens",
+          "reasoning_levels",
+          "web_search",
+          "name",
+          "identifier",
+          "provider",
+          "extra_params"
+        ],
+        "title": "EditableModel",
+        "type": "object"
+      },
+      "EditableModelsConfig": {
+        "description": "The saved editing view retains configured and legacy organ names.",
+        "properties": {
+          "circuit_breaker": {
+            "$ref": "#/components/schemas/CircuitBreakerSettings"
+          },
+          "config_version": {
+            "title": "Config Version",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/EditableModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "organs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EditableOrgan"
+            },
+            "title": "Organs",
+            "type": "object"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/EditableProvider"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "config_version",
+          "providers",
+          "models",
+          "organs",
+          "circuit_breaker"
+        ],
+        "title": "EditableModelsConfig",
+        "type": "object"
+      },
+      "EditableOrgan": {
+        "description": "An ordered binding, including an unbound organ with an empty model list.",
+        "properties": {
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max",
+                  "default"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "strategy": {
+            "const": "sequential",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "models",
+          "strategy",
+          "temperature",
+          "max_tokens",
+          "reasoning_effort"
+        ],
+        "title": "EditableOrgan",
+        "type": "object"
+      },
+      "EditableProvider": {
+        "description": "Old configurations preserve an omitted first-token deadline on round-trip.",
+        "properties": {
+          "api_key_env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Env"
+          },
+          "api_key_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Ref"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "first_token_timeout_seconds": {
+            "title": "First Token Timeout Seconds",
+            "type": "number"
+          },
+          "max_retry": {
+            "title": "Max Retry",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol": {
+            "enum": [
+              "openai",
+              "openai_responses",
+              "anthropic",
+              "gemini"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "protocol",
+          "base_url",
+          "api_key_env",
+          "api_key_ref",
+          "timeout_seconds",
+          "max_retry"
+        ],
+        "title": "EditableProvider",
+        "type": "object"
+      },
       "EffectiveProfile": {
         "description": "Profile content with positions into the visible evidence choices.",
         "properties": {
@@ -1470,6 +1861,33 @@
           "evidence"
         ],
         "title": "EffectiveProfile",
+        "type": "object"
+      },
+      "EmbeddingProbeInput": {
+        "description": "Embedding probes accept text, an image URI or a raw image object.",
+        "properties": {
+          "input": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProbeEmbeddingImage"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Input"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "EmbeddingProbeInput",
         "type": "object"
       },
       "EmojiBatch": {
@@ -6041,6 +6459,121 @@
         "type": "object"
       },
       "JsonValue": {},
+      "KeyChangeResponse": {
+        "description": "Only a change to the effective running QQ credential requests reconnection.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "qq_reconnect_required": {
+            "title": "Qq Reconnect Required",
+            "type": "boolean"
+          },
+          "restart_required": {
+            "title": "Restart Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "restart_required"
+        ],
+        "title": "KeyChangeResponse",
+        "type": "object"
+      },
+      "KeyCreatedResponse": {
+        "description": "A new entry also returns the identifier used by model references.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "qq_reconnect_required": {
+            "title": "Qq Reconnect Required",
+            "type": "boolean"
+          },
+          "restart_required": {
+            "title": "Restart Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "restart_required",
+          "id"
+        ],
+        "title": "KeyCreatedResponse",
+        "type": "object"
+      },
+      "KeyMetadata": {
+        "description": "The public projection contains only the entry identity and category.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "password",
+              "api_key",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "KeyMetadata",
+        "type": "object"
+      },
+      "KeysResponse": {
+        "description": "Distinguish an unreadable vault from one that has never been created.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/KeyMetadata"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "vault": {
+            "enum": [
+              "none",
+              "unreadable",
+              "ok"
+            ],
+            "title": "Vault",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault",
+          "names",
+          "entries"
+        ],
+        "title": "KeysResponse",
+        "type": "object"
+      },
       "LabeledExpressionQualityRecord": {
         "description": "A reviewable record with its currently authorized label.",
         "properties": {
@@ -6494,6 +7027,45 @@
           "can_recall"
         ],
         "title": "LanguagePackageReceipt",
+        "type": "object"
+      },
+      "LanguageProbeInput": {
+        "description": "Only a reasoning capability check specifies a reasoning level.",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ProbeMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "reasoning_effort": {
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "default"
+            ],
+            "title": "Reasoning Effort",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ProbeTool"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages",
+          "tools"
+        ],
+        "title": "LanguageProbeInput",
         "type": "object"
       },
       "LastImpulseSnapshot": {
@@ -9103,6 +9675,494 @@
         "title": "MidTermResponse",
         "type": "object"
       },
+      "ModelDefaults": {
+        "description": "The defaults supplied by the model schema exclude factory-created fields.",
+        "properties": {
+          "context_window_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window Tokens"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "llm",
+              "embedding",
+              "image_embedding",
+              "transcription",
+              "reranker"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "price_cache_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache In"
+          },
+          "price_in": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price In"
+          },
+          "price_out": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Out"
+          },
+          "price_periods": {
+            "items": {
+              "$ref": "#/components/schemas/PricePeriod"
+            },
+            "title": "Price Periods",
+            "type": "array"
+          },
+          "reasoning_levels": {
+            "items": {
+              "enum": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "default"
+              ],
+              "type": "string"
+            },
+            "title": "Reasoning Levels",
+            "type": "array"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "vision": {
+            "title": "Vision",
+            "type": "boolean"
+          },
+          "web_search": {
+            "title": "Web Search",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "vision",
+          "enabled",
+          "price_in",
+          "price_out",
+          "price_cache_in",
+          "price_periods",
+          "temperature",
+          "max_tokens",
+          "context_window_tokens",
+          "reasoning_levels",
+          "web_search"
+        ],
+        "title": "ModelDefaults",
+        "type": "object"
+      },
+      "ModelEditorChoices": {
+        "description": "Available choices follow the model configuration literals.",
+        "properties": {
+          "kinds": {
+            "items": {
+              "enum": [
+                "llm",
+                "embedding",
+                "image_embedding",
+                "transcription",
+                "reranker"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "protocols": {
+            "items": {
+              "enum": [
+                "openai",
+                "openai_responses",
+                "anthropic",
+                "gemini"
+              ],
+              "type": "string"
+            },
+            "title": "Protocols",
+            "type": "array"
+          },
+          "reasoning_levels": {
+            "items": {
+              "enum": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "default"
+              ],
+              "type": "string"
+            },
+            "title": "Reasoning Levels",
+            "type": "array"
+          },
+          "reasoning_off": {
+            "$ref": "#/components/schemas/ReasoningOffProtocols"
+          },
+          "strategies": {
+            "items": {
+              "const": "sequential",
+              "type": "string"
+            },
+            "title": "Strategies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "protocols",
+          "kinds",
+          "strategies",
+          "reasoning_levels",
+          "reasoning_off"
+        ],
+        "title": "ModelEditorChoices",
+        "type": "object"
+      },
+      "ModelEditorDefaults": {
+        "description": "Defaults by editable section.",
+        "properties": {
+          "models": {
+            "$ref": "#/components/schemas/ModelDefaults"
+          },
+          "organs": {
+            "$ref": "#/components/schemas/EditableOrgan"
+          },
+          "providers": {
+            "$ref": "#/components/schemas/ProviderDefaults"
+          }
+        },
+        "required": [
+          "providers",
+          "models",
+          "organs"
+        ],
+        "title": "ModelEditorDefaults",
+        "type": "object"
+      },
+      "ModelProbeCheck": {
+        "description": "A rejected or failed probe retains the input and any received reply.",
+        "properties": {
+          "capability": {
+            "title": "Capability",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LanguageProbeInput"
+              },
+              {
+                "$ref": "#/components/schemas/EmbeddingProbeInput"
+              },
+              {
+                "$ref": "#/components/schemas/TranscriptionProbeInput"
+              },
+              {
+                "$ref": "#/components/schemas/RerankerProbeInput"
+              }
+            ],
+            "title": "Input"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capability",
+          "input",
+          "reply",
+          "sent"
+        ],
+        "title": "ModelProbeCheck",
+        "type": "object"
+      },
+      "ModelProbeResponse": {
+        "description": "Ordered checks with the first check's latency when available.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ModelProbeCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "llm",
+              "embedding",
+              "image_embedding",
+              "transcription",
+              "reranker"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider",
+          "kind",
+          "checks",
+          "latency_ms"
+        ],
+        "title": "ModelProbeResponse",
+        "type": "object"
+      },
+      "ModelsEditResponse": {
+        "description": "Save result and warnings for the submitted model routes.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "restart_required": {
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "changed",
+          "restart_required",
+          "warnings"
+        ],
+        "title": "ModelsEditResponse",
+        "type": "object"
+      },
+      "ModelsResponse": {
+        "description": "Dynamic lookups use configured key references, organ names or model names.",
+        "properties": {
+          "applied_organs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applied Organs",
+            "type": "array"
+          },
+          "applied_planner_context": {
+            "$ref": "#/components/schemas/AppliedPlannerContext"
+          },
+          "applied_vision_organs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applied Vision Organs",
+            "type": "array"
+          },
+          "builtin_organs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Builtin Organs",
+            "type": "array"
+          },
+          "choices": {
+            "$ref": "#/components/schemas/ModelEditorChoices"
+          },
+          "config": {
+            "$ref": "#/components/schemas/EditableModelsConfig"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/ModelEditorDefaults"
+          },
+          "detected_context_windows": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Detected Context Windows",
+            "type": "object"
+          },
+          "eligible_models": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Eligible Models",
+            "type": "object"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "expression_rerank_enabled": {
+            "title": "Expression Rerank Enabled",
+            "type": "boolean"
+          },
+          "key_entries": {
+            "items": {
+              "$ref": "#/components/schemas/KeyMetadata"
+            },
+            "title": "Key Entries",
+            "type": "array"
+          },
+          "key_status": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Key Status",
+            "type": "object"
+          },
+          "language_curation_enabled": {
+            "title": "Language Curation Enabled",
+            "type": "boolean"
+          },
+          "local_expression_embedding": {
+            "title": "Local Expression Embedding",
+            "type": "boolean"
+          },
+          "organ_connections": {
+            "items": {
+              "$ref": "#/components/schemas/OrganConnection"
+            },
+            "title": "Organ Connections",
+            "type": "array"
+          },
+          "planner_organ": {
+            "title": "Planner Organ",
+            "type": "string"
+          },
+          "probe_capabilities": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Probe Capabilities",
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "exists",
+          "config",
+          "defaults",
+          "choices",
+          "key_status",
+          "key_entries",
+          "builtin_organs",
+          "eligible_models",
+          "detected_context_windows",
+          "probe_capabilities",
+          "organ_connections",
+          "warnings",
+          "language_curation_enabled",
+          "expression_rerank_enabled"
+        ],
+        "title": "ModelsResponse",
+        "type": "object"
+      },
       "Moderation": {
         "enum": [
           "off",
@@ -9321,6 +10381,54 @@
           "ok"
         ],
         "title": "OkResponse",
+        "type": "object"
+      },
+      "OrganConnection": {
+        "description": "Null endpoints represent the caller of an organ or the recipient of its result.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "call",
+              "return",
+              "relay"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "kind",
+          "label"
+        ],
+        "title": "OrganConnection",
         "type": "object"
       },
       "OverviewResponse": {
@@ -10461,6 +11569,149 @@
         "title": "PreparedLearningText",
         "type": "object"
       },
+      "PricePeriod": {
+        "additionalProperties": false,
+        "description": "模型的分时价格：当地时间的某一段，价格单位与默认价格相同（D134）。",
+        "properties": {
+          "end": {
+            "pattern": "^(?:(?:[01]\\d|2[0-3]):[0-5]\\d|24:00)$",
+            "title": "End",
+            "type": "string"
+          },
+          "price_cache_in": {
+            "minimum": 0.0,
+            "title": "Price Cache In",
+            "type": "number"
+          },
+          "price_in": {
+            "minimum": 0.0,
+            "title": "Price In",
+            "type": "number"
+          },
+          "price_out": {
+            "minimum": 0.0,
+            "title": "Price Out",
+            "type": "number"
+          },
+          "start": {
+            "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "price_in",
+          "price_out",
+          "price_cache_in"
+        ],
+        "title": "PricePeriod",
+        "type": "object"
+      },
+      "ProbeEmbeddingImage": {
+        "description": "Raw base64 image for providers using object input.",
+        "properties": {
+          "image": {
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "ProbeEmbeddingImage",
+        "type": "object"
+      },
+      "ProbeImagePart": {
+        "description": "Vision probes include a data URL in the user message.",
+        "properties": {
+          "image_url": {
+            "$ref": "#/components/schemas/ProbeImageURL"
+          },
+          "type": {
+            "const": "image_url",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "image_url"
+        ],
+        "title": "ProbeImagePart",
+        "type": "object"
+      },
+      "ProbeImageURL": {
+        "description": "URL of the synthetic test image.",
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ProbeImageURL",
+        "type": "object"
+      },
+      "ProbeMessage": {
+        "description": "Text-only or multimodal input to a language model check.",
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptTextPart"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProbeImagePart"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Content"
+          },
+          "role": {
+            "const": "user",
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "ProbeMessage",
+        "type": "object"
+      },
+      "ProbeTool": {
+        "description": "Function declaration shown with the submitted test message.",
+        "properties": {
+          "function": {
+            "$ref": "#/components/schemas/PlannerToolResponse"
+          },
+          "type": {
+            "const": "function",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "function"
+        ],
+        "title": "ProbeTool",
+        "type": "object"
+      },
       "ProfileAliasUpdate": {
         "additionalProperties": false,
         "description": "更新完整的本机覆盖，显式 null 只撤销本机维护。",
@@ -11148,6 +12399,102 @@
           "source"
         ],
         "title": "PromptUpdate",
+        "type": "object"
+      },
+      "ProviderCatalogResponse": {
+        "description": "Unique identifiers in the order returned by the provider.",
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ProviderCatalogResponse",
+        "type": "object"
+      },
+      "ProviderDefaults": {
+        "description": "Defaults used to initialize a new provider row.",
+        "properties": {
+          "api_key_env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Env"
+          },
+          "api_key_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Ref"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "first_token_timeout_seconds": {
+            "title": "First Token Timeout Seconds",
+            "type": "number"
+          },
+          "max_retry": {
+            "title": "Max Retry",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "base_url",
+          "api_key_env",
+          "api_key_ref",
+          "timeout_seconds",
+          "first_token_timeout_seconds",
+          "max_retry"
+        ],
+        "title": "ProviderDefaults",
+        "type": "object"
+      },
+      "ProviderProbeResponse": {
+        "description": "Elapsed time and the actual HTTP status from the connectivity check.",
+        "properties": {
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "latency_ms",
+          "status"
+        ],
+        "title": "ProviderProbeResponse",
         "type": "object"
       },
       "PseudoCliSnapshotResponse": {
@@ -12006,6 +13353,53 @@
         "title": "ReadModelSummary",
         "type": "object"
       },
+      "ReasoningOffProtocols": {
+        "description": "Each supported protocol has its own verification record.",
+        "properties": {
+          "anthropic": {
+            "$ref": "#/components/schemas/ReasoningOffSupport"
+          },
+          "gemini": {
+            "$ref": "#/components/schemas/ReasoningOffSupport"
+          },
+          "openai": {
+            "$ref": "#/components/schemas/ReasoningOffSupport"
+          },
+          "openai_responses": {
+            "$ref": "#/components/schemas/ReasoningOffSupport"
+          }
+        },
+        "required": [
+          "openai",
+          "openai_responses",
+          "anthropic",
+          "gemini"
+        ],
+        "title": "ReasoningOffProtocols",
+        "type": "object"
+      },
+      "ReasoningOffSupport": {
+        "description": "Host and model identifiers verified for disabling reasoning.",
+        "properties": {
+          "hostname": {
+            "title": "Hostname",
+            "type": "string"
+          },
+          "identifiers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Identifiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hostname",
+          "identifiers"
+        ],
+        "title": "ReasoningOffSupport",
+        "type": "object"
+      },
       "RecallApplyResponse": {
         "description": "Saved limit and whether a restart is required.",
         "properties": {
@@ -12312,6 +13706,33 @@
           "channel"
         ],
         "title": "ReplyReferenceResponse",
+        "type": "object"
+      },
+      "RerankerProbeInput": {
+        "description": "Documents and result limit submitted to the reranker.",
+        "properties": {
+          "documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "top_n": {
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query",
+          "documents",
+          "top_n"
+        ],
+        "title": "RerankerProbeInput",
         "type": "object"
       },
       "ResourceEvidence": {
@@ -14689,6 +16110,20 @@
           "expires_at"
         ],
         "title": "TopicThread",
+        "type": "object"
+      },
+      "TranscriptionProbeInput": {
+        "description": "Description of the synthetic audio file.",
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "TranscriptionProbeInput",
         "type": "object"
       },
       "TuningApply": {
@@ -18596,9 +20031,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response View Keys Api Keys Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeysResponse"
                 }
               }
             },
@@ -18614,9 +20047,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Key Api Keys Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeyCreatedResponse"
                 }
               }
             },
@@ -18632,11 +20063,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Edit Key Api Keys Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeyChangeResponse"
                 }
               }
             },
@@ -18654,11 +20081,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Remove Key Api Keys Remove Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeyChangeResponse"
                 }
               }
             },
@@ -18676,11 +20099,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Rename Key Api Keys Rename Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeyChangeResponse"
                 }
               }
             },
@@ -18698,11 +20117,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Update Key Api Keys Update Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeyChangeResponse"
                 }
               }
             },
@@ -19186,9 +20601,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response View Models Api Models Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ModelsResponse"
                 }
               }
             },
@@ -19204,9 +20617,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Edit Models Api Models Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ModelsEditResponse"
                 }
               }
             },
@@ -19224,14 +20635,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  "title": "Response Catalog Api Models Catalog Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProviderCatalogResponse"
                 }
               }
             },
@@ -19249,11 +20653,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Test Provider Api Models Provider Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProviderProbeResponse"
                 }
               }
             },
@@ -19271,9 +20671,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Test Model Api Models Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ModelProbeResponse"
                 }
               }
             },

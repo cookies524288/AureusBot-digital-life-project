@@ -47,6 +47,16 @@ from .api_contracts import (
     RuntimeRestoreResponse,
 )
 from .auth import LoginLockedError, LoginRejectedError, WebAuth, is_loopback
+from .config_contracts import (
+    KeyChangeResponse,
+    KeyCreatedResponse,
+    KeysResponse,
+    ModelProbeResponse,
+    ModelsEditResponse,
+    ModelsResponse,
+    ProviderCatalogResponse,
+    ProviderProbeResponse,
+)
 from .config_files import (
     HIDDEN_CONFIG,
     NO_DEFAULT_CONFIG,
@@ -238,7 +248,7 @@ def register_config_routes(
     if model_runtime is not None:
         service.key_resolver = model_runtime.key_resolver
 
-    @app.get("/api/models")
+    @app.get("/api/models", response_model=ModelsResponse)
     async def view_models(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         with _translate_errors(service):
             models = await asyncio.to_thread(service.view_models)
@@ -293,7 +303,7 @@ def register_config_routes(
             planner_tool_groups=(lobby, conversation, qq_group, qq_private, subagent),
         )
 
-    @app.post("/api/models/catalog")
+    @app.post("/api/models/catalog", response_model=ProviderCatalogResponse)
     async def catalog(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, list[str]]:
@@ -305,7 +315,7 @@ def register_config_routes(
                 raise HTTPException(404, detail="请先保存API供应商配置。")
             return {"models": await list_provider_models(provider, service.key_resolver)}
 
-    @app.post("/api/models/provider-test")
+    @app.post("/api/models/provider-test", response_model=ProviderProbeResponse)
     async def test_provider(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, int]:
@@ -325,7 +335,7 @@ def register_config_routes(
                 raise HTTPException(409, detail="厂商配置已变化，请刷新后再测试。")
             return await probe_provider(provider)
 
-    @app.post("/api/models/test")
+    @app.post("/api/models/test", response_model=ModelProbeResponse)
     async def test_model(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
@@ -403,7 +413,7 @@ def register_config_routes(
                 "latency_ms": checks[0].get("latency_ms"),
             }
 
-    @app.put("/api/models")
+    @app.put("/api/models", response_model=ModelsEditResponse)
     async def edit_models(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
@@ -465,12 +475,12 @@ def register_config_routes(
                 "warnings": submitted.warnings(),
             }
 
-    @app.get("/api/keys")
+    @app.get("/api/keys", response_model=KeysResponse)
     async def view_keys(_token: Annotated[str, Depends(require_ready)]) -> dict[str, Any]:
         with _translate_errors(service):
             return await asyncio.to_thread(service.view_keys)
 
-    @app.put("/api/keys")
+    @app.put("/api/keys", response_model=KeyChangeResponse)
     async def edit_key(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
@@ -491,7 +501,7 @@ def register_config_routes(
             notify("keys")
             return receipt
 
-    @app.post("/api/keys")
+    @app.post("/api/keys", response_model=KeyCreatedResponse)
     async def create_key(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
@@ -509,7 +519,7 @@ def register_config_routes(
             notify("keys")
             return {**receipt, "id": entry_id}
 
-    @app.post("/api/keys/rename")
+    @app.post("/api/keys/rename", response_model=KeyChangeResponse)
     async def rename_key(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
@@ -527,7 +537,7 @@ def register_config_routes(
             notify("keys")
             return receipt
 
-    @app.post("/api/keys/update")
+    @app.post("/api/keys/update", response_model=KeyChangeResponse)
     async def update_key(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
@@ -651,7 +661,7 @@ def register_config_routes(
                 "restart_required": service.runtime_restart_required(changed),
             }
 
-    @app.post("/api/keys/remove")
+    @app.post("/api/keys/remove", response_model=KeyChangeResponse)
     async def remove_key(
         request: Request, _token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, bool]:
