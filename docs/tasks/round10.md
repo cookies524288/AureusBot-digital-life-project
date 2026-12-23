@@ -180,3 +180,12 @@ uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --disable-
 ```
 
 Ruff format and lint, Pyright, D311, both contract checks and all 11 import contracts passed. The Heartbeat findings are clear. D312 passes across the integration tree with R125 present. The two remaining pre-R125 Web findings belong to Round 11. Live observations remain with the maintainer.
+### R121 · J07 follow-up
+
+At `501acd38b` an HTTP batch removal between the final successful resource read and ownership transfer left no searchable source but still produced one send and one citation. In `c63aeb06c` the memory owner checks selected resources across overlapping maintenance commits. The Heartbeat claims the exact original slot synchronously after the last check. This covers instances in the same process resolving the same database path. Direct SQL and other processes retain snapshot semantics.
+
+The two store and two HTTP reproductions passed in 3.09 seconds with no send, no citation, one interruption and no leftover task on withdrawal. [Regression coverage](../../tests/heartbeat/test_draft_resource_changes.py) includes rollback, commit refusal, read failure, cancellation, replacement, independent writes, bundles and observer errors. The isolated file passed 27 in 8.19 seconds. The integrated selection below passed 260 with five warnings and zero skips in 46.44 seconds, exit 0, with the fixed source from R132. D77 accepted the commit ordering and task ownership.
+
+```text
+uv run --offline --no-sync python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short --disable-warnings tests/common/test_sqlite.py tests/common/test_sqlite_pool.py tests/common/test_sqlite_store.py tests/common/test_write_queue.py tests/heartbeat/test_draft_resource_changes.py tests/heartbeat/test_draft_recall.py tests/heartbeat/test_thought_slot.py tests/heartbeat/test_maintenance_progress.py tests/heartbeat/test_chat_window_clear.py tests/heartbeat/test_recall_continuation.py tests/memory/test_memory_index.py tests/memory/test_memory_correction_and_reinforcement.py tests/memory/test_graph_query.py tests/memory/test_bundle_generation.py tests/memory/test_bundle_interop.py tests/web/test_resource_api.py tests/web/test_memory_graph_api.py tests/web/test_memory_operations_api.py tests/web/test_memory_transfer_api.py tests/test_guardrails.py
+```

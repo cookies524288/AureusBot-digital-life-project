@@ -9,15 +9,15 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 | Work | Evidence |
 |---|---|
 | [R114–R118](tasks/round9.md#acceptance-review) | Verified enabled and disabled workers, snapshot media and forced-import recovery. Reproduced stale memo writes and pruning on reads. |
-| [R119–R123](tasks/round10.md#acceptance-review) | 173 Heartbeat bindings including 47 public ones, 87-line result collector and 770-line navigation. The combined replay passed 1,225 and the QQ selection passed 333. Follow up J07 below. |
+| [R119–R123](tasks/round10.md#acceptance-review) | 173 Heartbeat bindings including 47 public ones, 87-line result collector and 770-line navigation. The combined replay passed 1,225 and the QQ selection passed 333. J07 late withdrawal repaired in `c63aeb06c`. |
 | [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
 | [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
-| [R133–R137](tasks/round13.md) | Verify current documentation from both READMEs through real callers, generated contracts and the discrepancy register. |
+| [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
 | [R138–R143](tasks/round14.md) | Use one identified clean Windows candidate for J01–J12, release checks, a 120-second trial and the 86,400-second run. Keep candidate and acceptance commits distinct. |
 
 ## Next steps
 
-Finish the R132 daily replay, R133–R137 reconciliation and the late source withdrawal case in J07. A resource can be removed after the last asynchronous read and before the Heartbeat takes the draft. Reproduce through the batch resource route as well as the store. Recheck independent writes, error propagation and successor ownership before freezing the candidate.
+The daily replay passed 8,664 with three platform skips. The J07 repair passed 260 with the fixed interoperability source and four timing probes. The register now matches 613 files and 115 dependency pairs. Freeze a clean candidate, run R138–R143 and retain the commit, strict reports, installed origins and any failures. Use a new work directory for each load attempt.
 
 ## Maintainer decisions
 

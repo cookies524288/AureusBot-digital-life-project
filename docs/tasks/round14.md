@@ -1,6 +1,6 @@
 # Phase 3 · Round 14 · Integrated Windows acceptance
 
-Status: Planned · P1 · R138–R143
+Status: In Progress · P1 · R138–R143
 
 Design: [D502](../10-decisions.md), D77, D89, D103–D104, D174, D381–D392, D403–D405. Candidate inputs come from [Rounds 9–13](README.md#phase-3-governance).
 
@@ -120,6 +120,8 @@ Deployment, launching or restarting the maintainer's application, real QQ or pro
 Which isolated deployment, if any, will supply live worker evidence? Which distribution method is being evaluated? Record the maintainer's release decision and the separate [D89 scheduling choice](../08-roadmap.md#finalization--core-validation) for E1–E7.
 
 ## Acceptance Review
+
+Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure in the six grouped selections. After `PATCH /api/resources/memory/batch` returned 200 and `changed=1`, the obsolete draft still reached delivery. [R121 follow-up](round10.md#r121--j07-follow-up) records the fix at `c63aeb06c`. Repeat the grouped checks and both original timing probes on the clean candidate.
 
 | Evidence | Status | Record at review |
 |---|---|---|
