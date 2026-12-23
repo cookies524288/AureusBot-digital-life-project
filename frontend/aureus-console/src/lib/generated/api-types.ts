@@ -279,6 +279,18 @@ export interface components {
       "is_banned"?: (boolean) | (null);
       "is_registered"?: (boolean) | (null);
     };
+    "EmojiFileAccepted": {
+      "existed": boolean;
+      "filename": string;
+      "id": number;
+      "registered": boolean;
+      "success": true;
+    };
+    "EmojiFileRejected": {
+      "error": string;
+      "filename": string;
+      "success": false;
+    };
     "EmojiFormat": "" | "png" | "jpeg" | "gif" | "webp";
     "EmojiIntegrityPreview": {
       "checked": number;
@@ -1806,6 +1818,27 @@ export interface components {
       "topic": string;
       "ttl_days"?: (number) | (null);
     };
+    "ThumbnailCacheStatistics": {
+      "cache_dir": string;
+      "coverage_percent": (number) | (number);
+      "emoji_count": number;
+      "success": true;
+      "total_count": number;
+      "total_size_mb": number;
+    };
+    "ThumbnailCleanup": {
+      "cleaned_count": number;
+      "kept_count": number;
+      "message": string;
+      "success": true;
+    };
+    "ThumbnailPreheat": {
+      "failed_count": number;
+      "generated_count": number;
+      "message": string;
+      "skipped_count": number;
+      "success": true;
+    };
     "ToolStatus": "requested" | "completed" | "failed" | "rejected" | "not_run" | "cancelled";
     "TuningApply": {
       "candidate": components["schemas"]["_Limit"];
@@ -1915,10 +1948,91 @@ export interface components {
       "data": components["schemas"]["JargonStatistics"];
       "success": true;
     };
+    "WorkbenchData_WorkbenchEmojiStatistics_": {
+      "data": components["schemas"]["WorkbenchEmojiStatistics"];
+      "success": true;
+    };
+    "WorkbenchData_WorkbenchEmojiVectors_": {
+      "data": components["schemas"]["WorkbenchEmojiVectors"];
+      "success": true;
+    };
+    "WorkbenchData_WorkbenchEmoji_": {
+      "data": components["schemas"]["WorkbenchEmoji"];
+      "success": true;
+    };
     "WorkbenchDeletion": {
       "deleted_count": number;
       "message": string;
       "success": true;
+    };
+    "WorkbenchEmoji": {
+      "description": string;
+      "emoji_hash": string;
+      "emotion": (string) | (null);
+      "entry_key": string;
+      "format": string;
+      "full_path": string;
+      "id": number;
+      "is_banned": boolean;
+      "is_registered": boolean;
+      "is_removed": boolean;
+      "last_used_time": (number) | (null);
+      "query_count": number;
+      "record_time": (number) | (number);
+      "register_time": (number) | (null);
+      "registration_block_reason": ("missing_description") | (null);
+      "review": components["schemas"]["EmojiReview-Output"];
+      "status": "discarded" | "adopted" | "known" | "unknown";
+      "usage_count": number;
+      "waiting_registration": boolean;
+    };
+    "WorkbenchEmojiBatchUpload": {
+      "details": Array<(components["schemas"]["EmojiFileAccepted"]) | (components["schemas"]["EmojiFileRejected"])>;
+      "failed": number;
+      "message": string;
+      "success": true;
+      "total": number;
+      "uploaded": number;
+    };
+    "WorkbenchEmojiDeletion": {
+      "deleted_count": number;
+      "failed_count": number;
+      "failed_ids": Array<number>;
+      "message": string;
+      "success": true;
+    };
+    "WorkbenchEmojiReview": {
+      "data": components["schemas"]["WorkbenchEmoji"];
+      "is_registered": boolean;
+      "message": string;
+      "reason": (string) | (null);
+      "success": true;
+    };
+    "WorkbenchEmojiStatistics": {
+      "adopted": number;
+      "banned": number;
+      "candidate_count": number;
+      "discarded": number;
+      "formats": Record<string, number>;
+      "known": number;
+      "registered": number;
+      "registration_limit": number;
+      "removed": number;
+      "review_auto_register": boolean;
+      "top_used": [];
+      "total": number;
+      "unknown": number;
+      "unregistered": number;
+    };
+    "WorkbenchEmojiUpload": {
+      "created": boolean;
+      "digest": string;
+      "registered": boolean;
+      "success": true;
+    };
+    "WorkbenchEmojiVectors": {
+      "candidate_count": number;
+      "vector_coverage": (components["schemas"]["EmojiVectorCoverage"]) | (null);
     };
     "WorkbenchGroups": {
       "data": [];
@@ -1961,6 +2075,13 @@ export interface components {
       "success": true;
       "total": number;
     };
+    "WorkbenchPage_WorkbenchEmoji_": {
+      "data": Array<components["schemas"]["WorkbenchEmoji"]>;
+      "page": number;
+      "page_size": number;
+      "success": true;
+      "total": number;
+    };
     "WorkbenchRejection": {
       "detail": string;
     };
@@ -1971,6 +2092,11 @@ export interface components {
     };
     "WorkbenchUpdate_JargonRow_": {
       "data": components["schemas"]["JargonRow"];
+      "message": string;
+      "success": true;
+    };
+    "WorkbenchUpdate_WorkbenchEmoji_": {
+      "data": components["schemas"]["WorkbenchEmoji"];
       "message": string;
       "success": true;
     };
@@ -3362,11 +3488,11 @@ export interface ApiEndpoints {
   "POST /api/webui/emoji/batch/delete": {
     body: components["schemas"]["EmojiBatch"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchEmojiDeletion"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/batch/upload": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchEmojiBatchUpload"];
     responseContent: "application/json";
   };
   "GET /api/webui/emoji/list": {
@@ -3383,54 +3509,54 @@ export interface ApiEndpoints {
       "sort_order"?: "asc" | "desc";
       "status"?: (string) | (null);
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchPage_WorkbenchEmoji_"];
     responseContent: "application/json";
   };
   "GET /api/webui/emoji/stats/summary": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_WorkbenchEmojiStatistics_"];
     responseContent: "application/json";
   };
   "GET /api/webui/emoji/stats/vector-coverage": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_WorkbenchEmojiVectors_"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/thumbnail-cache/cleanup": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["ThumbnailCleanup"];
     responseContent: "application/json";
   };
   "DELETE /api/webui/emoji/thumbnail-cache/clear": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["ThumbnailCleanup"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/thumbnail-cache/preheat": {
     query?: {
       "limit"?: number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["ThumbnailPreheat"];
     responseContent: "application/json";
   };
   "GET /api/webui/emoji/thumbnail-cache/stats": {
-    response: Record<string, unknown>;
+    response: components["schemas"]["ThumbnailCacheStatistics"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/upload": {
     body: components["schemas"]["Body_upload_emoji_api_webui_emoji_upload_post"];
     bodyContent: "multipart/form-data";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchEmojiUpload"];
     responseContent: "application/json";
   };
   "DELETE /api/webui/emoji/{identifier}": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchEmojiDeletion"];
     responseContent: "application/json";
   };
   "GET /api/webui/emoji/{identifier}": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchData_WorkbenchEmoji_"];
     responseContent: "application/json";
   };
   "PATCH /api/webui/emoji/{identifier}": {
@@ -3439,21 +3565,21 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["EmojiFields"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_WorkbenchEmoji_"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/{identifier}/ban": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_WorkbenchEmoji_"];
     responseContent: "application/json";
   };
   "POST /api/webui/emoji/{identifier}/register": {
     path: {
       "identifier": number;
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchUpdate_WorkbenchEmoji_"];
     responseContent: "application/json";
   };
   "PATCH /api/webui/emoji/{identifier}/review": {
@@ -3462,7 +3588,7 @@ export interface ApiEndpoints {
     };
     body: components["schemas"]["aureus__web__learning_workbench_api__EmojiReview"];
     bodyContent: "application/json";
-    response: Record<string, unknown>;
+    response: components["schemas"]["WorkbenchEmojiReview"];
     responseContent: "application/json";
   };
   "GET /api/webui/emoji/{identifier}/thumbnail": {
@@ -3472,8 +3598,8 @@ export interface ApiEndpoints {
     query?: {
       "original"?: boolean;
     };
-    response: unknown;
-    responseContent: "application/json";
+    response: (Blob) | (void);
+    responseContent: "image/gif" | "image/jpeg" | "image/png" | "image/webp" | null;
   };
   "POST /api/webui/expression/": {
     body: components["schemas"]["ExpressionFields"];

@@ -117,6 +117,37 @@ def test_thumbnail_hit_does_not_hash_content(
     assert cached.status_code == 200 and cached.content == response.content
 
 
+@pytest.mark.parametrize("format_name", ["PNG", "JPEG", "GIF", "WEBP"])
+def test_original_image_matches_declared_format(tmp_path: Path, format_name: str) -> None:
+    client, service = _client(tmp_path, lambda: True)
+    assert service.emojis is not None
+    with Image.new("RGB", (8, 8), "blue") as image, BytesIO() as buffer:
+        image.save(buffer, format_name)
+        original = buffer.getvalue()
+    digest, _ = service.emojis.upload(original, registration_description="合成图片")
+    key = f"asset:{digest}"
+    identifier = service.emojis.workbench_ids((key,))[key]
+    path = "/api/webui/emoji/{identifier}/thumbnail"
+    url = path.format(identifier=identifier) + "?original=true"
+    with client:
+        contract = client.get("/openapi.json").json()["paths"][path]["get"]["responses"]
+        assert set(contract["200"]["content"]) == {
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/webp",
+        }
+        assert contract["202"]["content"] == contract["304"]["content"] == {}
+        response = client.get(url)
+        mime = response.headers["content-type"]
+        assert mime == f"image/{format_name.lower()}"
+        assert contract["200"]["content"][mime]["schema"] == {"type": "string", "format": "binary"}
+        assert response.content == original
+        assert response.headers["cache-control"] == "private, no-cache"
+        unchanged = client.get(url, headers={"If-None-Match": response.headers["etag"]})
+        assert unchanged.status_code == 304 and unchanged.content == b""
+
+
 def test_thumbnail_304(tmp_path: Path) -> None:
     client, service = _client(tmp_path, lambda: True)
     entry, url = _upload(service, "brown", "指纹")
@@ -185,6 +216,7 @@ def test_thumbnail_miss_returns_202_and_generates_once(
         with client:
             first = client.get(url)
             assert first.status_code == 202
+            assert first.content == b"" and "content-type" not in first.headers
             assert first.headers["retry-after"] == "1"
             assert started.wait(3), "后台没有开始生成"
             second = client.get(url)
@@ -192,7 +224,8 @@ def test_thumbnail_miss_returns_202_and_generates_once(
         release.set()
         _wait_cached(service, entry.digest)
         with client:
-            assert client.get(url).status_code == 200
+            ready = client.get(url)
+            assert ready.status_code == 200 and ready.headers["content-type"] == "image/webp"
     finally:
         release.set()
         cache.close()

@@ -1705,6 +1705,66 @@
         "title": "EmojiFields",
         "type": "object"
       },
+      "EmojiFileAccepted": {
+        "description": "Successful batch member, including an existing image.",
+        "properties": {
+          "existed": {
+            "title": "Existed",
+            "type": "boolean"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "boolean"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "filename",
+          "id",
+          "existed",
+          "registered"
+        ],
+        "title": "EmojiFileAccepted",
+        "type": "object"
+      },
+      "EmojiFileRejected": {
+        "description": "A failed batch member reports an error without a catalog identifier.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "success": {
+            "const": false,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "filename",
+          "error"
+        ],
+        "title": "EmojiFileRejected",
+        "type": "object"
+      },
       "EmojiFormat": {
         "enum": [
           "",
@@ -11308,6 +11368,118 @@
         "title": "ThreadChange",
         "type": "object"
       },
+      "ThumbnailCacheStatistics": {
+        "description": "Cache directory name, size and active image coverage.",
+        "properties": {
+          "cache_dir": {
+            "title": "Cache Dir",
+            "type": "string"
+          },
+          "coverage_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Coverage Percent"
+          },
+          "emoji_count": {
+            "title": "Emoji Count",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "total_size_mb": {
+            "title": "Total Size Mb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "success",
+          "cache_dir",
+          "total_count",
+          "total_size_mb",
+          "emoji_count",
+          "coverage_percent"
+        ],
+        "title": "ThumbnailCacheStatistics",
+        "type": "object"
+      },
+      "ThumbnailCleanup": {
+        "description": "Deleted and retained derived files.",
+        "properties": {
+          "cleaned_count": {
+            "title": "Cleaned Count",
+            "type": "integer"
+          },
+          "kept_count": {
+            "title": "Kept Count",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "cleaned_count",
+          "kept_count"
+        ],
+        "title": "ThumbnailCleanup",
+        "type": "object"
+      },
+      "ThumbnailPreheat": {
+        "description": "Generated, already cached and failed thumbnails.",
+        "properties": {
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "generated_count": {
+            "title": "Generated Count",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "generated_count",
+          "skipped_count",
+          "failed_count"
+        ],
+        "title": "ThumbnailPreheat",
+        "type": "object"
+      },
       "ToolStatus": {
         "enum": [
           "requested",
@@ -11963,6 +12135,63 @@
         "title": "WorkbenchData",
         "type": "object"
       },
+      "WorkbenchData_WorkbenchEmojiStatistics_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkbenchEmojiStatistics"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
+      "WorkbenchData_WorkbenchEmojiVectors_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkbenchEmojiVectors"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
+      "WorkbenchData_WorkbenchEmoji_": {
+        "description": "One read result in the console data envelope.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkbenchEmoji"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "WorkbenchData",
+        "type": "object"
+      },
       "WorkbenchDeletion": {
         "description": "Entries moved to the recycle bin.",
         "properties": {
@@ -11986,6 +12215,419 @@
           "deleted_count"
         ],
         "title": "WorkbenchDeletion",
+        "type": "object"
+      },
+      "WorkbenchEmoji": {
+        "description": "Workbench catalog row with a same-origin URL for the original.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "emoji_hash": {
+            "title": "Emoji Hash",
+            "type": "string"
+          },
+          "emotion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emotion"
+          },
+          "entry_key": {
+            "title": "Entry Key",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "full_path": {
+            "title": "Full Path",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_banned": {
+            "title": "Is Banned",
+            "type": "boolean"
+          },
+          "is_registered": {
+            "title": "Is Registered",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "last_used_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used Time"
+          },
+          "query_count": {
+            "title": "Query Count",
+            "type": "integer"
+          },
+          "record_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Record Time"
+          },
+          "register_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Register Time"
+          },
+          "registration_block_reason": {
+            "anyOf": [
+              {
+                "const": "missing_description",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registration Block Reason"
+          },
+          "review": {
+            "$ref": "#/components/schemas/EmojiReview-Output"
+          },
+          "status": {
+            "enum": [
+              "discarded",
+              "adopted",
+              "known",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "usage_count": {
+            "title": "Usage Count",
+            "type": "integer"
+          },
+          "waiting_registration": {
+            "title": "Waiting Registration",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "entry_key",
+          "full_path",
+          "format",
+          "emoji_hash",
+          "description",
+          "query_count",
+          "usage_count",
+          "is_registered",
+          "is_banned",
+          "review",
+          "waiting_registration",
+          "registration_block_reason",
+          "is_removed",
+          "status",
+          "emotion",
+          "record_time",
+          "register_time",
+          "last_used_time"
+        ],
+        "title": "WorkbenchEmoji",
+        "type": "object"
+      },
+      "WorkbenchEmojiBatchUpload": {
+        "description": "Separate upload outcomes in original input order.",
+        "properties": {
+          "details": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EmojiFileAccepted"
+                },
+                {
+                  "$ref": "#/components/schemas/EmojiFileRejected"
+                }
+              ]
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "uploaded": {
+            "title": "Uploaded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "total",
+          "uploaded",
+          "failed",
+          "details"
+        ],
+        "title": "WorkbenchEmojiBatchUpload",
+        "type": "object"
+      },
+      "WorkbenchEmojiDeletion": {
+        "description": "Retained failure fields for the atomic removal operation.",
+        "properties": {
+          "deleted_count": {
+            "title": "Deleted Count",
+            "type": "integer"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "failed_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Failed Ids",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "deleted_count",
+          "failed_count",
+          "failed_ids"
+        ],
+        "title": "WorkbenchEmojiDeletion",
+        "type": "object"
+      },
+      "WorkbenchEmojiReview": {
+        "description": "The registration result is independent of the review verdict.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkbenchEmoji"
+          },
+          "is_registered": {
+            "title": "Is Registered",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data",
+          "is_registered",
+          "reason"
+        ],
+        "title": "WorkbenchEmojiReview",
+        "type": "object"
+      },
+      "WorkbenchEmojiStatistics": {
+        "description": "Live catalog totals and counts keyed by media format.",
+        "properties": {
+          "adopted": {
+            "title": "Adopted",
+            "type": "integer"
+          },
+          "banned": {
+            "title": "Banned",
+            "type": "integer"
+          },
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "discarded": {
+            "title": "Discarded",
+            "type": "integer"
+          },
+          "formats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Formats",
+            "type": "object"
+          },
+          "known": {
+            "title": "Known",
+            "type": "integer"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "registration_limit": {
+            "title": "Registration Limit",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "review_auto_register": {
+            "title": "Review Auto Register",
+            "type": "boolean"
+          },
+          "top_used": {
+            "maxItems": 0,
+            "minItems": 0,
+            "title": "Top Used",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          },
+          "unregistered": {
+            "title": "Unregistered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "removed",
+          "banned",
+          "registered",
+          "unregistered",
+          "known",
+          "unknown",
+          "registration_limit",
+          "review_auto_register",
+          "adopted",
+          "discarded",
+          "candidate_count",
+          "formats",
+          "top_used"
+        ],
+        "title": "WorkbenchEmojiStatistics",
+        "type": "object"
+      },
+      "WorkbenchEmojiUpload": {
+        "description": "One uploaded file identified by its content digest.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "boolean"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "digest",
+          "created",
+          "registered"
+        ],
+        "title": "WorkbenchEmojiUpload",
+        "type": "object"
+      },
+      "WorkbenchEmojiVectors": {
+        "description": "Embedding details when a coverage source is available.",
+        "properties": {
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "vector_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmojiVectorCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "candidate_count",
+          "vector_coverage"
+        ],
+        "title": "WorkbenchEmojiVectors",
         "type": "object"
       },
       "WorkbenchGroups": {
@@ -12227,6 +12869,44 @@
         "title": "WorkbenchPage",
         "type": "object"
       },
+      "WorkbenchPage_WorkbenchEmoji_": {
+        "description": "A filtered page with its full matching count.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbenchEmoji"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "success",
+          "total",
+          "page",
+          "page_size",
+          "data"
+        ],
+        "title": "WorkbenchPage",
+        "type": "object"
+      },
       "WorkbenchRejection": {
         "description": "Explanation from an operation that always rejects requests.",
         "properties": {
@@ -12270,6 +12950,30 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/JargonRow"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "title": "WorkbenchUpdate",
+        "type": "object"
+      },
+      "WorkbenchUpdate_WorkbenchEmoji_": {
+        "description": "A successful edit with the resulting entry.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkbenchEmoji"
           },
           "message": {
             "title": "Message",
@@ -21327,9 +22031,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Batch Delete Emoji Api Webui Emoji Batch Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchEmojiDeletion"
                 }
               }
             },
@@ -21357,9 +22059,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Batch Upload Emoji Api Webui Emoji Batch Upload Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchEmojiBatchUpload"
                 }
               }
             },
@@ -21537,9 +22237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Emojis Api Webui Emoji List Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchPage_WorkbenchEmoji_"
                 }
               }
             },
@@ -21567,9 +22265,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Emoji Stats Api Webui Emoji Stats Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_WorkbenchEmojiStatistics_"
                 }
               }
             },
@@ -21587,9 +22283,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Emoji Vector Coverage Api Webui Emoji Stats Vector Coverage Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_WorkbenchEmojiVectors_"
                 }
               }
             },
@@ -21607,9 +22301,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Thumbnail Cache Cleanup Api Webui Emoji Thumbnail Cache Cleanup Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ThumbnailCleanup"
                 }
               }
             },
@@ -21627,9 +22319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Thumbnail Cache Clear Api Webui Emoji Thumbnail Cache Clear Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ThumbnailCleanup"
                 }
               }
             },
@@ -21661,9 +22351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Thumbnail Cache Preheat Api Webui Emoji Thumbnail Cache Preheat Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ThumbnailPreheat"
                 }
               }
             },
@@ -21691,9 +22379,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Thumbnail Cache Stats Api Webui Emoji Thumbnail Cache Stats Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ThumbnailCacheStatistics"
                 }
               }
             },
@@ -21721,9 +22407,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Emoji Api Webui Emoji Upload Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchEmojiUpload"
                 }
               }
             },
@@ -21762,9 +22446,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Emoji Api Webui Emoji  Identifier  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchEmojiDeletion"
                 }
               }
             },
@@ -21801,9 +22483,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Emoji Api Webui Emoji  Identifier  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchData_WorkbenchEmoji_"
                 }
               }
             },
@@ -21850,9 +22530,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Emoji Api Webui Emoji  Identifier  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_WorkbenchEmoji_"
                 }
               }
             },
@@ -21891,9 +22569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Ban Emoji Api Webui Emoji  Identifier  Ban Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_WorkbenchEmoji_"
                 }
               }
             },
@@ -21932,9 +22608,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Register Emoji Api Webui Emoji  Identifier  Register Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchUpdate_WorkbenchEmoji_"
                 }
               }
             },
@@ -21983,9 +22657,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Review Emoji Api Webui Emoji  Identifier  Review Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkbenchEmojiReview"
                 }
               }
             },
@@ -22032,11 +22704,40 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {},
+            "description": "Thumbnail generation pending"
+          },
+          "304": {
+            "content": {},
+            "description": "Unchanged image"
           },
           "422": {
             "content": {

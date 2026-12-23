@@ -17,6 +17,8 @@ from starlette.datastructures import UploadFile as MultipartFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from aureus.memory.emoji import MAX_EMOJI_BYTES
+from aureus.web import learning_emoji_contracts as contracts
+from aureus.web.learning_workbench_contracts import WorkbenchData, WorkbenchPage, WorkbenchUpdate
 from aureus.web.learning_workbench_service import LearningWorkbench
 
 _MAX_BATCH_EMOJIS = 20
@@ -77,7 +79,7 @@ def register_workbench_emoji_routes(
 ) -> None:
     """Use the workbench router's authentication and shared storage error mapping."""
 
-    @router.get("/emoji/list")
+    @router.get("/emoji/list", response_model=WorkbenchPage[contracts.WorkbenchEmoji])
     async def emojis(
         page: Annotated[int, Query(ge=1)] = 1,
         page_size: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -113,11 +115,13 @@ def register_workbench_emoji_routes(
             "data": rows,
         }
 
-    @router.get("/emoji/{identifier}")
+    @router.get("/emoji/{identifier}", response_model=WorkbenchData[contracts.WorkbenchEmoji])
     async def emoji(identifier: int) -> dict[str, Any]:
         return {"success": True, "data": await run(service.emoji_payload, identifier)}
 
-    @router.get("/emoji/stats/summary")
+    @router.get(
+        "/emoji/stats/summary", response_model=WorkbenchData[contracts.WorkbenchEmojiStatistics]
+    )
     async def emoji_stats() -> dict[str, Any]:
         counts = await service.emoji_stats()
         assert service.emojis is not None
@@ -141,11 +145,16 @@ def register_workbench_emoji_routes(
             },
         }
 
-    @router.get("/emoji/stats/vector-coverage")
+    @router.get(
+        "/emoji/stats/vector-coverage",
+        response_model=WorkbenchData[contracts.WorkbenchEmojiVectors],
+    )
     async def emoji_vector_coverage() -> dict[str, Any]:
         return {"success": True, "data": await service.emoji_vector_coverage()}
 
-    @router.post("/emoji/{identifier}/register")
+    @router.post(
+        "/emoji/{identifier}/register", response_model=WorkbenchUpdate[contracts.WorkbenchEmoji]
+    )
     async def register_emoji(identifier: int) -> dict[str, Any]:
         entry = await run(service.find_emoji, identifier)
         assert service.emojis is not None and entry.digest is not None
@@ -154,14 +163,16 @@ def register_workbench_emoji_routes(
         await run(service.update_emoji_catalog, entry.digest, is_registered=True)
         return {**await emoji(identifier), "message": "表情包已登记。"}
 
-    @router.post("/emoji/{identifier}/ban")
+    @router.post(
+        "/emoji/{identifier}/ban", response_model=WorkbenchUpdate[contracts.WorkbenchEmoji]
+    )
     async def ban_emoji(identifier: int) -> dict[str, Any]:
         entry = await run(service.find_emoji, identifier)
         assert service.emojis is not None and entry.digest is not None
         await run(service.update_emoji_catalog, entry.digest, is_banned=True)
         return {**await emoji(identifier), "message": "表情包已封禁。"}
 
-    @router.post("/emoji/batch/delete")
+    @router.post("/emoji/batch/delete", response_model=contracts.WorkbenchEmojiDeletion)
     async def batch_delete_emoji(body: EmojiBatch) -> dict[str, Any]:
         if not await run(service.set_emoji_removed, body.emoji_ids, True):
             raise HTTPException(409, "所选表情已变化，没有修改。")
@@ -173,13 +184,13 @@ def register_workbench_emoji_routes(
             "failed_ids": [],
         }
 
-    @router.delete("/emoji/{identifier}")
+    @router.delete("/emoji/{identifier}", response_model=contracts.WorkbenchEmojiDeletion)
     async def delete_emoji(identifier: int) -> dict[str, Any]:
         if identifier <= 0:
             raise HTTPException(422, "请选择有效的表情编号。")
         return await batch_delete_emoji(EmojiBatch(emoji_ids=[identifier]))
 
-    @router.post("/emoji/upload")
+    @router.post("/emoji/upload", response_model=contracts.WorkbenchEmojiUpload)
     async def upload_emoji(
         token: Annotated[str, Depends(authenticated)],
         file: Annotated[UploadFile, File(...)],
@@ -213,7 +224,7 @@ def register_workbench_emoji_routes(
             "registered": await run(service.emojis.is_registered, digest),
         }
 
-    @router.post("/emoji/batch/upload")
+    @router.post("/emoji/batch/upload", response_model=contracts.WorkbenchEmojiBatchUpload)
     async def batch_upload_emoji(
         request: Request,
         token: Annotated[str, Depends(authenticated)],
@@ -311,17 +322,17 @@ def register_workbench_emoji_routes(
         finally:
             await form.close()
 
-    @router.get("/emoji/thumbnail-cache/stats")
+    @router.get("/emoji/thumbnail-cache/stats", response_model=contracts.ThumbnailCacheStatistics)
     async def thumbnail_cache_stats() -> dict[str, Any]:
         if service.emojis is None:
             raise HTTPException(409, "表情库当前关闭。")
         return {"success": True, **await run(service.emojis.thumbnails.statistics)}
 
-    @router.post("/emoji/thumbnail-cache/cleanup")
+    @router.post("/emoji/thumbnail-cache/cleanup", response_model=contracts.ThumbnailCleanup)
     async def thumbnail_cache_cleanup() -> dict[str, Any]:
         return await clean_thumbnails(False)
 
-    @router.post("/emoji/thumbnail-cache/preheat")
+    @router.post("/emoji/thumbnail-cache/preheat", response_model=contracts.ThumbnailPreheat)
     async def thumbnail_cache_preheat(
         token: Annotated[str, Depends(authenticated)],
         limit: Annotated[int, Query(ge=1, le=1000)] = 100,
@@ -357,7 +368,7 @@ def register_workbench_emoji_routes(
             "failed_count": failed,
         }
 
-    @router.delete("/emoji/thumbnail-cache/clear")
+    @router.delete("/emoji/thumbnail-cache/clear", response_model=contracts.ThumbnailCleanup)
     async def thumbnail_cache_clear() -> dict[str, Any]:
         return await clean_thumbnails(True)
 
@@ -372,7 +383,7 @@ def register_workbench_emoji_routes(
             "kept_count": kept,
         }
 
-    @router.patch("/emoji/{identifier}")
+    @router.patch("/emoji/{identifier}", response_model=WorkbenchUpdate[contracts.WorkbenchEmoji])
     async def update_emoji(identifier: int, body: EmojiFields) -> dict[str, Any]:
         entry = await run(service.emoji_target, identifier)
         if entry.digest is None:
@@ -393,9 +404,24 @@ def register_workbench_emoji_routes(
         )
         return {**await emoji(identifier), "message": "已保存表情。"}
 
-    router.patch("/emoji/{identifier}/review")(review_emoji)
+    router.patch("/emoji/{identifier}/review", response_model=contracts.WorkbenchEmojiReview)(
+        review_emoji
+    )
 
-    @router.get("/emoji/{identifier}/thumbnail")
+    @router.get(
+        "/emoji/{identifier}/thumbnail",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {
+                    mime: {"schema": {"type": "string", "format": "binary"}}
+                    for mime in ("image/png", "image/jpeg", "image/gif", "image/webp")
+                }
+            },
+            202: {"description": "Thumbnail generation pending", "content": {}},
+            304: {"description": "Unchanged image", "content": {}},
+        },
+    )
     async def media(identifier: int, request: Request, original: bool = False) -> Response:
         emojis = service.emojis
         assert emojis is not None

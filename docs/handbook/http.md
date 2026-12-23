@@ -367,23 +367,23 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `POST /api/webui/emoji/batch/delete` | `batch_delete_emoji_api_webui_emoji_batch_delete_post` | — | `application/json` `EmojiBatch` | 200 `application/json` `object` |
-| `POST /api/webui/emoji/batch/upload` | `batch_upload_emoji_api_webui_emoji_batch_upload_post` | — | — | 200 `application/json` `object` |
-| `GET /api/webui/emoji/list` | `emojis_api_webui_emoji_list_get` | query `page`? `integer`, query `page_size`? `integer`, query `search`? `string`, query `is_registered`? `boolean / null`, query `is_banned`? `boolean / null`, query `status`? `string / null`, query `format`? `string / null`, query `sort_by`? `recent / most_used / most_collected / last_used`, query `sort_order`? `asc / desc`, query `review`? `approved / rejected / unreviewed / null`, query `removed`? `boolean` | — | 200 `application/json` `object` |
-| `GET /api/webui/emoji/stats/summary` | `emoji_stats_api_webui_emoji_stats_summary_get` | — | — | 200 `application/json` `object` |
-| `GET /api/webui/emoji/stats/vector-coverage` | `emoji_vector_coverage_api_webui_emoji_stats_vector_coverage_get` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/emoji/thumbnail-cache/cleanup` | `thumbnail_cache_cleanup_api_webui_emoji_thumbnail_cache_cleanup_post` | — | — | 200 `application/json` `object` |
-| `DELETE /api/webui/emoji/thumbnail-cache/clear` | `thumbnail_cache_clear_api_webui_emoji_thumbnail_cache_clear_delete` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/emoji/thumbnail-cache/preheat` | `thumbnail_cache_preheat_api_webui_emoji_thumbnail_cache_preheat_post` | query `limit`? `integer` | — | 200 `application/json` `object` |
-| `GET /api/webui/emoji/thumbnail-cache/stats` | `thumbnail_cache_stats_api_webui_emoji_thumbnail_cache_stats_get` | — | — | 200 `application/json` `object` |
-| `POST /api/webui/emoji/upload` | `upload_emoji_api_webui_emoji_upload_post` | — | `multipart/form-data` `Body_upload_emoji_api_webui_emoji_upload_post` | 200 `application/json` `object` |
-| `DELETE /api/webui/emoji/{identifier}` | `delete_emoji_api_webui_emoji__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `GET /api/webui/emoji/{identifier}` | `emoji_api_webui_emoji__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `PATCH /api/webui/emoji/{identifier}` | `update_emoji_api_webui_emoji__identifier__patch` | path `identifier` `integer` | `application/json` `EmojiFields` | 200 `application/json` `object` |
-| `POST /api/webui/emoji/{identifier}/ban` | `ban_emoji_api_webui_emoji__identifier__ban_post` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `POST /api/webui/emoji/{identifier}/register` | `register_emoji_api_webui_emoji__identifier__register_post` | path `identifier` `integer` | — | 200 `application/json` `object` |
-| `PATCH /api/webui/emoji/{identifier}/review` | `review_emoji_api_webui_emoji__identifier__review_patch` | path `identifier` `integer` | `application/json` `aureus__web__learning_workbench_api__EmojiReview` | 200 `application/json` `object` |
-| `GET /api/webui/emoji/{identifier}/thumbnail` | `media_api_webui_emoji__identifier__thumbnail_get` | path `identifier` `integer`, query `original`? `boolean` | — | 200 `application/json` `unspecified` |
+| `POST /api/webui/emoji/batch/delete` | `batch_delete_emoji_api_webui_emoji_batch_delete_post` | — | `application/json` `EmojiBatch` | 200 `application/json` `WorkbenchEmojiDeletion` |
+| `POST /api/webui/emoji/batch/upload` | `batch_upload_emoji_api_webui_emoji_batch_upload_post` | — | — | 200 `application/json` `WorkbenchEmojiBatchUpload` |
+| `GET /api/webui/emoji/list` | `emojis_api_webui_emoji_list_get` | query `page`? `integer`, query `page_size`? `integer`, query `search`? `string`, query `is_registered`? `boolean / null`, query `is_banned`? `boolean / null`, query `status`? `string / null`, query `format`? `string / null`, query `sort_by`? `recent / most_used / most_collected / last_used`, query `sort_order`? `asc / desc`, query `review`? `approved / rejected / unreviewed / null`, query `removed`? `boolean` | — | 200 `application/json` `WorkbenchPage_WorkbenchEmoji_` |
+| `GET /api/webui/emoji/stats/summary` | `emoji_stats_api_webui_emoji_stats_summary_get` | — | — | 200 `application/json` `WorkbenchData_WorkbenchEmojiStatistics_` |
+| `GET /api/webui/emoji/stats/vector-coverage` | `emoji_vector_coverage_api_webui_emoji_stats_vector_coverage_get` | — | — | 200 `application/json` `WorkbenchData_WorkbenchEmojiVectors_` |
+| `POST /api/webui/emoji/thumbnail-cache/cleanup` | `thumbnail_cache_cleanup_api_webui_emoji_thumbnail_cache_cleanup_post` | — | — | 200 `application/json` `ThumbnailCleanup` |
+| `DELETE /api/webui/emoji/thumbnail-cache/clear` | `thumbnail_cache_clear_api_webui_emoji_thumbnail_cache_clear_delete` | — | — | 200 `application/json` `ThumbnailCleanup` |
+| `POST /api/webui/emoji/thumbnail-cache/preheat` | `thumbnail_cache_preheat_api_webui_emoji_thumbnail_cache_preheat_post` | query `limit`? `integer` | — | 200 `application/json` `ThumbnailPreheat` |
+| `GET /api/webui/emoji/thumbnail-cache/stats` | `thumbnail_cache_stats_api_webui_emoji_thumbnail_cache_stats_get` | — | — | 200 `application/json` `ThumbnailCacheStatistics` |
+| `POST /api/webui/emoji/upload` | `upload_emoji_api_webui_emoji_upload_post` | — | `multipart/form-data` `Body_upload_emoji_api_webui_emoji_upload_post` | 200 `application/json` `WorkbenchEmojiUpload` |
+| `DELETE /api/webui/emoji/{identifier}` | `delete_emoji_api_webui_emoji__identifier__delete` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchEmojiDeletion` |
+| `GET /api/webui/emoji/{identifier}` | `emoji_api_webui_emoji__identifier__get` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchData_WorkbenchEmoji_` |
+| `PATCH /api/webui/emoji/{identifier}` | `update_emoji_api_webui_emoji__identifier__patch` | path `identifier` `integer` | `application/json` `EmojiFields` | 200 `application/json` `WorkbenchUpdate_WorkbenchEmoji_` |
+| `POST /api/webui/emoji/{identifier}/ban` | `ban_emoji_api_webui_emoji__identifier__ban_post` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchUpdate_WorkbenchEmoji_` |
+| `POST /api/webui/emoji/{identifier}/register` | `register_emoji_api_webui_emoji__identifier__register_post` | path `identifier` `integer` | — | 200 `application/json` `WorkbenchUpdate_WorkbenchEmoji_` |
+| `PATCH /api/webui/emoji/{identifier}/review` | `review_emoji_api_webui_emoji__identifier__review_patch` | path `identifier` `integer` | `application/json` `aureus__web__learning_workbench_api__EmojiReview` | 200 `application/json` `WorkbenchEmojiReview` |
+| `GET /api/webui/emoji/{identifier}/thumbnail` | `media_api_webui_emoji__identifier__thumbnail_get` | path `identifier` `integer`, query `original`? `boolean` | — | 200 `image/png` `binary`, `image/jpeg` `binary`, `image/gif` `binary`, `image/webp` `binary`, 202 empty |
 | `POST /api/webui/expression/` | `create_expression_api_webui_expression__post` | — | `application/json` `ExpressionFields` | 200 `application/json` `WorkbenchUpdate_ExpressionRow_` |
 | `POST /api/webui/expression/batch/delete` | `remove_api_webui_expression_batch_delete_post` | — | `application/json` `LanguageBatch` | 200 `application/json` `WorkbenchDeletion` |
 | `GET /api/webui/expression/chat-targets` | `chats_api_webui_expression_chat_targets_get` | — | — | 200 `application/json` `WorkbenchChats` |

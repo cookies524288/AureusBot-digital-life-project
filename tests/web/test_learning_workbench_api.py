@@ -226,6 +226,10 @@ def test_emoji_batch_notifies_for_each_committed_file_even_if_response_fails(
         )
         assert response.is_success, response.text
         assert response.json()["uploaded"] == 2 and response.json()["failed"] == 1
+        first, failed, last = response.json()["details"]
+        assert set(first) == set(last) == {"filename", "success", "id", "existed", "registered"}
+        assert set(failed) == {"filename", "success", "error"}
+        assert failed["filename"] == "invalid.png" and failed["success"] is False
         assert notifications == ["emoji_stats", "emoji_stats"]
         notifications.clear()
         response = client.post(
@@ -956,12 +960,18 @@ def test_emoji_review_is_independent_and_persistent(tmp_path: Path) -> None:
         row = client.get("/api/webui/emoji/list").json()["data"][0]
         identifier = row["id"]
         assert row["full_path"].startswith("/api/webui/emoji/")
-        assert client.patch(
+        schema = client.get("/openapi.json").json()["components"]["schemas"]
+        assert schema["WorkbenchEmojiReview"]["properties"]["data"] == {
+            "$ref": "#/components/schemas/WorkbenchEmoji"
+        }
+        rejected = client.patch(
             f"/api/webui/emoji/{identifier}/review",
             json={
                 "verdict": "rejected",
             },
-        ).is_success
+        )
+        assert rejected.is_success
+        assert rejected.json()["data"] == service.emoji_payload(identifier)
         assert service.emojis.is_registered(digest)
         assert service.emojis.read_sendable(digest) is None
         reopened = EmojiStore(tmp_path / "shared.db", tmp_path / "media", service.clock)
@@ -1096,6 +1106,7 @@ def test_emoji_upload_register_ban_remove_stats_and_cache_contract(tmp_path: Pat
         rows = client.get("/api/webui/emoji/list").json()["data"]
         [row] = [item for item in rows if item["emoji_hash"] == digest]
         identifier = row["id"]
+        assert row == service.emoji_payload(identifier)
         assert row["is_registered"] is False
         assert service.emojis is not None and service.emojis.read_sendable(digest) is None
         registered = client.post(f"/api/webui/emoji/{identifier}/register")
@@ -1246,8 +1257,15 @@ def test_emoji_stats_reads_no_media(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 def test_emoji_vector_coverage_endpoint(tmp_path: Path) -> None:
     client, service, _scopes = _client(tmp_path)
+    assert client.get("/api/webui/emoji/stats/vector-coverage").json()["data"] == {
+        "candidate_count": 0,
+        "vector_coverage": None,
+    }
     coverage = {
         "candidate_count": 4,
+        "sample_count": None,
+        "sendable_count": 4,
+        "routes": [],
         "text_vectors": {
             "emotion": {"established": 3, "eligible": 4},
             "content": {"established": 2, "eligible": 4},
