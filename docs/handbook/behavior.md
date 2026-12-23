@@ -4,7 +4,7 @@
 
 ## Shared interaction context
 
-**[Shared assembly](../../aureus/heartbeat/interaction_context.py) · [3.275](../tasks/3.275.md).** Use the [section order](../02-architecture.md#shared-interaction-context) for Planner, Replyer and preview. Place the rolling summary and reflection before `【短期记忆】`, then optional long-term recall, present state, activity, `【当前页面信息】`, trigger and task. Keep tool exchanges paired in their original roles.
+**[Shared assembly](../../aureus/heartbeat/interaction_context.py) · [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md).** Use the [section order](../02-architecture.md#shared-interaction-context) for Planner, Replyer and preview. Place the rolling summary and reflection before `【短期记忆】`, then optional long-term recall, present state, activity, `【当前页面信息】`, trigger and task. Keep tool exchanges paired in their original roles.
 
 | Trace | Entry points | Invariants |
 |---|---|---|
@@ -12,7 +12,7 @@
 | Replyer history | [Role assembly](../../aureus/heartbeat/context.py) · [Budget](../../aureus/heartbeat/planner_budget.py) · [Cases](../../tests/heartbeat/test_interaction_context.py) | Without a viewport, include `preceding_messages` in fitting. Omit the oldest history first. Keep recent roles, a single page, the current question and review instructions. Restore the recall body if its only original disappears. |
 | Chat and navigation | [Planner](../../aureus/heartbeat/planning_request.py) · [Page transitions](../../aureus/heartbeat/interaction_page.py) · [Screens](../../aureus/heartbeat/pseudo_cli.py) · [QQ](../../aureus/heartbeat/qq_native_actions.py) · [Replyer](../../aureus/heartbeat/conversation_delivery.py) | Show one current page even after a tool scroll. Retain `【仅保留本轮或最近消息】` on reduction and `【QQ 动作可选消息记录编号】` when native candidates exist. Validate ordinary reply handles independently. |
 | Lobby and space | [Lobby](../../aureus/heartbeat/navigation_context.py) · [Space visit](../../aureus/heartbeat/heartbeat_idle_tasks.py) · [Observed threads](../../aureus/heartbeat/qzone_interaction.py) · [Tool loop](../../aureus/heartbeat/idle_coordinator.py) | Read the same eligible memory and reflection across destinations. Bind the last successful page to the active generation. Keep current publication and target checks. |
-| New interactive platform | [Page contract](../tasks/3.275.md#3-one-page-across-interactions) · [Preview](../../aureus/heartbeat/prompt_preview.py) | Supply location, attributed entries and media, paging state, legal objects and transitions. Use the common memory and section renderer. Test success, failed navigation and a delayed result. |
+| New interactive platform | [Page contract](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#3-one-page-across-interactions) · [Preview](../../aureus/heartbeat/prompt_preview.py) | Supply location, attributed entries and media, paging state, legal objects and transitions. Use the common memory and section renderer. Test success, failed navigation and a delayed result. |
 
 ## Incoming Messages and Delivery
 

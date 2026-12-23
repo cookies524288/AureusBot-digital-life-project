@@ -8,7 +8,7 @@ Accepted tasks and their supporting records move to the local `docs/archive/` di
 
 Reviews use the task document, commits, and working tree as evidence, rerunning focused checks as needed. Review feedback and rework records stay in the same task document. If a maintainer decision is needed, record the question and supporting rationale first.
 
-Current implementation · [3.275 · One context for perception, memory and action](3.275.md) · [D500](../decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) · [Offline review](3.275.md#acceptance-review) · Maintainer observation pending
+The maintainer accepted all tasks through `13b80d9de`. The latest archived records cover [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md), [thoughts and memos](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) and the worker startup repair (`git show 13b80d9de:docs/tasks/worker-mpo.md`).
 
 ## Development References
 

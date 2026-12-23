@@ -40,7 +40,7 @@
 
 ## State and Source Records
 
-**[Shared memory in 3.275](../tasks/3.275.md#4-one-acquired-memory-across-destinations).** D500 uses the same revision of acquired memory across chat, lobby and Qzone, including drafts. Recheck verified outcomes at their source. Keep live-history, explicit cleanup, acquisition and action-target checks separate.
+**[Shared memory in 3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#4-one-acquired-memory-across-destinations).** D500 uses the same revision of acquired memory across chat, lobby and Qzone, including drafts. Recheck verified outcomes at their source. Keep live-history, explicit cleanup, acquisition and action-target checks separate.
 
 Use [the four time scales](../02-architecture.md#memory-across-four-time-scales) to locate the owning reader. [FocusMemory.snapshot](../../aureus/attention/focus_memory.py) returns [Experience groups](../../aureus/attention/experience.py), rolling text, reflection and a separately bounded tail of safe activities. Each stored key includes its source kind. A snapshot holds one generation through selection and summary reads. Route stale work through the current owner. [Long-term indexing](../../aureus/heartbeat/recall.py) and [conversation evidence](../../aureus/heartbeat/memory_summary_source.py) run independently of recent selection.
 
@@ -117,7 +117,7 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ## Web and Observability
 
-**[Dispatch inspection](../tasks/3.275.md#6-monitor-and-http-contract).** The [organ](../../aureus/organs/llm_organ.py) passes resolved messages, tool definitions and submitted images to the [recorder](../../aureus/heartbeat/pseudo_cli_context.py) at the attempt boundary. A fallback replaces those parts. Only the last attempted main Planner input is retained in memory. An [authenticated read](../../aureus/web/timeline_api.py) exposes `page_kind` for the live page and `request_images` for the attempted input. `GET /api/monitor/pseudo-cli/images/{image_ref}` serves the original submitted bytes while the reference and access remain valid. Both reads use `Cache-Control: no-store`.
+**[Dispatch inspection](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#6-monitor-and-http-contract).** The [organ](../../aureus/organs/llm_organ.py) passes resolved messages, tool definitions and submitted images to the [recorder](../../aureus/heartbeat/pseudo_cli_context.py) at the attempt boundary. A fallback replaces those parts. Only the last attempted main Planner input is retained in memory. An [authenticated read](../../aureus/web/timeline_api.py) exposes `page_kind` for the live page and `request_images` for the attempted input. `GET /api/monitor/pseudo-cli/images/{image_ref}` serves the original submitted bytes while the reference and access remain valid. Both reads use `Cache-Control: no-store`.
 
 [Media reads](../../aureus/web/media_resource_api.py) are registered once by [the resource router](../../aureus/web/resource_api.py). `GET /api/resources/media` defaults to the emoji catalog. `GET /api/resources/media/{digest}` defaults to image assets and tries the bundle before the archive. Both use the signed-in session dependency. The archive reader validates containment and image type before returning bytes with `nosniff`.
 

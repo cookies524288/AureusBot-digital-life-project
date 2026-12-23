@@ -130,7 +130,7 @@ Based on MaiBot's 10-layer design, with an added interoceptive feedback loop:
 **Memory and source owners**
 - Aureus stores long-term evidence and derived indexes locally in SQLite. A-Memorix is a design reference.
 - Recall uses current cues and source validity. Relationships and profiles belong to People. Attention supplies recent groups and rolling context. Heartbeat combines these with the live page.
-- [3.275](tasks/3.275.md) keeps experiences, interpretations and current action authority distinct across all interactive calls. Specialist organs keep their task-specific evidence.
+- [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md) keeps experiences, interpretations and current action authority distinct across all interactive calls. Specialist organs keep their task-specific evidence.
 
 ### 4.6 Embedding Layer (Embeddings)
 

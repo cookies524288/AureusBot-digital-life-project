@@ -131,7 +131,7 @@ Capacity pressure reduces access to exact wording. A topic or time cue can resto
 
 ### Shared interaction context
 
-[D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) defines how the Planner and Replyer read the four time scales above. See the [implementation and offline evidence](tasks/3.275.md).
+[D500](decisions-archive-d401-d500.md#d500--unify-interaction-context-and-dispatch-inspection-2026-12-22) defines how the Planner and Replyer read the four time scales above. See the [implementation and offline evidence](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md).
 
 The system needs to distinguish a remembered remark from a message on screen, a current intention from a confirmed action and a personal interpretation from an observed fact. Keep the information that changes least near the beginning. Place the immediate scene and decision together near the end. This reading order leaves the storage and learning paths unchanged.
 
@@ -155,9 +155,9 @@ One live page and targets ────┘             ▲                   │
 
 Chat, the lobby, Qzone, proactive contact and timed review use the same section meanings. A platform supplies a page and its legal targets. A successful navigation replaces the current page. Earlier pages remain labelled observations in ordered tool history. A memory search leaves the page in place. The Replyer uses the final validated scene and the selected message even if it has scrolled out of view. Specialist calls retain their own input and tool limits.
 
-Use `【短期记忆】` before `[精选消息]` under every budget. Preserve `【仅保留本轮或最近消息】` only for a reduced page and `【QQ 动作可选消息记录编号】` for eligible QQ actions. Being visible, supporting a native action and being a legal reply target are independent properties. A new platform supplies them through the [page contract](tasks/3.275.md#3-one-page-across-interactions).
+Use `【短期记忆】` before `[精选消息]` under every budget. Preserve `【仅保留本轮或最近消息】` only for a reduced page and `【QQ 动作可选消息记录编号】` for eligible QQ actions. Being visible, supporting a native action and being a legal reply target are independent properties. A new platform supplies them through the [page contract](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#3-one-page-across-interactions).
 
-The authenticated monitor separates the last attempted Planner input, the live page and current memory. The request keeps the resolved roles, instructions, persona, private material, tools and image positions. Only its submitted media remain available through temporary, access-checked references. Destination changes do not suppress acquired memory. [Disclosure and action checks](06-safety.md#shared-memory-and-disclosure) apply to what may be shared or done. See [fitting](15-model-management.md#interaction-context-fitting) and the [offline acceptance matrix](tasks/3.275.md#tests).
+The authenticated monitor separates the last attempted Planner input, the live page and current memory. The request keeps the resolved roles, instructions, persona, private material, tools and image positions. Only its submitted media remain available through temporary, access-checked references. Destination changes do not suppress acquired memory. [Disclosure and action checks](06-safety.md#shared-memory-and-disclosure) apply to what may be shared or done. See [fitting](15-model-management.md#interaction-context-fitting) and the [offline acceptance matrix](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#tests).
 
 ---
 

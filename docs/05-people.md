@@ -78,7 +78,7 @@ Animals can also have records, such as the user's pet: they have no account and 
 
 ## 6. Information Boundaries
 
-[3.275](tasks/3.275.md#4-one-acquired-memory-across-destinations) extends this principle to the lobby and QQ Space. A remembered private conversation may inform empathy in a group. The audience still determines what Aureus should say. Keep authors, observers, quoted speakers and intended recipients distinct when switching pages.
+[3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md#4-one-acquired-memory-across-destinations) extends this principle to the lobby and QQ Space. A remembered private conversation may inform empathy in a group. The audience still determines what Aureus should say. Keep authors, observers, quoted speakers and intended recipients distinct when switching pages.
 
 This is the foundation of "being someone trustworthy": do not tell person B person A's secrets.
 
