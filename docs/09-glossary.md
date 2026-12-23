@@ -38,7 +38,7 @@
 | Mid-term memory | `working_memory_summary` | The current global rolling account of older selections, maintained at idle |
 | Long-term memory | `MemoryIndex` and source owners | Experiences and knowledge retrievable after recent context fades, including supported facts, profiles and relationships |
 | Working memory | `WorkingMemory`, `FocusMemory` | Existing implementation names for local context boundaries, recent selections and rolling context. Only the selected path currently schedules compaction |
-| Episodic memory | `episodes` | A remembered encounter tied to participants, time and circumstances. Imported episodes and the proposed local encounters retain different origins |
+| Episodic memory | `episodes` | An encounter tied to participants, time and circumstances. `lived_episode` identifies an eligible local experience. Imported episodes retain their original provenance |
 | Semantic memory | Facts and knowledge | Supported knowledge about people, events and the world. Corrections can change the current claim while preserving a historical encounter |
 | Original | `FocusItemKey` for selected records | Source record identified by its store and ID. A reference, summary and retrieved excerpt can point to the same original |
 | Self-activity | `working_memory_activity_log` | Bounded history of safe tool details, navigation, actions and eligible thoughts. Completion requires a receipt |

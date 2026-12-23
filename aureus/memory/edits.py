@@ -8,7 +8,7 @@ from typing import Literal
 
 from aureus.common.memory_exclusions_schema import DISABLE_LEGACY, EXCLUSIONS_SCHEMA
 from aureus.common.sqlite import write_transaction
-from aureus.memory.message_boundary import is_message_source, is_non_memory_event
+from aureus.memory.message_boundary import eligible_event, is_message_source, is_non_memory_event
 from aureus.memory.removal_operations import append_removal_operation
 from aureus.memory.sparse import keyword_conditions, ranked_matches
 
@@ -107,6 +107,8 @@ def write_edit(
         f"WHERE entry.rowid = ? AND NOT ({is_non_memory_event('event.event_type')})"
     )
     with write_transaction(db_path, operation="memory.update_resource") as connection:
+        if kind == "live":
+            target += f" AND {eligible_event(connection)}"
         if connection.execute(target, (entry_id,)).fetchone() is None:
             return False
         if kind == "live" and is_enabled is not None:

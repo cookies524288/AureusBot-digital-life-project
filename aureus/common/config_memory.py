@@ -135,6 +135,17 @@ class MemoryConfig(BaseModel):
     enabled: Annotated[
         bool, meta_field("记忆索引", "是否为记忆建立可搜索的索引。", "memory", order=218)
     ] = True
+    record_lived_episodes: Annotated[
+        bool,
+        meta_field(
+            "记录长期亲历事件",
+            "记录新收到的定向空间评论、已确认的互动、完成的约定和探索收获，供日后按主题或日期查找。"
+            "关闭后保留已有记录，常规探索收获仍会进入索引。重启后生效。",
+            "memory",
+            order=222,
+            depends_on="memory.enabled",
+        ),
+    ] = True
     recall_enabled: Annotated[
         bool,
         meta_field(

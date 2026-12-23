@@ -14,6 +14,8 @@ from aureus.memory.bundle_sources import MIGRATED_RECORD_SIGNATURE
 from aureus.memory.edits import MemoryKind
 from aureus.memory.history import MemorySource, decode_history_row
 from aureus.memory.message_boundary import (
+    LIVED_SQL,
+    eligible_event,
     has_knowledge_text,
     is_knowledge_source,
     is_message_source,
@@ -66,28 +68,28 @@ WITH catalog AS (
            END AS category,
            original.status, edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
            coalesce(edit.is_removed, 0) AS is_removed, NULL AS original_id,
-           ({_HISTORY_CURRENT}) AS is_recallable
+           ({_HISTORY_CURRENT}) AS is_recallable, 0 AS lived_episode
     FROM memory_history original
     LEFT JOIN memory_edits edit ON edit.kind = 'history' AND edit.entry_id = original.id
     WHERE {_HISTORY_IN_CATALOG}
     UNION ALL
     SELECT 'live', live.rowid, live.content, live.actor_label,
            unixepoch(live.recorded_at, 'subsec'), NULL,
-           CASE event.event_type WHEN 'agenda_added' THEN 'episodes'
-                WHEN 'interest_changed' THEN 'fact_claims' ELSE 'paragraphs' END,
+           CASE WHEN event.event_type='agenda_added' OR {LIVED_SQL} THEN 'episodes'
+                WHEN event.event_type='interest_changed' THEN 'fact_claims' ELSE 'paragraphs' END,
            'active', edit.edited_content, coalesce(edit.is_enabled, 1),
            coalesce(edit.is_removed, 0), CASE WHEN live.rowid = event.id THEN event.id END,
-           (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0))
+           (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)), {LIVED_SQL}
     FROM memory_index live
     JOIN timeline event ON event.id = live.record_id
     LEFT JOIN memory_edits edit ON edit.kind = 'live' AND edit.entry_id = live.rowid
-    WHERE NOT ({is_non_memory_event("event.event_type")})
+    WHERE NOT ({is_non_memory_event("event.event_type")}) AND {{eligible_event}}
     UNION ALL
     SELECT 'summary_delta', d.id, d.summary, '会话摘要', unixepoch(d.recorded_at, 'subsec'),
            json_array('aureus', 'memory', 'summary_deltas', json_array(d.id)), 'paragraphs',
            'active', edit.edited_content, coalesce(edit.is_enabled, 1),
            coalesce(edit.is_removed, 0),
-           NULL, (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0))
+           NULL, (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)), 0
     FROM json_each(:paragraphs) current JOIN memory_summary_deltas d ON d.id=current.value
     LEFT JOIN memory_edits edit ON edit.kind='summary_delta' AND edit.entry_id=d.id
     UNION ALL
@@ -99,7 +101,7 @@ WITH catalog AS (
            CASE WHEN current.value ->> '$[1]' = 'active' THEN edit.edited_content END,
            coalesce(edit.is_enabled, 1), coalesce(edit.is_removed, 0), NULL,
            (current.value ->> '$[1]' = 'active' AND coalesce(edit.is_enabled, 1)
-            AND NOT coalesce(edit.is_removed, 0))
+            AND NOT coalesce(edit.is_removed, 0)), 0
     FROM json_each(:summaries) current JOIN memory_summary_facts fact
         ON fact.id = current.value ->> '$[0]'
     JOIN memory_summary_deltas delta ON delta.id = fact.delta_id
@@ -210,19 +212,20 @@ def browse_text_resources(
             ]
 
         paragraphs = paragraph_ids()
+        matching = _MATCHING.format(eligible_event=eligible_event(connection))
         params["paragraphs"] = json.dumps(paragraphs)
         params["summaries"] = json.dumps(summaries)
         # Only advertise old-client removals that still qualify for restoration.
         # Keep their text off ordinary pages and exclude them from category totals.
         counts = dict(
             connection.execute(
-                _MATCHING + "SELECT CASE WHEN is_removed AND :count_legacy THEN 'legacy_removed' "
+                matching + "SELECT CASE WHEN is_removed AND :count_legacy THEN 'legacy_removed' "
                 "ELSE category END, count(*) FROM matching GROUP BY 1",
                 {**params, "count_legacy": include_legacy_count and not removed},
             )
         )
         rows = connection.execute(
-            _MATCHING
+            matching
             + "SELECT * FROM matching ORDER BY recorded_at DESC NULLS LAST, kind, entry_id DESC"
             + " LIMIT :limit OFFSET :offset",
             params,
@@ -284,6 +287,7 @@ def _text_resource(
             "actor_label": row["actor_label"],
             "text": text,
             "original_text": original,
+            **({"lived_episode": True} if row["lived_episode"] else {}),
         }
     revision = connection.execute(
         "SELECT revision FROM memory_edits WHERE kind=? AND entry_id=?", (row["kind"], entry_id)
@@ -342,7 +346,7 @@ def set_resources_removed(
         params[f"entry{index}"] = entry_id
     with write_transaction(db_path, operation="memory.set_resources_removed") as connection:
         matched = connection.execute(
-            _TEXT_CATALOG
+            _TEXT_CATALOG.format(eligible_event=eligible_event(connection))
             + "SELECT original_id FROM catalog WHERE category IS NOT NULL "
             + "AND category != 'relations' "
             + "AND NOT EXISTS (SELECT 1 FROM memory_lifecycle_relations flags "
@@ -375,7 +379,7 @@ def confirmed_resource(
 ) -> sqlite3.Row | None:
     """Recheck the displayed record, permissions and protection inside the write lock."""
     row = conn.execute(
-        _TEXT_CATALOG
+        _TEXT_CATALOG.format(eligible_event=eligible_event(conn))
         + """
         SELECT * FROM catalog
         WHERE kind=:kind AND entry_id=:entry AND category IN ('paragraphs','fact_claims','episodes')

@@ -1,6 +1,8 @@
 """探索收获存储：正文只记一句，分享标记只能写一次（D79）。"""
 
+import json
 import sqlite3
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -126,6 +128,19 @@ class FindingStore:
                 "SELECT * FROM findings WHERE id = ?", (finding_id,)
             ).fetchone()
         return _finding(row) if row is not None else None
+
+    def get_many(self, identifiers: Iterable[int]) -> dict[int, Finding]:
+        """Fetch one immutable set for an index batch without sharing the writer connection."""
+        self._require_open()
+        keys = set(identifiers)
+        if not keys:
+            return {}
+        with closing(open_connection(self._db_path, read_only=True)) as connection:
+            rows = connection.execute(
+                "SELECT * FROM findings WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(list(keys)),),
+            )
+            return {row["id"]: _finding(row) for row in rows}
 
     def recent(self, limit: int) -> list[Finding]:
         """最新收获在前。"""

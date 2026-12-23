@@ -6,7 +6,8 @@ import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Literal
 
 from aureus.common.sqlite import (
     open_connection,
@@ -40,8 +41,11 @@ from aureus.memory.index_summary import MemorySummaryIndex
 from aureus.memory.knowledge_vectors import (
     vector_available,
 )
+from aureus.memory.lived import episode_evidence, episode_text
 from aureus.memory.message_boundary import (
+    LIVED_SQL,
     MESSAGE_EVENT_TYPE,
+    eligible_event,
     has_knowledge_text,
     is_message_excerpt,
     is_non_memory_event,
@@ -114,6 +118,8 @@ def _search_extracted(
 
 def _live_hit(row: sqlite3.Row) -> MemoryHit:
     text = row["content"]
+    if row["episode_meta"]:
+        text = episode_text(text, row["is_edited"])
     if row["is_interest_change"]:
         text = interest_event_text(text, json.loads(row["interest_meta"]))
     return MemoryHit(
@@ -121,6 +127,7 @@ def _live_hit(row: sqlite3.Row) -> MemoryHit:
         datetime.fromisoformat(row["recorded_at"]),
         row["actor_label"],
         text[:MAX_HIT_CHARS],
+        evidence=episode_evidence(row["record_id"], row["event_type"], row["episode_meta"]),
         relevance=row["relevance"],
         sparse_score=row["sparse_score"],
         requires_resource_recheck=True,
@@ -308,11 +315,23 @@ class MemoryIndex(MemorySummaryIndex):
         summary_scope: SummaryScope | None = None,
         fact_only: bool | None = None,
         apply_retention: bool = True,
+        kind: Literal["lived"] | None = None,
     ) -> list[MemoryHit]:
         """在同一次查询内召回历史与新经历，按稳定人物键和时间过滤。"""
         clauses, terms = effective_keyword_conditions(
             keywords, "memory_index", "memory_index.rowid", "memory_index.content"
         )
+        # A maintainer can change the annotation, but the verified action stays searchable.
+        if clauses:
+            labels = list(dict.fromkeys(word for word in keywords if len(word) >= 2))
+            clauses = [
+                f"({clause} OR (edit.edited_content IS NOT NULL AND {LIVED_SQL} "
+                "AND instr(memory_index.actor_label, ?) > 0))"
+                for clause in clauses
+            ]
+            terms = [
+                v for i, label in enumerate(labels) for v in (*terms[2 * i : 2 * i + 2], label)
+            ]
         if limit <= 0 or (
             not clauses and (keywords or (person_key is None and since is None and before is None))
         ):
@@ -341,10 +360,18 @@ class MemoryIndex(MemorySummaryIndex):
                 + "))"
             )
             parameters.extend(window_person_keys)
-        if since is not None:
+        if kind == "lived":
+            # Local anchors are stored in UTC. Avoid julianday rounding across civil midnight.
+            if since is not None:
+                where.append("recorded_at >= ?")
+                parameters.append(since.astimezone(UTC).isoformat())
+            if before is not None:
+                where.append("recorded_at < ?")
+                parameters.append(before.astimezone(UTC).isoformat())
+        elif since is not None:
             where.append("julianday(recorded_at) >= julianday(?)")
             parameters.append(since.isoformat())
-        if before is not None:
+        if before is not None and kind is None:
             where.append("julianday(recorded_at) < julianday(?)")
             parameters.append(before.isoformat())
         if exclude_ids:
@@ -369,18 +396,24 @@ class MemoryIndex(MemorySummaryIndex):
             interest = "event.event_type = 'interest_changed'"
             if fact_only is not None:
                 where.append(interest if fact_only else f"NOT ({interest})")
+            if kind == "lived":
+                where.append(LIVED_SQL)
             rows = (
                 conn.execute(
                     rank_prefix
                     + "SELECT record_id, recorded_at, actor_label, "
                     + f"{interest} AS is_interest_change, {live_text} AS content, "
                     + f"CASE WHEN {interest} THEN event.metadata END AS interest_meta, "
+                    + "event.event_type, "
+                    + f"CASE WHEN {LIVED_SQL} THEN event.metadata END AS episode_meta, "
+                    + "edit.edited_content IS NOT NULL AS is_edited, "
                     + relevance_expression(clauses)
                     + f" AS relevance, {score} AS sparse_score "
                     + "FROM memory_index JOIN timeline event ON event.id = memory_index.record_id "
                     + "LEFT JOIN memory_edits AS edit "
                     + "ON edit.kind = 'live' AND edit.entry_id = memory_index.rowid "
                     + f"WHERE has_knowledge_text({live_text}) "
+                    + f"AND {eligible_event(conn)} "
                     + f"AND NOT ({is_non_memory_event('event.event_type')}) AND "
                     + " AND ".join(where)
                     + " ORDER BY relevance DESC, recorded_at DESC, sparse_score, "
@@ -391,6 +424,10 @@ class MemoryIndex(MemorySummaryIndex):
                 else []
             )
             hits = [_live_hit(row) for row in rows]
+            if kind == "lived":
+                if clauses and apply_retention:
+                    hits = self.rank_recalled(hits)
+                return hits[:limit]
             if has_timeline and clauses and fact_only is not False and include_user_extractions:
                 hits.extend(
                     _search_extracted(

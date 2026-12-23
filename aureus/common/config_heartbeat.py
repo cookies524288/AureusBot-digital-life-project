@@ -746,6 +746,16 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
             order=93,
         ),
     ] = Field(default=20, ge=1)
+    remember_action_outcomes: Annotated[
+        bool,
+        meta_field(
+            "记住行动结果",
+            "将空间操作、日程变化、探索结果和主动联系的回应情况记入短期记忆。"
+            "可能增加后台整理次数。关闭后保留已有记录和近期活动。保存后重启生效。",
+            "heartbeat",
+            order=93,
+        ),
+    ] = Field(default=True, strict=True)
     working_memory_summary_max_chars: Annotated[
         int,
         meta_field(

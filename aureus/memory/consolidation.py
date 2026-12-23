@@ -16,6 +16,7 @@ from typing import Literal
 
 from aureus.memory.message_boundary import (
     MESSAGE_EVENT_TYPE,
+    episode_only,
     has_knowledge_text,
     is_knowledge_source,
     is_message_excerpt,
@@ -141,7 +142,8 @@ def read_batch(conn: sqlite3.Connection, size: int) -> ConsolidationBatch | None
                CASE WHEN json_valid(t.metadata)
                     THEN json_extract(t.metadata, '$.conversation_id') END AS conversation
         FROM memory_index m JOIN timeline t ON t.id = m.record_id
-        WHERE m.rowid > ? AND NOT ({is_non_memory_event("t.event_type")}) ORDER BY m.rowid LIMIT ?
+        WHERE m.rowid > ? AND NOT ({is_non_memory_event("t.event_type")})
+            AND NOT ({episode_only("t.event_type")}) ORDER BY m.rowid LIMIT ?
         """,
         (start[1], size),
     ).fetchall()
@@ -230,7 +232,8 @@ def _source_is_memory(conn: sqlite3.Connection, reference: str) -> bool:
             conn.execute(
                 "SELECT 1 FROM timeline WHERE id = ? AND NOT EXISTS ("
                 "SELECT 1 FROM memory_exclusions WHERE kind='live' AND entry_id=timeline.id) "
-                f"AND NOT ({is_non_memory_event('event_type')})",
+                f"AND NOT ({is_non_memory_event('event_type')}) "
+                f"AND NOT ({episode_only('event_type')})",
                 (identifier,),
             ).fetchone()
             is not None
@@ -296,6 +299,7 @@ def read_candidates(
             AND e.reference = 'timeline:' || t.id
         LEFT JOIN memory_edits live_edit ON live_edit.kind = 'live' AND live_edit.entry_id = t.id
         WHERE {selector} ((t.id IS NOT NULL AND coalesce(live_edit.is_enabled, 1)
+               AND NOT ({episode_only("t.event_type")})
                AND NOT coalesce(live_edit.is_removed, 0)
                AND live_edit.edited_content IS NULL
                AND (NOT ({is_non_memory_event("t.event_type")}) OR (

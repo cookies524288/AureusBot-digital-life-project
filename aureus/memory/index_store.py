@@ -79,9 +79,17 @@ from aureus.memory.inspection import LiveMemoryInspection, inspect_live_memory
 from aureus.memory.lifecycle import (
     open_lifecycle,
 )
+from aureus.memory.lived import (
+    episode_evidence,
+    episode_text,
+    project_episodes,
+)
 from aureus.memory.message_boundary import (
+    EPISODE_ONLY,
     KNOWLEDGE_SOURCE_TABLES,
+    LIVED_SQL,
     NON_INDEXED_EVENT_TYPES,
+    eligible_event,
     has_knowledge_text,
     is_non_memory_event,
 )
@@ -162,6 +170,51 @@ class MemoryEntry:
     actor_label: str
     text: str
     person_key: str | None = None
+
+
+@dataclass(frozen=True)
+class IndexSources:
+    """Inject batched finding reads without a memory-to-agenda dependency."""
+
+    describe: Callable[[TimelineRecord], MemoryEntry | None]
+    findings: Callable[[Sequence[int]], dict[int, str]]
+
+
+type EntryReader = Callable[[TimelineRecord], MemoryEntry | None] | IndexSources
+
+
+def _index_entries(
+    timeline: TimelineDatabase, records: Sequence[TimelineRecord], reader: EntryReader
+) -> dict[int, MemoryEntry]:
+    eligible = [r for r in records if r.event_type not in NON_INDEXED_EVENT_TYPES]
+    entries: dict[int, MemoryEntry] = {}
+    if isinstance(reader, IndexSources):
+        identifiers = {
+            r.id: key
+            for r in eligible
+            if r.event_type == "exploration_result"
+            and r.metadata.get("outcome") == "found"
+            and type(key := r.metadata.get("finding_id")) is int
+        }
+        values = reader.findings(tuple(identifiers.values())) if identifiers else {}
+        entries.update(
+            {
+                number: MemoryEntry("我", "（网页资料）" + values[key])
+                for number, key in identifiers.items()
+                if key in values
+            }
+        )
+    for record in eligible:
+        if record.event_type in EPISODE_ONLY:
+            continue
+        if isinstance(reader, IndexSources) and record.event_type == "exploration_result":
+            continue
+        describe = reader.describe if isinstance(reader, IndexSources) else reader
+        if entry := describe(record):
+            entries[record.id] = entry
+    projected = project_episodes(timeline, eligible, {k: v.text for k, v in entries.items()})
+    entries.update({key: MemoryEntry(*item) for key, item in projected.items()})
+    return entries
 
 
 def _clipped_fingerprint(text: str) -> bytes | None:
@@ -325,9 +378,7 @@ class MemoryIndexStore(SqliteStoreBase):
                 self._conn.close()
                 self._conn = None
 
-    def index_more(
-        self, limit: int, describe: Callable[[TimelineRecord], MemoryEntry | None]
-    ) -> int:
+    def index_more(self, limit: int, describe: EntryReader) -> int:
         """最多看 limit 条；正文与进度同批提交，异常回滚并往外抛。"""
         if self._conn is None:
             raise RuntimeError("记忆索引还没有打开")
@@ -339,10 +390,9 @@ class MemoryIndexStore(SqliteStoreBase):
             )
             if not records:
                 return 0
+            entries = _index_entries(self._timeline, records, describe)
             for record in records:
-                if record.event_type in NON_INDEXED_EVENT_TYPES:
-                    continue
-                entry = describe(record)
+                entry = entries.get(record.id)
                 if entry is not None and has_knowledge_text(entry.text):
                     conn.execute(
                         "INSERT INTO memory_index "
@@ -367,9 +417,7 @@ class MemoryIndexStore(SqliteStoreBase):
             )
         return len(records)
 
-    async def async_index_more(
-        self, limit: int, describe: Callable[[TimelineRecord], MemoryEntry | None]
-    ) -> int:
+    async def async_index_more(self, limit: int, describe: EntryReader) -> int:
         """在工作线程推进索引，描述函数也只能用该线程自己的连接。"""
         return await asyncio.to_thread(self.index_more, limit, describe)
 
@@ -474,29 +522,35 @@ class MemoryIndexStore(SqliteStoreBase):
         graph = [source.encode() for source in sources if source.table == "relations"]
         extracted = [str(source.key[0]) for source in sources if source.table == "extracted_facts"]
         candidates: dict[str, DerivedCandidate] = {}
-        current_live: dict[int, tuple[str, str]] = {}
+        current_live: dict[int, tuple[str, str, tuple[MemoryEvidence, ...]]] = {}
         current_history: dict[str, HistoricalMemory] = {}
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             if live:
                 rows = conn.execute(
                     f"""SELECT m.record_id, m.actor_label, coalesce(edit.edited_content, m.content),
-                               CASE WHEN event.event_type = 'interest_changed'
-                                    THEN event.metadata END
+                               event.event_type, CASE WHEN event.event_type = 'interest_changed'
+                                    OR {LIVED_SQL} THEN event.metadata END,
+                               edit.edited_content IS NOT NULL
                         FROM memory_index m JOIN timeline event ON event.id = m.record_id
                         LEFT JOIN memory_edits edit
                           ON edit.kind = 'live' AND edit.entry_id = m.rowid
                         WHERE m.rowid IN (SELECT value FROM json_each(?))
                           AND NOT ({is_non_memory_event("event.event_type")})
+                          AND {eligible_event(conn)}
                           AND coalesce(edit.is_enabled, 1) = 1
                           AND NOT coalesce(edit.is_removed, 0)""",
                     (json.dumps(live),),
                 )
-                for record_id, actor, text, interest in rows:
+                for record_id, actor, text, kind, metadata, edited in rows:
                     if has_knowledge_text(text):
-                        if interest is not None:
-                            text = interest_event_text(text, json.loads(interest))
-                        current_live[int(record_id)] = (actor, text)
+                        if kind == "interest_changed":
+                            text = interest_event_text(text, json.loads(metadata))
+                            metadata = None
+                        evidence = episode_evidence(record_id, kind, metadata)
+                        if evidence:
+                            text = episode_text(text, edited)
+                        current_live[int(record_id)] = (actor, text, evidence)
             if history:
                 for item in active_history_knowledge(conn, self._clock.now(), source=history):
                     current_history[item.source.encode()] = item
@@ -545,9 +599,10 @@ class MemoryIndexStore(SqliteStoreBase):
             record = current_live.get(hit.record_id)
             if record is None:
                 return False
-            actor, text = record
+            actor, text, evidence = record
             return (
                 actor == hit.actor_label
+                and evidence == hit.evidence
                 and text[:MAX_HIT_CHARS] == hit.text
                 and _clipped_fingerprint(text) == hit._source_fingerprint
             )
@@ -786,7 +841,8 @@ class MemoryIndexStore(SqliteStoreBase):
                      AND NOT coalesce(edit.is_removed, 0)
                      AND EXISTS (SELECT 1 FROM timeline event
                                  WHERE event.id = memory_index.record_id
-                                   AND NOT ({is_non_memory_event("event.event_type")}))
+                                   AND NOT ({is_non_memory_event("event.event_type")})
+                                   AND {eligible_event(conn)})
                      AND (? = '' OR coalesce(edit.is_enabled, 1) = (? = 'enabled'))
                      AND (? = '' OR instr(lower(edit.edited_content), lower(?)) > 0
                                    OR instr(lower(content), lower(?)) > 0

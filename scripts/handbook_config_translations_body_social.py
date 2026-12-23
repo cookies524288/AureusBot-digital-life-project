@@ -366,6 +366,15 @@ TRANSLATIONS: dict[str, str] = {
         "and the rolling summary. Must be below working-memory capacity. "
         "Default 20. Takes effect after restart."
     ),
+    "记住行动结果": "Remember action outcomes",
+    (
+        "将空间操作、日程变化、探索结果和主动联系的回应情况记入短期记忆。"
+        "可能增加后台整理次数。关闭后保留已有记录和近期活动。保存后重启生效。"
+    ): (
+        "Keep Qzone actions, agenda changes, exploration outcomes and responses to proactive "
+        "contact in short-term memory. This can increase background compaction. Turning it off "
+        "preserves existing records and recent activity. Takes effect after restart."
+    ),
     "滚动摘要字数上限": "Rolling-summary character limit",
     "单条滚动摘要允许的最大字数，目标字数按比例自适应。默认 1600。保存后重启生效。": (
         "Maximum number of characters allowed in a single rolling summary; the target length "
@@ -666,6 +675,15 @@ TRANSLATIONS: dict[str, str] = {
     "调整此项需编辑本机配置文件。": "Edit the local configuration file to adjust this setting.",
     "记忆索引": "Memory index",
     "是否为记忆建立可搜索的索引。": "Whether to build a searchable index for memories.",
+    "记录长期亲历事件": "Record lived episodes in long-term memory",
+    (
+        "记录新收到的定向空间评论、已确认的互动、完成的约定和探索收获，供日后按主题或日期查找。"
+        "关闭后保留已有记录，常规探索收获仍会进入索引。重启后生效。"
+    ): (
+        "Record new directed Qzone comments, confirmed interactions, completed commitments and "
+        "exploration findings for later retrieval by topic or date. Turning it off preserves "
+        "existing records and ordinary finding indexing. Takes effect after restart."
+    ),
     "回复记忆检索": "Memory retrieval for replies",
     "回复时是否允许查找长期记忆，包括规划工具查询。": (
         "Allow reply-time long-term retrieval, including Planner tool requests."

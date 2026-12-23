@@ -18,7 +18,7 @@ from aureus.common.prompt_text import PromptTemplate, join_prompt
 from aureus.heartbeat import events
 from aureus.heartbeat.tool_result_store import MemorySpan, MemoryToolText
 from aureus.memory import MemoryEntry, MemoryHit, MemoryIndex
-from aureus.memory.index_store import interest_event_text
+from aureus.memory.index_store import IndexSources, interest_event_text
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineRecord
 
@@ -247,11 +247,18 @@ class MemoryTracker:
         """仅开关开启且尚未失败时索引，异常只记一次。"""
         if self.index is None or not self.config.enabled or self.failed:
             return
+
+        def findings(keys: Sequence[int]) -> dict[int, str]:
+            if self.findings is None:
+                return {}
+            return {key: item.text for key, item in self.findings.get_many(keys).items()}
+
         try:
             await self.index.async_index_more(
                 self.config.index_batch,
-                # 消息已由索引层跳过；不把人物档案的长连接带到工作线程。
-                lambda record: memory_entry(record, people=None, findings=self.findings),
+                IndexSources(
+                    lambda record: memory_entry(record, people=None, findings=None), findings
+                ),
             )
         except Exception:
             self.failed = True

@@ -262,6 +262,7 @@ config_version = 1
 # working_memory_retain original records and the rolling summary.
 # working_memory_capacity = 50
 # working_memory_retain = 20
+# remember_action_outcomes = true  # Keep new action results in short-term memory after restart.
 # working_memory_summary_max_chars = 1600
 # 再审次数达到升级门槛后，增加收敛提示。达到上限后关闭本轮的再审标记。
 # reply_review_escalate_at = 2
@@ -674,6 +675,7 @@ config_version = 1
 [memory]
 # 关掉后不建索引、不查记忆；扮演模式下也可开启。
 # enabled = true
+# record_lived_episodes = true  # Mark new supported encounters while indexing is enabled.
 # 只关召回仍继续建索引。
 # recall_enabled = true
 # heuristic_recall_enabled = true  # 规划前按本轮回忆提示词检索，与防抖并行
