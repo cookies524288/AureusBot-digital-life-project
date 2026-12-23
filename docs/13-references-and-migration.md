@@ -23,6 +23,8 @@ Design ideas worth learning from digital-life-core: declare each hormone's basel
 
 ## 2. Migrating MaiBot Data
 
+Sections 2.2 and 2.5 record separate source reviews. Section 2.3 compares the public MaiBot 1.4.8 media format with the Aureus import path. Section 2.4 describes the current CLI. Use the [task register](tasks/README.md) to trace earlier migration evidence.
+
 ### 2.1 Source and Authorization
 
 - Version compatibility is determined by the target source code and actual database structure. The authorization granted on 2026-11-22 applies only to migration of data from the Phase 3 designated test instance; it does not extend to routine development. Continuous integration and code review use synthetic data.
@@ -42,11 +44,11 @@ Design ideas worth learning from digital-life-core: declare each hormone's basel
 
 #### MaiBot 1.4.8 images and stickers
 
-The public implementation saves ordinary image descriptions in `images`. Its sticker manager can write a comma-separated list of emotions to the same column. The optional semantic index has grouped labels, with no guarantee of a factual scene. See the [source comparison](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/qq-sticker-scenes.md#source-comparison). This describes the format, leaving the completeness of a particular installation unverified.
+The public implementation saves ordinary image descriptions in `images`. Its sticker manager can write a comma-separated list of emotions to the same column. The optional semantic index has grouped labels, with no guarantee of a factual scene. See the [source comparison](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/qq-sticker-scenes.md#source-comparison). This comparison concerns public MaiBot 1.4.8. The local Phase 3 inventory in §2.5 examined MaiBot 1.3.15. Check the actual source schema and available originals before publication.
 
 The live visual path is separate from migration. In 1.4.8, `src/maisaka/visual/mode_utils.py` enables visual planning only when all configured Planner candidates are known and visual. With that mode enabled, `context/messages.py` can attach a sticker thumbnail even when the component has text. The reply tool supplies `chat_anlyze`. The generator checks the selected Replyer model, refreshes text placeholders when needed and includes ordinary images and stickers in visual history. See `src/chat/replyer/maisaka_generator_base.py` and `src/chat/replyer/reply_prompt.py`. Aureus preserves configured model order and supports [unresolved stickers for both roles](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/qq-replyer-and-image-threshold.md). It reuses available evidence without waiting for the background recognizer.
 
-Use the normal export, preview, import and `publish-memory` sequence with the authorized media roots. This publishes ordinary descriptions and attachment evidence into history. Historical rows do not grant permission to insert private material into live QQ captions. The optional catalog step uses the same staging file, instance, source timezone and existing target.
+For the current Aureus workflow, follow [§2.4](#24-import-tool-behavior) through `publish-memory` with the authorized media roots. This publishes ordinary descriptions and attachment evidence into history. Historical rows do not grant permission to insert private material into live QQ captions. The optional catalog step uses the same staging file, instance, source timezone and existing target.
 
 ```text
 aureus migrate-maibot publish-emoji STAGING --instance INSTANCE --source-timezone ZONE --target-home HOME [--emoji-index INDEX]
@@ -56,18 +58,46 @@ The maintainer supplies the optional `emoji_semantic_index.sqlite3` explicitly. 
 
 #### Other data
 
-- **Personality and expression**: the target uses the configured Aureus identity and persona. Migration takes only learned expressions and slang from the database; MaiBot's full configuration, including personality text and multiple reply styles, is out of scope.
-- **Expressions and slang**: the storage location in AureusBot has not yet been designed, so use an intermediate format first (see section 2.4).
+- **Identity and personality**. Keep the configured Aureus identity and persona. The Phase 3 migration excluded MaiBot configuration, including personality and reply styles. [D89](decisions-archive-d1-d200.md)
+- **Learned language**. The [language publisher](../aureus/tools/migrate/maibot_language.py) reads staged expressions, jargon and high-frequency terms from the `main` source. `LanguageStore.publish` writes the target database and reports per-table counts and pending reasons.
 - **Unified memory store**: retain group chats, private chats, and historical data missing a session ID. Import and runtime organize these by content, speaker, time, and source evidence; preserve the missing state when speaker or time was absent in the source. The original chat-stream ID may be archived with the source record.
 
 ### 2.4 Import Tool Behavior
 
-- Use two stages: first read the data and convert it to an AureusBot-defined intermediate format (versioned JSON Lines); then write through the corresponding subsystem interface, because state writes must go through subsystem interfaces. The first stage can be implemented now; connect the second once the subsystem exists.
-- Open the MaiBot database read-only (SQLite `mode=ro`) and advise users to stop MaiBot first or operate on a copy.
-- Preview first (record counts and source distribution); write only after user confirmation. Repeated runs are allowed and deduplicate by source ID; mark each record with source `maibot-import`.
-- Put the migration tool in `aureus/tools/migrate/`. After installing Aureus, it can be run as `aureus migrate-maibot inspect <SQLite file>`.
+Use a stable `INSTANCE` name for the same logical installation. Choose the matching `ROLE` for each source database (`main`, `memory` or `people`). Use one new private ZIP per source and one separate SQLite `STAGING` file for the set. These commands take explicit paths. Their explicit paths take precedence over the ordinary CLI home selection. [CLI dispatch](../aureus/cli/main.py) · [Subcommands](../aureus/cli/maibot_command.py) · [Source tables](../aureus/tools/migrate/maibot_catalog.py)
+
+1. Stop source writers or use consistent copies. `inspect` reports the schema and counts. `export` reads one database in a read-only transaction, including committed WAL records. The ZIP contains `source.sqlite3`, `records.jsonl` and `manifest.json`. Keep the snapshot and staging database private. [Package format](../aureus/tools/migrate/maibot_package.py)
+
+```text
+aureus migrate-maibot inspect SOURCE
+aureus migrate-maibot export SOURCE PACKAGE --instance INSTANCE --role ROLE
+aureus migrate-maibot preview PACKAGE --instance INSTANCE --role ROLE
+```
+
+2. Review the preview counts before authorizing the write. `import` verifies the package and writes to staging. For an existing instance and role, the command compares the saved manifest and rechecks the incoming package records before reporting the duplicate. A changed manifest raises `snapshot_conflict`. The optional `restore` writes the verified source snapshot to a new SQLite file. [Staging and restore](../aureus/tools/migrate/maibot_staging.py)
+
+```text
+aureus migrate-maibot import PACKAGE STAGING --instance INSTANCE --role ROLE
+aureus migrate-maibot restore STAGING NEW_SQLITE --instance INSTANCE --role ROLE
+```
+
+3. Publish only the selected material to a separate, stopped Aureus target. `publish-people` takes an existing `HOME` with configured identity. `publish-language` takes `DATABASE`, the existing `HOME/data/aureus.db` file. `publish-memory` requires both `main` and `memory` in staging and the source's IANA time zone. Supply authorized attachment roots outside the target home when available. [People](../aureus/tools/migrate/maibot_people.py) · [Memory sources](../aureus/tools/migrate/maibot_memory_rows.py)
+
+```text
+aureus migrate-maibot publish-people STAGING HOME --instance INSTANCE
+aureus migrate-maibot publish-language STAGING DATABASE --instance INSTANCE
+aureus migrate-maibot publish-memory STAGING --instance INSTANCE --source-timezone ZONE --target-home HOME [--main-media-root MAIN_MEDIA] [--memory-media-root MEMORY_MEDIA]
+```
+
+4. After memory publication, use the same snapshot, instance, time zone and target for the optional [memory event backfill](../aureus/tools/migrate/maibot_memory_events.py) and [sticker catalog](#maibot-148-images-and-stickers). Review the reports before any deployment switch.
+
+```text
+aureus migrate-maibot publish-memory-events STAGING --instance INSTANCE --source-timezone ZONE --target-home HOME
+```
 
 ### 2.5 Phase 3 Target Deployment Baseline (2026-11-22)
+
+**Historical deployment record.** Versions, “current” behavior and pending cutover decisions below refer to the 2026-11-22 inventory of one installation. D93 later authorized the initial test deployment on 2026-11-23. The [Phase 3 roadmap](08-roadmap.md#phase-3--memory-and-relationships-final-review) records migration acceptance at 3.9. Establish the source, scope and downtime separately for each new deployment.
 
 The maintainer confirmed a single test bot instance. Only its active MaiBot main database, active A_Memorix database, and related data are in scope; old MaiBotData is out of scope. The active main database uses WAL, so statistics and exports must include committed WAL records. The main database is marked version 45 and the A_Memorix migration is marked 27; these are independent of software release versions.
 
@@ -84,21 +114,21 @@ The current deployment disables retro prompt; Replyer's immediate message histor
 
 ### 2.6 QQ Channel and Web Access
 
-In `config/aureus.toml` in the production runtime directory, `[qq].allowed_group_id` is absent by default, meaning receipt and replies are allowed in all groups and private chats (D136). To allow only one group and ordinary private chats from a bound maintainer, set it to a quoted group ID; this setting limits both receipt and sending and persists across restarts. After changing the endpoint, enter `/restart` in the Aureus chat terminal to reload. If SnowLuma reports `listen EACCES` on Windows, first check the TCP exclusion range, then configure the bridge and Aureus to use the same available loopback port.
+The current QQ channel uses a OneBot WebSocket endpoint. The original D93 test group was a deployment choice. D136 made `[qq].allowed_group_id` optional. D340 added group temporary chats. With the field omitted, this setting allows all groups, ordinary private chats and temporary chats. With a quoted group ID, it allows that group, temporary chats from that group and ordinary private chats with the bound owner. Receipt and sending also require a matching bot account. The additional `chat --qq-test-group` filter admits only that group and temporary chats from it, excluding ordinary private chats even for the owner. [QQ settings](handbook/config.md#qq) · [Route check](../aureus/channels/qq_native.py) · [Scope tests](../tests/channels/test_qq_components.py)
 
-Set `[qq]` in `aureus.toml` under Aureus's data root. It is disabled by default; during deployment explicitly set `enabled`, SnowLuma's forward WebSocket `endpoint`, and the bot's `account_id`. If the endpoint uses a token, enter it with `aureus keys set AUREUS_KEY_QQ_ONEBOT` and set `token_key = "AUREUS_KEY_QQ_ONEBOT"`. The token is read through the existing secrets interface; the handshake submits both a Bearer header and a OneBot query parameter. The deployer provides the endpoint and account; connections outside loopback use WSS. After connecting, verify the bot account with `get_login_info` before accepting messages or sending replies. See the [third-party inventory](../THIRD_PARTY.md) for protocol references.
+Set `[qq]` in `config/aureus.toml` under the active Aureus data root. The channel is disabled by default. Set `enabled`, the forward WebSocket `endpoint` and the bot account `account_id` locally, then restart Aureus. The historical deployment used SnowLuma. For a Windows `listen EACCES` error, check the TCP exclusion range and configure both ends to use the same available loopback port. For a token-protected endpoint, use `aureus --home HOME keys set AUREUS_KEY_QQ_ONEBOT` for that data root and set `token_key = "AUREUS_KEY_QQ_ONEBOT"`. The handshake reads the token through the secrets interface and supplies both a Bearer header and a OneBot query parameter. Use WSS outside loopback. After connecting, the [transport](../aureus/channels/onebot_transport.py) verifies the bot account with `get_login_info` before accepting messages or sending replies. See the [third-party inventory](../THIRD_PARTY.md) for protocol references.
 
-The web setting "QQ account binding" requires logging in and changing the default password first. Enter the QQ number to bind, send the command generated by the website to the bot from that account's ordinary QQ private chat, then return to the same web session to confirm. The verification code is valid for five minutes, single-use, can be revoked on the website, and is invalidated on logout. Numbers already associated with another person profile are handled by people consolidation. Verification-code commands do not enter the conversation or organ context. Ordinary private messages from verified accounts are handled as user messages; group chats and temporary private chats are handled as external conversations. Messages still enter the same timeline and memory chain.
+The web setting "QQ account binding" requires logging in and changing the default password first. Enter the QQ number to bind, send the command generated by the website to the bot from that account's ordinary QQ private chat, then return to the same web session to confirm. The verification code is valid for five minutes, single-use, can be revoked on the website, and is invalidated on logout. For an existing contact, review the proposed transfer. [Confirmation](../aureus/people/account_link.py) checks the contact and grant sources again before writing the binding. Verification-code commands do not enter the conversation or organ context. Ordinary private messages from verified accounts are handled as user messages; group chats and temporary private chats are handled as external conversations. The inbox stores QQ message originals. Significant events and selected experiences follow the [shared memory architecture](02-architecture.md#memory-across-four-time-scales).
 
-The web backend binds to loopback by default and requires login with a custom password. For external access, consider these options; all retain application login and same-origin checks.
+The web backend binds to loopback by default. The first local login requires changing the default password. The following remote access options are deployment proposals. Each requires application login and same-origin checks.
 
 - For single-user remote access, use an authenticated private tunnel to forward a client loopback port to the backend loopback address. Verify that the website and WebSocket use the same entry point.
 - For multi-device access, use an HTTPS reverse proxy with access control. Keep the backend bound to loopback; the proxy validates TLS certificates and forwards the original Host, HTTPS protocol header, and WebSocket upgrade. Restrict trusted forwarded-header sources, set `Secure` on HTTPS session cookies, and validate login, cookies, same-origin checks, and WebSocket behavior using the deployment address.
-- `[web] allow_remote` exposes plain HTTP. Direct public access to that port does not meet TLS requirements. The loopback acceptance in section 3.6 does not cover public deployment or switching a live QQ connection.
+- `[web] allow_remote` exposes plain HTTP. Direct public access to that port does not meet TLS requirements. The loopback acceptance at [roadmap step 3.6](08-roadmap.md#phase-3--memory-and-relationships-final-review) does not cover public deployment or switching a live QQ connection.
 
 ## 3. Reference for Web Resource Management
 
-Refer to MaiBot's public desktop management UI for search, pagination, detail views, and evidence presentation. Its expression and slang pages provide search, scope filtering, pagination, and detail actions; the long-term memory text-record page provides queries, filters, and evidence details. Aureus uses its existing language library and memory index; authenticated users can read-only query local experiences and migrated source records.
+Refer to MaiBot's public desktop management UI for search, pagination, detail views, and evidence presentation. Its expression and slang pages provide search, scope filtering, pagination, and detail actions; the long-term memory text-record page provides queries, filters, and evidence details. Aureus uses its local language library and memory index. See the [console handbook](handbook/frontend.md#memory-and-learning) for current queries, editing and source inspection.
 
 - [Expression page source](https://github.com/Mai-with-u/MaiBot/blob/edf42446f123149c57fc79765dd5a8b004b8524c/dashboard/src/routes/resource/expression/index.tsx)
 - [Slang page source](https://github.com/Mai-with-u/MaiBot/blob/edf42446f123149c57fc79765dd5a8b004b8524c/dashboard/src/routes/resource/jargon/index.tsx)

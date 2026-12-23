@@ -11,7 +11,7 @@ Aureus 首先是陪伴者，用拟人的方式和你相处。按路线图，专�
 
 ## 当前状态
 
-认知内核的 Phase 0 至 Phase 2 已完成。Phase 3 的测试 bot 已迁入原 MaiBot 的记忆、表达、黑话和人际资料，沿用 Aureus 人格，在获准的 QQ 群和私聊通过真实收发与旧记忆召回验收。后续功能的进度和验收分别记录，不以该次验收代替。[路线图](docs/08-roadmap.md) · [迁移验收记录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md)
+认知内核的 Phase 0 至 Phase 2 已完成。Phase 3 的测试 bot 已迁入原 MaiBot 的记忆、表达、黑话和人际资料，沿用 Aureus 人格，在获准的 QQ 群和私聊通过真实收发与旧记忆召回验收。维护者已验收至 `13b80d9de`，当前正在做 Phase 3 收尾治理。归档任务中的状态和测试结果对应当时的版本。[路线图](docs/08-roadmap.md#phase-3--memory-and-relationships-final-review) · [当前进度](docs/handoff.md) · [任务与归档记录](docs/tasks/README.md) · [迁移验收记录](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md)
 
 ## 隐私与使用风险提示
 
@@ -20,21 +20,26 @@ Aureus 首先是陪伴者，用拟人的方式和你相处。按路线图，专�
 
 ## 快速开始
 
-需要 Python 3.12 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。
+以下命令从项目根目录运行，适用于首次使用默认数据目录的源码安装。试用前确认该目录没有正在运行的实例。终端会接入已运行的实例，`--fake` 只对新建实例生效。需要 Python 3.12 或更高版本，以及 [uv](https://docs.astral.sh/uv/)。
 
 ```bash
 uv sync                                         # 安装依赖
 uv run aureus --home ./aureus_home init         # 建好数据根目录
 # 把 config/identity.example.toml 复制到 aureus_home/config/identity.toml，再按自己的想法填写
 uv run aureus --home ./aureus_home chat --fake  # 用假器官试运行：不调用模型、不花钱
-uv run aureus lab list                         # 列出可离线运行的实验
+# 在聊天终端输入 /quit，等程序退出后再继续
+uv run aureus lab list                          # 列出已注册的实验
 ```
 
-在 Windows x64 上完成初始化后，双击根目录的 `Aureus.exe` 打开桌面控制台。需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。点右上角 × 会收起到托盘，单击托盘图标或再次双击启动器即可恢复。要完全关闭，请在托盘菜单选“退出”。
+Windows x64 桌面控制台需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。在 PowerShell 中运行 `.\Aureus.exe --fake` 可继续用假器官试用。双击 `Aureus.exe` 新建实例时会使用真实模型，先在数据根目录的 `config/models.toml` 配好规划器和回复器。详见[模型管理](docs/15-model-management.md)。
+
+点右上角 × 会收起到托盘，单击托盘图标或再次双击启动器即可恢复。要完全关闭，请在托盘菜单选“退出”。
 
 运行期间也可以用浏览器访问 [http://127.0.0.1:28976](http://127.0.0.1:28976)，修改过端口时请使用实际端口。桌面端和网页端加载同一份界面，登录状态与本地外观偏好各自保存。桌面标题栏左侧依次是打开根目录、后退、前进和源码与许可。网页端在侧栏保留“源码与许可”入口。
 
-源码运行默认把用户数据放在项目根目录的 `aureus_home/`，移动整个项目即可一起带走；升级时保留这个文件夹。需要另存到其他位置时，可用 `--home` 或环境变量 `AUREUS_HOME` 指定，见 [docs/14-user-data.md](docs/14-user-data.md)。接入真实模型见 [docs/15-model-management.md](docs/15-model-management.md)。
+命令行优先使用 `--home`，相对路径从当前工作目录算起。其次使用环境变量 `AUREUS_HOME`，它展开用户目录后须为绝对路径。桌面启动时先看 `AUREUS_HOME`，再看项目根目录的旧版指针文件 `aureus-home.txt`。文件须用 UTF-8 写入已有目录的绝对路径，内容无效会阻止启动。命令行维护该目录时需要显式指定相同路径。两种入口默认都使用源码项目根目录下的 `aureus_home/`。缺少 `pyproject.toml` 的安装版默认使用系统用户数据目录。
+
+更新前先确认实际使用的数据目录，正常退出并备份整个目录。更新源码后在项目根目录运行 `uv sync`，再从原入口启动。导出的 ZIP 会排除密钥等本地文件。需要把外部目录迁回 Windows 项目默认位置时，请按切换指南停机复制到空目录，校验通过后再切换，保留原目录。[用户数据与更新](docs/14-user-data.md) · [Windows 目录切换](docs/default-home-cutover.md)
 
 完整检查入口为 `uv run python scripts/check.py`，涵盖格式、类型、架构和测试；日常小步与最终发布的检查约定见[开发守则](docs/11-dev-guide.md)。
 
@@ -94,6 +99,8 @@ QQ 消息撤回后，Bot 不再回复这条来信，聊天窗口也不再显示�
 
 ## 子系统一览
 
+表中同时列出了现有能力和扩展计划。操作电脑、委托专业工作及自主编写技能属于后续阶段，详见[路线图](docs/08-roadmap.md)。
+
 | 分组 | 子系统 | 代码名 | 一句话 |
 |---|---|---|---|
 | 我是谁 | 身份 | `identity` | 身份事实和四层人设：不变人格、可变人格、行为风格、表达风格 |
@@ -106,11 +113,11 @@ QQ 消息撤回后，Bot 不再回复这条来信，聊天窗口也不再显示�
 | | 技能 | `skills` | 学会的做事方法，可以自己总结、自己写 |
 | 我怎么想、怎么做 | 心跳 | `heartbeat` | 常驻主循环，每一拍决定接下来做什么 |
 | | 注意力 | `attention` | 此刻专注哪件事，提示词里放什么 |
-| | 日程 | `agenda` | 目标、待办、承诺和自己的小项目 |
+| | 日程 | `agenda` | 日程安排、承诺、会衰减的念头和手动维护的备忘录 |
 | | 器官 | `organs` | 所有大模型调用的统一入口：规划器、回复器、判断、总结、看图 |
 | | 行动 | `actions` | 发消息、调工具、操作电脑、外包工作 |
 | | 反馈 | `feedback` | 做事前写预期，做完对结果，用差距来学习 |
-| 我和世界 | 通道 | `channels` | 终端、网页、QQ、微信……平台只是通道 |
+| 我和世界 | 通道 | `channels` | 终端、网页和 QQ，平台通过通道接入 |
 | | 安全 | `safety` | 权限、审批、审计、预算上限、急停，贯穿所有层 |
 
 另有两个工具：**观察台**（`monitor`）让你随时看到它的身体信号、情绪、注意力、时间线和花费；**实验台**（`lab`）用来做可复现的开关对比实验。
@@ -134,7 +141,7 @@ QQ 消息撤回后，Bot 不再回复这条来信，聊天窗口也不再显示�
 |---|---|---|
 | 长期记忆 | [A_Memorix](https://github.com/A-Dawn/A_memorix) | 兼容资料导入，移植部分检索与整理算法；运行时不依赖上游服务 |
 | 拟人说话 | [MaiBot](https://github.com/Mai-with-u/MaiBot) | 参考它的规划器/回复器分层、说话方式、群聊行为和平台适配器 |
-| 操作电脑 | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | 在隔离环境里做它的"手" |
+| 操作电脑 | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Phase 4 计划在本机受限环境中使用 |
 | 本地模型 | [Ollama](https://github.com/ollama/ollama) | 在本地显卡上跑向量化和轻量任务 |
 
 为什么这样选，见 [docs/07-tech-stack.md](docs/07-tech-stack.md)。
@@ -165,20 +172,21 @@ docs/
 ├── 14-user-data.md                 用户数据与软件分离：数据根目录、更新、导出导入
 ├── 15-model-management.md          模型管理：服务商、模型、器官三层配置
 ├── 16-organ-architecture.md        器官架构草稿（早期设计，部分已被后来的决定取代）
-├── 17-neuroscience-optimization.md 生物模型的设计依据（激素、精力等参数）
+├── 17-neuroscience-optimization.md 早期生物模型提案与后续取舍
 ├── 18-neuroscience-completeness.md 神经科学对照（设计自评，未经实验验证）
 ├── 19-code-review.md               Phase 0 代码审查与后续修复记录
-└── archive/                        已废弃的早期草稿，仅供对照
+├── tasks/                          当前任务及已验收任务的历史版本索引
+└── archive/                        本地归档，含早期草稿和已验收任务的原始记录
 ```
 
 建议阅读顺序：01 → 02 → 12 → 08；想了解代码怎么组织，读 11。
 
 ## 参与
 
-代码主要由 AI 编写，维护者负责项目构思、设计取舍和验收。欢迎提 issue 指出问题，包括设计上的漏洞。设计文档目前只有中文版。
+代码主要由 AI 编写，维护者负责项目构思、设计取舍和验收。欢迎提 issue 指出问题，包括设计上的漏洞。项目文档使用英文，部分历史记录保留原文。
 
 ## 许可证
 
-采用 [AGPL-3.0](LICENSE)（GNU Affero 通用公共许可证第 3 版），见 [D12](docs/10-decisions.md)。
+采用 [AGPL-3.0](LICENSE)（GNU Affero 通用公共许可证第 3 版），见 [D12](docs/decisions-archive-d1-d200.md#d12--许可证2026-11-15)。
 
 ---

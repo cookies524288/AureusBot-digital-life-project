@@ -183,7 +183,7 @@ Completed (2026-11-22): all eight 2.13 acceptance checks and public-release prep
 - Incorporate existing maintainer project changes; check documentation links, image paths, and release diff. Maintainer authorized the release commit and push after review passed; verify the remote commit ID. See [public release task](https://github.com/cookies524288/AureusBot-digital-life-project/blob/b8224d36a7ae4f3aef48644e88bad897a588153d/docs/tasks/phase-2-release.md).
 
 ### Finalization · Core Validation
-**Schedule**: Deferred until after Phase 3 or Phase 4 under D89. Group-chat migration acceptance and biochemical tuning for Phase 3 remain in this phase.
+**Schedule**. D89 deferred E1–E7 until after Phase 3 or Phase 4, with scheduling to be reconsidered after Phase 3 acceptance. Group-chat migration acceptance and biochemical tuning belong to Phase 3.
 
 **Goal**: Demonstrate each mechanism's effectiveness with validation experiments and finalize Part One.
 
@@ -200,7 +200,7 @@ Completed (2026-11-22): all eight 2.13 acceptance checks and public-release prep
 ## Part Two: Expansion
 ### Phase 3 · Memory and Relationships (Final review)
 
-The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. See the [task register](tasks/README.md) for archived records. The [original status tables](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/08-roadmap.md#L201-L378) and milestone notes below describe their respective review dates. The [Phase 3 governance plan](tasks/README.md#phase-3-governance) covers R114–R143 under D502. Acceptance requires the reliability checks, structural and contract review, verified documentation and [joint Windows evidence](tasks/round14.md). See the [handoff](handoff.md) for current work.
+The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. This acceptance takes precedence over earlier status labels, including “awaiting maintainer acceptance”. The [task register](tasks/README.md) links to the original evidence. The [original status tables](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/08-roadmap.md#L201-L378) and milestone notes below describe their respective review dates. D502 defines [Phase 3 governance](tasks/README.md#phase-3-governance) for R114–R143. D503 directs independent work to proceed while the maintainer considers product choices. Acceptance requires the reliability checks, structural and contract review, verified documentation and [joint Windows evidence](tasks/round14.md). See the [handoff](handoff.md) for current work.
 
 **Goal**: Migrate the test bot's chat, memory, expression, jargon, and relationship data into Aureus, and use its existing identity and persona to talk and learn in QQ groups. Compare feature-by-feature against the MaiBot features actually enabled. Record source version, files, license, and local changes for compatible code that is ported.
 

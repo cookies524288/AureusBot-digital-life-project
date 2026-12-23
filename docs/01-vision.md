@@ -45,6 +45,8 @@ AureusBot's answer:
 
 ## 4. Four Core Properties
 
+These are design goals and proposed checks. For the actual persistence, backup and recovery procedures, see [user data](14-user-data.md). The [validation schedule](08-roadmap.md#finalization--core-validation) tracks the formal experiments.
+
 ### 4.1 Independence
 
 - **Meaning**: Its existence does not depend on any chat platform or model provider.
@@ -59,14 +61,14 @@ AureusBot's answer:
 
 ### 4.3 Uniqueness
 
-- **Meaning**: Only one instance runs at a time, and its experiences never fork; wherever it appears, it is the same entity.
+- **Meaning**: One active core owns each data root. All channels connected to it share one history.
 - **How**:
-  - A single-instance lock prevents a second copy from starting;
-  - The timeline has continuous sequence numbers, so any fork can be detected;
+  - A single-instance lock protects each data root against a second active core.
+  - Timeline sequence numbers order events in that data root.
   - Identity belongs to the data directory, not to a particular model or platform;
-  - Restoring from a backup is recorded as a "time rewind" event rather than silently overwriting state;
+  - The original design proposed a “time rewind” event on restoration. The current [import procedure](14-user-data.md#4-export-and-import) uses explicit replacement and backup checks.
   - All channels share the same attention, memories, and relationships.
-- **How to verify**: Talk to it on two channels at once (the first part uses terminal and web, with QQ to be added later), and it knows both are the same self responding; attempting to start a second instance is rejected.
+- **How to verify**. Use two enabled channels on the same data root and check that they share one history and attention state. The kernel started with terminal and web. Phase 3 added QQ. Check that a second process cannot start another core for that root. [Runtime layout](02-architecture.md#7-how-it-runs-on-your-computer)
 
 ### 4.4 Autonomy
 
@@ -119,6 +121,8 @@ Its emotional words all refer to something real: "tired" means low energy (budge
 ---
 
 ## 7. What to Build
+
+These groups describe the original phase boundaries. Phase 3 has delivered QQ and shared memory across four time scales. The [roadmap](08-roadmap.md#phase-3--memory-and-relationships-final-review) tracks acceptance and the separate schedule for E1–E7.
 
 ### Required: Part One · Cognitive Kernel (Phases 0–2 plus validation)
 

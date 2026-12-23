@@ -27,6 +27,8 @@ One person can have multiple accounts; a relationship belongs to the "person," n
 
 ## 3. Cross-Platform Linking
 
+**Original linking proposals.** The methods and merge rules below describe the early design. The current owner flow starts in an authenticated web session, checks an ordinary QQ private message from the specified account and requires confirmation in the same web session. See [account verification](13-references-and-migration.md#26-qq-channel-and-web-access) and [AccountLink](../aureus/people/account_link.py).
+
 **Method 1: Verification code**
 
 1. The person requests a one-time verification code through an already linked account (for example, QQ);
@@ -47,7 +49,7 @@ The user merges two accounts into one person in the observatory.
 
 ## 4. The User
 
-- The user's accounts are recorded in the identity configuration, which only the user can change;
+- D455 tracks profile entries, verified links and internal owner access independently. Removing a profile entry revokes that source. A separate verified grant can still confer owner access. [Account ownership](handbook/backend.md#state-and-source-records)
 - The web channel requires login; the logged-in person is the user;
 - Never accept anyone's claim that they are the user;
 - Only instructions from a verified user account count as user instructions.
@@ -55,6 +57,8 @@ The user merges two accounts into one person in the observatory.
 ---
 
 ## 5. Relationship Impressions
+
+The lists describe the intended relationship model. [PeopleDirectory](handbook/backend.md#state-and-source-records) documents the current account, profile, recall and affinity operations. The pet example below illustrates a design goal.
 
 **What a person record contains**:
 
@@ -97,6 +101,8 @@ It may adapt its speaking style to different settings: more lively in group chat
 ---
 
 ## 8. Phased Implementation
+
+This table records the original allocation of work. Use the [roadmap](08-roadmap.md#phase-3--memory-and-relationships-final-review) for delivery status and [shared memory and disclosure](06-safety.md#shared-memory-and-disclosure) for the current information boundary.
 
 | Phase | Contents |
 |---|---|

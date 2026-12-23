@@ -10,26 +10,34 @@ It is first a companion. It talks with you in a human-like way and offers emotio
 
 ## Status
 
-The cognitive kernel has completed Phases 0 through 2. In Phase 3, a test bot retained its Aureus persona while importing MaiBot memories, expressions, slang and relationship history. Live delivery and recall of pre-migration memories were verified in the authorized QQ group and direct conversation. That acceptance applies to the migration, not to later features. [Roadmap](docs/08-roadmap.md) · [Migration acceptance record](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md) (in Chinese)
+The cognitive kernel has completed Phases 0 through 2. In Phase 3, a test bot retained its Aureus persona while importing MaiBot memories, expressions, slang and relationship history. Live delivery and recall of pre-migration memories were verified in the authorized QQ group and direct conversation. The maintainer accepted work through `13b80d9de`. Phase 3 governance is in progress. Archived task results describe the versions reviewed at the time. [Roadmap](docs/08-roadmap.md#phase-3--memory-and-relationships-final-review) · [Current work](docs/handoff.md) · [Task register](docs/tasks/README.md) · [Migration acceptance record](https://github.com/cookies524288/AureusBot-digital-life-project/blob/9b0ff43b500f69c13411530a4f292c98ed05e120/docs/tasks/3.9.md) (in Chinese)
 
 ## Quick start
 
-You need Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/).
+Run these commands from the project root for a fresh checkout using its default data directory. Start with that directory idle. Terminal chat can attach to an existing instance, and `--fake` selects fake organs only when starting a new one. You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                         # install dependencies
 uv run aureus --home ./aureus_home init         # create the data root
 # Copy config/identity.example.toml to aureus_home/config/identity.toml, then fill it in
-uv run aureus --home ./aureus_home chat --fake  # trial run with a fake organ: no model calls, no cost
+uv run aureus --home ./aureus_home chat --fake  # try the fake Planner and Replyer
+# Enter /quit and wait for the terminal chat to exit before continuing
+uv run aureus lab list                          # list registered experiments
 ```
 
-After initialization on Windows x64, double-click `Aureus.exe` in the project root. The desktop console requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Closing the window hides it to the tray. Click the tray icon or launch again to restore it. Use Exit in the tray menu to stop Aureus.
+On Windows x64 the desktop console requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Run `.\Aureus.exe --fake` from PowerShell to continue with fake organs. A new instance started by double-clicking `Aureus.exe` uses real models. Configure the Planner and Replyer in `config/models.toml` under the selected data root first. See [model management](docs/15-model-management.md).
+
+Closing the window hides it to the tray. Click the tray icon or launch again to restore it. Use Exit in the tray menu to stop Aureus.
 
 While Aureus runs, a browser can open the same console at [http://127.0.0.1:28976](http://127.0.0.1:28976) or the configured port. The desktop and browser maintain separate login sessions and local display preferences. The desktop title bar provides the installation folder, Back, Forward, and the source and license dialog. The browser keeps the dialog in its sidebar.
 
-Source checkouts store user data in the project-root `aureus_home/` folder by default. Keep this folder when updating; moving the project also moves its data. Use `--home` or `AUREUS_HOME` to choose another location (see [docs/14-user-data.md](docs/14-user-data.md)). To connect real models, see [docs/15-model-management.md](docs/15-model-management.md). The full check, `uv run python scripts/check.py`, covers formatting, types, architecture and tests; see the [development guide](docs/11-dev-guide.md) for the release workflow.
+The CLI checks `--home` first, resolving relative paths from the working directory, then `AUREUS_HOME`, which requires an absolute path after user-directory expansion. The desktop checks `AUREUS_HOME` first, then the legacy project-root `aureus-home.txt` pointer. This UTF-8 file must name an existing directory by absolute path. Invalid contents stop startup. Pass that path explicitly for CLI maintenance. Both entry points default to `aureus_home/` in the checkout root. Installations without `pyproject.toml` default to the system user data directory.
 
-The design documents are in Chinese only.
+Before updating, confirm the active data root, shut down normally and back up the entire directory. After updating the checkout, run `uv sync` from the project root and restart through the original entry point. ZIP exports omit credentials and other local files. When moving an external root to the Windows default, copy it to an empty destination while stopped. Verify the copy before switching and retain the original. [Data and updates](docs/14-user-data.md) · [Windows cutover](docs/default-home-cutover.md)
+
+The full check, `uv run python scripts/check.py`, covers formatting, types, architecture and tests; see the [development guide](docs/11-dev-guide.md) for the release workflow.
+
+Aureus shares memory and its behavior timeline across conversations. A prompt reminds it to protect private information. Keep passwords, financial details and other sensitive information out of chat. [Disclosure rules](docs/06-safety.md#shared-memory-and-disclosure)
 
 ---
 
@@ -61,10 +69,12 @@ If a state cannot meet both requirements, it is not implemented.
 
 | Part | Contents | Notes |
 |---|---|---|
-| **Part 1: Cognitive kernel** | Core skeleton; four persona layers; self-monitoring (body signals); feedback-driven behavior (confidence, hormones, mood, autonomous action); terminal and web channels; observation console and experiment bench | See [docs/12-kernel.md](docs/12-kernel.md) (in Chinese) |
+| **Part 1: Cognitive kernel** | Core skeleton; four persona layers; self-monitoring (body signals); feedback-driven behavior (confidence, hormones, mood, autonomous action); terminal and web channels; observation console and experiment bench | See [docs/12-kernel.md](docs/12-kernel.md) |
 | **Part 2: Extensions** | Long-term memory; QQ and other platforms; cross-platform identity; operating a computer; outsourcing and skills; internet life | Added on top of the kernel step by step |
 
 ## Subsystems
+
+The table includes planned capabilities. Computer control, specialist delegation and writing skills belong to later phases of the [roadmap](docs/08-roadmap.md).
 
 | Group | Subsystem | Code name | Summary |
 |---|---|---|---|
@@ -72,17 +82,17 @@ If a state cannot meet both requirements, it is not implemented.
 | | Body | `body` | Energy, fatigue, stress, global boredom, and sleep |
 | | Hormones | `hormones` | Short-term feelings on a scale of minutes: anger, pleasure, low mood, surprise |
 | | Mood | `mood` | Overall mood on a scale of hours to days |
-| What it has lived through | Timeline | `timeline` | One append-only record of its experiences, summarized into a diary each day |
-| | Memory | `memory` | Turns experiences into things it can recall later. Backend: A_memorix |
+| What it has lived through | Timeline | `timeline` | Append-only record of significant events and action outcomes. The inbox holds QQ originals |
+| | Memory | `memory` | Indexes experiences and knowledge locally and preserves links to the source evidence |
 | | People | `people` | One profile for each person it knows, whichever platform they use |
 | | Skills | `skills` | Ways of doing things it has learned, which it can summarize and write itself |
 | How it thinks and acts | Heartbeat | `heartbeat` | The always-running main loop. Each beat decides what to do next |
 | | Attention | `attention` | What it focuses on right now, and what goes into the prompt |
-| | Agenda | `agenda` | Goals, to-dos, promises, and its own small projects |
+| | Agenda | `agenda` | Scheduled work, commitments, decaying thoughts and manually maintained memos |
 | | Organs | `organs` | The single entry point for all LLM calls: planner, replier, judge, summarizer, vision |
 | | Actions | `actions` | Sending messages, calling tools, operating a computer, outsourcing work |
 | | Feedback | `feedback` | Writes an expectation before acting, compares it with the result, and learns from the gap |
-| Its world | Channels | `channels` | Terminal, web, QQ, WeChat, and others. Platforms are only channels |
+| Its world | Channels | `channels` | Terminal, web and QQ |
 | | Safety | `safety` | Permissions, approval, audit, budget ceiling, and emergency stop. Applies to every layer |
 
 Two more tools: the **observation console** (`monitor`) shows its body signals, emotions, attention, timeline, and spending at any time. The **experiment bench** (`lab`) runs reproducible experiments that compare settings on and off.
@@ -91,12 +101,12 @@ Two more tools: the **observation console** (`monitor`) shows its body signals, 
 
 | Purpose | Project | How it is used |
 |---|---|---|
-| Long-term memory | [A_memorix](https://github.com/A-Dawn/A_memorix) | Memory backend, wrapped by our own interface |
+| Long-term memory | [A_memorix](https://github.com/A-Dawn/A_memorix) | Migration source and selected retrieval and organization algorithms. Aureus manages storage and retrieval locally |
 | Human-like speech | [MaiBot](https://github.com/Mai-with-u/MaiBot) | Reference for the planner and replier split, speaking style, group chat behavior, and platform adapters |
-| Operating a computer | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Its "hands", used in an isolated environment |
+| Operating a computer | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Planned for a restricted local environment in Phase 4 |
 | Local models | [Ollama](https://github.com/ollama/ollama) | Embeddings and light tasks on a local GPU |
 
-For the reasons behind these choices, see [docs/07-tech-stack.md](docs/07-tech-stack.md) (in Chinese).
+For the reasons behind these choices, see [docs/07-tech-stack.md](docs/07-tech-stack.md).
 
 ## Relationship with MaiBot
 
@@ -104,7 +114,7 @@ AureusBot is an independently developed derivative of MaiBot. It adapts GPL-3.0 
 
 ## Documents
 
-The documents are in `docs/`. They are in Chinese.
+Start with the [developer handbook](docs/handbook/README.md) for current mechanisms, configuration, interfaces and source links.
 
 ```text
 docs/
@@ -124,20 +134,21 @@ docs/
 ├── 14-user-data.md                 User data kept apart from the program: data root, updates, export and import
 ├── 15-model-management.md          Model management: providers, models, and organs
 ├── 16-organ-architecture.md        Early organ architecture draft (partly superseded by later decisions)
-├── 17-neuroscience-optimization.md Design basis of the biological model (hormones, energy, and parameters)
+├── 17-neuroscience-optimization.md Early biological model proposal and later decisions
 ├── 18-neuroscience-completeness.md Neuroscience mapping (self-assessment, not experimentally validated)
 ├── 19-code-review.md               Phase 0 code review and follow-up fixes
-└── archive/                        Abandoned early drafts, kept for reference only
+├── tasks/                          Current tasks and links to accepted revisions
+└── archive/                        Local copies of early drafts and accepted task records
 ```
 
 Suggested reading order: 01, 02, 12, 08. To see how the code is organized, read 11.
 
 ## Contributing
 
-AI writes most of the code. The maintainer shapes the project, makes design decisions, and reviews the results. Issues are welcome, including design flaws. The design documents are only in Chinese for now.
+AI writes most of the code. The maintainer shapes the project, makes design decisions, and reviews the results. Issues are welcome, including design flaws. Project documentation is in English. Historical records retain their original language.
 
 ## License
 
-[AGPL-3.0](LICENSE) (GNU Affero General Public License v3.0). See [D12](docs/10-decisions.md) (in Chinese).
+[AGPL-3.0](LICENSE) (GNU Affero General Public License v3.0). See [D12](docs/decisions-archive-d1-d200.md#d12--许可证2026-11-15).
 
 ---

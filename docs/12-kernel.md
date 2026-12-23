@@ -59,6 +59,8 @@ This loop has the same structure as the MAPE-K loop in autonomic computing (moni
 
 ## 5. Scope
 
+The following lists record the original Part One boundary. See the [roadmap](08-roadmap.md) for later delivery and the [developer handbook](handbook/README.md) for current entry points.
+
 ### 5.1 Included
 
 | Subsystem | Kernel scope |
@@ -78,13 +80,13 @@ This loop has the same structure as the MAPE-K loop in autonomic computing (moni
 | Actions | Send messages; read-only web search |
 | Channels | Terminal, web (including the user's persona settings page) |
 | Safety | Hard budget limit, permission levels, approvals, emergency stop |
-| Monitor | Web-based (Streamlit) |
+| Monitor | Original read-only Streamlit viewer. The authenticated console now also has a [Monitor page](handbook/frontend.md#pages-and-routing) |
 | Lab | Accelerated clock, fake organs, simulated users, simulated tasks, experiment scripts |
 
 ### 5.2 Excluded (Reserved for Part Two)
 
-- Full long-term memory belongs to Part Two. The initial kernel provides a search interface. Phase 3 uses Aureus storage and selected A_Memorix algorithms. See [current ownership and planned time scales](02-architecture.md#memory-across-four-time-scales).
-- Third-party platform channels such as QQ and cross-platform identity linking.
+- Part One provided a search interface. Phase 3 delivered [four time scales of shared memory](02-architecture.md#memory-across-four-time-scales) and [shared interaction context](02-architecture.md#shared-interaction-context) under D499 and D500. Aureus owns local storage and uses selected A_Memorix algorithms.
+- Phase 3 also added QQ and [web-to-QQ owner verification](13-references-and-migration.md#26-qq-channel-and-web-access).
 - Computer operation, outsourcing, skills, games, and public online life.
 
 ### 5.3 Control Group: Role-play Mode
@@ -112,7 +114,7 @@ Together these make up the `lab` workbench. In 2.11, implement only E4 and E2, u
 
 ## 7. Validation Experiments
 
-Scheduling update on 2026-11-22 (D89): experiments E1–E7 as a whole are deferred until after Phase 3 or Phase 4; revisit exact timing after Phase 3 acceptance.
+The 2026-11-22 [D89 scheduling update](08-roadmap.md#finalization--core-validation) deferred E1–E7 until after Phase 3 or Phase 4. Revisit timing after Phase 3 acceptance. The final column lists expected outcomes for these experiments.
 
 | ID | Experiment | Method | Metric | Expected result |
 |---|---|---|---|---|

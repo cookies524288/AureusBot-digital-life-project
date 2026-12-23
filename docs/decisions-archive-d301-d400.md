@@ -611,7 +611,7 @@ SQLite Alembic revision 0021 forcibly exited the process after two DDL statement
 
 ### D393 · Use English for Project Communication and Progress (2026-12-17)
 
-Use English for project communication, progress records, development documents, commit messages, code comments, and docstrings. Keep the main README and user-facing UI text in Chinese. A single working language keeps new decisions, handoffs, and progress updates consistent across the project. This rule applies going forward and does not require rewriting historical records or changing runtime language behavior. [Collaboration guidelines](../AGENTS.md#project-language-d393).
+Use English for project communication, progress records, development documents, commit messages, code comments, and docstrings. Keep the main README and user-facing UI text in Chinese. A single working language keeps new decisions, handoffs, and progress updates consistent across the project. This rule applies going forward and does not require rewriting historical records or changing runtime language behavior. [Collaboration guidelines](https://github.com/cookies524288/AureusBot-digital-life-project/blob/d784294938047dfb9ccaf3efa7a376a1440a7caa/AGENTS.md#project-language-d393).
 
 ### D394 · Keep the Planner's addressee judgment in the prompt (2026-12-17)
 

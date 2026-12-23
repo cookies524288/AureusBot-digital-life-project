@@ -6,6 +6,8 @@
 
 ## 1. Overview
 
+The diagrams show the design across phases. For implemented features follow the [developer handbook](handbook/README.md). The [roadmap](08-roadmap.md) tracks delivery. Pinned task links preserve design and acceptance evidence at the reviewed revisions. The [task register](tasks/README.md) lists current work and archived records.
+
 ```text
 Outside world: user, online contacts, platforms, internet, other agents
       │ messages, events                   ▲ messages, actions
@@ -42,7 +44,7 @@ See [03-subsystems.md](03-subsystems.md) for each subsystem's responsibilities.
 
 ## 3. Heartbeat: The Main Loop
 
-The heartbeat is AureusBot's main loop, running continuously. Each beat does the following:
+The [heartbeat](../aureus/heartbeat/main_loop.py) runs continuously. These steps describe its responsibilities across beats. Planning, delivery and feedback can finish on different beats.
 
 | Step | What it does | Does it cost money? |
 |---|---|---|
@@ -52,10 +54,10 @@ The heartbeat is AureusBot's main loop, running continuously. Each beat does the
 | 4. Think | Assemble context and call the planner for suggestions: whether to act, what to do, and what outcome to expect; when speech is needed, the replyer then puts it into human-like words | Yes, only when needed |
 | 5. Pass security checks | Check permissions, budget, and risk level; ask the user when necessary | No |
 | 6. Act | The action layer executes, and the outcome returns as new perception at step 2 | Depends on the action |
-| 7. Compare outcomes | Feedback compares expectations with results and updates confidence, hormones, mood, skills, and impressions of people | Occasionally (when judgment is needed) |
+| 7. Compare outcomes | Feedback compares expectations with observed results. The outcome can affect confidence, hormones and mood | Occasionally (when judgment is needed) |
 | 8. When idle | Choose to rest, organize, advance the agenda, or talk to someone according to bodily state | Depends |
 
-Timing: when new perception arrives, immediately run another beat; otherwise, run on a timer (for example, once per minute), performing only the checks for steps 1–3 and 8.
+The loop responds to wake-ups and scheduled work. A timer can trigger a review even without a new message. See [scheduling and delivery](handbook/behavior.md#incoming-messages-and-delivery).
 
 **The heartbeat itself is ordinary code and costs no tokens. Organs are called only when thought is needed.** This is key to controlling costs.
 
@@ -77,6 +79,8 @@ For example, the user says on the web interface, "I was rejected after an interv
 ---
 
 ## 5. When Nobody Contacts It
+
+This sketch illustrates possible idle choices. The [behavior handbook](handbook/behavior.md#behavioral-regulation) describes the checks for each activity.
 
 ```text
 Idle
@@ -140,7 +144,7 @@ The system needs to distinguish a remembered remark from a message on screen, a 
 | 1 | Who am I and what is my role? | Identity, persona and stable role instructions. Contact-specific notices use the separate system suffix. |
 | 2 | What do I remember? | Mid-term rolling text and separate reflection, then short-term selections, actions and activity, then relevant long-term evidence, people and language references. Recall changes with the cue. |
 | 3 | How am I now? | Clock, body, mood, attention, interests and current schedule, using only available signals. |
-| 4 | What am I doing? | Open loops, pending intent, session notes and results that still require a decision. Unconfirmed delivery remains uncertain. |
+| 4 | What am I doing? | Autonomous thoughts, manually maintained memos, pending intent, session notes and results that still require a decision. See [D501](10-decisions.md#d501--separate-short-term-autonomous-thoughts-from-long-term-manual-memos-2026-12-23). Unconfirmed delivery remains uncertain. |
 | 5 | What can I see and act on? | Instantaneous perception under `【当前页面信息】`. One current location, contents, page state and applicable targets, plus any clearly identified off-page input. |
 | 6 | Why act now? | Trigger and current task. The Planner chooses an action. The Replyer receives the selected target, intent and expression constraints. |
 
@@ -162,6 +166,8 @@ The authenticated monitor separates the last attempted Planner input, the live p
 ---
 
 ## 7. How It Runs on Your Computer
+
+Start terminal chat with `aureus chat` or use `Aureus.exe` on Windows. Both use the [host and worker](../aureus/cli/host.py) by default. On Windows, terminal chat can attach to an existing host for the same data root. Startup options such as `--fake` apply when creating a new instance. The authenticated React console includes [Monitor](handbook/frontend.md#pages-and-routing) at `/monitor` and `/monitor/logs`. The optional `aureus monitor` command runs the separate read-only Streamlit viewer. The sandbox in this diagram belongs to the [Phase 4 plan](08-roadmap.md#phase-4--hands).
 
 ```text
 Your computer (for example, a laptop with a discrete GPU)
@@ -197,7 +203,7 @@ If you want it online 24 hours a day in the future, the core can move to an alwa
 └── …                  Other data-root assets and protected settings
 ```
 
-This abbreviated layout follows [the data-root specification](14-user-data.md). Source runs default to `aureus_home/` unless `--home` or `AUREUS_HOME` overrides it. Back up the complete data root. The SQLite database alone omits linked assets and configuration. Keep one active worker per root. A_Memorix supplies migration data and selected algorithms. Aureus owns storage and retrieval at runtime.
+This abbreviated layout follows [the data-root specification](14-user-data.md). The source default is the project-root `aureus_home/`. Ordinary CLI commands check `--home` before `AUREUS_HOME`. Desktop startup checks `AUREUS_HOME` before the legacy `aureus-home.txt` pointer. Pass a pointer-selected directory explicitly for CLI maintenance. Back up the complete data root. The SQLite database alone omits linked assets and configuration. Keep one active worker per root. A_Memorix supplies migration data and selected algorithms. Aureus owns storage and retrieval at runtime.
 
 ---
 
@@ -227,7 +233,7 @@ Part One requires validation experiments, so the following four capabilities are
 | Mechanism switches | Every bodily signal, hormone, mood, feedback, and attention rule can be disabled independently in configuration | On/off comparisons (ablation) |
 | Traceable records | Source owners retain originals, the timeline records significant events and the ledger records costs | Calculate experiment metrics directly from the database and reproduce results |
 
-See Section 6 of [12-kernel.md](12-kernel.md) for details.
+See the [kernel design](12-kernel.md#6-built-in-experiment-capabilities) for the intended experiments. [D89](08-roadmap.md#finalization--core-validation) defers the E1–E7 validation series.
 
 ---
 
@@ -241,7 +247,7 @@ See Section 6 of [12-kernel.md](12-kernel.md) for details.
 | Append-only timeline with visibility metadata | The foundation of continuity and information boundaries; difficult to add afterward |
 | Bodily signals are tied to real data | Nothing is decorative |
 | Experiment capabilities are built in from Phase 0 | Validation experiments must be reproducible and inexpensive |
-| Organs support multiple protocols through litellm | D24 |
+| Organs choose the transport by model and endpoint | D24 introduced protocol support. D128 and D131 added direct HTTP for eligible loopback embeddings and chat. See [runtime routes](07-tech-stack.md#11-runtime) |
 | Hormones are implemented in code, not delegated to a large model | D20, "nothing is decorative" |
 
 See [10-decisions.md](10-decisions.md) for the complete decision record.

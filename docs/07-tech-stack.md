@@ -1,7 +1,7 @@
 # 07 · Technology Choices and Budget
 
 > Which technologies and existing projects to use, and how to allocate the monthly API budget.
-> External project status is current as of November 15, 2026. These projects change quickly; verify again before use.
+> External project status reflects the review on November 15, 2026. Verify maintenance and licensing again before adoption.
 
 ---
 
@@ -17,10 +17,10 @@ The following tools were selected according to the criteria in §1 of [11-dev-gu
 | Concurrency | asyncio | Single-threaded event loop, built on system calls such as select/epoll |
 | Database | SQLite (Python standard-library `sqlite3`) | Data is stored in local files. Timeline appends use a single writer thread; asynchronous queries use reader threads, and post-commit listeners return to the event loop |
 | Data structures and configuration | pydantic | Data structures with automatic validation; configuration is checked when loaded |
-| Model calls | litellm + openai (Python SDK) | litellm is a unified multi-protocol client library (MIT license) supporting 100+ providers, including OpenAI, OpenAI Responses, Anthropic, and Gemini. Switching models requires only a configuration change; litellm calls the openai SDK internally |
+| Model calls | LiteLLM and HTTPX | Eligible loopback `openai` chat routes use direct HTTP. Other chat routes use LiteLLM. Zero-priced loopback `openai` and `openai_responses` text embeddings can use direct HTTP. Image embeddings and reranking use dedicated HTTP requests. [Chat routing](../aureus/organs/http_transport.py) · [Embedding](../aureus/organs/embedding_organ.py) · [Reranking](../aureus/organs/reranker_organ.py) |
 | Networking | httpx, websockets | Call APIs and connect to platforms |
 | Web channel | FastAPI + WebSocket | Chat needs the server to proactively push messages (when it contacts you) |
-| Monitor | Streamlit | Build a web dashboard in pure Python without learning frontend development; read-only database access. Kept in the `monitor` optional dependency group in pyproject; omitting it does not affect the core. Start with `aureus monitor`, bound to localhost only (D64) |
+| Monitor | Authenticated React console and optional Streamlit viewer | The console provides `/monitor` and `/monitor/logs`, including memo controls in the status view. Install the optional `monitor` dependency for `aureus monitor`, a separate loopback-only viewer with read-only database access (D64). [Console pages](handbook/frontend.md#pages-and-routing) · [Viewer command](../aureus/cli/monitor_command.py) |
 | Single-instance lock | filelock | Mature cross-platform file lock with Windows support |
 | Time zones | zoneinfo (standard library) + tzdata | Handle daylight saving time by IANA time-zone name; Windows has no system time-zone database, so tzdata supplies it |
 | Logging | loguru | Simpler than standard-library logging |
@@ -49,6 +49,8 @@ The following tools were selected according to the criteria in §1 of [11-dev-gu
 
 ## 2. External Projects
 
+This table records the original project survey and proposed uses. For software actually incorporated into Aureus, see the [dependency manifest](../pyproject.toml) and [third-party code inventory](../THIRD_PARTY.md).
+
 | Project | Purpose | License | Status and notes |
 |---|---|---|---|
 | [A_Memorix](https://github.com/A-Dawn/A_memorix) | Data migration and selected retrieval and organization algorithms | AGPL-3.0 | Aureus manages its own memory originals and derived indexes; it does not need the upstream service running or the same-named dependency installed. See the [third-party code inventory](../THIRD_PARTY.md) for the ported scope |
@@ -63,6 +65,8 @@ The following tools were selected according to the criteria in §1 of [11-dev-gu
 
 ## 3. Explicitly Excluded
 
+These were the original exclusions. D3 limited QQ to official interfaces. D89 specified a migration baseline and D93 authorized a particular test deployment. Aureus now implements a [OneBot WebSocket connection](13-references-and-migration.md#26-qq-channel-and-web-access). The general support policy for QQ bridges remains open for the maintainer. [Early decisions](decisions-archive-d1-d200.md)
+
 | Excluded option | Reason |
 |---|---|
 | Build as a MaiBot plugin | MaiBot creates a separate runtime instance for each chat, identifies people by platform account, and uses a large model as decision-maker. This is the opposite of a “single, cross-platform individual”; a plugin cannot change that structure |
@@ -73,7 +77,7 @@ The following tools were selected according to the criteria in §1 of [11-dev-gu
 
 ## 4. Model Roles
 
-Choose providers after measuring price and human-like quality in Phase 1. Put the choice in configuration so it can be changed at any time.
+The table and hardware estimates describe the original deployment proposal. Actual provider selection and organ bindings come from [model configuration](15-model-management.md).
 
 | Organ | Requirement | Placement |
 |---|---|---|
@@ -86,19 +90,13 @@ Choose providers after measuring price and human-like quality in Phase 1. Put th
 
 **What a consumer GPU with 16 GB VRAM can do**: keep one Chinese embedding model resident; run a quantized 7B–14B small model on demand for judgment and summarization; later, try a local vision model. Laptop GPUs generate heat and consume power, so yield the GPU when the user is gaming—this is exactly what the “host utilization” signal is for.
 
-**Cost of persona injection**: immutable and mutable persona layers must be injected into organs (see [03-subsystems.md](03-subsystems.md)). Some providers discount prompt prefixes that hit cache, but ordering prompts alone does not establish a cache hit or faster execution. Decision 3.66 retains the existing prompt structure and observes reported cached tokens and per-stage timing; see “Reply Path Measurement” in [15-model-management.md](15-model-management.md).
+The original plan assumed repeated persona material could benefit from provider caching. The [interaction context](02-architecture.md#shared-interaction-context) defines what each role receives. Check provider-reported cached tokens and actual stage timings using the [3.66 measurements](15-model-management.md#reply-pipeline-measurements-366).
 
 ---
 
 ## 5. Budget
 
-**Enforced rules** (implemented in code; see [04-body-signals.md](04-body-signals.md)):
-
-- Set a hard monthly limit in configuration.
-- Daily allowance = remaining budget ÷ remaining days.
-- Reserve 15% of the daily allowance exclusively for responding to the user.
-
-**Allocation reference** (adjust based on actual data after Phase 1):
+The monthly token limit is optional and defaults to unlimited. With a configured limit, the gateway checks recorded usage before a new call. In-flight requests can exceed the limit. Energy regulation uses a daily allocation and a configurable reserve for user replies, defaulting to 15% of that allocation. The percentages below are a deployment estimate. [Monthly check](06-safety.md#124-monthly-token-limit) · [Energy settings](handbook/config.md#body) · [Budget settings](handbook/config.md#safety)
 
 | Purpose | Share |
 |---|---|
@@ -108,7 +106,7 @@ Choose providers after measuring price and human-like quality in Phase 1. Put th
 | Vision and computer control (starting in Phase 4) | 10% |
 | Contingency | 5% |
 
-The two most **expensive** scenarios are **group chat** and **screen observation**. Do not call a model for every group-chat message; first use rules to decide whether to speak, as MaiBot does. Strictly limit screen-observation frequency and prefer local models. Fees for delegating work to coding agents are separate and require individual approval.
+The early plan anticipated heavy use from group chat and screen observation. It proposed rule-based message selection, limits on screen observation and local models where practical. Fees for delegating work to coding agents require individual approval.
 
 ---
 
@@ -120,6 +118,6 @@ The two most **expensive** scenarios are **group chat** and **screen observation
 
 ## 7. Development Environment
 
-- Develop and test on Windows 11; the Phase 4 virtual-machine approach is based on its built-in Hyper-V.
+- Develop and test on Windows 11. D314 plans a restricted local environment first and leaves a dedicated host or VM as a later option. [Phase 4](08-roadmap.md#phase-4--hands)
 - Editor: VS Code recommended.
-- uv, git, Ollama.
+- Use uv and Git. Ollama is one option for local models.

@@ -1,5 +1,7 @@
 # Neurophysiological Optimization Architecture (AureusBot Phase 0.5 Enhanced Edition)
 
+**Historical proposal.** The equations, parameters, sample code and implementation checklist below describe the Phase 0.5 proposal. D52 removed unused interfaces. D69 selected `anger`, `joy`, `hurt` and `surprise` for the runtime. See [current hormone settings](handbook/config.md#hormones), [behavioral effects](handbook/behavior.md#behavioral-regulation) and the [D89 validation schedule](08-roadmap.md#finalization--core-validation).
+
 > **Core idea**: Grounded in human neurophysiology and endocrinology, use minimal mathematical models to fit real hormone dynamics and make AureusBot behavior more biologically credible.
 >
 > Research foundations:

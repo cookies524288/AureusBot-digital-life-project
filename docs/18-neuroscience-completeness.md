@@ -1,5 +1,7 @@
 # 18 · Neuroscience Completeness Comparison (Design Validation)
 
+**Historical design comparison.** The percentages, check marks and “framework ready” labels express the authors’ assessment of the design. Retain the D52 removals and D69 revision below when reading those assessments. See [current hormone settings](handbook/config.md#hormones) and the separate [D89 validation schedule](08-roadmap.md#finalization--core-validation) for E1–E7.
+
 > Compares AureusBot's organ architecture with levels of the human brain and maps design concepts to neurobiology.
 >
 > **2026-11-18 note (D52 item 4):** Interfaces marked "framework ready" in the table that were not connected to real sources have been removed from the code, including `trigger_*`, `on_novel_event` and other `on_*` events (`on_conversation` is retained), `consume_energy_for_*`, `generate_behavioral_constraints`, `planning_depth()`, `working_memory_items`, `priority_modifiers`, `risk_aversion`, `social_motivation`, `emotion_label`, `mood_text`, `AllostasisModel.burnout_risk`, sleep debt, and melatonin/alertness curves. The material below is design inspiration only; add items back as needed when Phase 2 connects real sources.

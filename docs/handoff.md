@@ -1,33 +1,32 @@
-# Phase 3 · Governance implementation
+# Phase 3 · Governance and Windows acceptance
 
 ## Current baseline
 
-The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. The [task register](tasks/README.md) points to the original Git revisions. Local copies are under `docs/archive/tasks/`. The dated review statuses in the [roadmap](08-roadmap.md#phase-3--memory-and-relationships-final-review) are historical.
+The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. [Milestone labels](08-roadmap.md#phase-3--memory-and-relationships-final-review) describe their original review dates. The [task register](tasks/README.md) links to the accepted versions in Git. The archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`. The maintainer authorized publication to main.
 
-[Interaction context](02-architecture.md#shared-interaction-context) follows D500. [D501](10-decisions.md#d501--separate-short-term-autonomous-thoughts-from-long-term-manual-memos-2026-12-23) separates decaying autonomous thoughts from manually maintained memos on schema `0032_memos`. Historical image indexing defers unsupported MPO attachments and continues with subsequent images.
+[D502–D504](10-decisions.md#active-decisions-d501-onward) govern this work. Proceed with independent checks while the maintainer considers product choices. The next decision is D505.
 
-## Work in progress
-
-[D502](10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the six rounds in the [register](tasks/README.md#phase-3-governance). [D503](10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23) directs independent work to continue while the maintainer considers product choices. The maintainer authorized publication to main. The original archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`.
-
-| Order | Scope | Entry point |
-|---|---|---|
-| R114–R118 | Worker readiness, export consistency, recoverable force import, stale memo edits and retention | [Round 9](tasks/round9.md) |
-| R119–R123 | Task ownership, outcome collection, delivery receipts and navigation | [Round 10](tasks/round10.md) |
-| R124–R128 | Web routes, media and live-round responses, generated types and shared rendering | [Round 11](tasks/round11.md) |
-| R129–R132 | Public imports, ownership, structural checks and compatibility | [Round 12](tasks/round12.md) |
-| R133–R137 | Current references, configuration activation, storage and developer guidance | [Round 13](tasks/round13.md) |
-| R138–R143 | Integrated Windows candidate, recovery, joint cases, package and sustained load | [Round 14](tasks/round14.md) |
+| Work | Evidence |
+|---|---|
+| [R114–R118](tasks/round9.md#acceptance-review) | Verified enabled and disabled workers, snapshot media and forced-import recovery. Reproduced stale memo writes and pruning on reads. |
+| [R119–R123](tasks/round10.md#acceptance-review) | 173 Heartbeat bindings including 47 public ones, 87-line result collector and 770-line navigation. The combined replay passed 1,225 and the QQ selection passed 333. Follow up J07 below. |
+| [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
+| [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
+| [R133–R137](tasks/round13.md) | Verify current documentation from both READMEs through real callers, generated contracts and the discrepancy register. |
+| [R138–R143](tasks/round14.md) | Use one identified clean Windows candidate for J01–J12, release checks, a 120-second trial and the 86,400-second run. Keep candidate and acceptance commits distinct. |
 
 ## Next steps
 
-R114–R116 passed offline. The disabled worker starts and the host reports `disabled`. Exports verify available originals from the database copy. Forced imports check both versions and the automatic backup before replacement. R117 reproduced stale writes. R118 pinned current capacity behavior. R119 recorded 204 bindings. R120 isolated task collection and passed 444 focused tests. R121 preserved receipt ownership on window re-entry. R122 reduced navigation to 770 lines and R123 retained 173 bindings including all 47 public operations. The combined replay passed 1,225 and the QQ selection passed 333. Continue with the R124 operation inventory and R125 route split. See the [review](tasks/round10.md#acceptance-review) for the later guard and supplemental replays.
+Finish the R132 daily replay, R133–R137 reconciliation and the late source withdrawal case in J07. A resource can be removed after the last asynchronous read and before the Heartbeat takes the draft. Reproduce through the batch resource route as well as the store. Recheck independent writes, error propagation and successor ownership before freezing the candidate.
 
-The [Round 9 questions](tasks/round9.md#open-design-questions) cover strict disabled-worker evidence, memo write compatibility and permanent pruning on reads. D501 remains current. [Round 12](tasks/round12.md#open-design-questions) covers public submodules and binding checks. The next decision number is D504. E1–E7 retain a separate scheduling decision under [D89](08-roadmap.md#finalization--core-validation).
+## Maintainer decisions
+
+- [Round 9](tasks/round9.md#open-design-questions) covers disabled scheduler evidence, stale memo compatibility and capacity enforcement. D501 governs current behavior.
+- [Round 11](tasks/round11.md#open-design-questions) covers the Overview warning before the first successful read. [Round 13](tasks/round13.md#open-design-questions) records the QQ support policy question.
+- Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
 
 ## Pitfalls
 
-- R125 owns the remaining 912-line timeline module and its 13 registration arguments. Preserve the empty baseline and the 900/40/12 limits.
-- Preserve `findings.open_loop_id` when changing the legacy `open_loops` table. Migrations enable SQLite foreign keys.
-- Keep `docs/10-decisions.md` in CRLF. The roadmap has 419 of 420 lines.
-- Retain the [earlier measurements and deferred work](https://github.com/cookies524288/AureusBot-digital-life-project/blob/54e423ab42b6a5c8cdfb1b02b20df445eab29bff/docs/tasks/3.246-governance.md#explicitly-deferred--maintainer-owned) and [developer guide](11-dev-guide.md). Launcher restarts belong to the maintainer.
+- Preserve `findings.open_loop_id` through schema `0032_memos` with foreign keys active. D500 places state in different messages for Planner and Replyer. Keep the tool results and role order when checking sources.
+- Use synthetic homes and offline providers. The maintainer owns live restarts. A synthetic host cannot attest to deployment health.
+- Keep decision log 10 in CRLF. The roadmap has 419 of 420 lines. Use the [developer guide](11-dev-guide.md) for release prerequisites and candidate isolation.

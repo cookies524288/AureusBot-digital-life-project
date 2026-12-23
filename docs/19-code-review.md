@@ -1,5 +1,7 @@
 # 19 · Phase 0 Code Review Record
 
+**Historical review.** Sections 1–6 and 9 describe the Phase 0 review and its limits. Sections 7–8 record fixes and decisions, including D52. Section 10 records a later 3.66 follow-up. For current checks and acceptance use the [developer guide](11-dev-guide.md) and [roadmap](08-roadmap.md).
+
 > Review date: 2026-11-18
 > Review scope: all Phase 0 code (`aureus/`, `scripts/check.py`), key tests, and commitments in design documents
 > Review method: **read-only** line-by-line review + 5 reproducible verification experiments; **no code was modified in this review**
@@ -279,7 +281,7 @@ The backup name has only second-level precision (`before-import-%Y%m%d-%H%M%S.zi
 
 ## 8. Three Design Trade-Offs Raised by the Review
 
-See subsequent decisions [D48 and D52](10-decisions.md).
+See subsequent decisions [D48 and D52](decisions-archive-d1-d200.md).
 
 1. **How to handle budget overspend**:
    - A: allow a single-call overshoot (simple; semantics are “do not start new calls after reaching the limit”).
@@ -302,6 +304,8 @@ See subsequent decisions [D48 and D52](10-decisions.md).
 - This review **did not modify any code or tests**.
 
 ## 10. Follow-Up Record for the 3.66 Model Pipeline
+
+The following observations apply to the 3.66 pipeline. The [current model guide](15-model-management.md) covers provider configuration and measurements.
 
 - Continuing F6: the SDK does not retry; the adapter records actual requests according to existing rules (including streaming first-byte timeout, non-streaming deadline, and conservative estimates on cancellation). Circuit-breaker skips make no network request and are not written to the usage ledger; rounds that make no request cannot accrue consecutive failures in the safety gateway.
 - A single-round timeout reuses `planning_interrupted` and records `reason=deadline`; it is not a reply or delivery failure event. Phase timing and real delivery confirmation use monotonic time and are not inferred from wall-clock log times. Previously queued messages must still be delivered; timeout handling must not clean up already generated content.
