@@ -208,6 +208,30 @@ async def test_damaged_static_picture_never_reaches_embedding(rig: ImageRig) -> 
 
 
 @pytest.mark.asyncio
+async def test_backfill_skips_mpo_and_indexes_next_picture(rig: ImageRig) -> None:
+    unsupported = rig.add("mpo")
+    rig.add("png")
+    with (
+        Image.new("RGB", (8, 8), "red") as first,
+        Image.new("RGB", (8, 8), "blue") as second,
+        BytesIO() as buffer,
+    ):
+        first.save(buffer, format="MPO", save_all=True, append_images=[second])
+        mpo = buffer.getvalue()
+
+    async def read(source: Perception, item: MediaReference) -> tuple[bytes, str]:
+        if item.file_id == "file-mpo":
+            return mpo, "image/jpeg"
+        return await rig.read(source, item)
+
+    assert await rig.images.backfill_batch(rig.store, read, rig.allows, 1) == (True, True)
+    [retry] = retry_rows(rig.path)
+    assert retry[:3] == (unsupported.id, "file-mpo", 1)
+    assert len(rig.calls) == 1
+    assert rig.vectors() == [(1, "file-png", "old")]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["index", "query"])
 @pytest.mark.parametrize("change", ["revoke", "withdraw"])
 async def test_ordinary_embedding_rechecks_source_after_resizing(

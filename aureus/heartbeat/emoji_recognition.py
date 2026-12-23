@@ -86,7 +86,7 @@ def verify_static_image(data: bytes, mime: str, max_pixels: int) -> None:
     with Image.open(BytesIO(data), formats=tuple(_STATIC_FORMATS)) as image:
         if (
             image.format is None
-            or _STATIC_FORMATS[image.format] != mime
+            or _STATIC_FORMATS.get(image.format) != mime
             or image.width * image.height > max_pixels
             or getattr(image, "is_animated", False)
         ):
