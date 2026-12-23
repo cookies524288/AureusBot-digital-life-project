@@ -183,6 +183,16 @@
         "title": "BundleExportSelection",
         "type": "object"
       },
+      "CallStatus": {
+        "enum": [
+          "running",
+          "completed",
+          "failed",
+          "rejected",
+          "cancelled"
+        ],
+        "type": "string"
+      },
       "CatalogSettings": {
         "additionalProperties": false,
         "description": "维护者分别选择词库启用与联网同步。",
@@ -2056,6 +2066,360 @@
           "action"
         ],
         "title": "LifecyclePreview",
+        "type": "object"
+      },
+      "LiveRoundBackground": {
+        "description": "A running image description matched by conversation and originating round.",
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/InboxConversationKeyResponse"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "image_count": {
+            "title": "Image Count",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "round_id": {
+            "title": "Round Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "running",
+            "title": "Status",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/VisibilityScope"
+          }
+        },
+        "required": [
+          "conversation",
+          "round_id",
+          "visibility",
+          "image_count",
+          "status",
+          "duration_ms",
+          "reason"
+        ],
+        "title": "LiveRoundBackground",
+        "type": "object"
+      },
+      "LiveRoundCall": {
+        "description": "One organ invocation, including a rejection before measurement began.",
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "organ": {
+            "title": "Organ",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          }
+        },
+        "required": [
+          "organ",
+          "label",
+          "model",
+          "status",
+          "duration_ms",
+          "reason"
+        ],
+        "title": "LiveRoundCall",
+        "type": "object"
+      },
+      "LiveRoundResponse": {
+        "description": "Authorized round details, or an inactive result when no round matches.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "round": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveRoundSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "active",
+          "round"
+        ],
+        "title": "LiveRoundResponse",
+        "type": "object"
+      },
+      "LiveRoundSnapshot": {
+        "description": "Foreground details or the standalone projection of a running image task.",
+        "properties": {
+          "background_images": {
+            "$ref": "#/components/schemas/LiveRoundBackground"
+          },
+          "background_only": {
+            "const": true,
+            "title": "Background Only",
+            "type": "boolean"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/LiveRoundCall"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "conversation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxConversationKeyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "stage_timings": {
+            "$ref": "#/components/schemas/LiveRoundTimings"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveRoundSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/LiveRoundTool"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "total_end_to_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total End To End Ms"
+          },
+          "total_first_token_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total First Token Ms"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "conversation",
+          "calls",
+          "tools",
+          "suggestion",
+          "stage_timings",
+          "total_first_token_ms"
+        ],
+        "title": "LiveRoundSnapshot",
+        "type": "object"
+      },
+      "LiveRoundSuggestion": {
+        "description": "A validated plan, including the decision to stay silent.",
+        "properties": {
+          "intent": {
+            "title": "Intent",
+            "type": "string"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "monologue": {
+            "title": "Monologue",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "should_reply": {
+            "title": "Should Reply",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "should_reply",
+          "intent",
+          "reason",
+          "monologue",
+          "length"
+        ],
+        "title": "LiveRoundSuggestion",
+        "type": "object"
+      },
+      "LiveRoundTimings": {
+        "description": "Only observed stages are present. A standalone image task has no timings.",
+        "properties": {
+          "bookkeeping_ms": {
+            "title": "Bookkeeping Ms",
+            "type": "integer"
+          },
+          "channel_wait_ms": {
+            "title": "Channel Wait Ms",
+            "type": "integer"
+          },
+          "context_ms": {
+            "title": "Context Ms",
+            "type": "integer"
+          },
+          "debounce_ms": {
+            "title": "Debounce Ms",
+            "type": "integer"
+          },
+          "expression_recall_ms": {
+            "title": "Expression Recall Ms",
+            "type": "integer"
+          },
+          "first_delivery_ms": {
+            "title": "First Delivery Ms",
+            "type": "integer"
+          },
+          "gateway_wait_ms": {
+            "title": "Gateway Wait Ms",
+            "type": "integer"
+          },
+          "inbox_wait_ms": {
+            "title": "Inbox Wait Ms",
+            "type": "integer"
+          },
+          "last_delivery_ms": {
+            "title": "Last Delivery Ms",
+            "type": "integer"
+          },
+          "memory_recall_ms": {
+            "title": "Memory Recall Ms",
+            "type": "integer"
+          },
+          "planner_ms": {
+            "title": "Planner Ms",
+            "type": "integer"
+          },
+          "replyer_ms": {
+            "title": "Replyer Ms",
+            "type": "integer"
+          },
+          "split_ms": {
+            "title": "Split Ms",
+            "type": "integer"
+          }
+        },
+        "title": "LiveRoundTimings",
+        "type": "object"
+      },
+      "LiveRoundTool": {
+        "description": "One Planner tool attempt without its input arguments.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ToolStatus"
+          }
+        },
+        "required": [
+          "action",
+          "status",
+          "duration_ms",
+          "reason"
+        ],
+        "title": "LiveRoundTool",
         "type": "object"
       },
       "LocksRequest": {
@@ -4861,6 +5225,17 @@
         "title": "ThreadChange",
         "type": "object"
       },
+      "ToolStatus": {
+        "enum": [
+          "requested",
+          "completed",
+          "failed",
+          "rejected",
+          "not_run",
+          "cancelled"
+        ],
+        "type": "string"
+      },
       "TuningApply": {
         "additionalProperties": false,
         "description": "应用必须带上此前比较时的完整输入和该次比较的签名。",
@@ -5042,6 +5417,17 @@
         ],
         "title": "VerifiedRobot",
         "type": "object"
+      },
+      "VisibilityScope": {
+        "description": "时间线记录的可见范围。",
+        "enum": [
+          "private",
+          "user_only",
+          "group",
+          "public"
+        ],
+        "title": "VisibilityScope",
+        "type": "string"
       },
       "VitalSignsSnapshot": {
         "description": "状态摘要的活动与心流读数。",
@@ -7248,9 +7634,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Live Round Api Live Round Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LiveRoundResponse"
                 }
               }
             },

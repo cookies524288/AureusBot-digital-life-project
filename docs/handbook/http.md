@@ -77,7 +77,7 @@ A response shown as “unspecified” means the contract does not describe its s
 
 | Method and path | Operation ID | Parameters | Request body | Successful responses |
 |---|---|---|---|---|
-| `GET /api/live-round` | `live_round_api_live_round_get` | query `conversation`? `string / null` | — | 200 `application/json` `object` |
+| `GET /api/live-round` | `live_round_api_live_round_get` | query `conversation`? `string / null` | — | 200 `application/json` `LiveRoundResponse` |
 
 ## login
 

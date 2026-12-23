@@ -1481,12 +1481,27 @@ class InboxSuggestionHeartbeat(FakeHeartbeat):
         return {
             "id": 100,
             "conversation": GROUP,
-            "calls": [{"organ": "replyer", "status": "running", "duration_ms": 830}],
+            "started_at": NOW.isoformat(),
+            "calls": [
+                {
+                    "organ": "replyer",
+                    "label": "回复器",
+                    "model": "",
+                    "status": "running",
+                    "duration_ms": 830,
+                    "reason": "",
+                }
+            ],
             "tools": [],
+            "stage_timings": {"inbox_wait_ms": 1, "debounce_ms": 0, "channel_wait_ms": 0},
             "total_first_token_ms": None,
+            "total_end_to_end_ms": None,
             "suggestion": {
                 "should_reply": True,
                 "monologue": "我想问对方读了哪一本。",
+                "intent": "追问",
+                "reason": "合成原因",
+                "length": None,
             },
         }
 

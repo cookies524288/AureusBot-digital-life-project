@@ -9,6 +9,7 @@ from aureus.heartbeat.inbox_store import ConversationKey
 
 from .core_bridge import Bridge
 from .heartbeat_view import HeartbeatView, conversation_filter, snapshot_conversation
+from .live_round_contracts import LiveRoundResponse
 
 
 def register_live_round_route(
@@ -21,7 +22,7 @@ def register_live_round_route(
 ) -> None:
     """Register the access-checked live round projection."""
 
-    @app.get("/api/live-round")
+    @app.get("/api/live-round", response_model=LiveRoundResponse)
     async def live_round(
         _token: Annotated[str, Depends(require_ready)], conversation: str | None = None
     ) -> dict[str, Any]:

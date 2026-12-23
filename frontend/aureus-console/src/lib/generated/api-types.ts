@@ -33,6 +33,7 @@ export interface components {
       "preview_digest"?: (string) | (null);
       "source_ids": Array<string>;
     };
+    "CallStatus": "running" | "completed" | "failed" | "rejected" | "cancelled";
     "CatalogSettings": {
       "auto_update": boolean;
       "enabled": boolean;
@@ -304,6 +305,68 @@ export interface components {
       "action": components["schemas"]["LifecycleAction"];
       "source": string;
       "text"?: (string) | (null);
+    };
+    "LiveRoundBackground": {
+      "conversation": components["schemas"]["InboxConversationKeyResponse"];
+      "duration_ms": (number) | (null);
+      "image_count": number;
+      "reason": string;
+      "round_id": number;
+      "status": "running";
+      "visibility": components["schemas"]["VisibilityScope"];
+    };
+    "LiveRoundCall": {
+      "duration_ms": (number) | (null);
+      "label": string;
+      "model": string;
+      "organ": string;
+      "reason": string;
+      "status": components["schemas"]["CallStatus"];
+    };
+    "LiveRoundResponse": {
+      "active": boolean;
+      "round": (components["schemas"]["LiveRoundSnapshot"]) | (null);
+    };
+    "LiveRoundSnapshot": {
+      "background_images"?: components["schemas"]["LiveRoundBackground"];
+      "background_only"?: true;
+      "calls": Array<components["schemas"]["LiveRoundCall"]>;
+      "conversation": (components["schemas"]["InboxConversationKeyResponse"]) | (null);
+      "id": number;
+      "stage_timings": components["schemas"]["LiveRoundTimings"];
+      "started_at": (string) | (null);
+      "suggestion": (components["schemas"]["LiveRoundSuggestion"]) | (null);
+      "tools": Array<components["schemas"]["LiveRoundTool"]>;
+      "total_end_to_end_ms"?: (number) | (null);
+      "total_first_token_ms": (number) | (null);
+    };
+    "LiveRoundSuggestion": {
+      "intent": string;
+      "length": (string) | (null);
+      "monologue": string;
+      "reason": string;
+      "should_reply": boolean;
+    };
+    "LiveRoundTimings": {
+      "bookkeeping_ms"?: number;
+      "channel_wait_ms"?: number;
+      "context_ms"?: number;
+      "debounce_ms"?: number;
+      "expression_recall_ms"?: number;
+      "first_delivery_ms"?: number;
+      "gateway_wait_ms"?: number;
+      "inbox_wait_ms"?: number;
+      "last_delivery_ms"?: number;
+      "memory_recall_ms"?: number;
+      "planner_ms"?: number;
+      "replyer_ms"?: number;
+      "split_ms"?: number;
+    };
+    "LiveRoundTool": {
+      "action": string;
+      "duration_ms": (number) | (null);
+      "reason": string;
+      "status": components["schemas"]["ToolStatus"];
     };
     "LocksRequest": {
       "behavior_style": boolean;
@@ -752,6 +815,7 @@ export interface components {
       "topic": string;
       "ttl_days"?: (number) | (null);
     };
+    "ToolStatus": "requested" | "completed" | "failed" | "rejected" | "not_run" | "cancelled";
     "TuningApply": {
       "candidate": components["schemas"]["_Limit"];
       "revision": string;
@@ -781,6 +845,7 @@ export interface components {
       "platform": string;
       "verified": true;
     };
+    "VisibilityScope": "private" | "user_only" | "group" | "public";
     "VitalSignsSnapshot": {
       "daily_quota"?: (number) | (null);
       "expression_pace"?: (number) | (null);
@@ -1092,7 +1157,7 @@ export interface ApiEndpoints {
     query?: {
       "conversation"?: (string) | (null);
     };
-    response: Record<string, unknown>;
+    response: components["schemas"]["LiveRoundResponse"];
     responseContent: "application/json";
   };
   "POST /api/login": {
