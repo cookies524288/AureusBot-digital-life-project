@@ -26,12 +26,7 @@ from aureus.organs import (
 from aureus.timeline import ActorType, VisibilityScope
 from aureus.timeline.focus_memory import TOOL_PROJECTION
 from tests.heartbeat.test_judging_flow import NOW, ScriptedOrgans, make_rig
-
-
-def _rows(request: OrganRequest) -> list[dict[str, object]]:
-    text = request.prompt
-    payload, _ = json.JSONDecoder().raw_decode(text, text.index('{"精选消息":'))
-    return payload["精选消息"]
+from tests.prompt_assertions import selected_memory
 
 
 @pytest.mark.asyncio
@@ -49,7 +44,7 @@ async def test_recent_originals_survive_dispatch_and_monitor(
                 return await super().call(request)
             dispatched.append(request)
             if limit and not reads:
-                row = next(item for item in _rows(request) if "result_id" in item)
+                row = next(item for item in selected_memory(request).rows if "result_id" in item)
                 reads.append(row["record_id"])
                 action = ToolCall(
                     "read_tool_result",
@@ -105,10 +100,12 @@ async def test_recent_originals_survive_dispatch_and_monitor(
         await heart.wait_for_thought()
         assert len(dispatched) == (2 if limit else 1)
         for request in dispatched:
-            assert summary in request.prompt and SHARED_MEMORY_NOTE in request.prompt
+            assert (
+                summary in request.prompt and request.system_context.count(SHARED_MEMORY_NOTE) == 1
+            )
             if not lobby:
                 assert "最近一次约定是什么？" in request.prompt
-            selected = _rows(request)
+            selected = selected_memory(request).rows
             for row, original in zip(selected, records, strict=True):
                 assert row["record_id"] == original.id and row["source_kind"] == "timeline"
                 assert row["source"] == "room" and row["time"] == original.timestamp.isoformat()
@@ -175,7 +172,7 @@ def test_shorter_previews_keep_all_recent_rows_and_distinct_originals() -> None:
     packed = budget.fit(request, store, lambda: (result_reader().definition(),))
     assert summary in packed.prompt and "当前问题" in packed.prompt
     assert budget.estimate(packed) <= 2000
-    selected = _rows(packed)
+    selected = selected_memory(packed).rows
     assert [row["record_id"] for row in selected] == list(range(1, 21))
     assert len({row["result_id"] for row in selected}) == 20
     for row in selected:

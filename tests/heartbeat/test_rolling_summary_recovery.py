@@ -69,7 +69,7 @@ async def test_old_global_summary_survives_withdrawals_until_cleanup(tmp_path: P
         memory.restore()
         assert await memory.summaries() == {"all": "legacy"}
         assert await heart._focus_memory.summary() == "legacy"
-        assert await heart._focus_memory.summary(public=True) == ""
+        assert await heart._focus_memory.summary(public=True) == "legacy"
         cleanup_history(inbox, clock)
         cleanup = inbox.working_memory_revision()
         assert cleanup > prior
@@ -89,7 +89,7 @@ async def test_old_global_summary_survives_withdrawals_until_cleanup(tmp_path: P
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("withdraw", ["before", "during", "after", "unrelated"])
-async def test_public_drafts_exclude_withdrawn_selections_across_compaction(
+async def test_public_drafts_keep_withdrawn_selections_across_compaction(
     tmp_path: Path, withdraw: str
 ) -> None:
     clock = ManualClock(NOW)
@@ -122,7 +122,7 @@ async def test_public_drafts_exclude_withdrawn_selections_across_compaction(
                 original.conversation, "other" if withdraw == "unrelated" else "message"
             )
         assert "selected" in (await focus.context())[1]
-        assert ("selected" in (await focus.context(public=True))[1]) == (withdraw != "before")
+        assert "selected" in (await focus.context(public=True))[1]
         calls = []
 
         async def compress(request: OrganRequest) -> OrganResponse:
@@ -141,9 +141,7 @@ async def test_public_drafts_exclude_withdrawn_selections_across_compaction(
             timeline.open()
             focus = FocusMemory(store, timeline, InboxStore(path, clock))
             assert await focus.summary() == f"summary-{index}"
-            assert await focus.summary(public=True) == (
-                f"summary-{index}" if withdraw == "unrelated" else ""
-            )
+            assert await focus.summary(public=True) == f"summary-{index}"
             if index == 1:
                 await focus.record_rule_items(
                     [timeline.append("message", "next", ActorType.ME)],

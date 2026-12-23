@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from aureus.attention.experience import (
     OBSERVATIONS_PER_GROUP,
+    Experience,
     ExperienceGroup,
     FocusChangedError,
     FocusSnapshot,
@@ -26,6 +27,7 @@ from aureus.attention.experience import (
     grouped,
     recent_activities,
 )
+from aureus.attention.focus_render import render_memory
 from aureus.attention.focus_summary import summary_page
 from aureus.attention.working_memory import (
     _SUMMARY_MAX_CHARS,
@@ -93,7 +95,6 @@ class InboxFocusSource(Protocol):
 logger = logging.getLogger(__name__)
 _RETRY_DELAY_SECONDS = 300
 _MAX_REASON_CHARS = 32
-_PRIVATE_REVISION = -1  # Cannot match a live exclusion ID or an absent inbox.
 _JSON_DECODER = json.JSONDecoder()
 SHARED_MEMORY_NOTE = "请勿将私聊或其他会话中的隐私内容泄露到当前会话。"
 
@@ -105,6 +106,10 @@ class FocusContext(str):
     summary: str
     retain: int
     group_sizes: tuple[int, ...]
+    activities: tuple[Experience, ...]
+    timezone: tzinfo | None
+    omitted: int
+    prefix: str
 
     def __new__(
         cls,
@@ -114,6 +119,10 @@ class FocusContext(str):
         summary: str = "",
         retain: int = 0,
         group_sizes: tuple[int, ...] = (),
+        activities: tuple[Experience, ...] = (),
+        timezone: tzinfo | None = None,
+        omitted: int = 0,
+        prefix: str = "",
     ) -> FocusContext:
         """Retain the exact selection used for this request, independent of later reads."""
         context = super().__new__(cls, text)
@@ -121,16 +130,53 @@ class FocusContext(str):
         context.summary = summary
         context.retain = retain
         context.group_sizes = group_sizes or (1,) * len(rows)
+        context.activities = activities
+        context.timezone = timezone
+        context.omitted = omitted
+        context.prefix = prefix
         return context
 
-    def with_prefix(self, *parts: str, separator: str) -> FocusContext:
-        """Preserve the allowed summary and retention count across prompt assembly."""
-        prefix = [
-            f"【中期记忆】{part}" if part and part == self.summary else part for part in parts
-        ]
-        text = separator.join(part for part in (*prefix, "【短期记忆】", self) if part)
+    def with_prefix(
+        self, *parts: str, separator: str, timezone: tzinfo | None = None
+    ) -> FocusContext:
+        """Turn the legacy projection into a model-facing selection, retaining source links."""
+        prefix = separator.join(part for part in parts if part and part != self.summary)
+        selection = FocusContext(
+            "",
+            self.rows,
+            summary=self.summary,
+            retain=self.retain,
+            group_sizes=self.group_sizes,
+            activities=self.activities,
+            timezone=timezone,
+            prefix=prefix + separator if prefix else "",
+        )
+        return selection.render(self.rows)
+
+    def render(
+        self,
+        rows: Sequence[dict[str, object]],
+        *,
+        compact: bool = False,
+        summary: str | None = None,
+        group_sizes: tuple[int, ...] | None = None,
+    ) -> FocusContext:
+        """Re-render exactly the remaining rows after selection, fragmentation or deduplication."""
+        summary = self.summary if summary is None else summary
+        activities = () if compact else self.activities
+        omitted = self.omitted + len(self.rows) - len(rows)
+        prefix = "" if compact else self.prefix
+        text = render_memory(summary, rows, activities, omitted=omitted, timezone=self.timezone)
         return FocusContext(
-            text, self.rows, summary=self.summary, retain=self.retain, group_sizes=self.group_sizes
+            prefix + text,
+            rows,
+            summary=summary,
+            retain=self.retain,
+            group_sizes=self.group_sizes if group_sizes is None else group_sizes,
+            activities=activities,
+            timezone=self.timezone,
+            omitted=omitted,
+            prefix=prefix,
         )
 
 
@@ -313,7 +359,7 @@ class FocusMemory:
             if pending is None:
                 return ()
             summaries = await self.timeline.async_read(self.store.summaries, 1)
-            previous, archive_id, public_revision = await self._summary_parts(summaries, revision)
+            previous, archive_id = await self._summary_parts(summaries, revision)
             prior = summaries[-1] if summaries else None
             metadata = json.loads(prior["metadata"]) if prior else {}
             previous_id = prior["id"] if prior else 0
@@ -372,19 +418,6 @@ class FocusMemory:
             experiences = [experience(item, record) for item, record in pending]
             if not selected:
                 return ()
-            # A retained withdrawal must never enter a public draft through a later summary.
-            if self.inbox_store is not None:
-                live = await self._revision(public=True)
-                if previous and public_revision != live:
-                    public_revision = _PRIVATE_REVISION
-                else:
-                    public_revision = live
-                    if live and selected != [
-                        record
-                        for record in await self._get_records(keys, public=True)
-                        if record is not None
-                    ]:
-                        public_revision = _PRIVATE_REVISION
             # Recovery and partial pages must remain retryable until the final commit.
             self._checked = None
             retry = now + timedelta(seconds=_RETRY_DELAY_SECONDS)
@@ -428,9 +461,7 @@ class FocusMemory:
                     final = await self._get_records(keys, cleared=cleared)
                     if [record for record in final if record is not None] != selected:
                         raise ArchiveChangedError
-                    await self._save_summary(
-                        previous, archive, public_revision, generation, len(selected)
-                    )
+                    await self._save_summary(previous, archive, generation, len(selected))
             except ArchiveChangedError:
                 if archive_id is not None:
                     self._compact_retry_at = retry
@@ -445,7 +476,6 @@ class FocusMemory:
         self,
         content: str,
         archive: FocusArchive,
-        public_revision: int | None,
         generation: int,
         source_count: int,
     ) -> None:
@@ -466,7 +496,6 @@ class FocusMemory:
                 "source": "focus",
                 "activity_projection": TOOL_PROJECTION,
                 "revision": archive.revision,
-                "public_revision": public_revision,
                 **archive.metadata(),
             },
             in_transaction=publish,
@@ -605,16 +634,16 @@ class FocusMemory:
 
     async def _summary_parts(
         self, summaries: list[FocusSummaryRow], revision: int | None
-    ) -> tuple[str, int | None, int | None]:
+    ) -> tuple[str, int | None]:
         """Only reuse known, current projections. D414 rebuilds the last stale batch."""
         if not summaries:
-            return "", None, None
+            return "", None
         latest = summaries[-1]
         metadata = json.loads(latest["metadata"])
         if metadata.get("cleared"):
-            return "", None, None
+            return "", None
         if metadata.get("summary_projection") not in (None, SUMMARY_PROJECTION):
-            return "", None, None
+            return "", None
         # An old focus summary may include copies of arbitrary tool output. Only
         # its archived originals can feed a rebuild, even at the same revision.
         if (
@@ -630,19 +659,15 @@ class FocusMemory:
                 )
             )
         ):
-            return latest["content"], None, metadata.get("public_revision", metadata["revision"])
-        return "", metadata.get("archive_id", latest["id"]), None
+            return latest["content"], None
+        return "", metadata.get("archive_id", latest["id"])
 
     async def summary(
         self, *, reflection_text: str | None = None, public: bool = False
     ) -> SummaryText:
         """Read reflection and rolling text independently, sharing the display adapter."""
         summaries = await self.timeline.async_read(self.store.summaries, 1)
-        rolling, archive, public_revision = await self._summary_parts(
-            summaries, await self._revision()
-        )
-        if public and rolling and public_revision != await self._revision(public=True):
-            rolling = ""
+        rolling, archive = await self._summary_parts(summaries, await self._revision())
         reflection = self._nightly_reflection if reflection_text is None else reflection_text
         if callable(reflection):
             reflection = await reflection()
@@ -663,7 +688,7 @@ class FocusMemory:
         )
 
     async def _visible_items(
-        self, *, public: bool = False, backlog: bool = False, limit: int | None = None
+        self, *, backlog: bool = False, limit: int | None = None
     ) -> list[list[Selected]]:
         """Use page-sized reads and never truncate the oldest included group."""
         window = FocusWindow(-1 if backlog else limit or self._capacity, [])
@@ -671,9 +696,7 @@ class FocusMemory:
             items = await self.timeline.async_read(
                 self.store.items, window.limit, before=window.before
             )
-            records = await self._get_records(
-                [focus_item_key(item) for item in items], public=public
-            )
+            records = await self._get_records([focus_item_key(item) for item in items])
             if window.add(items, records):
                 return window.groups
 
@@ -721,14 +744,11 @@ class FocusMemory:
         """Freeze this request's originals, the matching summary and safe recent activity."""
         async with self._snapshot_lock:
             generation = self.view_generation
-            revision = await self._revision(public=public)
-            rows = await self._visible_items(public=public, backlog=backlog)
+            revision = await self._revision()
+            rows = await self._visible_items(backlog=backlog)
             summary = await self.summary(reflection_text=reflection_text, public=public)
             activities = await self.timeline.async_read(self.store.activities, activity_limit)
-            if (
-                revision != await self._revision(public=public)
-                or generation != self.view_generation
-            ):
+            if revision != await self._revision() or generation != self.view_generation:
                 raise FocusChangedError("工作记忆来源已变化")
         groups = tuple(
             ExperienceGroup(
@@ -781,6 +801,7 @@ class FocusMemory:
             summary=snapshot.summary,
             retain=snapshot.protected_count,
             group_sizes=tuple(len(g.members) for g in snapshot.groups),
+            activities=snapshot.activities,
         )
 
     async def tiered_context(
@@ -798,6 +819,7 @@ class FocusMemory:
                 summary=snapshot.summary,
                 retain=snapshot.protected_count,
                 group_sizes=tuple(len(g.members) for g in snapshot.groups),
+                activities=snapshot.activities,
             ),
             json.dumps(self._activity(snapshot), ensure_ascii=False),
         )
@@ -828,7 +850,6 @@ class FocusMemory:
         self,
         keys: Sequence[FocusItemKey],
         *,
-        public: bool = False,
         cleared: frozenset[int] = frozenset(),
         hidden: set[FocusItemKey] | None = None,
     ) -> list[TimelineRecord | None]:
@@ -838,7 +859,7 @@ class FocusMemory:
         if timeline_ids:
             records = await self.timeline.async_read(self._timeline_records, timeline_ids, hidden)
             if self.project_many is not None:
-                records = await self.project_many(records, public, cleared)
+                records = await self.project_many(records, False, cleared)
             timeline_records = {record.id: record for record in records}
         inbox_ids = [
             record_id
@@ -847,12 +868,9 @@ class FocusMemory:
         ]
         inbox_records: dict[int, TimelineRecord] = {}
         if inbox_ids and self.inbox_store is not None:
-            read = (
-                self.inbox_store.get_focus_records
-                if public
-                else self.inbox_store.get_remembered_records
+            inbox_records = await asyncio.to_thread(
+                self.inbox_store.get_remembered_records, inbox_ids
             )
-            inbox_records = await asyncio.to_thread(read, inbox_ids)
         return [
             timeline_records.get(identifier)
             if source == "timeline"

@@ -1201,12 +1201,12 @@ async def test_private_memory_and_disclosure_reminder_reach_group_replyer(
             assert contact_notice in system["content"]
             assert all(contact_notice not in row["content"] for row in dialogue)
             [with_private] = [row["content"] for row in messages if private_text in row["content"]]
-            serialized = with_private[with_private.index('{"精选消息":') :]
-            data, end = json.JSONDecoder().raw_decode(serialized)
-            [selected] = [item for item in data["精选消息"] if item["content"] == private.content]
-            assert (selected["source_kind"], selected["record_id"]) == ("inbox", private.id)
+            selected = with_private.split("[精选消息]", 1)[1].split("\n\n", 1)[0]
+            assert any(
+                line.startswith(f"[inbox:{private.id}]") and line.endswith(private.content)
+                for line in selected.splitlines()
+            )
             assert with_private.count(private_text) == 1
-            assert private_text not in serialized[end:]
         assert any(question in row["content"] for row in call["messages"])
         assert any(stable_fact in row["content"] for row in call["messages"])
         planner_text = dialogue_text(planner_request)

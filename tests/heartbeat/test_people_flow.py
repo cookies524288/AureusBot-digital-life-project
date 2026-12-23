@@ -453,7 +453,7 @@ async def test_another_person_gets_a_reply_and_the_user_is_not_addressed(
     assert f"{CHANNEL}:{STRANGER}" in system_text
     assert "称呼对方“阿明”" not in system_text
     assert "套话" in system_text
-    history, references = dialogue_text(request).split('{"精选消息":', 1)
+    history, references = dialogue_text(request).split("[精选消息]", 1)
     assert USER_SECRET not in system_text + history
     assert USER_SECRET in references
     assert all(USER_SECRET not in text for text in rig.replies_to(STRANGER))

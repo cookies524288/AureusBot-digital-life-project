@@ -103,12 +103,12 @@ def test_curated_rows_and_omission_marker_respect_the_hard_limit(limit: int) -> 
     if limit == 5:
         assert "精选消息" not in result.prompt
     else:
-        payload, _ = json.JSONDecoder().raw_decode(result.prompt)
-        assert payload["精选消息"] == (rows[:1] if limit == 120 else [])
-        assert payload["略去精选消息数"] == (1 if limit == 120 else 2)
+        assert ("较早的约定" in result.prompt) == (limit == 120)
+        assert f"略去精选消息数 {1 if limit == 120 else 2}" in result.prompt
     repeated = replace(request, prompt=join_prompt([focus, focus, "问题"]))
     packed = budget.fit(repeated, None)
-    assert budget.estimate(packed) <= limit and packed.prompt.strip() == "问题"
+    assert budget.estimate(packed) <= limit and packed.prompt.strip().endswith("问题")
+    assert packed.prompt.count("较早的约定") in (0, 2)
 
 
 @pytest.mark.asyncio

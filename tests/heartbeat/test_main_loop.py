@@ -344,7 +344,7 @@ async def test_history_is_limited_and_excludes_other_visibility(factory: Factory
     assert "群里的话" not in prompt
     # Planner/Replyer 对话材料只保留当前窗口。更早内容可能由 focus 精选后进入独立记忆层。
     assert "第2句" in prompt
-    history, separator, curated = prompt.partition('{"精选消息":')
+    history, separator, curated = prompt.partition("[精选消息]")
     assert separator and "第2句" in history and "第1句" not in history
     assert "第1句" in curated
 

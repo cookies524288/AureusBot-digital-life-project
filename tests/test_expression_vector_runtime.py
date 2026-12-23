@@ -324,15 +324,9 @@ async def test_local_expression_vectors_reach_actual_reply(
                 assert second.index("向量暗号-01") < second.index("向量暗号-00")
                 # D440 preserves prior replies without replaying expression constraints.
                 for previous, prompt in enumerate((first, second), 1):
-                    [history] = [
-                        json.loads(line)["自我轨迹"]
-                        for line in prompt.splitlines()
-                        if line.startswith('{"自我时间线说明"')
-                    ]
+                    history = prompt.split("[近期自我轨迹]", 1)[1].split("\n\n", 1)[0]
                     prior_replies = [
-                        item
-                        for item in history
-                        if item["kind"] == "tool" and item["summary"].startswith("reply")
+                        line for line in history.splitlines() if " | tool | reply" in line
                     ]
                     assert len(prior_replies) == previous
                     assert "禁用暗号" not in prompt

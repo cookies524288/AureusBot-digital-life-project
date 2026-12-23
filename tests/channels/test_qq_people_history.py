@@ -30,7 +30,7 @@ from tests.cli.test_maibot_migration import SOURCE_ARGS, create_source, run_comm
 from tests.cli.test_maibot_people import _publish
 from tests.heartbeat.test_judging_flow import NOW
 
-QUESTION = "我说过 信物？"
+QUESTION = "我说过 信物？" + "请帮我想一想。" * 16
 OWNER_FACT = "重要信物放在青铜匣。"
 CONTACT_FACT = "纪念信物收在白玉瓶。"
 NATURAL_RECALL_LIMIT = 900
@@ -257,23 +257,25 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                 assert (CONTACT_FACT if is_contact else OWNER_FACT) in recall
                 assert len("\n\n".join(sections)) <= NATURAL_RECALL_LIMIT
                 if is_contact:
-                    working_context = next(
-                        line for line in text.splitlines() if line.startswith('{"精选消息"')
-                    )
-                    activity_context = next(
-                        line for line in text.splitlines() if line.startswith('{"自我时间线说明"')
-                    )
-                    assert len(working_context) + len(activity_context) > NATURAL_RECALL_LIMIT
-                    items = json.loads(working_context)["精选消息"]
-                    assert [(item["source_kind"], item["content"]) for item in items] == [
+                    focus = text.split("【短期记忆】", 1)[1].split("\n\n", 1)[0]
+                    working, _, activity = focus.partition("[近期自我轨迹]")
+                    assert len(focus) > NATURAL_RECALL_LIMIT
+                    items = [
+                        line
+                        for line in working.splitlines()
+                        if line.startswith(("[timeline:", "[inbox:"))
+                    ]
+                    assert [
+                        (line[1:].split(":")[0], line.rsplit(" | ", 1)[1]) for line in items
+                    ] == [
                         ("inbox", QUESTION),
                         ("inbox", QUESTION),
                         ("timeline", "收到。"),
                         ("timeline", "收到。"),
                     ]
-                    assert len({(item["source_kind"], item["record_id"]) for item in items}) == 4
+                    assert len({line.split("]")[0] for line in items}) == 4
                     if not focus_full:
-                        assert len(json.loads(activity_context)["自我轨迹"]) <= 5
+                        assert len(activity.splitlines()[1:]) <= 5
     people.open()
     try:
         bound = people.find("qq", "2100")

@@ -26,6 +26,7 @@ from aureus.timeline import ActorType, TimelineDatabase, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
 from tests.heartbeat.test_working_memory import cleanup_history
+from tests.prompt_assertions import selected_memory
 
 pytestmark = pytest.mark.asyncio
 NOW = datetime(2026, 12, 21, 8, tzinfo=UTC)
@@ -101,8 +102,9 @@ async def test_default_idle_trigger_rollover_and_recent_originals(
         assert "summary-1" in text and "下一轮" in text
         snapshot = heart.pseudo_cli_snapshot()
         assert snapshot and text in snapshot.model_context_text
-        data, _ = json.JSONDecoder().raw_decode(text, text.index('{"精选消息":'))
-        assert [row["content"] for row in data["精选消息"]] == [r.content for r in records[-20:]]
+        assert [row["content"] for row in selected_memory(plan).rows] == [
+            r.content for r in records[-20:]
+        ]
         assert all(rig.timeline.get(record.id) == record for record in records)
     finally:
         await heart.shut_down()

@@ -246,7 +246,7 @@ async def test_consolidation_and_diary_remain_sources_across_midnight_and_restar
                 assert record.content not in request.system_context
                 if not revoked:
                     stamp = record.timestamp.isoformat(timespec="minutes")
-                    assert f"【自主反思】\n[{stamp}] {record.content}" in prompt
+                    assert f"[自主反思] [{stamp}] {record.content}" in prompt
             [message] = sent
             assert message.content == reply_text
             assert record.content not in {

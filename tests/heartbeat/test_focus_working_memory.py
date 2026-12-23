@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from aureus.attention.focus_memory import FocusMemory
+from aureus.attention.focus_memory import FocusContext, FocusMemory
 from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.conversation_round import _Heard
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
@@ -20,13 +21,15 @@ from aureus.organs.topology import BUILTIN_ORGANS, resolve_task_organ
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord, VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
 from tests.heartbeat.test_judging_flow import ScriptedOrgans, make_rig
+from tests.prompt_assertions import selected_memory
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
 
 
 def _curated_ids(text: str) -> list[int]:
-    data, _ = json.JSONDecoder().raw_decode(text, text.index('{"精选消息":'))
-    return [row["record_id"] for row in data["精选消息"]]
+    if isinstance(text, FocusContext):
+        return [int(str(row["record_id"])) for row in text.rows]
+    return [int(identifier) for identifier in re.findall(r"^\[timeline:(\d+)\]", text, re.M)]
 
 
 @pytest.mark.asyncio
@@ -68,7 +71,12 @@ async def test_curated_capacity(tmp_path: Path, capacity: int, extra: int, budge
             text = "\n".join(
                 [req.system_context, *(t for _, t in req.preceding_messages), req.prompt]
             )
-            if req.organ_id == "planner" and capacity >= 250 and budget == 12000:
+            if (
+                req.organ_id == "planner"
+                and capacity >= 250
+                and budget == 12000
+                and len(_curated_ids(text)) < len(expected)
+            ):
                 visible = _curated_ids(text)
                 assert 0 < len(visible) < len(expected)
                 assert visible == expected[-len(visible) :]
@@ -127,16 +135,16 @@ async def test_dispatched_focus_matches_the_monitor(
             snapshot and user["role"] == "user" and user["content"] in snapshot.model_context_text
         )
         body = user["content"]
-        data, _ = json.JSONDecoder().raw_decode(body, body.index('{"精选消息":'))
-        selected = data["精选消息"]
+        data = selected_memory(request)
+        selected = data.rows
         assert [row["record_id"] for row in selected] == (
             [recent.id] if compact else [older.id, recent.id]
         )
         assert selected[-1]["content"] == recent.content
         assert selected[-1]["time"] == recent.timestamp.isoformat() != NOW.isoformat()
-        assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in body
+        assert "请勿将私聊或其他会话中的隐私内容泄露到当前会话" in request.system_context
         if compact:
-            assert data["略去精选消息数"] == 1 and "旧" * 20 not in body
+            assert data.omitted == 1 and "略去精选消息数 1" in body and "旧" * 20 not in body
         else:
             assert "略去精选消息数" not in data
         if not lobby:

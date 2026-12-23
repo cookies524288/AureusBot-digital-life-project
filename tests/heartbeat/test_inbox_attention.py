@@ -1775,10 +1775,10 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
 
         def window_text(request: OrganRequest, remembered: str) -> str:
             text = dialogue_text(request)
-            start = text.index('{"精选消息":')
-            focus, length = json.JSONDecoder().raw_decode(text[start:])
-            assert any(remembered in row["content"] for row in focus["精选消息"])
-            return text[:start] + text[start + length :]
+            before, selected = text.split("[精选消息]", 1)
+            focus, _, after = selected.partition("\n\n")
+            assert remembered in focus
+            return before + after
 
         prompt = window_text(contact_plan, "private-only")
         assert "消息 private-contact" in prompt and "[图片]" in prompt

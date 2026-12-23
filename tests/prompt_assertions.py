@@ -1,8 +1,32 @@
 """为对话流测试读取模型看到的消息正文。"""
 
+from aureus.attention.focus_memory import FocusContext
+from aureus.heartbeat.prompt_sources import _sections
 from aureus.organs import OrganRequest, assemble_messages
 
 
 def dialogue_text(request: OrganRequest) -> str:
     """按发送顺序拼出所有非 system 消息，方便检查具体材料。"""
     return "\n".join(message["content"] for message in assemble_messages(request)[1:])
+
+
+def selected_memory(request: OrganRequest) -> FocusContext:
+    """Check both the retained source metadata and independently assembled message text."""
+    [focus] = [
+        part
+        for body in (request.prompt, *(text for _, text in request.preceding_messages))
+        for part in _sections(body)
+        if isinstance(part, FocusContext)
+    ]
+    text = dialogue_text(request)
+    assert focus in text
+    if focus.rows:
+        assert text.index("【短期记忆】") < text.index(
+            "[精选消息]" if any("status" not in row for row in focus.rows) else "[近期行动]"
+        )
+    for row in focus.rows:
+        key = f"[{row.get('source_kind', 'timeline')}:{row['record_id']}]"
+        assert key in text and "\n  ".join(str(row["content"]).splitlines()) in text
+        if "result_id" in row:
+            assert f"result_id={row['result_id']}" in text
+    return focus

@@ -109,7 +109,7 @@ class _Original:
 
 
 def _short_term(focus: FocusContext, live: dict[ExperienceKey, _Original]) -> str:
-    """Edit only the selected JSON array, leaving the frozen prefix, summary and trace intact."""
+    """Rewrite the selected leaves and re-render with the same summary and trace."""
     rows = list(focus.rows)
     changed = False
     # Prefer the exact inbox source even if the linked receipt was selected first.
@@ -133,19 +133,7 @@ def _short_term(focus: FocusContext, live: dict[ExperienceKey, _Original]) -> st
             changed = True
             break
         live[source.key] = source
-    if not changed:
-        return focus
-    packed = json.dumps(focus.rows, ensure_ascii=False)
-    prefix, separator, suffix = focus.rpartition(packed)
-    if not separator:
-        return focus
-    return FocusContext(
-        prefix + json.dumps(rows, ensure_ascii=False) + suffix,
-        rows,
-        retain=focus.retain,
-        summary=focus.summary,
-        group_sizes=focus.group_sizes,
-    )
+    return focus.render(rows) if changed else focus
 
 
 def _page(text: MemoryToolText) -> tuple[dict, str, str]:

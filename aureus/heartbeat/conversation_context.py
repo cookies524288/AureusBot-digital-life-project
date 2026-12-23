@@ -623,14 +623,15 @@ class ConversationContext:
         )
         if frozen_history is None and self._focus_memory is not None:
             revision = await self.working_revision()
-            summary, curated, activity_log = await self._focus_memory.tiered_context(
+            summary, curated = await self._focus_memory.context(
                 self._config.focus_activity_retain, reflection_text=reflection_text
             )
-            slow_context = curated.with_prefix(job.working_context, summary, separator="\n")
+            slow_context = curated.with_prefix(
+                job.working_context, summary, separator="\n", timezone=self._timezone
+            )
             job = replace(
                 job,
                 working_context=slow_context,
-                activity_context=activity_log,
             )
         if job.working_context or job.activity_context:
             job = replace(job, working_revision=revision, reflection_id=reflection_id)

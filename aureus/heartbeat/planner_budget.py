@@ -79,6 +79,12 @@ class PlannerBudget:
         self.natural: tuple[MemoryHit, ...] = ()
         self.queries: QueryBudget | None = None
 
+    def set_screen(self, screen: str, compact: Callable[[], str]) -> None:
+        """Discard reductions tied to a previous page after successful navigation."""
+        self.screen = screen
+        self._compact = compact
+        self._reduced_screen = None
+
     def _count(self, key: object, measure: Callable[[], int]) -> int:
         previous = self._counts.get(id(key))
         if previous is not None and previous[0] is key:
@@ -350,9 +356,7 @@ class PlannerBudget:
                 handle = self._retain(part, body, store)
                 instruction = f"调用 read_tool_result，result_id={handle}，offset=80 继续"
             targets = "、".join(map(str, self._targets))
-            label = (
-                f"本轮可回复的 target_record_id：{targets}。" if targets and not self.screen else ""
-            )
+            label = f"本轮可回复的 target_record_id：{targets}。" if targets else ""
             fragments[id(part)] = (
                 f"{label}【正文片段，共 {len(body)} 字，{instruction}】\n"
                 f"{body[:80]}…\n【正文末尾】{body[-80:]}"

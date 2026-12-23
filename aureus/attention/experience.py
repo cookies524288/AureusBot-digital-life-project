@@ -105,6 +105,7 @@ class Experience:
     observer: str = ""
     recipient: str = ""
     thread: str = ""
+    message_id: str = ""
 
     def as_row(self, *, summary: bool = False) -> dict[str, object]:
         """Render the same speaker, observation time, result and body in both prompts."""
@@ -147,6 +148,8 @@ class Experience:
                 row["observation_id"] = self.subject_key[1]
         elif summary:
             row["type"] = self.kind
+        if self.message_id and not summary:
+            row["message_id"] = self.message_id
         return row if summary else FocusRow(self, row)
 
     def activity_row(self) -> dict[str, object]:
@@ -185,9 +188,16 @@ class FocusSnapshot:
     source_count: int
 
     @property
-    def summary(self) -> str:
+    def summary(self) -> SummaryText:
         """Preserve the labelled historical adapter. Only rolling_text recurs."""
-        return combined_summary(self.rolling_text, self.reflection_text)
+        return SummaryText(
+            self.rolling_text,
+            self.reflection_text,
+            self.state,
+            self.summary_id,
+            self.updated_at,
+            self.source_count,
+        )
 
     @property
     def rows(self) -> tuple[dict[str, object], ...]:
@@ -355,6 +365,7 @@ def experience(item: FocusMemoryItemRow, record: TimelineRecord) -> Experience:
         observer=observer,
         recipient=recipient,
         thread=thread,
+        message_id=data.get("message_id", "") if thread else "",
     )
 
 

@@ -13,6 +13,7 @@ from typing import Literal
 
 from aureus.actions.web import WebPage
 from aureus.agenda import Finding, Interest
+from aureus.attention.focus_memory import SHARED_MEMORY_NOTE
 from aureus.common import AttentionDriftConfig
 from aureus.common.language_prompts import LANGUAGE_PLANNER_EXPRESSION_INTENT
 from aureus.common.time_format import format_local_time
@@ -252,6 +253,7 @@ def build_identity_context(
         text = str(getattr(identity.persona, field_name)).strip()
         if text:
             sections.append(templates.PERSONA.fill(layer=title, text=text))
+    sections.append(SHARED_MEMORY_NOTE)
     if include_contact and (contact_text := build_contact_context(identity, contact_account)):
         sections.append(contact_text)
 

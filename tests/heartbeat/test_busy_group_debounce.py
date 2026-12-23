@@ -1,7 +1,6 @@
 """D142：消息防抖按 steady 档等待，整批最多 8 秒，@或提及最多 1 秒。"""
 
 import asyncio
-import json
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -585,11 +584,10 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         assert (linked in reply_text) is (change not in {"unlink", "disable"})
         assert own in reply_text and previous not in reply_text
         if change in {"budget", "large_context"}:
-            focus, _ = json.JSONDecoder().raw_decode(text, text.index('{"精选消息":'))
-            assert len(json.dumps(focus, ensure_ascii=False)) >= 900
-            assert {record.content for record in focus_records} <= {
-                item["content"] for item in focus["精选消息"]
-            }
+            focus = text.split("[精选消息]", 1)[1].split("\n\n", 1)[0]
+            assert len(focus) >= 900
+            for source in focus_records:
+                assert source.content in focus and f":{source.id}]" in focus
             assert all(timeline.get(record.id) == record for record in focus_records)
             assert ("人物画像（简略）" in text) is (change == "large_context")
         assert sent

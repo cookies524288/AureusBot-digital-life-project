@@ -26,7 +26,7 @@ from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_judging_flow import NOW
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
-from tests.prompt_assertions import dialogue_text
+from tests.prompt_assertions import dialogue_text, selected_memory
 
 _TEXT = "合成的星图观测计划"
 _HIT = MemoryHit(7, NOW, "小叶", _TEXT)
@@ -210,10 +210,11 @@ def test_protected_fragment_never_suppresses_a_complete_recall() -> None:
     fitted = budget.fit(request, store, lambda: (result_reader().definition(),))
     assert fitted.prompt.count(original.content) == 1
     assert material.select(fitted.prompt, _RoundRecall()).hits == (hit,)
-    packed, _ = json.JSONDecoder().raw_decode(fitted.prompt)
-    row, second = packed["精选消息"]
+    row, second = selected_memory(fitted).rows
     assert row["result_id"] != second["result_id"]
-    assert json.loads(store.read(ReadToolResult(row["result_id"], 0, 900)))["content"] == hit.text
+    assert (
+        json.loads(store.read(ReadToolResult(str(row["result_id"]), 0, 900)))["content"] == hit.text
+    )
     assert budget.estimate(fitted) <= budget.target < budget.estimate(request)
 
 

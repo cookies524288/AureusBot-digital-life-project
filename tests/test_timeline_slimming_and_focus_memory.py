@@ -107,7 +107,7 @@ async def test_focus_keeps_delivered_original_before_display_and_compaction(
             assert local.content in material
         assert await heartbeat._conversation.chat_history.project(delivered) is None
         public_summary, public_context = await focus.context(public=True)
-        assert not public_summary and delivered.content not in public_context
+        assert public_summary == summary and public_context == context
         duplicate = timeline.append(
             "reply_delivered",
             delivered.content,
@@ -129,7 +129,7 @@ async def test_focus_keeps_delivered_original_before_display_and_compaction(
 
         packed = await focus.compact(2, 1, clock.now(), summarize, ModelPreference.PREFERRED)
         assert [item.id for item in packed] == [delivered.id, local.id]
-        assert await focus.summary(public=True) == ""
+        assert await focus.summary(public=True) == "有效约定"
         assert (await heartbeat.pseudo_cli_memory_snapshot())["summary"] == "有效约定"
         assert timeline.get(legacy.id) == legacy
         assert timeline.get(delivered.id) == delivered
@@ -270,7 +270,7 @@ async def test_focus_keeps_recall_during_compaction_and_after_reopen(
         packed = await focus.compact(2, 1, clock.now(), recall, ModelPreference.PREFERRED)
         assert packed == tuple(messages[:2])
         assert await focus.summary() == "已撤回的约定"
-        assert await focus.summary(public=True) == ""
+        assert await focus.summary(public=True) == "已撤回的约定"
         assert [item["record_id"] for item in store.items()] == [messages[2].id]
 
         prompts = []
@@ -292,7 +292,7 @@ async def test_focus_keeps_recall_during_compaction_and_after_reopen(
         assert [json.loads(row["metadata"])["revision"] for row in summaries] == [revision] * 2
         assert await focus.summary() == "滚动摘要 1"
         inbox.mark_recalled(conversation, "p3")
-        assert await focus.summary(public=True) == ""
+        assert await focus.summary(public=True) == "滚动摘要 1"
         await focus.record_rule_items(
             [messages[4]], reason="约定", scope_label="群", now=clock.now()
         )
@@ -476,9 +476,7 @@ async def test_compaction_keeps_already_selected_recalled_items(
 
         assert inbox.get_focus_records([index + 1 for index in recalled]) == {}
         public = (await focus.context(public=True))[1]
-        assert [row["content"] for row in public.rows] == [
-            item.content for index, item in enumerate(latest) if index not in recalled
-        ]
+        assert [row["content"] for row in public.rows] == [item.content for item in latest]
 
         async def summarize(request: OrganRequest) -> OrganResponse:
             assert [item["content"] for item in json.loads(request.prompt)["经历"]] == [
