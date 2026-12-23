@@ -102,7 +102,7 @@ uv run --no-sync python -m scripts.check_soak .bench/phase3-day.jsonl --duration
 ## Self-Check
 
 - [ ] Match commit and environment across the acceptance report, workflow, package, companion source and performance evidence.
-- [ ] Record J01–J12 individually with the actual result and reproduction path for any failure.
+- [x] Record J01–J12 individually with the actual result and reproduction path for any failure.
 - [ ] Inspect test selection, skips, strict report, installed origin and offline recovery evidence.
 - [ ] Record both process exit codes and strict summaries for trial and full duration, including any slow operations.
 - [ ] Identify remaining live observations, unresolved design decisions and the maintainer's release disposition.
@@ -121,12 +121,71 @@ Which isolated deployment, if any, will supply live worker evidence? Which distr
 
 ## Acceptance Review
 
-Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure in the six grouped selections. After `PATCH /api/resources/memory/batch` returned 200 and `changed=1`, the obsolete draft still reached delivery. [R121 follow-up](round10.md#r121--j07-follow-up) records the fix at `c63aeb06c`. Repeat the grouped checks and both original timing probes on the clean candidate.
+Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure in the six grouped selections. After `PATCH /api/resources/memory/batch` returned 200 and `changed=1`, the obsolete draft still reached delivery. [R121 follow-up](round10.md#r121--j07-follow-up) records the fix at `c63aeb06c`. The candidate replay below includes both timing probes.
 
 | Evidence | Status | Record at review |
 |---|---|---|
-| R138 candidate | Pending | Commit, environment and inputs |
-| R139–R140 joint cases | Pending | J01–J12 observations and reruns |
-| R141 Windows and package | Pending | Workflow, reports, hashes, installed paths and review |
+| R138 candidate | Passed | Windows candidate below |
+| R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
+| R141 Windows and package | In progress | Both installed environments passed. Three desktop tests failed to compile. Repeat on the corrected candidate. |
 | R142 sustained operation | Pending | Trial, full run, strict results and resource trends |
 | R143 maintainer and release | Pending | Observations, exceptions, owner, release decision and next phase |
+
+### R138 · Windows candidate
+
+The detached checkout `aur-p3-477bdebaa` reported `477bdebaa3b97154da233d5a77711d893de58206` and an empty `git status --porcelain --untracked-files=all` before dependency preparation and again before the release suite. The proxy push and [manual Windows run](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51448781976) resolved to that same commit. Input reviews cover Round 9 through `88c0aa2a1`, Round 10 through `adfa13042` plus `c63aeb06c`, Round 11 through `1ca40e7e9`, Round 12 through `bc615a388` with the J07 inventory update, and Round 13 through `640ab6f97`. Q1–Q4 and the QQ support policy remain with the maintainer.
+
+Windows 11 build 26200, CPython 3.13.17, uv 0.13.8, Node 26.13.1, npm 11.20.0 and Chrome 159.0.8154.113. The following SHA-256 values identify the files in the Windows checkout.
+
+| Input | SHA-256 |
+|---|---|
+| uv.lock | `ecefd0b2187490b381f41587a3d3124a70a1a688838f08f676329a9e74b01a39` |
+| Console package-lock.json | `224d4b5b2aac1c55ff4db43cbf4a3a57b33bb335d4faa55c5aac452f68cf4f2f` |
+| Workbench package-lock.json | `e274500564fda7a006299173a3af8c8afc4962417edecb501794edde801a740e` |
+| Both console manifests | `08912730b449a14a48a219797e8418c41b1604010a51447928008d2a8d371761` |
+
+`uv sync --python 3.13.17 --offline --locked --all-extras` and `uv pip check --offline --python .venv` verified 121 packages. Both frontend directories passed `npm ci --offline --no-audit --no-fund`. Applied the [workflow](../../.github/workflows/quality.yml) console build with an absolute external `AUREUS_PLUGIN_TEST_CONSOLE`. All 518 tests in 93 files passed in 8.47 s. The independent build matched 158 files and the manifest. Browser collection selected 235 of 9,282 tests in 31.55 s, including four plugin snapshot cases. The workflow media probe decoded 23 PDF characters and 3,240 MP3 bytes with pdftotext 25.07.0 and ffmpeg 8.0.1. All commands exited 0.
+
+### R139–R140 · Joint observations
+
+Local evidence directory `p3-results-477bdebaa` contains one log and one process summary per selection. Each summary identifies the commit, UTC start, elapsed time and exit code. The table counts 263 test executions including repeated J07 probes. Each selection exited 0 with zero skips. J06 deliberately asserts the observed stale-write behavior. Conflict protection remains open.
+
+| Selection | Passed / seconds | Trigger, result and owner |
+|---|---|---|
+| storage · J01, J02, J12 | 10 / 16.58 | Core upgraded 0023 and 0031 to 0032_memos, checked the inbox index and nickname, restored independently and reopened twice. D501 removed legacy to-dos with foreign keys on and retained the ordinary finding reference. Interrupted column creation, index creation, version update and a hot journal exited 73. Recovery kept the rows and two backups per schema interruption or one for the hot journal. Two further boots succeeded. |
+| J03 | 4 / 2.68 | R115 verified original media bytes through transfer. A save after snapshot selection stayed consistent, staged bytes stayed excluded and eviction after the copy prevented publication. |
+| J04 | 7 / 5.97 | R116 rejected a newer target including a WAL-only revision. Failed placement restored journals or kept displaced files together on rollback failure. The automatic backup restored in a third home. |
+| J05 | 20 / 5.12 | R114 returned 503 during initialization, then 200 with ready or disabled and zero restarts. Missing, stopped and failed required schedulers returned 503. The supplied disabled probe still fails the release check under Q1. |
+| memo · J06 | 10 / 17.16 | R117–R118. Read in tab A, update in B or through the tool, then PATCH or DELETE from A. The old draft replaced the new value (200) or removed it (204). Two Web mutations produced two console events. Missing and evicted IDs returned 404. At capacity two, disabled or denied reads preserved three rows. The first permitted list, Overview or tool read kept IDs 3 and 2 even after reopening at capacity three. No read event. Q2–Q3 remain open. |
+| J07 and J07extra | 26 / 12.78 and 31 / 8.59 | R121. Suspend after the first or last selected-resource read, withdraw through the store or HTTP, then resume. All four timings produced zero sends, zero citations, one interruption and no leftover task. Permission loss discarded the draft, a replacement retained ownership and read errors propagated. The extra selection includes the 27 committed regression cases. |
+| receipts · J08, J12 | 9 / 15.45 | R121–R123. Three distinct parts settled once. Only the original eligible window resumed. Reopened and switched windows and both exhausted D498 budgets stopped at one plan. A failed last text retained one receipt. A failed delayed sticker retained both text receipts and allowed a second plan. |
+| J09 | 82 / 33.38 | QQ. Decoded private and group quotes, animated GIF and unresolved first visual sticker matched the selected inputs. Forward resolution preserved authors and captions. Disabled vision avoided reads and PNG indexing continued after MPO. |
+| inbox and overview · J10 | 2 / 14.67 and 1 / 7.76 | R126–R127. At 390 and 1,200 px switching conversations cancelled old scoped reads. Late 404, expired media, reconnect and retry stayed with the current conversation. Overview recovered after three failures following success. Q4 concerns cold start. |
+| J11 | 61 / 60.82 | R124–R128. Fast Monitor skipped live memory. Idle and active screens matched the D500 attempt and actual tool list. Saving session days required restart, restoring cleared the pending value. One reply, no active thought or repeated delivery. |
+| J12 · included above | storage and receipts | Heartbeat and QQ. Grace and cancellation each interrupted once. A late reply delivered once. A finish error propagated without recording clean shutdown. Closing during successful or failed delivery produced one terminal result before shutdown. Pools and queue closed, two reopens succeeded. |
+
+Replay from the candidate with its own interpreter. The external probe set `aur-r140-nav-501acd38b/probes/run.py` takes one of `storage`, `memo`, `receipts` or `inbox`. The external fixture directory `aur-p3-r14-memos-501acd38b` contains the six pytest argument files and timing probes. Both directory names identify the original reproductions. Each invocation imports the candidate checkout. The additional Overview selection is `tests/web/test_live_round_browser.py::test_overview_live_round_failure_threshold_and_recovery`.
+
+```text
+.venv/Scripts/python.exe -X utf8 -B <probes>/run.py <group>
+uv run --no-sync --offline python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short @<fixtures>/<case>.txt
+uv run --no-sync --offline python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short tests/heartbeat/test_draft_resource_changes.py <fixtures>/test_j07_last_read.py <fixtures>/test_j07_http.py
+```
+
+### R141 · Installed package and source
+
+`package.log` and `package.json` record the two local installs (88.77 s total, exit 0). Ran `uv run --offline --no-sync python scripts/release_source.py --wheel <new-directory>` and the workflow's locked default-only install. Repeated in an empty environment with `uv pip install --offline --no-cache --no-index --find-links <wheelhouse> --constraint <defaults> <wheel>`. Both passed dependency checks for 91 packages. From outside the checkout each interpreter ran `python -I -X utf8 scripts/check_installed.py <environment-directory>` using the absolute script path. Origins were under `package/{runtime,isolated}/Lib/site-packages/aureus`. Both passed fresh creation, 0023 upgrade, reopen and restore. Test clients fetched the homepage, notices and all 51 JS assets byte-for-byte. Both copies of `/console/source.zip` passed `scripts/release_source.py --check` against the same 1,281 Git files.
+
+| Artifact | SHA-256 |
+|---|---|
+| aureus-0.0.1-py3-none-any.whl | `8af4cc671c1e9c387d75c78ea4e27041bd08b05235437df178b8984270238087` |
+| Console source | `3fabf72e53a8b875c173b72b86bda340456e74ad5ffbaee99f67984106100a88` |
+| Console notices | `d76a3b6aecd0bbfa29455100f44b8122903412b39150d4ba141886d8808ea167` |
+
+Reviewed the AGPL-3.0 license, [ported components and notices](../../THIRD_PARTY.md) and the console notice check. The local default wheelhouse matched 90 locked names and versions, 89 locked wheel hashes and 104 default notice contents. All 54 payload files of the local jieba wheel matched the locked source. The scan found 46 native files. The all-extras inventory reported 106 runtime dependencies and 155 notice files. The maintainer must select the delivery set and review embedded components, upstream notices for jieba and tokenizers, optional Streamlit notices where applicable, and source access for that set.
+
+### R141 · First Windows attempt
+
+At `477bdebaa`, `uv run --no-sync python scripts/check.py --all --release` reached the unfiltered suite after the documentation, export, formatting, Pyright and 11 import checks passed. The first three failures reproduced in 3.52 s (3 failed, zero skipped, exit 1) with `uv run --no-sync --offline python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short tests/cli/test_supervisor_process.py tests/cli/test_watchdog_process.py`. The [desktop fixture](../../tests/cli/desktop_window_fixture.cs) still accepted only the no-argument call after `002a45bba` introduced an optional `nativeCaption` argument in [DesktopWindow](../../scripts/DesktopWindow.cs). The [supervisor](../../scripts/LauncherWindow.cs) supplies `true` during crash waiting and retry. Compilation stopped with CS1501 before the synthetic launch, recovery and 180-second watchdog cases could execute. Keep `process14.log` with the original result.
+
+The separate `-m qq_integration` replay passed 333, skipped zero and deselected 8,949 with 446 warnings in 415.62 s (`qq14.log`, exit 0). In `aur-p3-r141-desktop-477bdebaa` the fixture now accepts `ShowStatus(bool nativeCaption = false)`. Its navigation recording and all process assertions are intact. The same three cases passed in 225.09 s, including the original 180-second restart and shutdown deadlines. Thirteen related desktop cases passed in 10.54 s. Neither selection skipped any test. Repeat integrated acceptance at the replacement commit.

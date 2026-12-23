@@ -23,7 +23,7 @@ internal sealed class DesktopWindow : IDisposable
         File.AppendAllText("fixture-openings.txt", statusUrl + Environment.NewLine);
     }
 
-    public void ShowStatus()
+    public void ShowStatus(bool nativeCaption = false)
     {
         File.AppendAllText("fixture-navigations.txt", "status" + Environment.NewLine);
     }
