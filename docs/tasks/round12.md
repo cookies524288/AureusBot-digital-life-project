@@ -1,6 +1,6 @@
 # Phase 3 · Round 12 · Public imports, state ownership and structural checks
 
-Status: Planned · P2 · R129–R132
+Status: In progress · P2 · R129–R132
 
 Design: [D502](../10-decisions.md), D6, D40, D248, D312, D381, D390, D494–D495. Use the [Heartbeat inventory](round10.md) and [Web route split](round11.md) for final measurements.
 
@@ -99,4 +99,4 @@ Splitting services into processes, replacing the dependency framework, mass rena
 
 ## Acceptance Review
 
-Pending. Attach the dependency comparison, recorded choices, constructor behavior, import results and D312 report. Return behavioral regressions to the owning round.
+R129 measured production sources at `a9b572fcd`. The [register](evidence/round12-dependencies.md) reconciles both scopes and lists the 115 directed pairs. Follow the [ownership table](../handbook/backend.md#state-ownership-and-imports) for mutation, cancellation and read effects. The AST recount and documentation hygiene check exited 0. Return behavioral regressions to the owning round.
