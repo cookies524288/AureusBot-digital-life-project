@@ -13,7 +13,7 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 | [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
 | [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
 | [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
-| [R138–R143](tasks/round14.md) | At `dec5aadb1`, 263 joint executions, all 333 QQ scenarios, 519 frontend tests and two 91-package installs passed. [Both Windows checks](tasks/round14.md#r141--fourth-windows-results) and the [120-second trial](tasks/round14.md#r142--windowed-trial) passed. |
+| [R138–R143](tasks/round14.md) | At `dec5aadb1`, the 263 joint executions reproduced the [J06 conflict protection failure](tasks/round14.md#r143--acceptance-and-decisions) and current pruning behavior. All 333 QQ scenarios, 519 frontend tests, two 91-package installs, [both Windows checks](tasks/round14.md#r141--fourth-windows-results) and the [120-second trial](tasks/round14.md#r142--windowed-trial) passed. |
 
 ## Next steps
 

@@ -126,7 +126,7 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 | Evidence | Status | Record at review |
 |---|---|---|
 | R138 candidate | Passed | Four clean Windows checkouts prepared and identified below. |
-| R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
+| R139–R140 joint cases | J06 conflict protection failed | The [joint replay](#r139r140--joint-observations) reproduced stale edits and deletes. Q2 governs the fix and Q3 governs retention. |
 | R141 Windows and package | Passed offline | [Fourth Windows results](#r141--fourth-windows-results) and matching package. Distribution method and approval remain with the maintainer. |
 | R142 sustained operation | Performance checks failed | The [trial](#r142--windowed-trial) passed. The [first day run](#r142--interrupted-run) exceeded the write limit and stopped after 321 windows. The [million-message comparison](#r142--million-message-comparison) missed three limits. A [fresh run](#r142--second-day-run) is in progress. |
 | R143 maintainer and release | Open | [Acceptance and decisions](#r143--acceptance-and-decisions) identifies outstanding evidence and owners. |
@@ -551,10 +551,12 @@ The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence 
 
 | Result | Evidence and remaining action | Owner |
 |---|---|---|
-| Passed offline | [R138–R140](#r138r140--fourth-candidate) reproduced the [joint observations](#r139r140--joint-observations). J06 confirmed the two open memo issues. [R141](#r141--fourth-windows-results) covers both Windows runs, [two installations](#r141--fourth-package) and [QQ replay](#r141--fourth-qq-replay). | Engineering review |
+| Passed offline | [Candidate preparation](#r138r140--fourth-candidate), [both Windows runs](#r141--fourth-windows-results), [two installations](#r141--fourth-package) and [QQ replay](#r141--fourth-qq-replay). All 263 joint test executions matched their assertions, including the reproduction below. | Engineering review |
+| Failed · J06 conflict protection | After a second tab or tool edits a memo, an [older tab](round9.md#r117--conflicting-edits) can overwrite the newer text (PATCH 200) or remove it (DELETE 204). After [Q2](round9.md#open-design-questions), repeat both races and verify that the newer value and the editor's draft survive a conflict. | Maintainer, then Agenda, Web and Console |
 | Failed | Both the [interrupted run](#r142--interrupted-run) and the [replacement run](#r142--second-day-run) exceeded the 250 ms write limit. Complete the resource review and investigate connection, body and transaction exit timing. | Storage and benchmark maintainers |
 | Failed | The [million-message comparison](#r142--million-message-comparison) missed the Inbox conversation P95, Inbox write and serial expression P95 limits. Reproduce with matched host conditions and separate query time from scheduling and transaction time. | Inbox, Learning and storage maintainers |
-| Pending policy | [J05 and J06](round9.md#open-design-questions) need a scheduler criterion, stale-edit and delete protection, and the point at which a reduced capacity takes effect. Repeat the corresponding cases after each decision. | Maintainer, then Runtime and Agenda |
+| Pending policy · J05 | The host correctly reports a disabled scheduler. The strict deployment check requires an active scheduler. Repeat the disabled and enabled probes after [Q1](round9.md#open-design-questions). | Maintainer, then Runtime |
+| Pending policy · J06 retention | After lowering the cap from three to two, the [first permitted list](round9.md#r118--capacity-reduction) permanently removed one memo without a change event. Repeat the read, write and reopen checks after [Q3](round9.md#open-design-questions). | Maintainer, then Agenda and Console |
 | Pending policy | [Q4](round11.md#open-design-questions) covers a persistent outage at cold start. [D3](round13.md#open-design-questions) covers which QQ deployments to support. | Maintainer, then Console and Channels |
 | Unobserved | Select an isolated deployment for a redacted [worker health check](../11-dev-guide.md). Check the actual schema, host, worker, scheduler and restart count. | Maintainer |
 | Unobserved | On the next restart of the root `Aureus.exe`, check one wake notice with the downtime, correct People identity across platforms, source summaries when present, Settings first paint, Overview card spacing and Inbox conversation switching. | Maintainer |
