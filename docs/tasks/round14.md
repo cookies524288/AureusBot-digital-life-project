@@ -557,6 +557,19 @@ Across all 18 endpoints in the first 480 minutes of `day2.jsonl`, the highest pe
 
 Every recorded write in minute 302 met the 250 ms budget. Include this case when tracing query execution and scheduling alongside the [overlapping writes in minute 311](#r142--overlapping-writes-and-requests). Filtering solely for over-limit writes would miss the highest observed P99.
 
+### R142 · Resource use at twelve hours
+
+The first 720 complete lines of `day2.jsonl` cover 3,579,811 successful requests and 374,291 successful writes across 18 endpoints. SHA-256 including line endings is `c12dd85185c281c4f7572d28bf51bcca53c29cb60adc71bdfbb1ff5b44c50025`. Each six-hour period reached its highest combined file size in its last minute. All three file sizes in each row come from that [same sample](../../scripts/bench_web_load.py). Sizes are in bytes.
+
+| Minutes | Database | Write-ahead log (WAL) | Shared memory (SHM) | Combined peak | Minutes above 250 ms |
+|---|---:|---:|---:|---:|---:|
+| 1–360 | 67,846,144 | 1,138,088,232 | 2,228,224 | 1,208,162,600 | 73 |
+| 361–720 | 119,476,224 | 1,687,885,752 | 3,309,568 | 1,810,671,544 | 21 |
+
+The median task count was 25 in both periods. Median traced Python heap was 11.07 and 11.05 MB respectively. Median resident memory rose from 242.47 to 252.86 MB (decimal). The WAL accounted for 549,797,520 of the 602,508,944 additional bytes between the two peaks.
+
+Compare each minute with its predecessor, starting at minute 2. At least one write exceeded 250 ms in 17 of 149 minutes with WAL growth and in 77 of 570 minutes with equal WAL sizes. Minute 1 met the limit. SQLite can reuse existing space in the WAL. Establishing what delayed each write requires timings for I/O and thread scheduling during the hold.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
