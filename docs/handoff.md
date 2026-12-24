@@ -23,7 +23,7 @@ R142's [first day run](tasks/round14.md#r142--interrupted-run) stopped at 321 of
 
 The [replacement day run](tasks/round14.md#r142--second-day-run) started at 09:34:05 UTC on 2026-12-24 in an independent Windows process. Check progress directly in `day2.jsonl`. Directory metadata can lag. Verify `day2-start.json` and the running processes before any retry. The wrapper records `day2.json`, then runs the [strict review](tasks/round14.md#r142--windowed-trial) for 86,400 seconds and 60-second windows. Check both exit codes, `day2-strict.json`, `day2-strict.log` and all 1,440 windows, including shutdown. Compare resource trends and update the [R143 review](tasks/round14.md#r143--acceptance-and-decisions). Keep candidate and evidence commits distinct.
 
-The second run exceeded 250 ms for emoji review in window 6 and Inbox in window 13. Both writes committed. Transaction exit accounted for 376.957 and 218.652 ms respectively. The full sample is still required for resource trends and shutdown evidence.
+During the first two hours, 15 windows in the first run and 29 in the second exceeded 250 ms. All requests and writes succeeded. Both runs showed slow Inbox and emoji writes. Window 117 of the second run included a 622.960 ms Inbox hold with 574.776 ms at transaction exit. The full sample is still required for resource trends and shutdown evidence.
 
 ## Maintainer decisions
 

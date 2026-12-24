@@ -483,6 +483,17 @@ The first 15 complete lines of `day2.jsonl` covered 73,878 successful requests a
 | 6 | `memory.emoji.review_catalog` | 0.004 | 424.047 | 376.957 |
 | 13 | `inbox.add` | 0.006 | 290.523 | 218.652 |
 
+The first 120 windows of each run used the same candidate, scale and seed. All 18 endpoints appeared in every window. All requests and writes succeeded. Each operation contributes at most one peak per window. Multiple slow operations in a single window count as one affected window.
+
+| Report | Requests | Writes | Windows above 250 ms | Operation peaks above 250 ms | Longest hold (ms) | Window |
+|---|---:|---:|---:|---:|---:|---:|
+| `day.jsonl` | 550,592 | 62,585 | 15 | 16 | 437.177 | 116 |
+| `day2.jsonl` | 601,827 | 62,143 | 29 | 29 | 622.960 | 117 |
+
+Inbox and emoji review exceeded the limit in both runs. The two longest holds were committed `inbox.add` writes. Opening the connection took 283.361 ms in the first run's window 116. In the second run's window 117, the writer waited 0.005 ms for the gate and spent 574.776 ms exiting the transaction. The hold overlapped 15 endpoint maxima. The largest loop delay ended before acquisition. Across the 29 replacement run peaks, the longest phase was the transaction body in 12 cases, opening the connection in ten, transaction exit in four and closing the connection in three.
+
+SHA-256 of the first 120 lines including line endings is `9542356a99bf7c46a539d40539ef711eea790787a34a89fc09e0a0293edc310d` for `day.jsonl` and `36e883e4edba34d42a62f43c0a7b905cf920831ab7c899c0324e12b1b1da8478` for `day2.jsonl`.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
