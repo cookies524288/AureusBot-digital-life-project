@@ -519,6 +519,19 @@ Opening the connection or executing the body was the longest phase in 32 of 41 p
 
 SHA-256 of the first 300 lines including line endings is `6b5ef018274003094003be396c896b2c94570c0ddca468ad12e4a4fbc8abba3d` for `day.jsonl` and `f0107d4c4781500505a4966a4e75240847f96d0418eb0628f6ed4e4c0574c4d3` for `day2.jsonl`.
 
+### R142 · Overlapping writes and requests
+
+For comparison with the [interrupted run](#r142--interrupted-run), the first 321 minutes of `day2.jsonl` covered all 18 endpoints. All 1,587,094 requests and 165,682 writes succeeded. The replacement run had 69 minutes above 250 ms, compared with 49 in the first run. Its 71 retained peaks above the limit comprised 53 Inbox writes, 15 emoji reviews and three language sample writes. SHA-256 of the first 321 lines including line endings is `aeb12d1da8470314c9bbf11f2abe3677aa8ef54d43af8bd72ea725428189a819`.
+
+In minute 311 the longest `emoji_review` request took 1,534.889 ms. It overlapped the last 573.030 ms of an `inbox.add` hold and the entire subsequent `memory.emoji.review_catalog` hold. Both writes committed.
+
+| Operation | Wait before acquisition (ms) | Hold (ms) | Transaction exit within hold (ms) |
+|---|---:|---:|---:|
+| `inbox.add` | 0.007 | 690.494 | 641.834 |
+| `memory.emoji.review_catalog` | 443.056 | 880.606 | 850.251 |
+
+The recorded holds were 0.955 ms apart. Subtracting the review’s wait from its hold start places about 442.101 ms of that wait inside the Inbox hold. The [writer](../../aureus/common/sqlite.py) performs bookkeeping between recording the wait and starting the hold timer, so this overlap is an estimate. The causes of the two transaction exit delays remain open.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
