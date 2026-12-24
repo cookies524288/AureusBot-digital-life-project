@@ -307,7 +307,9 @@ const checkMasonry = (gap) => {{
 }};
 
 if ({width} > 640) {{
-  await wait(() => board.dataset.layout === 'masonry', 'Masonry layout active');
+  // The board can enter masonry mode before the snapshot adds the impulse panel.
+  await wait(() => board.dataset.layout === 'masonry'
+    && impulse.style.getPropertyValue('--ov-col') !== '', 'Impulse panel placed in masonry');
   const gap = Math.round(parseFloat(getComputedStyle(board).columnGap) || 0);
   checkMasonry(gap);
 

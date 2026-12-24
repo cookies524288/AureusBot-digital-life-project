@@ -261,3 +261,7 @@ Three alternating isolated pairs ran the original search, save and reload test a
 The integrated `scripts/build_console.py` run and separate `--check` each passed 519 tests in 93 files and verified 158 assets. Both the measured bundle and the integrated manifest had SHA-256 `bb86ae331f66796a322e7917feeeeac9478729242bb35db6343e97baba5c176f`.
 
 A diagnostic replay created and closed eight synthetic apps before each of four cold browser cases (Keys, People, Graph and Prompts). With normal garbage collection, all four passed in 27.75 s. Collecting again before each browser launch also passed four in 27.54 s. The longest observed collection during navigation was 3.92 ms with the default policy. The experiment did not reproduce the hosted document stalls. See `gc1-{normal,before}.{log,jsonl}` in the same directory.
+
+### R141 · Overview layout and clusters
+
+The first [layout check](../../tests/web/test_console_layout.py) observed the existing board's masonry mode before the next frame positioned the energy and impulse cards from the snapshot. Delaying that layout by 180 ms reproduced the hosted `ov-energy` failure. The check now waits for the impulse card's column and then checks all coordinates, spacing and overlap within the original timeout. The delayed case passed. Suppressing the energy column still produced the original failure. The six layout and two expression cluster cases passed in 41.42 s (exit 0, `aur-p3-r141-timeline-3c5d99129/.bench/r141/layout-clusters.log`). Both cluster widths used the revised source fixture.
