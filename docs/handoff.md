@@ -27,11 +27,7 @@ During the [first five hours](tasks/round14.md#r142--inbox-write-timing), Inbox 
 
 ## Maintainer decisions
 
-- [Q1 · Scheduler](tasks/round9.md#open-design-questions). Requiring `ready` demonstrates an active scheduler. Accepting `disabled` would allow those deployments to qualify and require a separate enabled run.
-- [Q2 · Memo conflicts](tasks/round9.md#open-design-questions). A revision or `If-Match` can protect newer edits and retain a stale draft. Immediate enforcement requires old tabs to reload. During a compatibility period an older client can still overwrite or delete the current value.
-- [Q3 · Memo capacity](tasks/round9.md#open-design-questions). Under D501 the first enabled list can permanently remove excess rows. Applying the limit when settings take effect allows a preview. Waiting for the next write allows recovery by raising the cap and leaves a temporary excess.
-- [Q4 · Overview](tasks/round11.md#open-design-questions). A pending retry can clear the failure count before the first success. Counting completed requests would reveal a persistent outage after three failures and increase startup alerts.
-- [D3 · QQ](tasks/round13.md#open-design-questions). Limit OneBot to the original deployment and design an official adapter for wider use, or define the supported bridges, account checks and platform constraints.
+- [R143 recommends deferring commercial distribution](tasks/round14.md#r143--acceptance-and-decisions) because of stale memo edits and failed performance checks. The [five open product choices](tasks/round14.md#product-choices-for-the-maintainer) cover scheduler readiness, memo conflicts and capacity, Overview warnings and QQ support.
 - Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
 
 ## Pitfalls

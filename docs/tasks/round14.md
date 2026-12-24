@@ -572,6 +572,8 @@ Compare each minute with its predecessor, starting at minute 2. At least one wri
 
 ### R143 · Acceptance and decisions
 
+**Engineering recommendation — defer commercial distribution.** A stale editor can overwrite or delete newer memo content. Sustained writes exceeded the 250 ms limit, and the million-message workload missed three limits. Recheck conflict protection and both workloads on the next candidate.
+
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
 
 | Result | Evidence and remaining action | Owner |
@@ -587,3 +589,13 @@ The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence 
 | Unobserved | On the next restart of the root `Aureus.exe`, check one wake notice with the downtime, correct People identity across platforms, source summaries when present, Settings first paint, Overview card spacing and Inbox conversation switching. | Maintainer |
 | Awaiting approval | Choose the distribution set and verify [corresponding source and component notices](#r141--installed-package-and-source) for that set. Record the release decision and any explicitly accepted exceptions. | Maintainer |
 | Awaiting closure | Close Phase 3 in the [roadmap](../08-roadmap.md#phase-3--memory-and-relationships-final-review) after review, then decide the [D89 schedule](../08-roadmap.md#finalization--core-validation) for E1–E7. | Maintainer |
+
+#### Product choices for the maintainer
+
+| Decision | Options and consequences |
+|---|---|
+| [Q1 · Scheduler](round9.md#open-design-questions) | Requiring `ready` proves the scheduler is active and excludes deployments with background work disabled. Accepting explicit `disabled` lets those deployments qualify and requires a separate enabled run to demonstrate background work. |
+| [Q2 · Memo edits and deletes](round9.md#open-design-questions) | An integer revision gives the console and tools one shared field. HTTP `If-Match` uses standard conditional requests and still needs an item version in lists and tools. Both require an atomic comparison on every edit and delete. Immediate enforcement requires old tabs to reload. A compatibility period exposes newer edits to stale clients until it ends. |
+| [Q3 · Lower memo capacity](round9.md#open-design-questions) | The first enabled list currently prunes permanently, even when opening Overview. Applying the limit when settings take effect allows a preview and requires synchronizing saved and active limits. Waiting for the next write leaves excess rows temporarily and allows recovery by raising the cap first. |
+| [Q4 · Overview at startup](round11.md#open-design-questions) | Resetting the counter when a retry starts reduces startup warnings and can hide a persistent outage. Counting completed requests across retries reveals the third consecutive failure and increases startup alerts. |
+| [D3 · QQ support](round13.md#open-design-questions) | Restricting OneBot to the original deployment requires an official adapter for wider use. Supporting selected OneBot bridges expands coverage and requires specifying compatible versions, account checks and platform constraints. |
