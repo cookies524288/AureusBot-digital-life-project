@@ -69,7 +69,19 @@ window.finishActivity();
 """,
         )
         if width == 390:
+            _evaluate(
+                browser,
+                "await wait(() => document.querySelector('.console-route:not([inert]) "
+                ".inbox-thread-back'), 'inbox back button interactive');",
+            )
             activate(browser, "返回会话列表")
+            _evaluate(
+                browser,
+                """
+await wait(() => document.activeElement.matches('.inbox-conversation-open[aria-pressed="true"]'),
+  'focus restored to selected conversation');
+""",
+            )
         _evaluate(
             browser,
             """
