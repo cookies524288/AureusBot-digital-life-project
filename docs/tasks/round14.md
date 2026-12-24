@@ -419,6 +419,18 @@ The first 61 observed report length transitions placed the estimated start withi
 
 At 04:42:51 and 04:42:53 UTC, the synthetic WAL and both shared-memory header copies agreed. Sequence 1 advanced from 19,683 to 19,785 active frames with 19,613 copied back. The 474,916,552-byte file could hold 115,271 frames. SQLite reused space during these samples. The file length alone cannot date a checkpoint to a particular write. D405 remains experimental.
 
+### R142 · Cross-module comparison
+
+The first 144 complete lines of `day.jsonl` cover 10% of the planned windows. Their SHA-256, including the original line endings, is `41923e67b0df13465195bebab93d4f2e06b84ff9aa38a48365c38702b6aa30dd`. All 18 endpoints were present in each window. All 650,742 requests and 74,315 writes succeeded. Three of eight operations exceeded 250 ms. Window 97 included both Inbox and emoji review, giving 24 over-limit operation peaks across 23 distinct windows.
+
+| Operation | Writes | Windows over 250 ms | Peak window | Hold (ms) | Connection (ms) | Body (ms) | Gate wait before hold (ms) | Overlap with peak loop delay (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `inbox.add` | 49,050 | 18 | 116 | 437.177 | 283.361 | 73.480 | 0.006 | 57.819 |
+| `memory.emoji.review_catalog` | 18,412 | 5 | 131 | 404.996 | 187.422 | 193.762 | 0.006 | 0 |
+| `timeline.write` | 1,704 | 1 | 123 | 335.467 | 299.936 | 2.489 | 66.123 | 131.237 |
+
+Each row describes one committed peak. The connection phase alone exceeded the limit for Inbox and Timeline. Emoji review spent comparable time opening the connection and running the transaction body. The [loop probe](../../scripts/bench_web_load.py) retains the largest delay per window. A zero indicates that this particular delay fell outside the write interval. These samples leave the cause of the elapsed time open.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
