@@ -476,6 +476,13 @@ Report SHA-256 values are `acaa7d7d141ba8997632c24f405519385025a75dc1c1256ab4bdd
 
 An independent Windows process started the [same 86,400-second workload](#r142--windowed-trial) at 09:34:05 UTC on 2026-12-24 using `day2` as the name. The launch record `day2-start.json` and fresh marker `day2-work/bench-state.json` match the candidate, scale and seed. The first minute covered all 18 endpoints, 4,957 successful requests and 513 successful writes with a maximum hold of 188.787 ms. The wrapper captures the load exit in `day2.json` before starting the strict review with the planned duration. Verify the complete `day2.jsonl`, process receipts and strict summary together.
 
+The first 15 complete lines of `day2.jsonl` covered 73,878 successful requests and 7,789 successful writes. Their SHA-256 is `4883b5a4cb526e04d42ef6fb8c64b1f6753c35b8e71facff9a5bae4ecf00c353`. Two committed writes already exceeded the 250 ms limit. The longest phase in each was transaction exit. Both peak loop delays occurred after the respective write. The timings leave the relative contributions of the SQLite commit and thread scheduling unresolved.
+
+| Window | Operation | Wait before acquisition (ms) | Hold (ms) | Transaction exit (ms) |
+|---|---|---:|---:|---:|
+| 6 | `memory.emoji.review_catalog` | 0.004 | 424.047 | 376.957 |
+| 13 | `inbox.add` | 0.006 | 290.523 | 218.652 |
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
@@ -483,7 +490,7 @@ The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence 
 | Result | Evidence and remaining action | Owner |
 |---|---|---|
 | Passed offline | [R138–R140](#r138r140--fourth-candidate) reproduced the [joint observations](#r139r140--joint-observations). J06 confirmed the two open memo issues. [R141](#r141--fourth-windows-results) covers both Windows runs, [two installations](#r141--fourth-package) and [QQ replay](#r141--fourth-qq-replay). | Engineering review |
-| Failed | [R142](#r142--interrupted-run) exceeded the 250 ms write limit before the interruption. Complete the [second day review](#r142--second-day-run) and investigate connection, body and transaction exit timing. | Storage and benchmark maintainers |
+| Failed | Both the [interrupted run](#r142--interrupted-run) and the [replacement run](#r142--second-day-run) exceeded the 250 ms write limit. Complete the resource review and investigate connection, body and transaction exit timing. | Storage and benchmark maintainers |
 | Failed | The [million-message comparison](#r142--million-message-comparison) missed the Inbox conversation P95, Inbox write and serial expression P95 limits. Reproduce with matched host conditions and separate query time from scheduling and transaction time. | Inbox, Learning and storage maintainers |
 | Pending policy | [J05 and J06](round9.md#open-design-questions) need a scheduler criterion, stale-edit and delete protection, and the point at which a reduced capacity takes effect. Repeat the corresponding cases after each decision. | Maintainer, then Runtime and Agenda |
 | Pending policy | [Q4](round11.md#open-design-questions) covers a persistent outage at cold start. [D3](round13.md#open-design-questions) covers which QQ deployments to support. | Maintainer, then Console and Channels |
