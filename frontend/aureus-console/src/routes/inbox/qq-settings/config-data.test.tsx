@@ -2,10 +2,12 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 
+import { ApiError } from '../../../lib/api'
 import { createConsoleQueryClient } from '../../../lib/query'
 import { configFields, configKey, nestedChanges, parseConfigValue } from '../../config/config-data'
 import type { ConfigData } from '../../config/config-data'
 import RuntimeSettings from '../../config/settings'
+import { modelsKey } from '../../models/models-data'
 import QQSettings from './index'
 
 const meta = (title: string, group: string, tab = 'qq') => ({ 'x-aureus-meta': { title, hint: '', tab, group } })
@@ -85,6 +87,29 @@ test('QQ原生贴表情数组校验原格式，跨节保存不改TOML节名', ()
   for (const raw of ['01', '12345678901', '-1', '1.5']) expect(parseConfigValue(field, raw).error).toBeTruthy()
   expect(nestedChanges({ 'qq.poke_cooldown_seconds': 20, 'heartbeat.qq_emoji_followup_enabled': true, 'web.qq_avatars_enabled': true }))
     .toEqual({ qq: { poke_cooldown_seconds: 20 }, heartbeat: { qq_emoji_followup_enabled: true }, web: { qq_avatars_enabled: true } })
+})
+
+test('only the populated global settings view can signal route readiness', async () => {
+  const client = createConsoleQueryClient()
+  const render = () => renderToStaticMarkup(<QueryClientProvider client={client}><RuntimeSettings /></QueryClientProvider>)
+  const pending = render()
+  expect(pending).not.toContain('data-route-ready')
+  expect(pending).not.toContain('id="cf-search"')
+  client.setQueryData(configKey, sample)
+  expect(render()).not.toContain('data-route-ready')
+  client.setQueryData(modelsKey, { config: { models: [], organs: {} } })
+  const page = render()
+  expect(page).toContain('data-route-ready')
+  expect(page).toContain('id="cf-search"')
+  expect(page).toContain('id="cf-details"')
+  const qq = renderToStaticMarkup(<QueryClientProvider client={client}><QQSettings onBack={() => undefined} /></QueryClientProvider>)
+  expect(qq).not.toContain('data-route-ready')
+  const denied = new ApiError(403, 'Access denied')
+  await expect(client.fetchQuery({ queryKey: configKey, staleTime: 0, queryFn: async () => { throw denied } })).rejects.toBe(denied)
+  const revoked = render()
+  expect(revoked).not.toContain('data-route-ready')
+  expect(revoked).not.toContain('id="cf-details"')
+  client.clear()
 })
 
 test('QQ 与全局设置共用导航和滚动详情，只挂载连接与账号，保留只读和重置边界', () => {

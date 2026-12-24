@@ -324,6 +324,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   }
 
   const models = useQuery({ ...modelsOptions, enabled: Boolean(data) && full, staleTime: 30_000 })
+  // The models read starts when the settings controls mount. Wait for that handoff before signalling readiness.
+  const routeReady = full && data !== undefined && models.isSuccess
   const renderField = renderControls({
     data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models: models.isError ? undefined : models.data,
   })
@@ -337,7 +339,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     return counts
   }, [fields, draft.raw, sectionFor])
 
-  return <section className="inbox-qq-settings full-config-settings" aria-labelledby="inbox-qq-settings-title">
+  return <section className="inbox-qq-settings full-config-settings" aria-labelledby="inbox-qq-settings-title"
+    data-route-ready={routeReady ? '' : undefined}>
     <div className="page-head full-config-head-row ui-header-stitch">
       <div><h1 id="inbox-qq-settings-title" tabIndex={-1} ref={heading}>{title}</h1></div>
       <Inline className="config-toolbar config-head-actions">
