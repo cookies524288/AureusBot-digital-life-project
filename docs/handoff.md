@@ -13,13 +13,13 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 | [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
 | [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
 | [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
-| [R138–R143](tasks/round14.md) | At `a2eb4ba13`, 263 joint executions, all 333 QQ scenarios, 519 frontend tests and two 91-package installs passed. The first two Windows candidates failed their complete suites. See the [third candidate](tasks/round14.md#r141--integrated-package) for the fixes and input digests. |
+| [R138–R143](tasks/round14.md) | At `dec5aadb1`, 263 joint executions, all 333 QQ scenarios, 519 frontend tests and two 91-package installs passed. [Both Windows checks](tasks/round14.md#r141--fourth-windows-results) and the [120-second trial](tasks/round14.md#r142--windowed-trial) passed. |
 
 ## Next steps
 
-The local `--all --release` run and [Windows job](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51473049463/job/159066810458) use `a2eb4ba13400e1587780f3a98807fb591df6fe40`. The clean checkout is `D:/aur-p3-a2eb4ba13`. Local process summaries and logs are under `D:/p3-results-a2eb4ba13`. Check `r141.json`, the JUnit file and both strict reports before proceeding. The previous ten-second write stall coincided with a disk 0 controller reset. This checkout and its gate use disk 1.
+The candidate is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24` in `D:/aur-p3-dec5aadb1`. Evidence is under `D:/p3-results-dec5aadb1`. The [Windows job](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51489554332/job/159121741751) and local JUnit and strict reports were verified. A previous ten-second write stall coincided with a disk 0 controller reset. This checkout and its gate use disk 1.
 
-Resolve reproducible failures with the owning subsystem. Revalidate each new candidate. R142 requires the 120-second trial and the 86,400-second run on fresh paths, both strict results and the large-inbox comparison. R143 records evidence and outstanding maintainer observations. Keep the candidate and evidence commits distinct.
+R142 began the day run at 03:53 UTC on 2026-12-24. The [first over-limit write](tasks/round14.md#r142--first-over-limit-window) took 259.946 ms in window 4. Retain the strict failure and check the original load process, `day.json` and `day.jsonl`. After exit, run `uv run --no-sync python -m scripts.check_soak D:/p3-results-dec5aadb1/day.jsonl --duration 86400 --window-seconds 60 --strict` in the candidate and preserve both exit codes. Review all windows and resource trends, then run the million-message comparison. R143 records evidence and outstanding maintainer observations. Keep the candidate and evidence commits distinct.
 
 ## Maintainer decisions
 

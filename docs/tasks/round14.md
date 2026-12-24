@@ -103,7 +103,7 @@ uv run --no-sync python -m scripts.check_soak .bench/phase3-day.jsonl --duration
 
 - [ ] Match commit and environment across the acceptance report, workflow, package, companion source and performance evidence.
 - [x] Record J01–J12 individually with the actual result and reproduction path for any failure.
-- [ ] Inspect test selection, skips, strict report, installed origin and offline recovery evidence.
+- [x] Inspect test selection, skips, strict report, installed origin and offline recovery evidence.
 - [ ] Record both process exit codes and strict summaries for trial and full duration, including any slow operations.
 - [ ] Identify remaining live observations, unresolved design decisions and the maintainer's release disposition.
 
@@ -125,10 +125,10 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 
 | Evidence | Status | Record at review |
 |---|---|---|
-| R138 candidate | Passed | Three clean Windows checkouts prepared and identified below. |
+| R138 candidate | Passed | Four clean Windows checkouts prepared and identified below. |
 | R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
-| R141 Windows and package | In progress | The third local check passed. The hosted suite failed two browser cases. |
-| R142 sustained operation | Pending | Trial, full run, strict results and resource trends |
+| R141 Windows and package | Passed offline | [Fourth Windows results](#r141--fourth-windows-results) and matching package. Distribution method and approval remain with the maintainer. |
+| R142 sustained operation | Write limit exceeded | The [trial](#r142--windowed-trial) passed. Window 4 of the day run exceeded 250 ms. Full sampling and the million-message comparison are in progress. |
 | R143 maintainer and release | Pending | Observations, exceptions, owner, release decision and next phase |
 
 ### R138 · First Windows candidate
@@ -334,3 +334,71 @@ Wait for the interactive Inbox before Back, then for focus on the selected conve
 The [wide layout check](../../tests/web/test_console_layout.py) sampled the second set of gaps after appending a card. Delaying the synthetic timeline by 750 ms from entry and sampling when the empty result rendered reproduced both hosted stack frames (`61:15` and `81:23`). The recent activity card shrank from 119.1875 to 115.796875 px. Its row span was still 119 until the next [layout pass](../../frontend/aureus-console/src/routes/overview-layout.tsx), giving a 23.203125 px gap. The original test failed in 11.35 s.
 
 The initial placement check now also requires the successful timeline refresh control and the activity card's row span to match its current height. With the same delay, the span updated to 116 before insertion, the gap measured 20.203125 px and the test passed in 8.69 s. A permanent 4 px offset failed the original 3 px tolerance at 24.203125 px. All six uninstrumented layout cases passed in 30.43 s. See `aur-p3-layout-a2eb4ba13/.bench/r141/append-{baseline,fixed,shift}.log` and `layout-suite.xml` in the temporary workspace.
+
+### R138–R140 · Fourth candidate
+
+The detached checkout `D:/aur-p3-dec5aadb1`, remote `main` and [Windows job 159121741751](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51489554332/job/159121741751) resolved to `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. The workflow list confirmed a single dispatch after a connection interruption. The changes since `a2eb4ba13` cover the two browser tests and their documentation. The clean disk 1 checkout uses `D:/p3-results-dec5aadb1` for external evidence.
+
+Windows build 26200, CPython 3.13.17, SQLite 3.50.4, uv 0.13.8, Node 26.13.1 and npm 11.20.0. The R138 commands verified the same three locks, source origin and 121 compatible Python packages. Both npm installations and synthetic media probes passed. The independent console passed 519 tests in 93 files in 13.08 s and matched all 158 files and the third manifest. Collection took 46.48 s for 9,290 cases, 46.46 s for 235 browser cases including the four plugin snapshots, and 46.45 s for 333 QQ cases. All commands exited 0.
+
+The J01–J12 selections repeated the observations in the joint table. All 263 executions passed with zero skips. Each process summary identifies the candidate and exit 0. J06 reproduced stale PATCH and DELETE after a second tab or tool wrote, and permanent pruning on first authorized read. Q2 and Q3 await the maintainer.
+
+| Selection | Passed / seconds | Selection | Passed / seconds |
+|---|---:|---|---:|
+| storage | 10 / 27.41 | J03 | 4 / 12.23 |
+| J04 | 7 / 10.01 | J05 | 20 / 109.78 |
+| memo | 10 / 26.75 | J07 | 26 / 24.36 |
+| J07extra | 31 / 22.09 | receipts | 9 / 27.50 |
+| J09 | 82 / 52.61 | inbox | 2 / 18.38 |
+| overview | 1 / 10.58 | J11 | 61 / 89.90 |
+
+### R141 · Fourth package
+
+The two R141 installations passed in 98.98 s (exit 0, `package.json`). Both checked 91 packages and loaded Aureus from their own installed directory. Fresh creation, 0023 upgrade, reopen, restore, the homepage, notices and all 51 JS assets passed twice. Both downloads matched 1,281 source files at `dec5aadb1`. The hosted installation passed. The [distribution-specific review](#r141--installed-package-and-source) remains with the maintainer.
+
+| Artifact | SHA-256 |
+|---|---|
+| aureus-0.0.1-py3-none-any.whl | `5617a15bd48bd1b5b3f57db61f2b8171ff15e8ff2a48aaa049649619638b3bac` |
+| Console source | `754bb5458d982e7e6bfbcfced2b80f3b18dad1601e6a088e9b2fbecfc4e816d1` |
+| Console notices | `d76a3b6aecd0bbfa29455100f44b8122903412b39150d4ba141886d8808ea167` |
+
+### R141 · Fourth QQ replay
+
+The same `-m qq_integration` command at `dec5aadb1` passed all 333 cases with zero skips, 8,957 deselections and 446 warnings in 452.11 s. The process exited 0 in 454.18 s (`qq14.log` and `qq14.json`). The checkout was clean after both installations and the QQ replay. The local `--all --release` check started after these processes exited.
+
+### R141 · Fourth Windows results
+
+Both unfiltered `uv run --no-sync python scripts/check.py --all --release` checks passed on clean `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Both used Python 3.13.17, Node 26.13.1 and npm 11.20.0. All 11 import contracts held. Each rebuilt 158 console assets and verified the wheel and 1,281-file source against the [fourth package](#r141--fourth-package) digests. Both migrated a fresh database to `0032_memos` and passed the browser benchmark. Deployed worker health was unobserved.
+
+| Evidence | Windows 11 build 26200 | [Windows Server 2025 build 26100](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51489554332/job/159121741751) |
+|---|---:|---:|
+| Complete check | Exit 0 in 4,157.06 s | Success, 02:16:05–03:25:19 UTC on 2026-12-24 |
+| Pytest passed / skipped / warnings / seconds | 9,287 / 3 / 1,618 / 3,910.63 | 9,288 / 2 / 1,618 / 3,915.15 |
+| Concurrent / writers off / serial requests | 5,049 / 4,964 / 1,200 | 13,586 / 13,712 / 1,200 |
+| HTTP failures / failed writes | 0 / 0 | 0 / 0 |
+| Highest concurrent / serial P95 (ms) | 532.33 / 26.89 | 190.97 / 19.63 |
+| Longest hold (ms) | 113.02 (`inbox.add`) | 42.00 (`memory.emoji.review_catalog`) |
+| Refresh max / tab P95 / click P95 (ms) | 258.60 / 42.00 / 59.57 | 88.10 / 66.43 / 32.98 |
+
+Local `.release-gate/pytest-1dnrm3xm/junit.xml` matched all 9,290 collected cases in order. All 235 browser cases passed, including the four plugin snapshots. Two synthetic symlink checks required unavailable Windows privileges and one check required Unix mode bits. The two hosted skip positions in the 9,290 progress markers map to the Unix permission check and fixed-source bundle interop. The latter requires `AUREUS_FIXED_BUNDLE_SOURCE` and passed locally against the pinned source. The hosted workflow supplies no such path.
+
+Local `.release-gate/release-gate.json` SHA-256 `5d25778c06506f47b6844970c252eccf1a6895ce1501249cec54c566012a0181`. The downloaded artifact `release-gate-dec5aadb1b3598c689f9b7803bb48fc8ef09fb24` is in `D:/p3-results-dec5aadb1/github/release-gate.json`, SHA-256 `3b3af6ef10fc90d3a8671f7a35e68351245b8078d10c0cab58023a76d2f025f7`. Both reports identify the same clean commit and have empty failure lists.
+
+### R142 · Windowed trial
+
+Run in the fourth detached checkout. Use `D:/p3-results-dec5aadb1` for `<out>`. Use `trial` and 120 for `<name>` and `<seconds>`, then `day` and 86400 with fresh paths. Preserve the load and review exit codes in `<name>.json` and `<name>-strict.json`. The strict summary is `<name>-strict.log`.
+
+```text
+uv run --no-sync python -m scripts.bench_web_load --workdir <out>/<name>-work --expressions 5000 --jargons 1000 --emojis 2000 --vectors 5000 --seed 20261129 --inbox 20000 --duration <seconds> --window-seconds 60 --jsonl-report <out>/<name>.jsonl
+uv run --no-sync python -m scripts.check_soak <out>/<name>.jsonl --duration <seconds> --window-seconds 60 --strict
+```
+
+The trial on 2026-12-24 exited 0 in 126.91 s and strict review exited 0 in 2.38 s. Both windows covered all 18 endpoints over 120.14 s. All 9,909 requests and 1,085 writes succeeded. No operation exceeded 250 ms. Peak hold was `inbox.add` in window 2 at 118.25 ms, including 63.12 ms opening the connection. The worst window P95, P99 and maximum request were 810.84, 942.58 and 962.23 ms on `jargon_list_96`. Event loop delay peaked at 27.45 ms. Task count fell from 26 to 1 at shutdown. Python heap grew from 6,305,271 to 10,363,053 bytes and resident memory fell from 176,824,320 to 167,911,424 bytes. Combined database, WAL and SHM grew from 25,273,784 to 37,982,688 bytes. SHA-256 of `trial.jsonl` is `76fc37d09939fca6efcddfd0b01e6c5feea84541ec6495fc951fcce41acd58c7`.
+
+The 86,400-second run started at 03:53 UTC on 2026-12-24. The fresh `day-work/bench-state.json` confirms the same scale and seed. The full review requires 1,440 complete windows and the original process exit.
+
+### R142 · First over-limit window
+
+Window 4 of `day.jsonl` recorded a 259.946 ms hold for `inbox.add` at 190.414–190.674 s from the sampling origin. The write committed. The gate wait was 0.004 ms, followed by 20.265 ms connecting, 3.879 ms beginning the transaction, 25.566 ms in the body, 209.443 ms exiting the transaction and 0.793 ms closing. The window's largest event-loop delay (81.966 ms) occurred at 226.852 s, after this write. A Windows System log query for 03:56:30–03:57:30 UTC returned no events. The sample identifies the slow phase. Storage latency and checkpoint activity remain unconfirmed.
+
+This breach rules out strict write acceptance for the run. The first 11 windows covered all 18 endpoints and 52,895 successful requests with zero failed writes. Keep the original process running to obtain the complete resource trends and final exit codes.
