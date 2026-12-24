@@ -483,16 +483,26 @@ The first 15 complete lines of `day2.jsonl` covered 73,878 successful requests a
 | 6 | `memory.emoji.review_catalog` | 0.004 | 424.047 | 376.957 |
 | 13 | `inbox.add` | 0.006 | 290.523 | 218.652 |
 
-The first 120 windows of each run used the same candidate, scale and seed. All 18 endpoints appeared in every window. All requests and writes succeeded. Each operation contributes at most one peak per window. Multiple slow operations in a single window count as one affected window.
+The first 180 windows of each run used the same candidate, scale and seed. All 18 endpoints appeared in every window. All requests and writes succeeded. Each operation contributes at most one peak per window. Multiple slow operations in a single window count as one affected window.
 
-| Report | Requests | Writes | Windows above 250 ms | Operation peaks above 250 ms | Longest hold (ms) | Window |
-|---|---:|---:|---:|---:|---:|---:|
-| `day.jsonl` | 550,592 | 62,585 | 15 | 16 | 437.177 | 116 |
-| `day2.jsonl` | 601,827 | 62,143 | 29 | 29 | 622.960 | 117 |
+| Report | Minutes | Requests | Writes | Windows above 250 ms | Operation peaks above 250 ms | Longest hold (ms) | Window |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `day.jsonl` | 1–120 | 550,592 | 62,585 | 15 | 16 | 437.177 | 116 |
+| `day2.jsonl` | 1–120 | 601,827 | 62,143 | 29 | 29 | 622.960 | 117 |
+| `day.jsonl` | 1–180 | 825,207 | 93,715 | 35 | 36 | 437.177 | 116 |
+| `day2.jsonl` | 1–180 | 898,169 | 93,103 | 57 | 58 | 622.960 | 117 |
 
-Inbox and emoji review exceeded the limit in both runs. The two longest holds were committed `inbox.add` writes. Opening the connection took 283.361 ms in the first run's window 116. In the second run's window 117, the writer waited 0.005 ms for the gate and spent 574.776 ms exiting the transaction. The hold overlapped 15 endpoint maxima. The largest loop delay ended before acquisition. Across the 29 replacement run peaks, the longest phase was the transaction body in 12 cases, opening the connection in ten, transaction exit in four and closing the connection in three.
+Inbox and emoji review exceeded the limit in both runs. Each run's longest hold in the first 180 minutes was a committed `inbox.add` write. Opening the connection took 283.361 ms in the first run's window 116. In the second run's window 117, the writer waited 0.005 ms for the gate and spent 574.776 ms exiting the transaction. The hold overlapped 15 endpoint maxima. The largest loop delay ended before acquisition.
+
+Of the 29 peaks above 250 ms in the first 120 minutes of the second run, the longest phase was the transaction body in 12 cases, opening the connection in ten, transaction exit in four and closing the connection in three.
 
 SHA-256 of the first 120 lines including line endings is `9542356a99bf7c46a539d40539ef711eea790787a34a89fc09e0a0293edc310d` for `day.jsonl` and `36e883e4edba34d42a62f43c0a7b905cf920831ab7c899c0324e12b1b1da8478` for `day2.jsonl`.
+
+In window 153 of the second run, `inbox.add` held the gate for 563.552 ms. Transaction exit took 12.252 ms. The other phases took 551.300 ms, including 250.510 ms opening the connection and 220.193 ms in the body.
+
+For each retained peak above 250 ms in minutes 1–180, sum the [measured phases](../../aureus/common/sqlite.py) for connection, begin, body and close within that same write. This sum exceeded 250 ms for 29 of 36 peaks in the first run and 47 of 58 in the second. Inbox accounted for 24 and 34 of those peaks respectively. Investigate connection setup and transaction work alongside commit and scheduling. The strict check uses the full hold for each operation.
+
+SHA-256 of the first 180 lines including line endings is `17c4435f32e11b645bc4e4983e13e571abebf3bfeb8264f0510ca1258e14cde2` for `day.jsonl` and `01355021b5ffd2f82800b79f723c86c130c71e6e4537d376eea5d668f92018f0` for `day2.jsonl`.
 
 ### R143 · Acceptance and decisions
 
