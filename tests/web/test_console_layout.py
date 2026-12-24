@@ -307,9 +307,12 @@ const checkMasonry = (gap) => {{
 }};
 
 if ({width} > 640) {{
-  // The board can enter masonry mode before the snapshot adds the impulse panel.
-  await wait(() => board.dataset.layout === 'masonry'
-    && impulse.style.getPropertyValue('--ov-col') !== '', 'Impulse panel placed in masonry');
+  // The timeline can resize the recent activity card after the snapshot places the impulse panel.
+  await wait(() => {{
+    const recent = board.querySelector('.ov-slot:has([aria-label="刷新最近动态"]:enabled)');
+    return board.dataset.layout === 'masonry' && impulse.style.getPropertyValue('--ov-col') !== ''
+      && recent && Number(recent.style.getPropertyValue('--ov-row-span')) === recent.offsetHeight;
+  }}, 'Impulse and recent activity cards placed in masonry');
   const gap = Math.round(parseFloat(getComputedStyle(board).columnGap) || 0);
   checkMasonry(gap);
 
