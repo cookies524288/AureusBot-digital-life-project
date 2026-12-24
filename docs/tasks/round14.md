@@ -101,11 +101,11 @@ uv run --no-sync python -m scripts.check_soak .bench/phase3-day.jsonl --duration
 
 ## Self-Check
 
-- [ ] Match commit and environment across the acceptance report, workflow, package, companion source and performance evidence.
+- [x] Match commit and environment across the acceptance report, workflow, package, companion source and performance evidence.
 - [x] Record J01–J12 individually with the actual result and reproduction path for any failure.
 - [x] Inspect test selection, skips, strict report, installed origin and offline recovery evidence.
 - [ ] Record both process exit codes and strict summaries for trial and full duration, including any slow operations.
-- [ ] Identify remaining live observations, unresolved design decisions and the maintainer's release disposition.
+- [x] Identify remaining live observations, unresolved design decisions and the maintainer's release disposition.
 
 ## Known Pitfalls
 
@@ -128,8 +128,8 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 | R138 candidate | Passed | Four clean Windows checkouts prepared and identified below. |
 | R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
 | R141 Windows and package | Passed offline | [Fourth Windows results](#r141--fourth-windows-results) and matching package. Distribution method and approval remain with the maintainer. |
-| R142 sustained operation | Write limit exceeded | The [trial](#r142--windowed-trial) passed. Window 4 of the day run exceeded 250 ms. Full sampling and the million-message comparison are in progress. |
-| R143 maintainer and release | Pending | Observations, exceptions, owner, release decision and next phase |
+| R142 sustained operation | Write limit exceeded | The [trial](#r142--windowed-trial) passed. Window 4 of the day run exceeded 250 ms. Complete sampling before the million-message comparison. |
+| R143 maintainer and release | Open | [Acceptance and decisions](#r143--acceptance-and-decisions) identifies outstanding evidence and owners. |
 
 ### R138 · First Windows candidate
 
@@ -402,3 +402,20 @@ The 86,400-second run started at 03:53 UTC on 2026-12-24. The fresh `day-work/be
 Window 4 of `day.jsonl` recorded a 259.946 ms hold for `inbox.add` at 190.414–190.674 s from the sampling origin. The write committed. The gate wait was 0.004 ms, followed by 20.265 ms connecting, 3.879 ms beginning the transaction, 25.566 ms in the body, 209.443 ms exiting the transaction and 0.793 ms closing. The window's largest event-loop delay (81.966 ms) occurred at 226.852 s, after this write. A Windows System log query for 03:56:30–03:57:30 UTC returned no events. The sample identifies the slow phase. Storage latency and checkpoint activity remain unconfirmed.
 
 This breach rules out strict write acceptance for the run. The first 11 windows covered all 18 endpoints and 52,895 successful requests with zero failed writes. Keep the original process running to obtain the complete resource trends and final exit codes.
+
+An external observer began after window 19 at 04:13:02 UTC. `day-volume.csv` records the D: logical disk mean read and write times and rates every two seconds, sample status, UTC, the performance counter and the length of `day.jsonl`. Align changes in length with accumulated sample durations. The averages include other processes and coverage starts after the first breach.
+
+### R143 · Acceptance and decisions
+
+The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
+
+| Result | Evidence and remaining action | Owner |
+|---|---|---|
+| Passed offline | [R138–R140](#r138r140--fourth-candidate) reproduced the [joint observations](#r139r140--joint-observations). J06 confirmed the two open memo issues. [R141](#r141--fourth-windows-results) covers both Windows runs, [two installations](#r141--fourth-package) and [QQ replay](#r141--fourth-qq-replay). | Engineering review |
+| Failed | [R142](#r142--first-over-limit-window) exceeded the 250 ms write limit. Finish the window review and large-inbox comparison. Investigate the observed phases before choosing a change. | Storage and benchmark maintainers |
+| Pending policy | [J05 and J06](round9.md#open-design-questions) need a scheduler criterion, stale-edit and delete protection, and the point at which a reduced capacity takes effect. Repeat the corresponding cases after each decision. | Maintainer, then Runtime and Agenda |
+| Pending policy | [Q4](round11.md#open-design-questions) covers a persistent outage at cold start. [D3](round13.md#open-design-questions) covers which QQ deployments to support. | Maintainer, then Console and Channels |
+| Unobserved | Select an isolated deployment for a redacted [worker health check](../11-dev-guide.md). Check the actual schema, host, worker, scheduler and restart count. | Maintainer |
+| Unobserved | On the next restart of the root `Aureus.exe`, check one wake notice with the downtime, correct People identity across platforms, source summaries when present, Settings first paint, Overview card spacing and Inbox conversation switching. | Maintainer |
+| Awaiting approval | Choose the distribution set and verify [corresponding source and component notices](#r141--installed-package-and-source) for that set. Record the release decision and any explicitly accepted exceptions. | Maintainer |
+| Awaiting closure | Close Phase 3 in the [roadmap](../08-roadmap.md#phase-3--memory-and-relationships-final-review) after review, then decide the [D89 schedule](../08-roadmap.md#finalization--core-validation) for E1–E7. | Maintainer |

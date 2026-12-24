@@ -1,6 +1,6 @@
 # Phase 3 · Round 11 · Web boundaries and console contracts
 
-Status: Contract review passed · Q4 and R141 follow-up · P2 · R124–R128
+Status: Contract and Windows reviews passed · Q4 pending · P2 · R124–R128
 
 Design: [D502](../10-decisions.md), D312, D317, D369, D381, D495, D499–D501. Integrate the [Round 9](round9.md) memo responses and [Round 10](round10.md) snapshot accessors.
 
@@ -164,3 +164,7 @@ R125 pytest flags with tests/web/test_console_live_recovery.py tests/web/test_li
 At parent `501acd38b`, the first populated People view could wait for the full 450 ms reveal deadline even after the initial data had rendered. Source `f415e7e62` marks that point with `data-route-ready`. The controller still checks blockers, retains the animation and slow-read deadline, and cleans up on navigation. Package `1ca40e7e9` passed the normal build and an independent `--check` with 518 frontend tests and 158 matching files. The separate checkout and `--verify-only` agreed.
 
 Run the shared pytest command on `tests/web/test_console_people_profiles.py`, `tests/web/test_console_people_candidate.py` and `tests/web/test_console_memory_profiles.py`. All 16 browser cases passed in the separate checkout (71.99 seconds) and main (71.13 seconds), including the four original 1,000 ms cold-entry budgets. Both exited 0 with zero skips. D77 accepted the fix. R141 checks the integrated package again.
+
+### R141 · Integrated follow-up
+
+The [fourth Windows checks](round14.md#r141--fourth-windows-results) passed at `dec5aadb1` with all 235 local browser cases, including People. The hosted runner exercised the two symlink cases skipped locally. The [timeline contract correction](round14.md#r141--timeline-compatibility) preserves per-source summaries through serialization. [Q4](#open-design-questions) still requires a decision about alerts before the first successful Overview read.
