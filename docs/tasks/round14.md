@@ -125,9 +125,9 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 
 | Evidence | Status | Record at review |
 |---|---|---|
-| R138 candidate | Passed | Two clean checkouts prepared. Recheck with the integrated repairs. |
+| R138 candidate | Passed | Three clean Windows checkouts prepared and identified below. |
 | R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
-| R141 Windows and package | In progress | Both pairs of installations passed. The first suite failed three desktop and seven browser cases. A separate QQ replay exposed a concurrent account lookup failure. |
+| R141 Windows and package | In progress | The first two suites failed. The integrated candidate includes the fixes documented below. |
 | R142 sustained operation | Pending | Trial, full run, strict results and resource trends |
 | R143 maintainer and release | Pending | Observations, exceptions, owner, release decision and next phase |
 
@@ -279,3 +279,34 @@ The integrated selection `tests/cli/test_worker_errors.py tests/cli/test_chat_co
 At `2171d3643` a preloaded model result could trigger the fast reveal before the time zone and theme pack controls registered their reads. With 90 ms of injected delay, the original view finished its reads at 1,219 ms and revealed at 1,233 ms. The first repair revealed at 1,157 ms and completed the reads at 1,263 ms. The revised [view](../../frontend/aureus-console/src/routes/config/settings.tsx) requires successful results for all four queries before setting the marker. When child reads finish last, the existing two-frame path remains available. The [regression](../../frontend/aureus-console/src/routes/inbox/qq-settings/config-data.test.tsx) also covers a missing time zone result after a successful render and revoked configuration access.
 
 The revised view finished the delayed reads at 1,183 ms and revealed at 1,196 ms. With a 650 ms delay, the 450 ms timer started at 678 ms, fired at 1,130 ms and revealed the view at 1,135 ms. The controls finished at 1,430 ms. See `aur-p3-r141-monitor-3c5d99129/.bench/r141/mix{1,2}.log`. Three further runs at both widths passed all six cold entries with one configuration read per entry, maximum paint 773.2 ms, interaction 1,346.3 ms and cached P95 33.9 ms (`complete{1,2,3}.log`, one anyio rewrite warning per process). The main build and independent `--check` each passed 519 tests in 93 files and verified 158 assets. The measured and integrated manifests both have SHA-256 `55736265415c485e904a918f786fb7c02ce23bfc95f233a599f18d233100a841`.
+
+### R138–R140 · Integrated candidate
+
+The detached clean checkout `D:/aur-p3-a2eb4ba13`, remote `main` and [manual Windows job 159066810458](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51473049463/job/159066810458) resolved to `a2eb4ba13400e1587780f3a98807fb591df6fe40`. The previous ten-second hold coincided with a storage reset on disk 0. This run uses NTFS on disk 1 for the checkout, release gate and `D:/p3-results-a2eb4ba13`. The synthetic media tools, fixed bundle source and joint probes are the same as in the two earlier attempts.
+
+The R138 commands verified the same three lock digests, CPython 3.13.17, uv 0.13.8, Node 26.13.1 and npm 11.20.0. All 121 packages were compatible. Both offline npm installations and both media probes passed. The independent build passed 519 tests in 93 files in 15.91 s and matched 158 assets and the manifest from the cached-model correction. Collection found 9,290 cases in 52.37 s. The browser marker selected 235 in 52.32 s including all four plugin snapshot cases. The QQ marker selected 333 in 52.33 s. All commands exited 0.
+
+All 12 joint selections confirmed the observations in the R139–R140 table with 263 executions, zero skips and exit 0. Each log has a matching process summary in the evidence directory. J06 again observed successful stale edits, stale deletes and irreversible pruning on first permitted read. Q2 and Q3 remain open.
+
+| Selection | Passed / seconds | Selection | Passed / seconds |
+|---|---:|---|---:|
+| storage | 10 / 33.58 | J03 | 4 / 4.07 |
+| J04 | 7 / 11.98 | J05 | 20 / 8.39 |
+| memo | 10 / 31.74 | J07 | 26 / 31.40 |
+| J07extra | 31 / 28.80 | receipts | 9 / 34.04 |
+| J09 | 82 / 65.28 | inbox | 2 / 20.84 |
+| overview | 1 / 12.45 | J11 | 61 / 92.07 |
+
+### R141 · Integrated package
+
+Both installed environments passed in 120.10 s (exit 0, `package.log` and `package.json`). The locked default and empty-cache offline installations each checked 91 packages. Both isolated interpreters resolved Aureus under their own `Lib/site-packages` and passed fresh creation, 0023 upgrade, reopen, restore, homepage, notices and 51 JavaScript checks. Both console downloads matched 1,281 source files at `a2eb4ba13`. The distribution review above still applies. The hosted installation step also passed.
+
+| Artifact | SHA-256 |
+|---|---|
+| aureus-0.0.1-py3-none-any.whl | `12c4b08b98de195018d5f7bcc50305af37199930af2aa1ca2107f78afe77c245` |
+| Console source | `4c2ac5605f5a6cc1e10ea0bf1ac7c7202296a69c48b2e9da79227f5c5859ba6a` |
+| Console notices | `d76a3b6aecd0bbfa29455100f44b8122903412b39150d4ba141886d8808ea167` |
+
+### R141 · Integrated QQ replay
+
+At `a2eb4ba13`, `uv run --no-sync --offline python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short -m qq_integration` passed 333 including `test_deployment_scope_cli_then_windows_launcher`. Pytest recorded zero skips, 8,957 deselections and 446 warnings in 496.55 s. The process exited 0 in 498.84 s (`qq14.log` and `qq14.json`). The detached checkout was clean before the unfiltered local run. Both installations and the QQ selection had exited before it started.

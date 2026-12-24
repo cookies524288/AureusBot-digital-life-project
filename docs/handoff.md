@@ -13,16 +13,21 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 | [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
 | [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
 | [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
-| [R138–R143](tasks/round14.md) | Use one identified clean Windows candidate for J01–J12, release checks, a 120-second trial and the 86,400-second run. Keep candidate and acceptance commits distinct. |
+| [R138–R143](tasks/round14.md) | At `a2eb4ba13`, 263 joint executions, all 333 QQ scenarios, 519 frontend tests and two 91-package installs passed. The first two Windows candidates failed their complete suites. See the [third candidate](tasks/round14.md#r141--integrated-package) for the fixes and input digests. |
 
 ## Next steps
 
-The daily replay passed 8,664 with three platform skips. The J07 repair passed 260 with the fixed interoperability source and four timing probes. The register now matches 613 files and 115 dependency pairs. Freeze a clean candidate, run R138–R143 and retain the commit, strict reports, installed origins and any failures. Use a new work directory for each load attempt.
+The local `--all --release` run and [Windows job](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51473049463/job/159066810458) use `a2eb4ba13400e1587780f3a98807fb591df6fe40`. The clean checkout is `D:/aur-p3-a2eb4ba13`. Local process summaries and logs are under `D:/p3-results-a2eb4ba13`. Check `r141.json`, the JUnit file and both strict reports before proceeding. The previous ten-second write stall coincided with a disk 0 controller reset. This checkout and its gate use disk 1.
+
+Resolve reproducible failures with the owning subsystem. Revalidate each new candidate. R142 requires the 120-second trial and the 86,400-second run on fresh paths, both strict results and the large-inbox comparison. R143 records evidence and outstanding maintainer observations. Keep the candidate and evidence commits distinct.
 
 ## Maintainer decisions
 
-- [Round 9](tasks/round9.md#open-design-questions) covers disabled scheduler evidence, stale memo compatibility and capacity enforcement. D501 governs current behavior.
-- [Round 11](tasks/round11.md#open-design-questions) covers the Overview warning before the first successful read. [Round 13](tasks/round13.md#open-design-questions) records the QQ support policy question.
+- [Q1 · Scheduler](tasks/round9.md#open-design-questions). Requiring `ready` demonstrates an active scheduler. Accepting `disabled` would allow those deployments to qualify and require a separate enabled run.
+- [Q2 · Memo conflicts](tasks/round9.md#open-design-questions). A revision or `If-Match` can protect newer edits and retain a stale draft. Immediate enforcement requires old tabs to reload. During a compatibility period an older client can still overwrite or delete the current value.
+- [Q3 · Memo capacity](tasks/round9.md#open-design-questions). Under D501 the first enabled list can permanently remove excess rows. Applying the limit when settings take effect allows a preview. Waiting for the next write allows recovery by raising the cap and leaves a temporary excess.
+- [Q4 · Overview](tasks/round11.md#open-design-questions). A pending retry can clear the failure count before the first success. Counting completed requests would reveal a persistent outage after three failures and increase startup alerts.
+- [D3 · QQ](tasks/round13.md#open-design-questions). Limit OneBot to the original deployment and design an official adapter for wider use, or define the supported bridges, account checks and platform constraints.
 - Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
 
 ## Pitfalls
