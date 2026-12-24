@@ -23,7 +23,7 @@ R142's [first day run](tasks/round14.md#r142--interrupted-run) stopped at 321 of
 
 The [replacement day run](tasks/round14.md#r142--second-day-run) started at 09:34:05 UTC on 2026-12-24 in an independent Windows process. Check progress directly in `day2.jsonl`. Directory metadata can lag. Verify `day2-start.json` and the running processes before any retry. The wrapper records `day2.json`, then runs the [strict review](tasks/round14.md#r142--windowed-trial) for 86,400 seconds and 60-second windows. Check both exit codes, `day2-strict.json`, `day2-strict.log` and all 1,440 windows, including shutdown. Compare resource trends and update the [R143 review](tasks/round14.md#r143--acceptance-and-decisions). Keep candidate and evidence commits distinct.
 
-During the first three hours, 35 windows in the first run and 57 in the second exceeded 250 ms. All requests and writes succeeded. Connection, begin, body and close together exceeded 250 ms in 29 of 36 slow operation peaks in the first run and 47 of 58 in the second. Check connection setup and transaction work alongside commit and scheduling. The full sample is still required for resource trends and shutdown evidence.
+During the [first five hours](tasks/round14.md#r142--inbox-write-timing), Inbox holds exceeded 250 ms in 41 minutes of the first run and 49 of the second. In both sets of slow peaks the median wait before acquisition was below 0.006 ms. Check connection setup and transaction work alongside commit, I/O and thread scheduling. The full sample is still required for resource trends and shutdown evidence.
 
 ## Maintainer decisions
 

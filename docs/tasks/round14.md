@@ -504,6 +504,21 @@ For each retained peak above 250 ms in minutes 1–180, sum the [measured phases
 
 SHA-256 of the first 180 lines including line endings is `17c4435f32e11b645bc4e4983e13e571abebf3bfeb8264f0510ca1258e14cde2` for `day.jsonl` and `01355021b5ffd2f82800b79f723c86c130c71e6e4537d376eea5d668f92018f0` for `day2.jsonl`.
 
+### R142 · Inbox write timing
+
+In minutes 1–300, all requests and writes succeeded. Across all operations, 47 windows in the first run and 65 in the second had a hold above 250 ms. The table uses the longest `inbox.add` hold in each minute. Each retained write committed and used `gate_acquired_to_release` timing. A minute can contain several slow writes.
+
+| Report | Inbox writes | Minutes with Inbox over 250 ms | Median hold (ms) | Median wait before acquisition (ms) | Median writer CPU (ms) | Still over 250 ms excluding transaction exit |
+|---|---:|---:|---:|---:|---:|---:|
+| `day.jsonl` | 105,428 | 41 | 298.107 | 0.0057 | 15.625 | 32 |
+| `day2.jsonl` | 102,119 | 49 | 307.787 | 0.0059 | 15.625 | 39 |
+
+Each median uses only the over-limit peaks for that run. The [writer](../../aureus/common/sqlite.py) measures gate wait before starting the hold timer and reads the calling thread's CPU clock during the hold. Subtracting that thread's CPU time from each elapsed hold gives a median difference of 288.254 ms in the first run and 292.314 ms in the second. Distinguishing time blocked on I/O from time waiting to run requires a trace of those events during the same write.
+
+Opening the connection or executing the body was the longest phase in 32 of 41 peaks in the first run and 40 of 49 in the second. The last column independently sums connection, begin, body and close for each peak. The strict check uses the full hold.
+
+SHA-256 of the first 300 lines including line endings is `6b5ef018274003094003be396c896b2c94570c0ddca468ad12e4a4fbc8abba3d` for `day.jsonl` and `f0107d4c4781500505a4966a4e75240847f96d0418eb0628f6ed4e4c0574c4d3` for `day2.jsonl`.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
