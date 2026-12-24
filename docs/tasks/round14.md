@@ -532,6 +532,19 @@ In minute 311 the longest `emoji_review` request took 1,534.889 ms. It overlappe
 
 The recorded holds were 0.955 ms apart. Subtracting the review’s wait from its hold start places about 442.101 ms of that wait inside the Inbox hold. The [writer](../../aureus/common/sqlite.py) performs bookkeeping between recording the wait and starting the hold timer, so this overlap is an estimate. The causes of the two transaction exit delays remain open.
 
+### R142 · Inbox conversation latency
+
+In the first eight hours of `day2.jsonl`, all 2,375,819 requests and 248,317 writes succeeded. At least one operation held the write gate for more than 250 ms in 82 of 480 minutes. The table groups minutes by their longest `inbox.add` hold. Each latency column reports the median of the corresponding per-minute statistic for `inbox_conversations`.
+
+| Longest Inbox hold | Minutes | Minutes with overlapping peaks | P95 (ms) | P99 (ms) | Maximum (ms) |
+|---|---:|---:|---:|---:|---:|
+| Above 250 ms | 63 | 46 | 314.493 | 378.205 | 524.989 |
+| At most 250 ms | 417 | 50 | 315.723 | 367.792 | 423.024 |
+
+For each minute, intersect the longest Inbox write interval with the slowest conversation list request. The results match the [benchmark’s recorded overlaps](../../scripts/bench_web_load.py) in all 480 windows. The longest overlap was 561.940 ms in minute 411. The two groups had similar median P95 values. The difference was largest for the per-minute maximum. Longer holds leave more time for an overlap, so establishing a cause requires tracing the request and writer together.
+
+SHA-256 of the first 480 lines including line endings is `9d9f41855ff0d392ad99e4e73161c580635218f6edb74af57b2751f2d38ba3ef`.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
