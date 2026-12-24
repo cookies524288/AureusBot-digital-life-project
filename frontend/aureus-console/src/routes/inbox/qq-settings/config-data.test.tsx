@@ -4,9 +4,11 @@ import { expect, test } from 'vitest'
 
 import { ApiError } from '../../../lib/api'
 import { createConsoleQueryClient } from '../../../lib/query'
+import { THEME_PACK_QUERY_KEY } from '../../../lib/theme-pack'
 import { configFields, configKey, nestedChanges, parseConfigValue } from '../../config/config-data'
 import type { ConfigData } from '../../config/config-data'
 import RuntimeSettings from '../../config/settings'
+import { timeZoneKey } from '../../config/time-zone-control'
 import { modelsKey } from '../../models/models-data'
 import QQSettings from './index'
 
@@ -98,12 +100,19 @@ test('only the populated global settings view can signal route readiness', async
   client.setQueryData(configKey, sample)
   expect(render()).not.toContain('data-route-ready')
   client.setQueryData(modelsKey, { config: { models: [], organs: {} } })
+  expect(render()).not.toContain('data-route-ready')
+  client.setQueryData(timeZoneKey, ['UTC+0:00'])
+  expect(render()).not.toContain('data-route-ready')
+  client.setQueryData(THEME_PACK_QUERY_KEY, { packs: [], invalid_packs: [] })
   const page = render()
   expect(page).toContain('data-route-ready')
   expect(page).toContain('id="cf-search"')
   expect(page).toContain('id="cf-details"')
   const qq = renderToStaticMarkup(<QueryClientProvider client={client}><QQSettings onBack={() => undefined} /></QueryClientProvider>)
   expect(qq).not.toContain('data-route-ready')
+  client.removeQueries({ queryKey: timeZoneKey })
+  expect(render()).not.toContain('data-route-ready')
+  client.setQueryData(timeZoneKey, ['UTC+0:00'])
   const denied = new ApiError(403, 'Access denied')
   await expect(client.fetchQuery({ queryKey: configKey, staleTime: 0, queryFn: async () => { throw denied } })).rejects.toBe(denied)
   const revoked = render()

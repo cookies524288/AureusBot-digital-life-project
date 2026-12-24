@@ -15,6 +15,7 @@ import { queryKeys, platformStatusRefresh, platformStatusSignal } from '../../li
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
 import { applyFont, currentFont } from '../../lib/font'
+import { THEME_PACK_QUERY_KEY } from '../../lib/theme-pack'
 import { ThemeToggle } from '../../Shell'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { accessDenied, challengeKey, changeConfigValue, configError, configReceipt, configFields, configGroups, configKey, configOptions, configSection, fontField } from './config-data'
@@ -27,6 +28,7 @@ import { draftRoot, editDraft, emptyDraft, globalDraft, invalidateRelated, qqDra
 import { modelsOptions } from '../models/models-data'
 import { fieldId, renderControls } from './settings-controls'
 import { SettingsLayout } from './settings-layout'
+import { timeZoneKey } from './time-zone-control'
 import './settings.css'
 
 export { FieldControl } from './settings-controls'
@@ -324,8 +326,10 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   }
 
   const models = useQuery({ ...modelsOptions, enabled: Boolean(data) && full, staleTime: 30_000 })
-  // The models read starts when the settings controls mount. Wait for that handoff before signalling readiness.
-  const routeReady = full && data !== undefined && models.isSuccess
+  // Cached models can precede the child controls registering their first reads.
+  const routeReady = full && data !== undefined && query.isSuccess && models.isSuccess
+    && client.getQueryState(timeZoneKey)?.status === 'success'
+    && client.getQueryState(THEME_PACK_QUERY_KEY)?.status === 'success'
   const renderField = renderControls({
     data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models: models.isError ? undefined : models.data,
   })
