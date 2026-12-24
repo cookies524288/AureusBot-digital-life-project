@@ -431,6 +431,21 @@ The first 144 complete lines of `day.jsonl` cover 10% of the planned windows. Th
 
 Each row describes one committed peak. The connection phase alone exceeded the limit for Inbox and Timeline. Emoji review spent comparable time opening the connection and running the transaction body. The [loop probe](../../scripts/bench_web_load.py) retains the largest delay per window. A zero indicates that this particular delay fell outside the write interval. These samples leave the cause of the elapsed time open.
 
+### R142 · First four hours
+
+The first 240 lines of `day.jsonl` (SHA-256 `d2b9e1de601b6b89440fbb21a2a4bcef2fba205d839f368ee9f79e14ed920bfd`) covered all 18 endpoints. All 1,122,551 requests and 126,456 writes succeeded. The 47 operation peaks above 250 ms occurred in 46 distinct windows. Inbox accounted for 40 peaks, emoji review for five and Timeline for one. The fourth operation, `memory.language.observe_samples`, held the gate for 302.782 ms in window 185, including 204.449 ms opening the connection. Gate wait was a separate 8.037 ms.
+
+| Hour | Requests | Writes | Windows above 250 ms | Median resident / Python heap (MB) | Peak combined database, WAL and SHM (MB) |
+|---|---:|---:|---:|---:|---:|
+| 1 | 285,797 | 32,017 | 3 | 216.08 / 10.61 | 499.16 |
+| 2 | 264,795 | 30,568 | 12 | 233.38 / 10.89 | 568.92 |
+| 3 | 274,615 | 31,130 | 20 | 244.26 / 10.98 | 805.05 |
+| 4 | 297,344 | 32,741 | 11 | 253.37 / 11.18 | 842.66 |
+
+For each retained over-limit sample, intersect its hold interval with each endpoint's longest request and the window's largest loop delay. Count a positive intersection once per sample in each category. Recalculation matched the recorded intervals. Of the 47 peaks, 42 overlapped a request maximum, 33 overlapped the loop delay and 31 overlapped both. The longest phase was the transaction body in 23 samples, connection in 16, transaction exit in four and close in four.
+
+Ten of the 46 windows ended with a larger WAL than the previous sample. All eleven fourth-hour overruns occurred without observed file growth. At 08:08:30 and 08:09:25 UTC on 2026-12-24 the active frame count advanced from 23,956 to 26,749 within the same 201,914-frame capacity. File size alone cannot identify checkpoint timing or explain a slow write.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
