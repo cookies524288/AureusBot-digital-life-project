@@ -128,7 +128,7 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 | R138 candidate | Passed | Four clean Windows checkouts prepared and identified below. |
 | R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
 | R141 Windows and package | Passed offline | [Fourth Windows results](#r141--fourth-windows-results) and matching package. Distribution method and approval remain with the maintainer. |
-| R142 sustained operation | Write limit exceeded | The [trial](#r142--windowed-trial) passed. Window 4 of the day run exceeded 250 ms. Complete sampling before the million-message comparison. |
+| R142 sustained operation | Performance checks failed | The [trial](#r142--windowed-trial) passed. The [first day run](#r142--interrupted-run) exceeded the write limit and stopped after 321 windows. The [million-message comparison](#r142--million-message-comparison) missed three limits. A [fresh run](#r142--second-day-run) is in progress. |
 | R143 maintainer and release | Open | [Acceptance and decisions](#r143--acceptance-and-decisions) identifies outstanding evidence and owners. |
 
 ### R138 · First Windows candidate
@@ -446,6 +446,36 @@ For each retained over-limit sample, intersect its hold interval with each endpo
 
 Ten of the 46 windows ended with a larger WAL than the previous sample. All eleven fourth-hour overruns occurred without observed file growth. At 08:08:30 and 08:09:25 UTC on 2026-12-24 the active frame count advanced from 23,956 to 26,749 within the same 201,914-frame capacity. File size alone cannot identify checkpoint timing or explain a slow write.
 
+### R142 · Interrupted run
+
+The last complete line in `day.jsonl` was window 321 at 09:14:42 UTC on 2026-12-24. The load, launcher, observer and follow-up processes had all exited by inspection. The host had stayed up. The original process exit code and the cause of the interruption are unknown. The [strict review](#r142--windowed-trial) exited 1 in 6.12 s for 321 of 1,440 windows. See `day-strict.json` and `day-strict-stderr.log`. Retain the original report separately, SHA-256 `3edd932e83b03db1fd30442a08612a052c38887f3e6d55072a4bd21c7a5d0517`.
+
+All 18 endpoints appeared in each of the 321 consecutive windows. All 1,531,170 requests and 170,414 writes succeeded over 19,260.001 s. The report retains 51 operation peaks above 250 ms across 49 distinct windows, including 43 for Inbox, six for emoji review, one for Timeline and one for language samples. Window 321 still had 25 tasks and a combined database, WAL and SHM size of 1,002,913,784 bytes. The sample ends before shutdown.
+
+Window 309 contained the highest endpoint P95 (1,464.40 ms for `jargon_list_96`) and P99 (2,201.08 ms for `expression_list_96`). All 18 endpoint maxima overlapped a committed `inbox.add` hold of 1,109.052 ms. Gate wait was 0.113 ms. Opening the connection took 673.959 ms and the body took 401.058 ms. The writer used 62.5 ms of CPU time. The 213.504 ms peak loop delay ended before acquisition.
+
+The estimated hold fell within the AC power interruption recorded by Windows Kernel-Power event 105 from 09:02:10.004 to 09:02:12.095 UTC. The overlapping two-second D: intervals averaged 0.32972 and 0.07040 ms per write. Windows 299–308 and 310–319 averaged 60.25 and 108.86 requests/s respectively. The median of the highest endpoint P95 per window fell from 1,120.93 to 545.96 ms. These are timing associations. Earlier violations occurred before the power event.
+
+### R142 · Million-message comparison
+
+The two modes ran sequentially between the interrupted and replacement day runs on `dec5aadb1`. Use the [trial scale and seed](#r142--windowed-trial) with `--inbox 1000000`. Start with a new `<out>/million-work`. Run `scripts.bench_web_load` with `--duration 60 --json-report <out>/million-concurrent-report.json` and writers enabled. Reuse that database for `--serial --serial-requests 100 --json-report <out>/million-serial-report.json`. The process receipts are `million-concurrent.json` and `million-serial.json`. Both exited 0, taking 203.36 s including setup and 51.15 s respectively. The candidate package and scale matched in both reports.
+
+The [release checks](../../scripts/release_gate.py) evaluated the concurrent report with `_evaluate_backend(report, mode="default")` and the serial report with `_evaluate_serial(report)`. All 5,212 concurrent requests, 468 writes and 1,200 serial requests succeeded. Each of the 12 serial lists had 100 samples.
+
+| Failed check | Observed (ms) | Limit (ms) | Evidence |
+|---|---:|---:|---|
+| Concurrent `inbox_conversations` P95 | 542.400 | 500 | Highest P95 subject to the concurrent request limit |
+| Concurrent `inbox.add` hold | 282.984 | 250 | Committed, including 219.935 ms at transaction exit and 15.464 ms closing. Gate wait was 0.004 ms. |
+| Serial `expression_list_24` P95 | 160.441 | 150 | The 48 and 96 variants measured 121.767 and 120.144 ms respectively. |
+
+The highest concurrent expression P95 was 748.47 ms on the 48 variant. The [earlier million-message runs](https://github.com/cookies524288/AureusBot-digital-life-project/blob/3669c6877b1ff3687279c97ba4161eefb7fbe6f4/docs/tasks/3.246-governance.md#L206) on `f6db5809` served 10,548 and 9,591 concurrent requests with expression P95 peaks of 374.28 and 388.43 ms, serial peaks of 82.27 and 66.23 ms and write holds of 177.82 and 265.69 ms. Concurrent list timing is descriptive. A controlled comparison is needed to attribute the differences to code.
+
+Report SHA-256 values are `acaa7d7d141ba8997632c24f405519385025a75dc1c1256ab4bdd686ed3a9f8d` for concurrent and `61beb953972fe07d4b043f955befb2689f7ea3fd8522568a1a9e7e480f5b222e` for serial.
+
+### R142 · Second day run
+
+An independent Windows process started the [same 86,400-second workload](#r142--windowed-trial) at 09:34:05 UTC on 2026-12-24 using `day2` as the name. The launch record `day2-start.json` and fresh marker `day2-work/bench-state.json` match the candidate, scale and seed. The first minute covered all 18 endpoints, 4,957 successful requests and 513 successful writes with a maximum hold of 188.787 ms. The wrapper captures the load exit in `day2.json` before starting the strict review with the planned duration. Verify the complete `day2.jsonl`, process receipts and strict summary together.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
@@ -453,7 +483,8 @@ The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence 
 | Result | Evidence and remaining action | Owner |
 |---|---|---|
 | Passed offline | [R138–R140](#r138r140--fourth-candidate) reproduced the [joint observations](#r139r140--joint-observations). J06 confirmed the two open memo issues. [R141](#r141--fourth-windows-results) covers both Windows runs, [two installations](#r141--fourth-package) and [QQ replay](#r141--fourth-qq-replay). | Engineering review |
-| Failed | [R142](#r142--first-over-limit-window) exceeded the 250 ms write limit. Finish the window review and large-inbox comparison. Investigate the observed phases before choosing a change. | Storage and benchmark maintainers |
+| Failed | [R142](#r142--interrupted-run) exceeded the 250 ms write limit before the interruption. Complete the [second day review](#r142--second-day-run) and investigate connection, body and transaction exit timing. | Storage and benchmark maintainers |
+| Failed | The [million-message comparison](#r142--million-message-comparison) missed the Inbox conversation P95, Inbox write and serial expression P95 limits. Reproduce with matched host conditions and separate query time from scheduling and transaction time. | Inbox, Learning and storage maintainers |
 | Pending policy | [J05 and J06](round9.md#open-design-questions) need a scheduler criterion, stale-edit and delete protection, and the point at which a reduced capacity takes effect. Repeat the corresponding cases after each decision. | Maintainer, then Runtime and Agenda |
 | Pending policy | [Q4](round11.md#open-design-questions) covers a persistent outage at cold start. [D3](round13.md#open-design-questions) covers which QQ deployments to support. | Maintainer, then Console and Channels |
 | Unobserved | Select an isolated deployment for a redacted [worker health check](../11-dev-guide.md). Check the actual schema, host, worker, scheduler and restart count. | Maintainer |
