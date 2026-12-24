@@ -127,7 +127,7 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 |---|---|---|
 | R138 candidate | Passed | Three clean Windows checkouts prepared and identified below. |
 | R139–R140 joint cases | Replayed | J06 conflict protection pending Q2, retention pending Q3 |
-| R141 Windows and package | In progress | The first two suites failed. The integrated candidate includes the fixes documented below. |
+| R141 Windows and package | In progress | The third local check passed. The hosted suite failed two browser cases. |
 | R142 sustained operation | Pending | Trial, full run, strict results and resource trends |
 | R143 maintainer and release | Pending | Observations, exceptions, owner, release decision and next phase |
 
@@ -310,3 +310,15 @@ Both installed environments passed in 120.10 s (exit 0, `package.log` and `packa
 ### R141 · Integrated QQ replay
 
 At `a2eb4ba13`, `uv run --no-sync --offline python -B -X utf8 -m pytest -p no:cacheprovider -q -rs --tb=short -m qq_integration` passed 333 including `test_deployment_scope_cli_then_windows_launcher`. Pytest recorded zero skips, 8,957 deselections and 446 warnings in 496.55 s. The process exited 0 in 498.84 s (`qq14.log` and `qq14.json`). The detached checkout was clean before the unfiltered local run. Both installations and the QQ selection had exited before it started.
+
+### R141 · Third hosted result
+
+[Windows job 159066810458](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51473049463/job/159066810458) failed the complete check at `a2eb4ba13`. Pytest reported 9,286 passed, two failed, two skipped and 1,618 warnings in 3,415.86 s. The [Overview layout](../../tests/web/test_console_layout.py) at 1,600 px measured 23.203125 px between cards in column 1 against a 20 px gap and 3 px tolerance. The [Inbox switch](../../tests/web/test_live_round_browser.py) at 390 px still showed the group after the Space key sequence. The assertion required the private tool record and cancellation of the prior signal.
+
+The downloaded `release-gate-a2eb4ba13400e1587780f3a98807fb591df6fe40` artifact reported the correct clean revision. SHA-256 of `p3-results-a2eb4ba13/github/release-gate.json` is `f70b69ace3508e8b838d8d471416fd2c52f983b27da760c4905576d2e727e1a8`. The strict check passed with zero non-2xx responses. Peak concurrent and serial P95 were 160.65 ms and 16.53 ms. The maximum hold was 51.07 ms for `inbox.add`. Migration and the browser benchmark passed. Deployed worker health was unobserved.
+
+### R141 · Third local result
+
+At `a2eb4ba13` the unfiltered `--all --release` process exited 0 in 4,510.03 s. Pytest reported 9,287 passed, three skipped and 1,618 warnings in 4,242.59 s. All 9,290 cases matched the collection order in `.release-gate/pytest-y7sqf_lo/junit.xml`. All 235 browser checks passed, including the four plugin snapshots and both cases that failed on the hosted runner. Windows denied synthetic symlink creation in the skill and plugin tests. The third skip requires Unix permission bits. The independent rebuild verified 158 assets. Wheel checks covered 822 files before source inclusion and 823 after. The wheel and 1,281-file source digests matched both installations above.
+
+The clean checkout's `.release-gate/release-gate.json` (SHA-256 `ef259b90ce626f377f9da39785a2c7515d0a8782456c6b61f1a95ff088871b60`) passed. The concurrent, background-writers-off and serial runs completed 4,913, 4,616 and 1,200 requests respectively with zero HTTP or write failures. Peak concurrent and serial P95 were 550.31 ms and 28.74 ms. The longest hold was 151.32 ms for `inbox.add`. Browser maximum refresh was 252.90 ms, tab P95 34.21 ms and click P95 59.86 ms. The fresh migration reached `0032_memos`. Deployed worker health was unobserved.
