@@ -545,6 +545,18 @@ For each minute, intersect the longest Inbox write interval with the slowest con
 
 SHA-256 of the first 480 lines including line endings is `9d9f41855ff0d392ad99e4e73161c580635218f6edb74af57b2751f2d38ba3ef`.
 
+### R142 · Request latency across endpoints
+
+Across all 18 endpoints in the first 480 minutes of `day2.jsonl`, the highest per-minute P95, P99 and individual request time occurred in three different minutes. Each count covers the named endpoint in that minute. The last two columns cover the whole minute.
+
+| Peak | Minute | Endpoint | Requests | Latency (ms) | Longest write hold (ms) | Maximum event-loop delay (ms) |
+|---|---:|---|---:|---:|---:|---:|
+| P95 | 310 | `jargon_list_96` | 101 | 864.039 | 275.364 | 42.311 |
+| P99 | 302 | `jargon_list_96` | 102 | 1,002.046 | 138.512 | 47.945 |
+| Maximum | 311 | `emoji_review` | 125 | 1,534.889 | 880.606 | 84.026 |
+
+Every recorded write in minute 302 met the 250 ms budget. Include this case when tracing query execution and scheduling alongside the [overlapping writes in minute 311](#r142--overlapping-writes-and-requests). Filtering solely for over-limit writes would miss the highest observed P99.
+
 ### R143 · Acceptance and decisions
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
