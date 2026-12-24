@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from enum import Enum, auto
 from functools import partial
@@ -80,8 +80,14 @@ class _Phase(Enum):
     STOPPED = auto()
 
 
-async def run(self: Heartbeat, *, finalize: bool = True) -> None:
-    """醒来，一直跳到 request_stop()；通道仍在运行时由组装层完成最后收尾。"""
+async def run(
+    self: Heartbeat, *, finalize: bool = True, on_started: Callable[[], None] | None = None
+) -> None:
+    """Restore the heartbeat and run until a stop is requested.
+
+    Call on_started once before the first beat unless a stop is already pending.
+    Set finalize=False when channels must close before final shutdown.
+    """
     now, downtime = _begin_wake(self)
     cutoff = now - timedelta(minutes=self._config.incomplete_reply_grace_minutes)
     await wait_for_cleanup(
@@ -103,6 +109,8 @@ async def run(self: Heartbeat, *, finalize: bool = True) -> None:
     reason = SHUTDOWN_REQUESTED
     async with finish_after(lambda: self.shut_down(reason, finalize=finalize)):
         try:
+            if on_started is not None and not self._stop_requested:
+                on_started()
             while not self._stop_requested:
                 beat = asyncio.create_task(self.beat(), name="aureus-beat")
                 try:

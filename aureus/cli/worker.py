@@ -398,30 +398,36 @@ async def _serve_worker(
         stall_seconds=core.settings.runtime.web.loop_stall_log_seconds,
     ):
 
+        def mark_ready() -> None:
+            state.ready = True
+
         async def stop_web() -> None:
             if not await asyncio.to_thread(web.stop):
                 raise RuntimeError("worker 内部网页线程没有按时退出")
 
-        async with finish_after(heartbeat.finalize_shutdown), core.qq or nullcontext():
-            async with finish_after(stop_web):
-                web.start()
-                print(f"{WORKER_LISTENING_PREFIX}{web.port}", flush=True)
-                beating = asyncio.create_task(
-                    heartbeat.run(finalize=False), name="aureus-heartbeat"
-                )
-                await asyncio.sleep(0)
-                state.ready = True
-                state.started = True
-                try:
-                    await beating
-                except asyncio.CancelledError:
-                    raise
-                except BaseException as error:
-                    mark_crash_task(error, "aureus-heartbeat")
-                    raise
-                if web.error is not None:
-                    raise web.error
-            state.ready = False
+        async with (
+            finish_after(heartbeat.finalize_shutdown),
+            core.qq or nullcontext(),
+            finish_after(stop_web),
+        ):
+            web.start()
+            print(f"{WORKER_LISTENING_PREFIX}{web.port}", flush=True)
+            beating = asyncio.create_task(
+                heartbeat.run(finalize=False, on_started=mark_ready), name="aureus-heartbeat"
+            )
+            # Runtime error classification starts before recovery makes the worker ready.
+            state.started = True
+            try:
+                await beating
+            except asyncio.CancelledError:
+                raise
+            except BaseException as error:
+                mark_crash_task(error, "aureus-heartbeat")
+                raise
+            finally:
+                state.ready = False
+            if web.error is not None:
+                raise web.error
 
 
 def _run_worker(args: argparse.Namespace, token: str, *, state: _WorkerState | None = None) -> int:

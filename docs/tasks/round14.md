@@ -265,3 +265,11 @@ A diagnostic replay created and closed eight synthetic apps before each of four 
 ### R141 · Overview layout and clusters
 
 The first [layout check](../../tests/web/test_console_layout.py) observed the existing board's masonry mode before the next frame positioned the energy and impulse cards from the snapshot. Delaying that layout by 180 ms reproduced the hosted `ov-energy` failure. The check now waits for the impulse card's column and then checks all coordinates, spacing and overlap within the original timeout. The delayed case passed. Suppressing the energy column still produced the original failure. The six layout and two expression cluster cases passed in 41.42 s (exit 0, `aur-p3-r141-timeline-3c5d99129/.bench/r141/layout-clusters.log`). Both cluster widths used the revised source fixture.
+
+### R141 · Worker readiness and immediate EOF
+
+The [worker](../../aureus/cli/worker.py) used to report ready one event-loop turn after launching the [heartbeat](../../aureus/heartbeat/heartbeat_lifecycle.py). Recovery could still be waiting for contact history. Terminal attachment reads downtime once. Pausing restoration after a recorded shutdown and advancing the manual clock nine minutes reproduced HTTP 200, an available terminal address and zero wake lines on immediate EOF. Recovery errors and cancellation left the ready flag set.
+
+The worker now publishes readiness through `Heartbeat.run(on_started=...)` after restoration, before the first beat, and clears it on every task exit. A stop during recovery suppresses publication. The launch flag still classifies runtime errors. The same probe observed 503 while paused and one nine-minute wake line plus one help line after recovery. Both versions sent a single quit command and recorded two orderly stops. Replay `.bench/r141/cli_eof.py` with and without `--baseline` in `aur-p3-r141-people-3c5d99129`. The isolated `cli.xml` recorded 40 passes in 45.69 s with zero skips, including [six new cases](../../tests/cli/test_worker_errors.py), CLI restarts, host health and shutdown.
+
+The integrated selection `tests/cli/test_worker_errors.py tests/cli/test_chat_command.py::test_restart_says_how_long_it_was_down tests/host/test_health.py` passed 27 with zero skips in 114.59 s, exit 0. Type, lint, formatting, structure, handbook export and documentation checks passed.
