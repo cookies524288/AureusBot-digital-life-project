@@ -19,7 +19,9 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 
 The candidate is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24` in `D:/aur-p3-dec5aadb1`. Evidence is under `D:/p3-results-dec5aadb1`. The [Windows job](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51489554332/job/159121741751) and local JUnit and strict reports were verified. A previous ten-second write stall coincided with a disk 0 controller reset. This checkout and its gate use disk 1.
 
-R142 began the day run at 03:53 UTC on 2026-12-24. The [first over-limit write](tasks/round14.md#r142--first-over-limit-window) took 259.946 ms in window 4. Retain the strict failure and check the original load process, `day.json` and `day.jsonl`. After exit, run `uv run --no-sync python -m scripts.check_soak D:/p3-results-dec5aadb1/day.jsonl --duration 86400 --window-seconds 60 --strict` in the candidate and preserve both exit codes. Review all windows and resource trends, then run the million-message comparison. R143 records evidence and outstanding maintainer observations. Keep the candidate and evidence commits distinct.
+R142 began the day run at 03:53 UTC on 2026-12-24. [Seven of the first 79 windows](tasks/round14.md#r142--first-over-limit-window) exceeded 250 ms. The writes committed. Keep the strict failure and review the full resource trends against the first hour. The external observer started after window 19.
+
+The follow-up process waits for the original load and launcher to exit, checks `day.json` and the candidate, then runs the [strict review](tasks/round14.md#r142--windowed-trial) for 86,400 seconds and 60-second windows. With 1,440 complete windows and load exit 0 it proceeds to the million-message comparison even if strict writes failed. Check `day-strict.json`, `day-strict.log` and `million-{concurrent,serial}*.json` before starting any replacement process. Record all exit codes and update the [R143 review](tasks/round14.md#r143--acceptance-and-decisions). Keep candidate and evidence commits distinct.
 
 ## Maintainer decisions
 

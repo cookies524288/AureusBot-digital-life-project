@@ -401,9 +401,23 @@ The 86,400-second run started at 03:53 UTC on 2026-12-24. The fresh `day-work/be
 
 Window 4 of `day.jsonl` recorded a 259.946 ms hold for `inbox.add` at 190.414–190.674 s from the sampling origin. The write committed. The gate wait was 0.004 ms, followed by 20.265 ms connecting, 3.879 ms beginning the transaction, 25.566 ms in the body, 209.443 ms exiting the transaction and 0.793 ms closing. The window's largest event-loop delay (81.966 ms) occurred at 226.852 s, after this write. A Windows System log query for 03:56:30–03:57:30 UTC returned no events. The sample identifies the slow phase. Storage latency and checkpoint activity remain unconfirmed.
 
-This breach rules out strict write acceptance for the run. The first 11 windows covered all 18 endpoints and 52,895 successful requests with zero failed writes. Keep the original process running to obtain the complete resource trends and final exit codes.
+This breach rules out strict write acceptance for the run. The first 79 windows covered all 18 endpoints, 372,777 successful requests and 41,900 successful writes. Seven windows exceeded the limit. Each peak below was a committed `inbox.add`. Each window retains only the longest hold per operation. Other writes in that window may also have exceeded the limit.
 
 An external observer began after window 19 at 04:13:02 UTC. `day-volume.csv` records the D: logical disk mean read and write times and rates every two seconds, sample status, UTC, the performance counter and the length of `day.jsonl`. Align changes in length with accumulated sample durations. The averages include other processes and coverage starts after the first breach.
+
+| Window | Hold (ms) | Longest phase (ms) | D: mean ms per write in overlapping intervals |
+|---|---:|---|---:|
+| 4 | 259.946 | Transaction exit 209.443 | Before observation |
+| 43 | 255.124 | Transaction exit 186.371 | 0.0662 |
+| 59 | 258.605 | Body 177.131 | 0.0511 |
+| 74 | 303.879 | Connection 235.761 | 0.0481 |
+| 76 | 256.600 | Body 174.351 | 0.1572 |
+| 78 | 288.343 | Body 215.010 | 0.0386 |
+| 79 | 390.767 | Body 289.947 | 0.4275 and 0.0528 |
+
+The first 61 observed report length transitions placed the estimated start within a 109 ms range. Include intervals spanning either bound with 100 ms of additional margin. [Write timing](../../aureus/common/sqlite.py) measures elapsed time after gate acquisition. Transaction exit includes SQLite commit and thread scheduling. Connection close is timed separately. The overlapping disk averages cannot identify an individual flush or attribute these peaks to storage.
+
+At 04:42:51 and 04:42:53 UTC, the synthetic WAL and both shared-memory header copies agreed. Sequence 1 advanced from 19,683 to 19,785 active frames with 19,613 copied back. The 474,916,552-byte file could hold 115,271 frames. SQLite reused space during these samples. The file length alone cannot date a checkpoint to a particular write. D405 remains experimental.
 
 ### R143 · Acceptance and decisions
 
