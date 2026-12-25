@@ -9,7 +9,7 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 | Work | Evidence |
 |---|---|
 | [R114–R118](tasks/round9.md#acceptance-review) | Verified enabled and disabled workers, snapshot media and forced-import recovery. Reproduced stale memo writes and pruning on reads. |
-| [R119–R123](tasks/round10.md#acceptance-review) | 173 Heartbeat bindings including 47 public ones, 87-line result collector and 770-line navigation. The combined replay passed 1,225 and the QQ selection passed 333. J07 late withdrawal repaired in `c63aeb06c`. |
+| [R119–R123](tasks/round10.md#acceptance-review) | The candidate retains 173 Heartbeat bindings including 47 public ones. [Result collection](../aureus/heartbeat/heartbeat_outcomes.py) spans 89 lines and navigation spans 770. The combined replay passed 1,225 and the QQ selection passed 333. J07 late withdrawal repaired in `c63aeb06c`. |
 | [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
 | [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
 | [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
@@ -27,6 +27,8 @@ During the [first five hours](tasks/round14.md#r142--inbox-write-timing), Inbox 
 
 ## Maintainer decisions
 
+- [Q2 · Memo conflicts](tasks/round9.md#r117--conflicting-edits). An old browser tab can replace or delete a newer edit made in another tab or by a tool. Proposed protection pending approval: compare versions on each edit or delete, keep the draft on conflict and show the latest text before asking for a new confirmation.
+- [Q3 · Memo capacity](tasks/round9.md#r118--capacity-reduction). Lowering the limit from three to two and opening Overview permanently removed one memo. Raising the limit again left two. A proposed alternative would preview the affected entries and ask for confirmation before applying the lower limit. The maintainer will choose the trigger.
 - [R143 recommends deferring commercial distribution](tasks/round14.md#r143--acceptance-and-decisions) because of stale memo edits and failed performance checks. The [five open product choices](tasks/round14.md#product-choices-for-the-maintainer) cover scheduler readiness, memo conflicts and capacity, Overview warnings and QQ support.
 - Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
 
