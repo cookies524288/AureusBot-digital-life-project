@@ -579,7 +579,12 @@ The highest per-minute `inbox_conversations` P95 was 370.182 ms in minute 1,073.
 
 ### R143 · Acceptance and decisions
 
-**Engineering recommendation — defer commercial distribution.** A stale editor can overwrite or delete newer memo content. Sustained writes exceeded the 250 ms limit, and the million-message workload missed three limits. Recheck conflict protection and use short, targeted tests for the slow writes and million-message queries under D505.
+**Engineering recommendation — defer commercial distribution.** Address the two memo data-loss cases first. J06 reproduced both with synthetic data. The proposed protections await the [maintainer's choices](#product-choices-for-the-maintainer).
+
+1. **Editing from an old tab (Q2).** Open the same memo in two tabs. Save a change in the second tab. The first tab can now overwrite or delete that change and receive a success response. Compare the version on each edit or delete. On a conflict, keep the draft, show the latest text and ask the user to confirm a new action.
+2. **Reducing capacity (Q3).** Lower the limit from three to two and open Overview. One memo disappears permanently, even after raising the limit again. Preview the affected entries and ask for confirmation before applying the lower limit.
+
+Sustained writes exceeded the 250 ms limit, and the million-message workload missed three limits. Use short, targeted tests for the slow writes and queries under D505.
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
 
