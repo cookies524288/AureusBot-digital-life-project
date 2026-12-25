@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Phase 3 performance follow-up | [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25) | [Round 14](tasks/round14.md#r142--second-day-run) |
 | Public imports and class bindings | [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23) | [Developer guide](11-dev-guide.md#22-dependencies-flow-in-one-direction) |
 | Phase 3 governance | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23), [D503](#d503--proceed-with-independent-governance-work-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
 | Short-term thoughts and long-term memos | D501 | [Task](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) |
@@ -149,7 +150,7 @@
 
 ## Active Decisions (D501 onward)
 
-The latest decision is [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23). The next number is D505. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+The latest decision is [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25). The next number is D506. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
 
 ### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
 
@@ -175,3 +176,7 @@ The maintainer requested implementation, verification and publication of [R114�
 [Round 12](tasks/round12.md) resolves two engineering choices under D503. A subsystem may consume package exports and documented public submodule symbols for the recorded purpose. The owner maintains the [handbook contract](handbook/backend.md#state-ownership-and-imports) and reviews changes to consumers and write paths. Requiring root-only imports would touch up to 731 statements in 299 files and load more code during package initialization. Preserve the two cognitive exports in `aureus.core`. They keep runtime assembly out of package initialization and both cold orders work.
 
 Keep the eleven import contracts and D312 limits. Expose statically traceable class-body function bindings with origins for review. A blocking count would charge compatibility aliases as if they were new implementations. Review each change against actual consumers and responsibility before setting any further limit.
+
+### D505 · Limit Phase 3 to the current day run (2026-12-25)
+
+The maintainer chose the ongoing [day2 run](tasks/round14.md#r142--second-day-run) as the final 24-hour attempt for Phase 3. Both attempts already exposed writes above 250 ms, and repeating the full workload costs another day. Finish the current attempt and review its original evidence against D382 and D388. If interrupted, retain the incomplete result and stop there. Use short, focused checks for subsequent fixes. Report their duration separately and preserve the original performance verdict.

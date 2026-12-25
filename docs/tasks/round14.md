@@ -78,7 +78,7 @@ uv run --no-sync python -m scripts.bench_web_load --workdir .bench/phase3-day --
 uv run --no-sync python -m scripts.check_soak .bench/phase3-day.jsonl --duration 86400 --window-seconds 60 --strict
 ```
 
-- Expect two complete trial windows and 1,440 full-run windows. Require contiguous windows, all endpoints, successful requests, zero failed writes and a maximum hold of 250 ms or less for each observed operation. An interrupted report remains incomplete. Retain the failure and start a fresh run after diagnosis.
+- Expect two complete trial windows and 1,440 full-run windows. Require contiguous windows, all endpoints, successful requests, zero failed writes and a maximum hold of 250 ms or less for each observed operation. Under [D505](../10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25), `day2` is the final 24-hour attempt. If interrupted, preserve the incomplete report and review the available evidence. Use short, focused checks for follow-up work.
 - Compare operation counts, slowest samples, request timing, event-loop delay, task and heap trends, resident memory when available and simultaneous database, WAL and SHM size. Account for shutdown in the last sample. Review the earlier large-inbox serial and concurrent scenarios at comparable scale. Preserve D405's experimental status for checkpoint scheduling.
 
 ## Tests
@@ -572,7 +572,7 @@ Compare each minute with its predecessor, starting at minute 2. At least one wri
 
 ### R143 · Acceptance and decisions
 
-**Engineering recommendation — defer commercial distribution.** A stale editor can overwrite or delete newer memo content. Sustained writes exceeded the 250 ms limit, and the million-message workload missed three limits. Recheck conflict protection and both workloads on the next candidate.
+**Engineering recommendation — defer commercial distribution.** A stale editor can overwrite or delete newer memo content. Sustained writes exceeded the 250 ms limit, and the million-message workload missed three limits. Recheck conflict protection and use short, targeted tests for the slow writes and million-message queries under D505.
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
 

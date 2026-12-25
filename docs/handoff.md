@@ -4,7 +4,7 @@
 
 The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. [Milestone labels](08-roadmap.md#phase-3--memory-and-relationships-final-review) describe their original review dates. The [task register](tasks/README.md) links to the accepted versions in Git. The archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`. The maintainer authorized publication to main.
 
-[D502–D504](10-decisions.md#active-decisions-d501-onward) govern this work. Proceed with independent checks while the maintainer considers product choices. The next decision is D505.
+[D502–D505](10-decisions.md#active-decisions-d501-onward) govern this work. Proceed with independent checks while the maintainer considers product choices. The next decision is D506.
 
 | Work | Evidence |
 |---|---|
@@ -21,7 +21,7 @@ The candidate is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24` in `D:/aur-p3-dec5aa
 
 R142's [first day run](tasks/round14.md#r142--interrupted-run) stopped at 321 of 1,440 windows. The original exit code is unavailable. Strict review exited 1 and 49 windows exceeded 250 ms. The separate [million-message comparison](tasks/round14.md#r142--million-message-comparison) completed with three failures across Inbox reads, writes and serial expression lists. Keep both sets of evidence.
 
-The [replacement day run](tasks/round14.md#r142--second-day-run) started at 09:34:05 UTC on 2026-12-24 in an independent Windows process. Check progress directly in `day2.jsonl`. Directory metadata can lag. Verify `day2-start.json` and the running processes before any retry. The wrapper records `day2.json`, then runs the [strict review](tasks/round14.md#r142--windowed-trial) for 86,400 seconds and 60-second windows. Check both exit codes, `day2-strict.json`, `day2-strict.log` and all 1,440 windows, including shutdown. Compare resource trends and update the [R143 review](tasks/round14.md#r143--acceptance-and-decisions). Keep candidate and evidence commits distinct.
+The [replacement day run](tasks/round14.md#r142--second-day-run) started at 09:34:05 UTC on 2026-12-24 in an independent Windows process. Check progress directly in `day2.jsonl`. Directory metadata can lag. Under [D505](10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25), this is the final 24-hour attempt. If interrupted, retain the incomplete result. Limit further tests to short, focused checks. The wrapper records `day2.json`, then runs the [strict review](tasks/round14.md#r142--windowed-trial) for 86,400 seconds and 60-second windows. Check both exit codes, `day2-strict.json`, `day2-strict.log` and all 1,440 windows, including shutdown. Compare resource trends and update the [R143 review](tasks/round14.md#r143--acceptance-and-decisions). Keep candidate and evidence commits distinct.
 
 During the [first five hours](tasks/round14.md#r142--inbox-write-timing), Inbox holds exceeded 250 ms in 41 minutes of the first run and 49 of the second. In both sets of slow peaks the median wait before acquisition was below 0.006 ms. Check connection setup and transaction work alongside commit, I/O and thread scheduling. The full sample is still required for resource trends and shutdown evidence.
 
