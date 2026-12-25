@@ -1,10 +1,10 @@
-# Phase 3 · Governance and Windows acceptance
+# Phase 3 · Governance review and release decisions
 
 ## Current baseline
 
 The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. [Milestone labels](08-roadmap.md#phase-3--memory-and-relationships-final-review) describe their original review dates. The [task register](tasks/README.md) links to the accepted versions in Git. The archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`. The maintainer authorized publication to main.
 
-[D502–D505](10-decisions.md#active-decisions-d501-onward) govern this work. Proceed with independent checks while the maintainer considers product choices. The next decision is D506.
+[D502–D505](10-decisions.md#active-decisions-d501-onward) govern this work. The offline review concluded with [two reproducible memo data-loss cases, performance failures and missing exit evidence](tasks/round14.md#r143--acceptance-and-decisions). Defer commercial distribution. The maintainer owns release approval and Phase 3 closure. The next decision is D506.
 
 | Work | Evidence |
 |---|---|
@@ -15,21 +15,23 @@ The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and 
 | [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
 | [R138–R143](tasks/round14.md) | At `dec5aadb1`, the 263 joint executions reproduced the [J06 conflict protection failure](tasks/round14.md#r143--acceptance-and-decisions) and current pruning behavior. All 333 QQ scenarios, 519 frontend tests, two 91-package installs, [both Windows checks](tasks/round14.md#r141--fourth-windows-results) and the [120-second trial](tasks/round14.md#r142--windowed-trial) passed. |
 
-## Next steps
+## Final performance evidence
 
 The candidate is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24` in `D:/aur-p3-dec5aadb1`. Evidence is under `D:/p3-results-dec5aadb1`. The [Windows job](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51489554332/job/159121741751) and local JUnit and strict reports were verified. A previous ten-second write stall coincided with a disk 0 controller reset. This checkout and its gate use disk 1.
 
 R142's [first day run](tasks/round14.md#r142--interrupted-run) stopped at 321 of 1,440 windows. The original exit code is unavailable. Strict review exited 1 and 49 windows exceeded 250 ms. The separate [million-message comparison](tasks/round14.md#r142--million-message-comparison) completed with three failures across Inbox reads, writes and serial expression lists. Keep both sets of evidence.
 
-The [replacement day run](tasks/round14.md#r142--second-day-run) started at 09:34:05 UTC on 2026-12-24 in an independent Windows process. Check progress directly in `day2.jsonl`. Directory metadata can lag. Under [D505](10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25), this is the final 24-hour attempt. If interrupted, retain the incomplete result. Limit further tests to short, focused checks. The wrapper records `day2.json`, then runs the [strict review](tasks/round14.md#r142--windowed-trial) for 86,400 seconds and 60-second windows. Check both exit codes, `day2-strict.json`, `day2-strict.log` and all 1,440 windows, including shutdown. Compare resource trends and update the [R143 review](tasks/round14.md#r143--acceptance-and-decisions). Keep candidate and evidence commits distinct.
+The [final 24-hour sample](tasks/round14.md#r142--final-review) ended on 2026-12-25. All 7,208,200 requests and 754,765 writes succeeded. In 111 of 1,440 minutes at least one hold exceeded 250 ms. Emoji review peaked at 880.606 ms. [Combined database, WAL and SHM](tasks/round14.md#r142--six-hour-resource-comparison) peaked at 2,622,820,984 bytes. The database occupied 223,850,496 bytes after exit.
 
-During the [first five hours](tasks/round14.md#r142--inbox-write-timing), Inbox holds exceeded 250 ms in 41 minutes of the first run and 49 of the second. In both sets of slow peaks the median wait before acquisition was below 0.006 ms. Check connection setup and transaction work alongside commit, I/O and thread scheduling. The full sample is still required for resource trends and shutdown evidence.
+Both `day2.json` and `day2-strict.json` have null exit codes. Keep these receipts and the missing evidence finding. Read-only default and strict checks on `day2.jsonl` exited 0 and 1 respectively. Both matched `day2-strict.log`. See `day2-readonly-review.json` for their commands.
+
+Under [D505](10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25), use short, targeted checks only. Preserve the failed performance result. For follow-up, capture each child process return code directly. Trace connection setup, transaction work, commit, disk and thread scheduling. Include [minute 302](tasks/round14.md#r142--request-latency-across-endpoints), where read latency peaked at P99 while write holds met the limit. The causes remain open.
 
 ## Maintainer decisions
 
 - [Q2 · Memo conflicts](tasks/round9.md#r117--conflicting-edits). An old browser tab can replace or delete a newer edit made in another tab or by a tool. Proposed protection pending approval: compare versions on each edit or delete, keep the draft on conflict and show the latest text before asking for a new confirmation.
 - [Q3 · Memo capacity](tasks/round9.md#r118--capacity-reduction). Lowering the limit from three to two and opening Overview permanently removed one memo. Raising the limit again left two. A proposed alternative would preview the affected entries and ask for confirmation before applying the lower limit. The maintainer will choose the trigger.
-- [R143 recommends deferring commercial distribution](tasks/round14.md#r143--acceptance-and-decisions) because of stale memo edits and failed performance checks. The [five open product choices](tasks/round14.md#product-choices-for-the-maintainer) cover scheduler readiness, memo conflicts and capacity, Overview warnings and QQ support.
+- The [five open product choices](tasks/round14.md#product-choices-for-the-maintainer) also cover scheduler readiness, Overview warnings and QQ support. After Q2 and Q3, repeat the Web, tool and console checks in [Round 9](tasks/round9.md#self-check) and J06.
 - Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
 
 ## Pitfalls

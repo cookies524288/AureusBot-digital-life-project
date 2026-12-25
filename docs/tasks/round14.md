@@ -1,6 +1,6 @@
 # Phase 3 · Round 14 · Integrated Windows acceptance
 
-Status: In Progress · P1 · R138–R143
+Status: Offline review finished · J06 and R142 failed · Release decision pending · P1 · R138–R143
 
 Design: [D502](../10-decisions.md), D77, D89, D103–D104, D174, D381–D392, D403–D405. Candidate inputs come from [Rounds 9–13](README.md#phase-3-governance).
 
@@ -104,7 +104,7 @@ uv run --no-sync python -m scripts.check_soak .bench/phase3-day.jsonl --duration
 - [x] Match commit and environment across the acceptance report, workflow, package, companion source and performance evidence.
 - [x] Record J01–J12 individually with the actual result and reproduction path for any failure.
 - [x] Inspect test selection, skips, strict report, installed origin and offline recovery evidence.
-- [ ] Record both process exit codes and strict summaries for trial and full duration, including any slow operations.
+- [ ] Record both process exit codes and strict summaries for trial and full duration, including any slow operations. **Failed evidence check.** Both [trial](#r142--windowed-trial) exits and both summaries are verified. The [full-duration receipts](#r142--final-review) contain nulls for both original exits. D505 ends full-day testing here.
 - [x] Identify remaining live observations, unresolved design decisions and the maintainer's release disposition.
 
 ## Known Pitfalls
@@ -128,8 +128,8 @@ Pre-candidate reproduction at `501acd38b` returned 199 passes and a J07 failure 
 | R138 candidate | Passed | Four clean Windows checkouts prepared and identified below. |
 | R139–R140 joint cases | J06 conflict protection failed | The [joint replay](#r139r140--joint-observations) reproduced stale edits and deletes. Q2 governs the fix and Q3 governs retention. |
 | R141 Windows and package | Passed offline | [Fourth Windows results](#r141--fourth-windows-results) and matching package. Distribution method and approval remain with the maintainer. |
-| R142 sustained operation | Performance checks failed | The [trial](#r142--windowed-trial) passed. The [first day run](#r142--interrupted-run) exceeded the write limit and stopped after 321 windows. The [million-message comparison](#r142--million-message-comparison) missed three limits. A [fresh run](#r142--second-day-run) is in progress. |
-| R143 maintainer and release | Open | [Acceptance and decisions](#r143--acceptance-and-decisions) identifies outstanding evidence and owners. |
+| R142 sustained operation | Performance and exit evidence failed | The [trial](#r142--windowed-trial) passed. The [first day run](#r142--interrupted-run) stopped after 321 windows. The [final run](#r142--final-review) covered all 1,440 windows with 111 over the write limit and two missing exit codes. The [million-message comparison](#r142--million-message-comparison) missed three limits. |
+| R143 maintainer and release | Review recorded | [Acceptance and decisions](#r143--acceptance-and-decisions) identifies outstanding evidence, owners and product choices. Distribution and phase closure await the maintainer. |
 
 ### R138 · First Windows candidate
 
@@ -474,7 +474,7 @@ Report SHA-256 values are `acaa7d7d141ba8997632c24f405519385025a75dc1c1256ab4bdd
 
 ### R142 · Second day run
 
-An independent Windows process started the [same 86,400-second workload](#r142--windowed-trial) at 09:34:05 UTC on 2026-12-24 using `day2` as the name. The launch record `day2-start.json` and fresh marker `day2-work/bench-state.json` match the candidate, scale and seed. The first minute covered all 18 endpoints, 4,957 successful requests and 513 successful writes with a maximum hold of 188.787 ms. The wrapper captures the load exit in `day2.json` before starting the strict review with the planned duration. Verify the complete `day2.jsonl`, process receipts and strict summary together.
+An independent Windows process started the [same 86,400-second workload](#r142--windowed-trial) at 09:34:05 UTC on 2026-12-24 using `day2` as the name. The launch record `day2-start.json` and fresh marker `day2-work/bench-state.json` match the candidate, scale and seed. The first minute covered all 18 endpoints, 4,957 successful requests and 513 successful writes with a maximum hold of 188.787 ms. The [final review](#r142--final-review) covers both process receipts and the strict summary.
 
 The first 15 complete lines of `day2.jsonl` covered 73,878 successful requests and 7,789 successful writes. Their SHA-256 is `4883b5a4cb526e04d42ef6fb8c64b1f6753c35b8e71facff9a5bae4ecf00c353`. Two committed writes already exceeded the 250 ms limit. The longest phase in each was transaction exit. Both peak loop delays occurred after the respective write. The timings leave the relative contributions of the SQLite commit and thread scheduling unresolved.
 
@@ -547,7 +547,7 @@ SHA-256 of the first 480 lines including line endings is `9d9f41855ff0d392ad99e4
 
 ### R142 · Request latency across endpoints
 
-Across all 18 endpoints in the first 480 minutes of `day2.jsonl`, the highest per-minute P95, P99 and individual request time occurred in three different minutes. Each count covers the named endpoint in that minute. The last two columns cover the whole minute.
+Across all 18 endpoints and 1,440 minutes of `day2.jsonl`, the highest per-minute P95, P99 and individual request time occurred in three different minutes. Each count covers the named endpoint in that minute. The last two columns cover the whole minute.
 
 | Peak | Minute | Endpoint | Requests | Latency (ms) | Longest write hold (ms) | Maximum event-loop delay (ms) |
 |---|---:|---|---:|---:|---:|---:|
@@ -559,23 +559,53 @@ Every recorded write in minute 302 met the 250 ms budget. Include this case when
 
 ### R142 · Six-hour resource comparison
 
-The first 1,080 complete lines of `day2.jsonl` cover 5,385,632 successful requests and 563,884 successful writes across 18 endpoints. SHA-256 including line endings is `fce13c328bf44020a1fd6400fc4c3f40625d9d965cd9b123cbbf5ee443bc3e36`. All three file sizes in a row come from the [same sample](../../scripts/bench_web_load.py) at the combined peak. Sizes are in bytes. Each minute counts once if any operation held the write gate for more than 250 ms.
+The 1,440 complete lines of `day2.jsonl` cover 7,208,200 successful requests and 754,765 successful writes across 18 endpoints. SHA-256 including line endings is `8de2c0b32b77507989e2e11ea77ebfeaf39f4d38772af32f56191fd2113b71f5`. All three file sizes in a row come from the [same sample](../../scripts/bench_web_load.py) at the combined peak. Sizes are in bytes. Each minute counts once if any operation held the write gate for more than 250 ms.
 
 | Minutes | Peak minute | Database | Write-ahead log (WAL) | Shared memory (SHM) | Combined peak | Minutes above 250 ms |
 |---|---:|---:|---:|---:|---:|---:|
 | 1–360 | 360 | 67,846,144 | 1,138,088,232 | 2,228,224 | 1,208,162,600 | 73 |
 | 361–720 | 720 | 119,476,224 | 1,687,885,752 | 3,309,568 | 1,810,671,544 | 21 |
 | 721–1,080 | 1,080 | 171,462,656 | 1,813,006,032 | 3,538,944 | 1,988,007,632 | 12 |
+| 1,081–1,440 | 1,440 | 223,850,496 | 2,394,317,432 | 4,653,056 | 2,622,820,984 | 5 |
 
 | Minutes | Requests | Writes | Median tasks | Median Python heap (MB) | Median resident memory (MB) |
 |---|---:|---:|---:|---:|---:|
 | 1–360 | 1,775,865 | 185,750 | 25 | 11.07 | 242.47 |
 | 361–720 | 1,803,946 | 188,541 | 25 | 11.05 | 252.86 |
 | 721–1,080 | 1,805,821 | 189,593 | 25 | 11.23 | 260.09 |
+| 1,081–1,440 | 1,822,568 | 190,881 | 25 | 11.34 | 255.25 |
 
-Memory figures use decimal MB. Comparing consecutive samples from minute 2 onward, writes exceeded 250 ms in 19 of 160 minutes with WAL growth and in 87 of 919 minutes with equal WAL sizes. Minute 1 met the limit. SQLite can reuse existing space in the WAL. Establishing what delayed each write requires timings for I/O and thread scheduling during the hold.
+Memory figures use decimal MB. The first hour and the last 60 pre-shutdown samples (minutes 1,380–1,439) both had a median of 25 tasks. Median Python heap rose from 10.85 to 11.91 MB and median resident memory from 213.86 to 262.67 MB. The median of each minute's maximum event-loop delay fell from 59.388 to 42.415 ms. The largest single delay was 287.546 ms in minute 845.
 
-The highest per-minute `inbox_conversations` P95 was 370.182 ms in minute 1,073. Median P95 was 318.094 ms across the 106 minutes with any over-limit write and 323.009 ms across the other 974 minutes. The [million-message comparison](#r142--million-message-comparison) used a larger starting Inbox and recorded 542.400 ms. Trace query execution and scheduling as well as write timing when reproducing that result.
+The [benchmark](../../scripts/bench_web_load.py) drains requests and exits its task group before writing minute 1,440. That sample had one task, 8.56 MB of Python heap and 221.89 MB of resident memory. Disk use peaked in that sample. After process exit, only `day2-work/data/aureus.db` remained among the three files, at 223,850,496 bytes.
+
+Comparing consecutive samples from minute 2 onward, writes exceeded 250 ms in 20 of 207 minutes with WAL growth and 91 of 1,232 minutes with equal WAL sizes. Minute 1 met the limit. SQLite can reuse existing WAL space. D405 checkpoint scheduling remains experimental.
+
+The highest per-minute `inbox_conversations` P95 was 382.536 ms in minute 1,410. Median P95 was 318.868 ms across the 111 minutes with any over-limit write and 328.185 ms across the other 1,329 minutes. The [million-message comparison](#r142--million-message-comparison) used a larger starting Inbox and recorded 542.400 ms. Trace query execution and scheduling as well as write timing when reproducing that result.
+
+### R142 · Final review
+
+**Complete sample, failed write performance, missing original exit codes.** Sampling ended at 09:34:13 UTC on 2026-12-25 after 86,400.327 s. Each 60-second window appeared once in order, with all 18 endpoints, writers enabled, the same package and the [trial scale and seed](#r142--windowed-trial). All HTTP responses were successful. Every operation supplied a failure count of zero.
+
+Both launch records match the final receipts for clean candidate `dec5aadb1`. The wrapper recorded elapsed times of 86,409.04 s and 8.97 s in `day2.json` and `day2-strict.json` but wrote `null` for both exits. The original process handles had expired and the available Windows records yielded no exit codes. The original strict summary in `day2-strict.log` has SHA-256 `a079c99b4465a09fde98393d7e340865e508171018ef7ef84e43ba8cb10fda67`.
+
+At 10:08 UTC, two read-only invocations of [check_soak](../../scripts/check_soak.py) on the same JSONL used the planned 86,400 seconds and 60-second windows. The default check exited 0 and `--strict` exited 1. Both reproduced the original summary. See `day2-readonly-review.json` for their commands and exits. Independent aggregation matched the trial and full summaries for every endpoint peak and window, write count, failure count, slowest sample and all six resource series. D505 ends the full-day runs with this evidence gap.
+
+| Write operation | Count | Minutes above 250 ms | Maximum hold (ms) | Minute | Longest phase at maximum |
+|---|---:|---:|---:|---:|---|
+| `inbox.add` | 500,137 | 86 | 690.494 | 311 | Transaction exit |
+| `memory.emoji.review_catalog` | 190,237 | 22 | 880.606 | 311 | Transaction exit |
+| `memory.language.observe_samples` | 41,159 | 5 | 362.332 | 162 | Connection |
+| `timeline.write` | 17,061 | 0 | 203.769 | 61 | Begin |
+| `session.touch` | 2,879 | 0 | 139.491 | 35 | Connection |
+| `memory.expression_index_begin` | 1,396 | 0 | 196.044 | 101 | Connection |
+| `memory.expression_index_cancel` | 1,146 | 0 | 144.458 | 397 | Begin |
+| `memory.expression_index_stage` | 500 | 0 | 162.024 | 8 | Body |
+| `memory.expression_index_commit` | 250 | 0 | 127.281 | 97 | Begin |
+
+Minutes 162 and 311 each contained two over-limit operations. The 111 distinct minutes yielded 113 committed peaks because the report retains one maximum per operation per minute. The total number of individual slow writes is unknown. The longest phase was transaction exit in 45 peaks, connection in 29, body in 29 and close in 10. Median wait before acquisition for those peaks was 0.006 ms. The longest wait across all writes was 1,321.621 ms for language samples in [minute 311](#r142--overlapping-writes-and-requests). That write held the gate for 70.5 ms and committed.
+
+Short follow-ups should measure connection, transaction work and commit alongside I/O and thread scheduling. Include the [high-latency read in minute 302](#r142--request-latency-across-endpoints) where writes met the limit. The current timings leave the cause unresolved.
 
 ### R143 · Acceptance and decisions
 
@@ -584,7 +614,7 @@ The highest per-minute `inbox_conversations` P95 was 370.182 ms in minute 1,073.
 1. **Editing from an old tab (Q2).** Open the same memo in two tabs. Save a change in the second tab. The first tab can now overwrite or delete that change and receive a success response. Compare the version on each edit or delete. On a conflict, keep the draft, show the latest text and ask the user to confirm a new action.
 2. **Reducing capacity (Q3).** Lower the limit from three to two and open Overview. One memo disappears permanently, even after raising the limit again. Preview the affected entries and ask for confirmation before applying the lower limit.
 
-Sustained writes exceeded the 250 ms limit, and the million-message workload missed three limits. Use short, targeted tests for the slow writes and queries under D505.
+The [final 24-hour sample](#r142--final-review) had no request or write failures. In 111 minutes, at least one write held the gate longer than 250 ms. The million-message workload missed three limits. D505 limits follow-up to short, targeted tests.
 
 The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence is under `D:/p3-results-dec5aadb1` and `D:/aur-p3-dec5aadb1/.release-gate`. The maintainer has authorized publication to main. Distribution approval and Phase 3 closure are pending.
 
@@ -592,7 +622,7 @@ The reviewed code is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24`. Local evidence 
 |---|---|---|
 | Passed offline | [Candidate preparation](#r138r140--fourth-candidate), [both Windows runs](#r141--fourth-windows-results), [two installations](#r141--fourth-package) and [QQ replay](#r141--fourth-qq-replay). All 263 joint test executions matched their assertions, including the reproduction below. | Engineering review |
 | Failed · J06 conflict protection | After a second tab or tool edits a memo, an [older tab](round9.md#r117--conflicting-edits) can overwrite the newer text (PATCH 200) or remove it (DELETE 204). After [Q2](round9.md#open-design-questions), repeat both races and verify that the newer value and the editor's draft survive a conflict. | Maintainer, then Agenda, Web and Console |
-| Failed | Both the [interrupted run](#r142--interrupted-run) and the [replacement run](#r142--second-day-run) exceeded the 250 ms write limit. Complete the resource review and investigate connection, body and transaction exit timing. | Storage and benchmark maintainers |
+| Failed · R142 | The [interrupted run](#r142--interrupted-run) and [full sample](#r142--final-review) exceeded the write limit. Both original full-run receipts lack an exit code. Preserve the failed result and check exit capture on the next short test. Investigate connection, body and transaction exit timing. | Storage and benchmark maintainers |
 | Failed | The [million-message comparison](#r142--million-message-comparison) missed the Inbox conversation P95, Inbox write and serial expression P95 limits. Reproduce with matched host conditions and separate query time from scheduling and transaction time. | Inbox, Learning and storage maintainers |
 | Pending policy · J05 | The host correctly reports a disabled scheduler. The strict deployment check requires an active scheduler. Repeat the disabled and enabled probes after [Q1](round9.md#open-design-questions). | Maintainer, then Runtime |
 | Pending policy · J06 retention | After lowering the cap from three to two, the [first permitted list](round9.md#r118--capacity-reduction) permanently removed one memo without a change event. Repeat the read, write and reopen checks after [Q3](round9.md#open-design-questions). | Maintainer, then Agenda and Console |
