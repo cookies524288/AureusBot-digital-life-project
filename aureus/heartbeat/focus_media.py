@@ -21,6 +21,12 @@ class _MediaFocusRow(FocusRow):
     """A member's temporary evidence is not part of the JSON row."""
 
     witnesses: frozenset[MediaWitness]
+    original: FocusRow
+
+
+def focus_original(row: dict[str, object]) -> dict[str, object]:
+    """Only raw selected content may enter a paged result without a media revision."""
+    return row.original if isinstance(row, _MediaFocusRow) else row
 
 
 async def request_focus(
@@ -78,6 +84,7 @@ def _project_focus_media(context: FocusContext, media: MediaContext) -> FocusCon
             replace(member, text=derived.content),
             {**row, "content": derived.content},
         )
+        updated.original = row
         updated.witnesses = media_witnesses(derived)
         rows[index] = updated
     return context.render(rows)

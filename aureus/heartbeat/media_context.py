@@ -1,23 +1,28 @@
 """Read-only media for a bounded, authorized set of Inbox messages (D520).
 
 Adapted from MaiBot 1.4.8 (GPL-3.0), src/maisaka/builtin_tool/context.py,
-visual/chat_history_refresher.py and context/message_adapter.py. See THIRD_PARTY.md.
+visual/chat_history_refresher.py, memory/image_injector.py and context/message_adapter.py.
+See THIRD_PARTY.md.
 """
+
+from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from hashlib import sha256
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import PrivateAttr
 
 from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.memory import EmojiStore
 from aureus.memory.emoji_types import EmojiRecord
-from aureus.timeline import TimelineRecord
+from aureus.organs import ModelPreference
+from aureus.timeline import TimelineRecord, VisibilityScope
 
 from .chat_assets import ApprovedAssets
+from .inbox_captions import CaptionMatch, CaptionRequest
 from .inbox_queries import attachment_placeholders, legacy_attachment_placeholders
 from .inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore, SentMedia
 from .media_description import (
@@ -48,6 +53,48 @@ type MediaPage = Mapping[int, tuple[MediaPart, ...]]
 type _Catalog = Mapping[str, tuple[EmojiRecord, bool]]
 
 
+class CaptionIndex(Protocol):
+    """Authorized exact copies and ephemeral similar-image references (D521)."""
+
+    def caption_source_edges(self, *, allow_similar: bool = True) -> frozenset[int]:
+        """Report candidate ID bounds for the selected recall mode."""
+        ...
+
+    async def recall_similar_caption(
+        self,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        data: bytes,
+        mime: str,
+        preference: ModelPreference = ModelPreference.PREFERRED,
+        *,
+        exclude_message_id: int | None = None,
+        allow_similar: bool = True,
+    ) -> CaptionMatch | None:
+        """Try digest equality before any optional vector lookup."""
+        ...
+
+    def caption_current(
+        self,
+        match: CaptionMatch,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        *,
+        exclude_message_id: int | None = None,
+        target: Perception | None = None,
+        target_position: int | None = None,
+        digest: str | None = None,
+    ) -> bool:
+        """Recheck both grants and attachment identities after an asynchronous lookup."""
+        ...
+
+    def exact_captions_for(
+        self, rows: Sequence[CaptionRequest]
+    ) -> dict[CaptionRequest, CaptionMatch]:
+        """Batch authorized asset matches without loading an image model."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class MediaWitness:
     """Private, ephemeral source checks for descriptions retained through adoption."""
@@ -59,8 +106,10 @@ class MediaWitness:
     original: Perception | None = field(default=None, repr=False, hash=False)
     revision: bytes = field(default=b"", repr=False)
     labels: bytes = field(default=b"", repr=False)
+    hint: CaptionMatch | None = field(default=None, repr=False, hash=False)
+    target_digest: str | None = field(default=None, repr=False)
 
-    def matches(self, current: "MediaWitness") -> bool:
+    def matches(self, current: MediaWitness) -> bool:
         """Allow pending forward expansion without accepting source edits."""
         if self.labels and self.revision == self.labels:
             # Completing the scene preserves a decision made from unchanged labels (D492).
@@ -211,12 +260,14 @@ class MediaContext:
         *,
         files: InboxMediaFiles | None = None,
         assets: ApprovedAssets | None = None,
+        caption_index: CaptionIndex | None = None,
     ) -> None:
         self.store = store
         self.emoji_store = emoji_store
         self.allows = allows
         self.files = files
         self.assets = assets
+        self.caption_index = caption_index
 
     def describe_attachment(
         self,
@@ -301,6 +352,7 @@ class MediaContext:
         catalog = self.emoji_store.visible_meanings(digests) if self.emoji_store else {}
         sticker = cache(self._sticker_available)
         original = cache(self._original)
+        assets, exact = self._asset_captions(sent, current)
         result: dict[int, tuple[MediaPart, ...]] = {}
         for expected in requested:
             row = current.get(expected.id)
@@ -310,7 +362,17 @@ class MediaContext:
             if row.direction == "outgoing":
                 for selection in sent.get(row.id, ()):
                     parts.append(
-                        self._sent(row, selection, current, originals, catalog, original, sticker)
+                        self._sent(
+                            row,
+                            selection,
+                            current,
+                            originals,
+                            catalog,
+                            original,
+                            sticker,
+                            assets,
+                            exact,
+                        )
                     )
             else:
                 for position in range(len(row.perception.attachments)):
@@ -330,11 +392,31 @@ class MediaContext:
             return set()
         rows = self.store.get_messages_by_ids({w.row_id for w in witnesses})
         agreed: set[MediaWitness] = set()
+        for witness in witnesses:
+            if witness.hint is None or not self.caption_index:
+                continue
+            row = rows.get(witness.row_id)
+            if (
+                row
+                and self.allows(row.conversation)
+                and self.allows(ConversationKey.from_perception(witness.hint.witness.source))
+                and self.caption_index.caption_current(
+                    witness.hint,
+                    row.conversation,
+                    row.perception.visibility,
+                    exclude_message_id=row.id,
+                    target=witness.source,
+                    target_position=witness.position,
+                    digest=witness.target_digest,
+                )
+            ):
+                agreed.add(witness)
         for forward in (False, True):
             selected = {
                 (w.row_id, w.position)
                 for w in witnesses
-                if (
+                if w.hint is None
+                and (
                     isinstance(w.selection, MediaReference)
                     and bool(w.selection.forward_sender)
                     and w.source.has_shared_content
@@ -359,6 +441,39 @@ class MediaContext:
                     agreed.add(previous)
         return set(witnesses) - agreed
 
+    def _asset_captions(
+        self,
+        sent: Mapping[int, tuple[SentMedia, ...]],
+        current: Mapping[int, InboxMessage],
+    ) -> tuple[
+        Mapping[tuple[ConversationKey, str], str | None], Mapping[CaptionRequest, CaptionMatch]
+    ]:
+        """Resolve only approved files that still match the confirmed send digest."""
+        assets: dict[tuple[ConversationKey, str], str | None] = {}
+        captions: set[CaptionRequest] = set()
+        for identifier, selections in sent.items():
+            if identifier not in current or self.assets is None:
+                continue
+            source = current[identifier]
+            for selection in selections:
+                name = selection.asset_name
+                if selection.kind != "asset" or not name:
+                    continue
+                key = source.conversation, name
+                if key not in assets:
+                    asset = self.assets.read(*key)
+                    assets[key] = sha256(asset[1]).hexdigest() if asset else None
+                if assets[key] == selection.digest:
+                    captions.add(
+                        (source.conversation, source.perception.visibility, selection.digest)
+                    )
+        exact = (
+            self.caption_index.exact_captions_for(tuple(captions))
+            if self.caption_index and captions
+            else {}
+        )
+        return assets, exact
+
     def _sticker_available(self, digest: str) -> bool:
         return self.emoji_store is not None and self.emoji_store.read_media(digest) is not None
 
@@ -374,6 +489,8 @@ class MediaContext:
         catalog: _Catalog,
         original: Callable[[str, str, int], bool],
         sticker: Callable[[str], bool],
+        assets: Mapping[tuple[ConversationKey, str], str | None],
+        exact: Mapping[CaptionRequest, CaptionMatch],
     ) -> MediaPart:
         part = MediaPart(
             row.id,
@@ -387,13 +504,17 @@ class MediaContext:
         )
         if selection.kind == "asset":
             assert selection.asset_name is not None
-            asset = (
-                self.assets.read(row.conversation, selection.asset_name) if self.assets else None
-            )
-            if asset is None or sha256(asset[1]).hexdigest() != selection.digest:
+            if assets.get((row.conversation, selection.asset_name)) != selection.digest:
                 return part
-            # B1 will supply exact ordinary captions with verified provenance.
-            return replace(part, availability="pending")
+            part = replace(part, availability="pending")
+            match = exact.get((row.conversation, row.perception.visibility, selection.digest))
+            if (
+                match is None
+                or match.kind != "exact"
+                or not self.allows(ConversationKey.from_perception(match.witness.source))
+            ):
+                return part
+            return _described(part, clean_description(match.text), "exact", (match, match.witness))
         if selection.source_inbox_id is not None:
             source = current.get(selection.source_inbox_id)
             position = selection.source_position

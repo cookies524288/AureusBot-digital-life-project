@@ -13,8 +13,11 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from aureus.common import ManualClock, WebConfig
+from aureus.common import AureusPaths, ManualClock, WebConfig
+from aureus.common.inbox_media_files import InboxMediaFiles
+from aureus.common.sqlite import write_transaction
 from aureus.heartbeat import MediaReference, MessageRoute, Perception, TrustLevel
+from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_store import (
     ConversationKey,
@@ -27,6 +30,7 @@ from aureus.heartbeat.live import TOPIC_INBOX, TOPIC_RESYNC, LiveEvent, LiveEven
 from aureus.heartbeat.media_context import MediaContext, MediaPage, MediaPurpose
 from aureus.heartbeat.perception import ForwardLayer, ForwardMediaSlot, MessageComponent
 from aureus.memory import EmojiStore
+from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
 from tests.web.config_rig import ConfigRig
 from tests.web.test_inbox_api import GROUP, MESSAGES
@@ -104,16 +108,28 @@ class Thread:
 
 @pytest.fixture
 def thread(tmp_path: Path) -> Iterator[Thread]:
+    async def never_embed(request: OrganRequest) -> OrganResponse:
+        raise AssertionError("Viewing confirmed media must never call the embedding model")
+
     clock = ManualClock(NOW)
     store = InboxStore(tmp_path / "inbox.db", clock)
     emojis = EmojiStore(tmp_path / "emoji.db", tmp_path / "memory", clock)
     emojis.open()
     live = LiveEventHub()
     allowed = {KEY}
+    images = InboxImageIndex(
+        store.db_path,
+        never_embed,
+        lambda: False,
+        clock=clock,
+        allows=allowed.__contains__,
+        files=InboxMediaFiles(AureusPaths(tmp_path).inbox_media_dir, 5000),
+    )
     app = ConfigRig(
         tmp_path,
         clock=clock,
         inbox_store=store,
+        resource_images=images,
         emoji_store=emojis,
         allows_inbox_conversation=allowed.__contains__,
         live_hub=live,
@@ -205,6 +221,54 @@ def test_both_page_shapes_expose_only_the_confirmed_media_view(thread: Thread) -
             params={**GROUP, "recipient_id": recipient, "view": "description", "file_id": ORIGINAL},
         )
         assert denied.status_code == 404 and denied.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("stored", "origin"), [("vlm_direct", "direct"), ("vlm_exact", "exact"), ("vlm", "legacy")]
+)
+def test_resend_and_original_agree_without_exposing_storage_tags(
+    thread: Thread, stored: str, origin: str
+) -> None:
+    source = thread.source
+    with write_transaction(thread.store.db_path, operation="test.caption_origin") as db:
+        db.execute(
+            "UPDATE inbox_messages SET image_notes=json_object('0', json_array(?, ?)) WHERE id=?",
+            (stored, CAPTION, source.id),
+        )
+    result = thread.app.client.get(
+        f"{MESSAGES}/{source.id}/images/0", params={**GROUP, "view": "description"}
+    )
+    assert result.status_code == 200 and result.headers["Cache-Control"] == "no-store"
+    assert result.json() == dict(description=CAPTION, origin=origin, source="vlm", reason=None)
+    for messages in (thread.read(), thread.read(page=1)):
+        assert messages[0]["sent_media"][1] == dict(
+            position=4, kind="image", description=CAPTION, origin=origin, availability="ready"
+        )
+
+
+def test_asset_uses_only_current_matching_original_with_trusted_caption(thread: Thread) -> None:
+    source = thread.store.add(message("57"))
+    assert source
+    archive = InboxMediaArchive(
+        thread.store.db_path,
+        thread.app.paths.inbox_media_dir,
+        thread.app.clock,
+        max_bytes=5000,
+        total_bytes=20000,
+        retention_days=10,
+    )
+    archive.save(source, source.perception.attachments[0], thread.asset.read_bytes(), "image/png")
+    legacy = InboxImageNote("vlm", "未经确认的旧图注")
+    assert thread.store.save_image_note(source.id, source.perception, 0, legacy)
+    assert thread.read()[1]["sent_media"][2]["description"] is None
+    assert thread.store.save_image_note(
+        source.id, source.perception, 0, InboxImageNote("vlm_direct", CAPTION), expected_note=legacy
+    )
+    assert thread.read()[1]["sent_media"][2] == dict(
+        position=5, kind="image", description=CAPTION, origin="exact", availability="ready"
+    )
+    thread.store.mark_recalled(KEY, "57")
+    assert thread.read()[1]["sent_media"][2]["description"] is None
 
 
 def test_late_description_live_refresh_and_withdrawal(thread: Thread) -> None:

@@ -491,6 +491,41 @@ def test_d232_restoring_unmodified_legacy_followup_keeps_old_duel_interval(rig: 
     assert reloaded.effective_qq_emoji_duel_cooldown_seconds == 75.0
 
 
+def test_similar_caption_hints_saved_running_and_reviewed_reset(rig: ConfigRig) -> None:
+    endpoint = "/api/config"
+    field = "similar_caption_hints"
+    key = f"vision.{field}"
+    before = rig.client.get(endpoint).json()
+    schema = before["schema"]["$defs"]["VisionConfig"]["properties"][field]
+    assert schema["default"] is True and schema["type"] == "boolean"
+    meta = schema["x-aureus-meta"]
+    assert meta["tab"] == "vision" and meta["title"] == "参考相似图片说明"
+    assert meta["effect"] == "restart" and not meta.get("depends_on")
+    assert key not in before["readonly"] and key not in before["no_default"]
+    result = rig.client.put(endpoint, json={"changes": {"vision": {field: False}}})
+    assert result.status_code == 200 and result.json()["restart_required"]
+    assert result.json()["changed"] == [key]
+    view = rig.client.get(endpoint).json()
+    assert view["config"]["vision"] == {**before["config"]["vision"], field: False}
+    assert view["pending_runtime"] == {key: True}
+    assert rig.service.runtime.vision.similar_caption_hints
+    cold = ConfigService(rig.paths, load_runtime_config(rig.paths))
+    assert (
+        not cold.runtime.vision.similar_caption_hints and not cold.view_runtime()["pending_runtime"]
+    )
+    saved = rig.paths.runtime_config_file.read_bytes()
+    for invalid in ("false", 0, 1, None):
+        response = rig.client.put(endpoint, json={"changes": {"vision": {field: invalid}}})
+        assert response.status_code == 422
+    assert rig.paths.runtime_config_file.read_bytes() == saved
+    reset = f"{endpoint}/restore-default"
+    result = rig.client.post(reset, json=rig.reviewed_field(key))
+    assert result.status_code == 200 and result.json()["changed"]
+    assert result.json()["value"] is True and not result.json()["restart_required"]
+    assert not rig.client.get(endpoint).json()["pending_runtime"]
+    assert load_runtime_config(rig.paths).vision.similar_caption_hints
+
+
 def test_vision_settings_schema_save_reload_and_restore(rig: ConfigRig) -> None:
     data = rig.client.get("/api/config").json()
     fields = data["schema"]["$defs"]["VisionConfig"]["properties"]

@@ -13,6 +13,7 @@ from PIL import Image
 from aureus.channels.qq import QQChannel
 from aureus.channels.qq_inbound import apply_forward_data
 from aureus.common import ManualClock, QQConfig, VisionConfig
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import InboxMedia, StickerReads
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
@@ -446,7 +447,7 @@ async def test_caption_read_across_forward_resolution(
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     path = tmp_path / "inbox.db"
     store = InboxStore(path, clock)
-    note = InboxImageNote("vlm", "绿色方块")
+    note = InboxImageNote("vlm_direct", "绿色方块")
     data = image_bytes("green", size=(4, 4))
     reads: list[str] = []
 
@@ -465,7 +466,13 @@ async def test_caption_read_across_forward_resolution(
         )
         original = await _mixed_message(store, message_id=1233)
         archive.save(original, original.perception.attachments[0], data, "image/png")
-        media.caption_index = InboxImageIndex(path, no_call, lambda: False, clock=clock)
+        media.caption_index = InboxImageIndex(
+            path,
+            no_call,
+            lambda: False,
+            clock=clock,
+            files=InboxMediaFiles(tmp_path / "media", 1000),
+        )
         row = await _mixed_message(store)
     else:
         original = row = await _mixed_message(store)

@@ -12,12 +12,14 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw, ImageSequence
 
+from aureus.attention.focus_memory import FocusContext
 from aureus.common import ManualClock
 from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.sqlite import write_transaction
 from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.events import EVENT_PLANNING_INTERRUPTED
 from aureus.heartbeat.focus_media import focus_witnesses
+from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore, SentMedia
@@ -30,6 +32,7 @@ from aureus.heartbeat.perception import (
     Perception,
     TrustLevel,
 )
+from aureus.heartbeat.planner_focus import fragment_focus
 from aureus.heartbeat.platform_history import HistoryBoundary, HistoryQuery
 from aureus.memory import EmojiStore, EmojiTags
 from aureus.organs import KeyResolver, LLMOrgan, OrganRequest, OrganResponse, ToolCall
@@ -431,6 +434,21 @@ async def test_focus_resolves_only_selected_sources_for_dispatch(
             assert len(own) == 1 and own[0].count(STICKER_SCENE) == 1
             assert "见当前对话" in memory and f"见来信 m{sent.id}" in memory
             assert not focus_witnesses((memory,))
+        catalog = replay.core.emoji_store
+        assert catalog is not None and isinstance(witness.selection, SentMedia)
+        long_scene = STICKER_SCENE * 10
+        assert catalog.update_catalog(witness.selection.digest, description=long_scene)
+        _, verbose, _ = await lobby_context(heart, clock.now(), media=media)
+        assert isinstance(verbose, FocusContext) and long_scene in verbose
+        paged: list[str] = []
+
+        def retain(_key: object, content: str) -> str:
+            paged.append(content)
+            return "result"
+
+        fragment = fragment_focus(verbose, 1, retain)
+        assert "发送了表情。" in fragment and STICKER_SCENE not in fragment
+        assert not focus_witnesses((fragment,)) and not any(STICKER_SCENE in text for text in paged)
         store.mark_recalled(KEY, SENT)
         _, after, _ = await lobby_context(heart, clock.now(), media=media)
         assert STICKER_SCENE not in after and "发送了表情。" in after
@@ -563,7 +581,9 @@ def test_resend_requires_the_verified_original(tmp_path: Path, change: str) -> N
 
 
 def test_replacing_an_approved_asset_invalidates_its_identity(tmp_path: Path) -> None:
-    store = InboxStore(tmp_path / "app.db", ManualClock(START))
+    clock = ManualClock(START)
+    path = tmp_path / "app.db"
+    store = InboxStore(path, clock)
     assets = ApprovedAssets(tmp_path / "assets")
     image = assets.root / KEY.account_id / KEY.kind / KEY.recipient_id / "example.png"
     image.parent.mkdir(parents=True)
@@ -575,6 +595,52 @@ def test_replacing_an_approved_asset_invalidates_its_identity(tmp_path: Path) ->
     context = MediaContext(store, None, lambda key: key == KEY, assets=assets)
     [before] = context.resolve([sent], purpose="console")[sent.id]
     assert before.text is None and before.availability == "pending"
+    other = replace(KEY, recipient_id="another-room")
+    item = MediaReference("image", "source")
+    source = store.add(
+        replace(
+            _receipt(),
+            sender_id=str(SENDER),
+            content="[图片]",
+            route=MessageRoute(str(ACCOUNT), "group", other.recipient_id, "501"),
+            attachments=(item,),
+            components=(MessageComponent("image", 0, attachment_index=0),),
+        )
+    )
+    assert source and source.conversation == other
+    files = InboxMediaFiles(tmp_path / "media", 4096)
+    archive = InboxMediaArchive(
+        path, files.directory, clock, max_bytes=files.max_bytes, total_bytes=8192, retention_days=30
+    )
+    archive.save(source, item, original, "image/png")
+
+    async def no_inference(request: OrganRequest) -> OrganResponse:
+        pytest.fail(request.organ_id)
+
+    context.caption_index = InboxImageIndex(
+        path, no_inference, lambda: True, clock=clock, files=files, allows=lambda _: True
+    )
+    legacy = InboxImageNote("vlm", "旧图注")
+    assert store.save_image_note(source.id, source.perception, 0, legacy)
+    context.allows = lambda _: True
+    [missing] = context.resolve([sent], purpose="live")[sent.id]
+    assert missing.text is None
+    assert store.save_image_note(
+        source.id,
+        source.perception,
+        0,
+        InboxImageNote("vlm_direct", "绿色方块"),
+        expected_note=legacy,
+    )
+    [exact] = context.resolve([sent], purpose="live")[sent.id]
+    assert exact.text == "绿色方块" and exact.origin == "exact"
+    assert not context.invalid([exact.witness])
+    context.allows = lambda key: key == KEY
+    assert context.invalid([exact.witness]) == {exact.witness}
+    [denied] = context.resolve([sent], purpose="console")[sent.id]
+    assert denied.text is None
+    context.allows = lambda _: True
     image.write_bytes(png("red"))
+    assert context.invalid([exact.witness]) == {exact.witness}
     [after] = context.resolve([sent], purpose="console")[sent.id]
     assert after.text is None and after.availability == "unavailable"

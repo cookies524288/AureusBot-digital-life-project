@@ -253,7 +253,7 @@ async def test_scoped_media_reaches_real_decoder_and_planner(
             finish_description.set()
             await asyncio.wait_for(replay.core.heartbeat._wait_for_background_images(), 2)
             described = store.get_visible_image(key, original.id, 0)
-            assert described == (*pending[:2], InboxImageNote("vlm", expected))
+            assert described == (*pending[:2], InboxImageNote("vlm_direct", expected))
 
             replay.planner.plan = {"reply": False}
             await replay.receive(event(5702, 2571, "刚才的动图有什么变化？", group=GROUP))

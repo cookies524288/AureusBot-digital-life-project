@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from aureus.common import HeartbeatConfig, ManualClock
 from aureus.heartbeat.emoji_match import EmojiImageMatcher
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
@@ -231,7 +233,7 @@ async def test_busy_worker_rechecks_same_chat_images_before_draining(
     if state == "ready":
         assert worker.trace and worker.trace.round_id == 2 and worker.trace.image_count == 1
         saved = store.get_visible_image(KEY, second.id, 0)
-        assert saved and saved[2] == InboxImageNote("vlm", "caption")
+        assert saved and saved[2] == InboxImageNote("vlm_direct", "caption")
 
 
 @pytest.mark.asyncio
@@ -615,12 +617,14 @@ async def test_switch_does_not_block_on_an_inflight_note_transaction(
     write_ids: list[int] = []
     original_save = store.save_image_note
 
-    def save(identifier: int, source: Perception, position: int, note: InboxImageNote) -> bool:
+    def save(
+        identifier: int, source: Perception, position: int, note: InboxImageNote, **kwargs: Any
+    ) -> bool:
         write_ids.append(identifier)
         if identifier == first_id:
             loop.call_soon_threadsafe(first_writing.set)
             assert release_write.wait(timeout=5)
-        return original_save(identifier, source, position, note)
+        return original_save(identifier, source, position, note, **kwargs)
 
     async def read(source: Perception, attachment: MediaReference) -> tuple[bytes, str]:
         return attachment.file_id.encode(), "image/png"
@@ -648,3 +652,32 @@ async def test_switch_does_not_block_on_an_inflight_note_transaction(
 
     assert write_ids == [first_id, second.id]
     assert worker.trace is not None and worker.trace.status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_direct_observation_cannot_attach_to_different_archived_bytes(tmp_path: Path) -> None:
+    clock = ManualClock(NOW)
+    path = tmp_path / "inbox.db"
+    store = InboxStore(path, clock)
+    archive = InboxMediaArchive(
+        path, tmp_path / "media", clock, max_bytes=4096, total_bytes=8192, retention_days=30
+    )
+    row = store.add(_source("changed"))
+    assert row
+    [item] = row.perception.attachments
+    archive.save(row, item, image_bytes("red", size=(4, 4)), "image/png")
+    blue = image_bytes("blue", size=(4, 4))
+
+    async def read(_source: Perception, _item: MediaReference) -> tuple[bytes, str]:
+        return blue, "image/png"
+
+    async def describe(_source: Perception, _item: MediaReference, data: bytes, _mime: str) -> str:
+        assert data == blue
+        return "蓝色方块"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe)
+    worker.start(KEY, VisibilityScope.GROUP, 1, (), [_record(row.id)], [row.perception])
+    await worker.wait()
+    assert worker.trace and worker.trace.status == "failed"
+    snapshot = store.get_visible_image(KEY, row.id, 0)
+    assert snapshot and snapshot[2] is None

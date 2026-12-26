@@ -91,6 +91,7 @@ def protected_reset(key: str) -> bool:
             "people.history_in_reply_limit",
             "vision.enabled",
             "vision.background_descriptions",
+            "vision.similar_caption_hints",
             "vision.background_description_limit",
             "vision.max_images_per_request",
             "vision.history_scan_limit",

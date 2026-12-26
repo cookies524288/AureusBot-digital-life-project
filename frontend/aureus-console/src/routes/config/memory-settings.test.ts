@@ -12,6 +12,7 @@ const mode = 'language.curation_mode'
 const selector = 'language.expression_selector_enabled'
 const vision = 'vision.enabled'
 const captions = 'vision.background_descriptions'
+const hints = 'vision.similar_caption_hints'
 const values = (record: Record<string, unknown>) => (key: string) => record[key]
 const runtime = (models: Partial<ModelsView>) => models as ModelsView
 
@@ -93,4 +94,16 @@ test('普通图片直传、附图数量和后台说明分别判断', () => {
   expect(memoryStatus(vision, read(2), models)).toContain('回复器可接收')
   expect(memoryStatus(vision, read(2), runtime({ applied_vision_organs: [] }))).toContain('缺少')
   expect(memoryStatus(captions, read(2), runtime({ applied_organs: [] }))).toContain('缺少')
+})
+
+test('相似提示单独显示能力、已保存偏好和当前运行状态', () => {
+  const field = { key: hints, tab: 'vision', field: 'similar_caption_hints', original: false } as ConfigField
+  expect(scenarioFor(field)).toEqual({ destination: 'pictures', group: '查看和描述图片', advanced: false })
+  const enabled = values({ [hints]: true, [vision]: false, [captions]: false })
+  const available = runtime({ applied_organs: ['image_embedding'] })
+  expect(memoryStatus(hints, enabled, available)).toContain('未确认')
+  expect(memoryStatus(hints, enabled, runtime({ applied_organs: ['vlm'] }))).toContain('缺少图片嵌入模型')
+  expect(memoryStatus(hints, enabled)).toContain('无法确认')
+  expect(memoryDescription(hints, [field], {}, { [hints]: true }, available)).toMatch(/已关闭.*当前运行.*可查找相似图片/)
+  expect(memoryDescription(hints, [field], {}, {}, available)).not.toContain('当前运行')
 })

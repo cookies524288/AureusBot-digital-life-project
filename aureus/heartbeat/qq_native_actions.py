@@ -11,7 +11,7 @@ from aureus.heartbeat.dialogue_format import qq_record_author
 from aureus.heartbeat.events import EVENT_MESSAGE
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
-from aureus.heartbeat.media_context import RENDERED_ATTACHMENTS, RENDERED_SENT
+from aureus.heartbeat.media_context import RENDERED_ATTACHMENTS, RENDERED_SENT, media_witnesses
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage, QQChatAction
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.qq_native_tools import (
@@ -33,7 +33,11 @@ from aureus.timeline import ActorType, TimelineRecord, VisibilityScope
 
 def _target_preview(record: TimelineRecord) -> str:
     """The active dialogue already shows derived media under this author and ID."""
-    if record.metadata.get(RENDERED_ATTACHMENTS) or record.metadata.get(RENDERED_SENT):
+    if (
+        record.metadata.get(RENDERED_ATTACHMENTS)
+        or record.metadata.get(RENDERED_SENT)
+        or any(w.hint for w in media_witnesses(record))
+    ):
         return "见当前对话"
     return " ".join(record.content.split())[:100]
 

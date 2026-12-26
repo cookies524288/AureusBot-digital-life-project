@@ -187,7 +187,7 @@ async def test_background_trace_write_failure_does_not_stop_live_group_reply(
         (shutdown,) = timeline.query(TimelineQuery(event_type=EVENT_SHUT_DOWN))
         assert shutdown.metadata["reason"] == SHUTDOWN_REQUESTED
         image = store.get_visible_image(key, message.id, 0)
-        assert image and image[2] == InboxImageNote("vlm", description)
+        assert image and image[2] == InboxImageNote("vlm_direct", description)
         expected_error = WriteGateTimeoutError if gate_timeout else sqlite3.IntegrityError
         (diagnostic,) = (
             record for record in caplog.records if "后台图片轨迹写入失败" in record.message
@@ -434,7 +434,12 @@ async def test_background_work_is_independent_of_text_delivery(
             await heart._wait_for_background_images()
             await heart.flush_channel_records()
             saved = InboxStore(path, clock).get_visible_attachment(key, identifier, 0)
-            expected = InboxImageNote("vlm", description) if expect_vlm else None
+            ordinary = attachment.kind == "image" and not attachment.is_emoji
+            expected = (
+                InboxImageNote("vlm_direct" if ordinary else "vlm", description)
+                if expect_vlm
+                else None
+            )
             if catalog is not None:
                 if collect or existing:
                     [entry] = catalog.browse("", 0, 10)
@@ -732,7 +737,9 @@ async def test_single_gateway_permit_prioritizes_chat_over_images(
                     release_image.set()
                     await heart._wait_for_background_images()
                     saved = store.get_visible_image(key, image_message_id, 0)
-                    assert saved is not None and saved[2] == InboxImageNote("vlm", "后台合成说明")
+                    assert saved is not None and saved[2] == InboxImageNote(
+                        "vlm_direct", "后台合成说明"
+                    )
                 else:
                     # 不放开旧图片器官：下一条来信只能在取消旧任务后得到这一个许可。
                     responses.plan = reply_plan

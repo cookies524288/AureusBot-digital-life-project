@@ -1,6 +1,7 @@
 """心跳选中会话后，在后台补充图片说明和语音转写。
 
 普通图片说明用 MaiBot 1.3.15 的简体中文模板（GPL-3.0），来源见 THIRD_PARTY.md。
+Evidence adapted from MaiBot 1.4.8, src/maisaka/memory/image_injector.py (GPL-3.0).
 """
 
 import asyncio
@@ -16,8 +17,9 @@ from aureus.memory import MAX_EMOJI_RECOGNITION_TAGS, EmojiStore
 from aureus.memory.emoji_recognition_store import short_sticker_labels
 from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError
-from aureus.timeline import TimelineRecord, VisibilityScope
+from aureus.timeline import TimelineRecord
 
+from .caption_hints import refresh_hints, with_hints
 from .chat_history import record_route
 from .emoji_match import EmojiMatch
 from .emoji_recognition import (
@@ -35,9 +37,11 @@ from .inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxSto
 from .media_context import (
     INLINE_PLACEHOLDERS,
     RENDERED_ATTACHMENTS,
+    CaptionIndex,
     MediaContext,
     MediaWitness,
     matches_media_source,
+    media_witnesses,
     project_media_record,
 )
 from .media_description import clean_description, media_marker
@@ -82,27 +86,6 @@ def with_image_placeholders(
                 record = record.model_copy(update={"content": content})
         result.append(record)
     return result
-
-
-class CaptionIndex(Protocol):
-    """An ordinary image index owns both candidate detection and authorized retrieval."""
-
-    def caption_source_edges(self) -> frozenset[int]:
-        """Return the first and last potentially indexed message IDs."""
-        ...
-
-    async def recall_similar_caption(
-        self,
-        conversation: ConversationKey,
-        visibility: VisibilityScope,
-        data: bytes,
-        mime: str,
-        preference: ModelPreference = ModelPreference.PREFERRED,
-        *,
-        exclude_message_id: int | None = None,
-    ) -> str | None:
-        """Return a saved VLM caption for a similar permitted image, or None."""
-        ...
 
 
 class EmojiMatcher(Protocol):
@@ -229,7 +212,12 @@ class DeferredImage:
                 image_compression_threshold_mb=self.image_compression_threshold_mb,
                 current=current,
             )
-            return InboxImageNote("vlm", text.strip()) if text.strip() else None
+            if not text.strip():
+                return None
+            return InboxImageNote(
+                "vlm_direct" if self.source.attachments[self.position].kind == "image" else "vlm",
+                text.strip(),
+            )
         try:
             image_type, payload, payload_mime = await asyncio.to_thread(
                 prepare_emoji_image, self.data, self.mime
@@ -306,8 +294,18 @@ class InboxMedia:
         self.image_spaces: tuple[tuple[int, str], ...] = ()
         self.read: AttachmentReader | None = None
         self.index_image: ImageIndexer | None = None
-        self.caption_index: CaptionIndex | None = None
         self.available: frozenset[str] = frozenset()
+
+    @property
+    def caption_index(self) -> CaptionIndex | None:
+        """Current caption lookup shared by foreground reads and D443 verification."""
+        return self.media.caption_index if self.media else None
+
+    @caption_index.setter
+    def caption_index(self, index: CaptionIndex | None) -> None:
+        """Attach the already configured index to the shared projection."""
+        if self.media:
+            self.media.caption_index = index
 
     def unresolved_sticker(self, note: InboxImageNote | None, digest: str | None = None) -> bool:
         """Only structured sticker notes can suppress a visual thumbnail."""
@@ -348,7 +346,7 @@ class InboxMedia:
         if item.is_emoji and (not digest or not self.sticker_visible(note, digest)):
             return ""
         part = self.media.describe_attachment(identifier, source, position, note)
-        if part.similar or part.origin == "labels":
+        if part.similar or part.origin in ("labels", "legacy"):
             return ""
         if witnesses is not None and part.text:
             witnesses.add(part.witness)
@@ -438,8 +436,16 @@ class InboxMedia:
         """For ordinary images not directly attached to Planner, recall saved similar captions."""
         store = self._inbox_store
         captions = self.caption_index
-        if self.read is None or captions is None or store is None:
+        media_context = self.media
+        if (
+            self.read is None
+            or captions is None
+            or store is None
+            or media_context is None
+            or not media_context.allows(conversation)
+        ):
             return records
+        allow_similar = self._vision.similar_caption_hints
         updated = list(records)
         edges: frozenset[int] | None = None
         lookups = 0
@@ -450,6 +456,9 @@ class InboxMedia:
             identifier = record.metadata.get("inbox_message_id")
             if type(identifier) is not int or record_route(record) != conversation:
                 continue
+            if any(w.hint for w in media_witnesses(record)):
+                [updated[index]] = await refresh_hints(self, conversation, [record])
+                continue
             source = await asyncio.to_thread(store.get_visible_message, conversation, identifier)
             if (
                 source is None
@@ -457,18 +466,13 @@ class InboxMedia:
                 or source.perception.visibility is not record.visibility
                 or source.perception.route is None
                 or source.perception.route.message_id != record.metadata.get("message_id")
+                or not matches_media_source(record, source.perception)
             ):
                 continue
             attachments = source.perception.attachments
-            placeholders = attachment_placeholders(source.perception)
-            legacy = legacy_attachment_placeholders(source.perception)
-            is_bare = bool(attachments) and record.content in (
-                " ".join(placeholders),
-                " ".join(legacy),
-            )
-            rendered = list(placeholders)
             shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
-            additions: list[str] = []
+            copied = False
+            hints: list[MediaWitness] = []
             for position, item in enumerate(attachments):
                 if item.forward_sender and source.perception.has_shared_content:
                     continue
@@ -489,7 +493,9 @@ class InboxMedia:
                 if snapshot[2] is not None and snapshot[2].value.strip():
                     continue
                 if edges is None:
-                    edges = await asyncio.to_thread(captions.caption_source_edges)
+                    edges = await asyncio.to_thread(
+                        captions.caption_source_edges, allow_similar=allow_similar
+                    )
                     if not edges:
                         return records
                 # The only indexed message can still be the source for another image in this batch.
@@ -500,33 +506,50 @@ class InboxMedia:
                     continue
                 lookups += 1
                 data, mime = media
-                caption = await captions.recall_similar_caption(
+                match = await captions.recall_similar_caption(
                     conversation,
                     source.perception.visibility,
                     data,
                     mime,
                     preference,
                     exclude_message_id=identifier,
+                    allow_similar=allow_similar,
                 )
-                if not caption:
+                if not match or not media_context.allows(conversation):
                     continue
-                await self._save_image_note(
-                    identifier, snapshot[0], position, InboxImageNote("vlm", caption)
+                digest = (await asyncio.to_thread(sha256, data)).hexdigest()
+                if match.kind == "exact":
+                    saved = await asyncio.to_thread(
+                        store.save_image_note,
+                        identifier,
+                        snapshot[0],
+                        position,
+                        InboxImageNote("vlm_exact", match.text),
+                        expected_note=None,
+                        match=match,
+                        digest=digest,
+                        allows=media_context.allows,
+                    )
+                    copied |= saved
+                elif allow_similar:
+                    hints.append(
+                        MediaWitness(
+                            identifier,
+                            position,
+                            snapshot[0],
+                            item,
+                            hint=match,
+                            target_digest=digest,
+                        )
+                    )
+            if copied:
+                [record] = await self.cached_descriptions(
+                    [record], conversation, direct_vision=direct_vision
                 )
-                text = f"[图片：{caption}]"
-                if item.forward_sender:
-                    text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
-                shown.add(position)
-                rendered[position] = text
-                additions.append(text)
-            if additions:
-                content = " ".join(rendered) if is_bare else "\n".join((record.content, *additions))
-                updated[index] = record.model_copy(
-                    update={
-                        "content": content,
-                        "metadata": {**record.metadata, RENDERED_ATTACHMENTS: sorted(shown)},
-                    }
-                )
+            if hints:
+                invalid = await asyncio.to_thread(media_context.invalid, hints)
+                record = with_hints(record, [hint for hint in hints if hint not in invalid])
+            updated[index] = record
         return updated
 
     async def enrich(

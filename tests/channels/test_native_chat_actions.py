@@ -1173,7 +1173,9 @@ async def test_ordinary_qq_screenshot_reaches_first_plan_and_background_descript
         store = replay.core.inbox_store
         assert store
         saved = store.get_visible_image(KEY, image.record_id, 0)
-        assert saved and saved[1].file_id == name and saved[2] == InboxImageNote("vlm", caption)
+        assert (
+            saved and saved[1].file_id == name and saved[2] == InboxImageNote("vlm_direct", caption)
+        )
         assert replay.core.qq
         assert await replay.core.qq.read_inbox_attachment(*saved[:2]) == (
             peer.media[name],

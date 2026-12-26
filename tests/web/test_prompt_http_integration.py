@@ -887,7 +887,7 @@ async def test_image_prompt_preview_matches_inbox_vision_http_request(
                 )
             for position in (0, 3):
                 note = inbox.get_visible_image(saved.conversation, saved.id, position)
-                assert note is not None and note[2] == InboxImageNote("vlm", "模拟图片说明")
+                assert note is not None and note[2] == InboxImageNote("vlm_direct", "模拟图片说明")
             assert reads == [emoji, gif, ordinary_gif, attachment]
             assert len(responses) == 4
             assert all(response.metadata["model"] == "sample" for response in responses)

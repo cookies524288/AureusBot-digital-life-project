@@ -6,7 +6,7 @@ import { Button, Dialog } from '../../ui'
 import { apiData, apiFile, ApiError } from '../../lib/api'
 import type { components } from '../../lib/generated/api-types'
 import { ShellIcon } from '../../shell-icons'
-import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
+import { conversationScope, entryMatches, mediaOrigins, queryErrorMessage } from './inbox-data'
 import type { ConversationEntry, ConversationKey, ThreadMessage } from './inbox-data'
 
 const mediaLifetime = 30_000
@@ -16,15 +16,10 @@ type Description = components['schemas']['InboxImageDescriptionResponse']
 type SentMedia = components['schemas']['InboxSentMediaResponse']
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
-const origins: Record<SentMedia['origin'], string> = {
-  catalog: '表情资料库', direct: '视觉模型识别', exact: '相同原图的说明',
-  legacy: '历史说明（来源未核实）', labels: '仅有标签', none: '暂无说明',
-}
-
 export function SentMediaDescription({ item }: { item?: SentMedia }) {
   const kind = item?.kind === 'sticker' ? '表情包' : '图片'
   const available = item?.availability === 'ready' && item.origin !== 'none' && item.description
-  const source = available ? origins[item.origin] : item?.availability === 'unavailable' ? '说明不可用' : '暂无说明'
+  const source = available ? mediaOrigins[item.origin] : item?.availability === 'unavailable' ? '说明不可用' : '暂无说明'
   return <span className="inbox-sent-media">
     <span className="inbox-image-description">已发送{kind} · {source}</span>
     {available && <span>{item.description}</span>}
@@ -37,7 +32,7 @@ export function imageDescription(result: Description | Error | null): string {
   if (!result.description || !result.source || result.origin === 'none') {
     return result.reason === 'failed' ? '图片说明不可用。' : '没有已保存的图片说明。'
   }
-  const label = result.origin ? origins[result.origin] : result.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'
+  const label = mediaOrigins[result.origin ?? (result.source === 'vlm' ? 'legacy' : 'catalog')]
   return `${label}\n${result.description}`
 }
 

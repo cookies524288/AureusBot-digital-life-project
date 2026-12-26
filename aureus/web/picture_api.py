@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.memory import MemoryIndex
@@ -27,11 +27,13 @@ def register_picture_routes(
     @app.get("/api/resources/pictures", response_model=contracts.PicturesResponse)
     async def list_pictures(
         _token: Annotated[str, Depends(require_ready)],
+        response: Response,
         q: Annotated[str, Query(max_length=200)] = "",
         availability: Literal["", "archived", "reference"] = "",
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=max_size)] = default_size,
     ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
         rows, total = (
             await asyncio.to_thread(
                 browse_pictures,
@@ -59,10 +61,12 @@ def register_picture_routes(
     )
     async def browse_images(
         _token: Annotated[str, Depends(require_ready)],
+        response: Response,
         before: Annotated[int | None, Query(gt=0)] = None,
         similar_to: Annotated[int | None, Query(gt=0)] = None,
         limit: Annotated[int, Query(ge=1, le=max_size)] = default_size,
     ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
         if images is None:
             return {"enabled": False, "items": [], "total": 0, "next_before": None}
         if similar_to is not None:

@@ -7,6 +7,10 @@ import type { LiveEvent } from '../../lib/ws'
 
 export type Conversation = components['schemas']['InboxConversationResponse']
 export type ConversationKey = Conversation['key']
+export const mediaOrigins: Record<components['schemas']['InboxSentMediaResponse']['origin'], string> = {
+  catalog: '表情资料库', direct: '视觉模型识别', exact: '相同原图的说明',
+  legacy: '历史说明（来源未核实）', labels: '仅有标签', none: '暂无说明',
+}
 
 export interface Archive {
   archive: 'timeline' | 'imported'

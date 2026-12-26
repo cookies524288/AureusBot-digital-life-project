@@ -16,7 +16,7 @@ from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
-from aureus.heartbeat.media_context import MediaContext
+from aureus.heartbeat.media_context import CaptionIndex, MediaContext
 from aureus.heartbeat.media_description import clean_description
 from aureus.memory import EmojiStore
 from aureus.memory.imported_messages import ImportedPlatformHistory
@@ -78,6 +78,7 @@ class InboxMediaServices:
     avatars: QQAvatars | None = None
     files: InboxMediaFiles | None = None
     assets: ApprovedAssets | None = None
+    caption_index: CaptionIndex | None = None
 
 
 def register_inbox_routes(
@@ -108,6 +109,7 @@ def register_inbox_routes(
             allows_conversation,
             files=media_services.files,
             assets=media_services.assets,
+            caption_index=media_services.caption_index,
         )
         if store is not None and allows_conversation is not None
         else None

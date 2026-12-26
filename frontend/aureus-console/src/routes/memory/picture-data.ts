@@ -1,4 +1,5 @@
 import { apiData } from '../../lib/api'
+import type { components } from '../../lib/generated/api-types'
 import type { EndpointResponse } from '../../lib/typed-api'
 import { conversationScope } from '../inbox/inbox-data'
 import { queryKeys } from '../../lib/query'
@@ -13,6 +14,7 @@ export interface PictureEntry {
   kind?: 'archive' | 'inbox'
   index_status?: 'ready' | 'missing' | 'disabled' | 'retry' | 'stale' | null
   text?: string | null
+  origin?: components['schemas']['InboxPicture']['origin']
   conversation?: string | null
   timestamp?: string | null
   source?: { instance?: string; table?: string; kind?: string } | null
@@ -61,6 +63,10 @@ export function pictureCapacity(width: number, height: number, tile: number, gap
 }
 
 export function pictureTitle(item: PictureEntry) {
+  if (item.origin && item.text) {
+    const source = { direct: '识别', exact: '同图', legacy: '未核实' }[item.origin]
+    return `${source} · ${item.text}`
+  }
   return item.text || item.conversation || '未填写描述'
 }
 

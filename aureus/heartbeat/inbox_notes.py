@@ -9,12 +9,17 @@ from .perception import MediaReference, Perception
 
 logger = logging.getLogger(__name__)
 
+OBSERVED_CAPTIONS = ("vlm_direct", "vlm_exact")
+_ENCODED_SOURCES = frozenset(
+    ("vlm", *OBSERVED_CAPTIONS, "emoji_catalog", "emoji_exact", "voice", "document", "video")
+)
+
 
 @dataclass(frozen=True)
 class InboxImageNote:
     """A saved caption or an internal catalog lookup key for one original attachment."""
 
-    source: Literal["vlm", "emoji_catalog", "voice", "document", "video"]
+    source: Literal["vlm", "vlm_direct", "vlm_exact", "emoji_catalog", "voice", "document", "video"]
     value: str
     exact_emoji: bool = False
 
@@ -40,7 +45,7 @@ def read_attachment_note(raw: str | dict[str, object], position: int) -> InboxIm
         if (
             isinstance(note, list)
             and len(note) == 2
-            and note[0] in {"vlm", "emoji_catalog", "emoji_exact", "voice", "document", "video"}
+            and note[0] in _ENCODED_SOURCES
             and isinstance(note[1], str)
         ):
             if note[0] == "emoji_exact":
@@ -71,6 +76,7 @@ def _note_source(item: MediaReference) -> str:
 def _note_matches(item: MediaReference, source: str) -> bool:
     return (
         source == _note_source(item)
+        or (item.kind == "image" and not item.is_emoji and source in OBSERVED_CAPTIONS)
         or (item.kind == "image" and item.is_emoji and source == "vlm")
         or (item.kind == "file" and source in ("voice", "vlm", "video"))
     )

@@ -376,6 +376,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             avatars=qq_avatars,
             files=files,
             assets=assets,
+            caption_index=resource_images,
         ),
         is_active=sessions.is_active,
         callbacks=InboxLiveCallbacks(

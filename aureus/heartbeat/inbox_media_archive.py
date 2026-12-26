@@ -12,8 +12,13 @@ from aureus.common.image_signatures import image_mime
 from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.inbox_media_schema import initialize_media_schema
 from aureus.common.sqlite import write_transaction
+from aureus.heartbeat.inbox_notes import OBSERVED_CAPTIONS, read_attachment_note
 from aureus.heartbeat.inbox_queries import _KEY, _MESSAGES, InboxMessage, _message
 from aureus.heartbeat.perception import MediaReference, same_image_source
+
+
+class OriginalImageChangedError(ValueError):
+    """A platform cache identifier returned bytes different from its verified original."""
 
 
 class InboxMediaArchive:
@@ -40,7 +45,10 @@ class InboxMediaArchive:
 
     @staticmethod
     def _positions(
-        connection: Connection, row: InboxMessage, attachment: MediaReference
+        connection: Connection,
+        row: InboxMessage,
+        attachment: MediaReference,
+        digest: str | None = None,
     ) -> list[int]:
         if attachment.kind != "image" or attachment.is_emoji:
             return []
@@ -51,7 +59,26 @@ class InboxMediaArchive:
         ).fetchone()
         if current is None or not same_image_source(_message(current).perception, row.perception):
             return []
-        return [i for i, item in enumerate(row.perception.attachments) if item == attachment]
+        positions = [i for i, item in enumerate(row.perception.attachments) if item == attachment]
+        if digest is not None:
+            links = {
+                position: (file_id, prior)
+                for position, file_id, prior in connection.execute(
+                    "SELECT position,file_id,digest FROM inbox_media_links WHERE message_id=?",
+                    (row.id,),
+                )
+            }
+            if any(i in links and links[i] != (attachment.file_id, digest) for i in positions):
+                raise OriginalImageChangedError("会话图片与已确认的原件不一致")
+            # A previously unarchived caption cannot prove a later download is identical.
+            for i in positions:
+                if (
+                    i not in links
+                    and (note := read_attachment_note(current["image_notes"], i))
+                    and note.source in OBSERVED_CAPTIONS
+                ):
+                    raise ValueError("已有图片说明缺少原件摘要，不能补绑")
+        return positions
 
     def read(self, row: InboxMessage, attachment: MediaReference) -> tuple[bytes, str] | None:
         """重验原件和消息归属，损坏或缺失时保留索引以供补下载。"""
@@ -77,16 +104,16 @@ class InboxMediaArchive:
 
     def save(self, row: InboxMessage, attachment: MediaReference, data: bytes, mime: str) -> None:
         """保存已验证来源的普通图片，多条消息引用同一份字节。"""
-        if len(data) > self._files.max_bytes or image_mime(data) != mime:
-            raise ValueError("会话图片超过单件上限或格式不符")
         digest = sha256(data).hexdigest()
         with write_transaction(self._database, operation="inbox.media_save") as connection:
+            positions = self._positions(connection, row, attachment, digest)
+            if len(data) > self._files.max_bytes or image_mime(data) != mime:
+                raise ValueError("会话图片超过单件上限或格式不符")
+            if not positions:
+                return
             now = self._clock.now()
             if self._next_cleanup is None or now >= self._next_cleanup:
                 self._cleanup_expired_unlinked(connection, now)
-            positions = self._positions(connection, row, attachment)
-            if not positions:
-                return
             if self._files.read(digest, mime, len(data)) is None:
                 if len(data) > self._total_bytes:
                     raise OSError(errno.ENOSPC, "会话图片归档总量已达上限")
@@ -120,8 +147,7 @@ class InboxMediaArchive:
             )
             connection.executemany(
                 "INSERT INTO inbox_media_links VALUES(?,?,?,?) "
-                "ON CONFLICT(message_id,position) DO UPDATE SET file_id=excluded.file_id, "
-                "digest=excluded.digest",
+                "ON CONFLICT(message_id,position) DO NOTHING",
                 [(row.id, i, attachment.file_id, digest) for i in positions],
             )
 

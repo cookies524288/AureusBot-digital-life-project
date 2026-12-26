@@ -92,6 +92,10 @@ export function memoryStatus(key: string, read: Read, models?: ModelsView) {
       if (!read(key)) return '已关闭后台图片说明。'
       if (!organs) return '无法确认图片说明模型是否可用。'
       return organs.includes('vlm') ? '可额外调用视觉模型生成图片说明，可能产生费用。' : '缺少生成图片说明的视觉模型。'
+    case 'vision.similar_caption_hints':
+      if (!read(key)) return '已关闭普通图片的相似提示。'
+      if (!organs) return '无法确认图片嵌入模型是否可用。'
+      return organs.includes('image_embedding') ? '可查找相似图片，结果会标注为未确认。调用图片嵌入模型可能产生费用。' : '缺少图片嵌入模型，暂时无法提供相似提示。'
   }
 }
 

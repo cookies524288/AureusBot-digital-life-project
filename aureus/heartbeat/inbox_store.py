@@ -20,6 +20,7 @@ from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.memory.summary_work import discard_sources
 
 from .inbox_attention_queries import InboxAttentionQueries
+from .inbox_captions import CaptionMatch, ExpectedNote, PriorNote, save_attachment_note
 from .inbox_queries import (
     _KEY,
     _MESSAGES,
@@ -35,7 +36,6 @@ from .inbox_queries import (
     _conversation_affinity,
     _find_visible_message,
     _message,
-    _note_matches,
 )
 from .inbox_queries import (
     USER_VISIBLE_INBOX_MESSAGE as USER_VISIBLE_INBOX_MESSAGE,
@@ -644,7 +644,8 @@ class InboxStore(SqliteStoreBase, InboxQueries, InboxMediaQueries):
                     AND (? IS NULL OR m.timestamp >= ?)
                     AND (? IS NULL OR instr(lower(m.content), lower(?)) > 0 OR EXISTS (
                         SELECT 1 FROM json_each(m.image_notes) n
-                        WHERE n.value ->> '$[0]' IN ('vlm','voice','document','video')
+                        WHERE n.value ->> '$[0]' IN (
+                            'vlm','vlm_direct','vlm_exact','voice','document','video')
                         AND instr(lower(n.value ->> '$[1]'), lower(?)) > 0
                         AND NOT EXISTS (
                             SELECT 1 FROM json_each(m.attachments) a
@@ -699,40 +700,23 @@ class InboxStore(SqliteStoreBase, InboxQueries, InboxMediaQueries):
         return snapshot if snapshot is not None and snapshot[1].kind == "image" else None
 
     def save_image_note(
-        self, identifier: int, source: Perception, position: int, note: InboxImageNote
+        self,
+        identifier: int,
+        source: Perception,
+        position: int,
+        note: InboxImageNote,
+        *,
+        expected_note: ExpectedNote = PriorNote.UNSPECIFIED,
+        match: CaptionMatch | None = None,
+        digest: str | None = None,
+        allows: Callable[[ConversationKey], bool] | None = None,
     ) -> bool:
-        """仅当会话、平台消息键及原位置附件仍匹配时保存已有识别。"""
-        if not note.value or source.route is None or not source.route.message_id:
-            return False
-        if not 0 <= position < len(source.attachments):
-            return False
-        attachment = source.attachments[position]
-        if not _note_matches(attachment, note.source):
-            return False
-        # Older catalog notes can also be similarity matches and still require registration.
-        kind = "emoji_exact" if note.source == "emoji_catalog" and note.exact_emoji else note.source
-        conversation = ConversationKey.from_perception(source)
-        with write_transaction(self._path, operation="inbox.image_note") as database:
-            result = database.execute(
-                f"""UPDATE inbox_messages AS m
-                    SET image_notes = json_set(image_notes, ?, json(?))
-                    WHERE id = ? AND message_id = ? AND direction = 'incoming'
-                      AND {USER_VISIBLE_INBOX_MESSAGE}
-                      AND conversation_id IN (SELECT id FROM inbox_conversations WHERE {_KEY})
-                      AND json_extract(attachments, ?) = json(?)""",
-                (
-                    f'$."{position}"',
-                    json.dumps((kind, note.value), ensure_ascii=False),
-                    identifier,
-                    source.route.message_id,
-                    *conversation.parameters(),
-                    f"$[{position}]",
-                    json.dumps(_attachment_data(attachment)),
-                ),
-            )
-            saved = result.rowcount > 0
+        """Notify observers only after both originals and any prior note are verified."""
+        saved = save_attachment_note(
+            self._path, identifier, source, position, note, expected_note, match, digest, allows
+        )
         if saved:
-            _notify_media_change(self.media_changes, conversation)
+            _notify_media_change(self.media_changes, ConversationKey.from_perception(source))
         return saved
 
     def list_unread(self, conversation: ConversationKey, *, limit: int = 50) -> list[InboxMessage]:

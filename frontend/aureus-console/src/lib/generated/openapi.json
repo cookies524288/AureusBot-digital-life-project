@@ -5696,6 +5696,22 @@
             "title": "Message Id",
             "type": "integer"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "exact",
+                  "legacy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
           "platform": {
             "title": "Platform",
             "type": "string"
@@ -6038,6 +6054,22 @@
           "message_id": {
             "title": "Message Id",
             "type": "integer"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "exact",
+                  "legacy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
           },
           "platform": {
             "title": "Platform",
@@ -16049,6 +16081,22 @@
           "message_id": {
             "title": "Message Id",
             "type": "integer"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "exact",
+                  "legacy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
           },
           "platform": {
             "title": "Platform",

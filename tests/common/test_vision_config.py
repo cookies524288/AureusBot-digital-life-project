@@ -19,6 +19,7 @@ def test_vision_defaults_and_independent_controls() -> None:
         "image_max_side": 512,
         "background_descriptions": True,
         "background_description_limit": 8,
+        "similar_caption_hints": True,
     }
     example = (Path(__file__).parents[2] / "config/aureus.example.toml").read_text("utf-8")
     section = example.split("[vision]\n", 1)[1].split("\n[", 1)[0]
@@ -30,6 +31,13 @@ def test_vision_defaults_and_independent_controls() -> None:
     parsed = tomllib.loads(example.replace('# log_level = "INFO"', 'log_level = "DEBUG"'))
     assert RuntimeConfig.model_validate(parsed).log_level == "DEBUG"
     assert VisionConfig(enabled=False, max_images_per_request=0).background_descriptions
+    legacy = defaults.model_dump(exclude={"similar_caption_hints"})
+    assert VisionConfig.model_validate(legacy) == defaults
+    assert VisionConfig(enabled=False, background_descriptions=False).similar_caption_hints
+    assert (
+        VisionConfig(similar_caption_hints=False).model_dump(exclude={"similar_caption_hints"})
+        == legacy
+    )
     for threshold in (0, 0.25, 8):
         assert (
             VisionConfig(image_compression_threshold_mb=threshold).image_compression_threshold_mb
@@ -54,6 +62,11 @@ def test_vision_defaults_and_independent_controls() -> None:
         ("background_description_limit", 21),
         ("enabled", 1),
         ("background_descriptions", "true"),
+        ("similar_caption_hints", 0),
+        ("similar_caption_hints", 1),
+        ("similar_caption_hints", "true"),
+        ("similar_caption_hints", "false"),
+        ("similar_caption_hints", None),
     ],
 )
 def test_reject_invalid_vision_config(key: str, value: object) -> None:

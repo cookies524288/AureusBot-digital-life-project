@@ -170,7 +170,7 @@ def test_archive_evicts_unlinked_then_oldest_linked_when_total_limit_reached(
 def test_archive_rejects_single_image_larger_than_total_limit_without_evicting(
     tmp_path: Path,
 ) -> None:
-    clock, _, row, attachment = _row(tmp_path)
+    clock, store, row, attachment = _row(tmp_path)
     media_dir = tmp_path / "media"
     archive = InboxMediaArchive(
         tmp_path / "inbox.db",
@@ -182,9 +182,12 @@ def test_archive_rejects_single_image_larger_than_total_limit_without_evicting(
     )
     archive.save(row, attachment, PNG, "image/png")
     oversized = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+    other, other_attachment = _add_message(store, "large")
     with pytest.raises(OSError) as exc_info:
-        archive.save(row, attachment, oversized, "image/png")
+        archive.save(other, other_attachment, oversized, "image/png")
     assert exc_info.value.errno == 28
+    with pytest.raises(ValueError, match="原件不一致"):
+        archive.save(row, attachment, PNG + b"x", "image/png")
     assert archive.read(row, attachment) == (PNG, "image/png")
 
 

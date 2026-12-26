@@ -27,6 +27,7 @@ from aureus.heartbeat.inbox_media import (
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import trimmed_learning_sample
+from aureus.heartbeat.media_context import media_witnesses
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.memory.emoji import EmojiStore
 from aureus.memory.emoji_types import EmojiTags
@@ -307,9 +308,20 @@ async def test_cached_ordinary_image_description_replaces_placeholder(tmp_path: 
     flow.read = read
     [unchanged] = await flow.cached_descriptions([record], key)
     assert unchanged.content == "[图片]"
-    assert store.save_image_note(message.id, source, 0, InboxImageNote("vlm", "一张合成蓝图"))
+    legacy = InboxImageNote("vlm", "一张合成蓝图")
+    assert store.save_image_note(message.id, source, 0, legacy)
     [enriched] = await flow.cached_descriptions([record], key)
-    assert enriched.content == "[图片：一张合成蓝图]"
+    assert enriched.content == "[图片：一张合成蓝图]（历史说明）"
+    assert not flow.reply_scene(key, message.id, source, 0, None)
+    assert flow.media
+    [witness] = media_witnesses(enriched)
+    assert not flow.media.invalid([witness])
+    direct = InboxImageNote("vlm_direct", "一张新版蓝图")
+    assert store.save_image_note(message.id, source, 0, direct, expected_note=legacy)
+    assert flow.media.invalid([witness]) == {witness}
+    [current] = await flow.cached_descriptions([enriched], key)
+    assert current.content == f"{source.content}\n[图片：一张新版蓝图]"
+    assert flow.reply_scene(key, message.id, source, 0, None) == direct.value
 
 
 @pytest.mark.asyncio

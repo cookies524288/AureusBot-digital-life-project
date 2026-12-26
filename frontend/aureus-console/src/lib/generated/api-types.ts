@@ -933,6 +933,7 @@ export interface components {
       "index_status": "ready" | "disabled" | "retry" | "stale" | "missing";
       "kind": "inbox";
       "message_id": number;
+      "origin"?: ("direct" | "exact" | "legacy") | (null);
       "platform": string;
       "position": number;
       "recipient_id": string;
@@ -986,6 +987,7 @@ export interface components {
       "digest": (string) | (null);
       "id": number;
       "message_id": number;
+      "origin"?: ("direct" | "exact" | "legacy") | (null);
       "platform": string;
       "position": number;
       "recipient_id": string;
@@ -2618,6 +2620,7 @@ export interface components {
       "digest": (string) | (null);
       "id": number;
       "message_id": number;
+      "origin"?: ("direct" | "exact" | "legacy") | (null);
       "platform": string;
       "position": number;
       "recipient_id": string;

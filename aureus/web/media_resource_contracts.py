@@ -1,7 +1,7 @@
 """Media catalogs, archived pictures and searchable inbox images."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, NotRequired
 
 from pydantic import JsonValue
 from typing_extensions import TypedDict
@@ -130,6 +130,7 @@ class InboxPictureReference(TypedDict):
     conversation_kind: str
     recipient_id: str
     temporary_group_id: str | None
+    origin: NotRequired[Literal["direct", "exact", "legacy"] | None]
 
 
 class InboxPicture(InboxPictureReference):

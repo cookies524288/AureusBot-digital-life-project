@@ -17,6 +17,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from aureus.channels.onebot import decode_message, read_message_segments
 from aureus.channels.qq import QQChannel
 from aureus.common import ManualClock, QQConfig
+from aureus.common.inbox_sent_media_schema import SENT_MEDIA_OBJECTS
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat import MediaReference, MessageRoute
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
@@ -474,7 +475,7 @@ async def test_qq_reads_saved_media_on_demand(
             await worker.wait()
             ordinary = reopened.get_visible_image(pure.conversation, pure.id, 0)
             missing = reopened.get_visible_image(mixed.conversation, mixed.id, 0)
-            assert ordinary == (*pending[:2], InboxImageNote("vlm", "图片里的字"))
+            assert ordinary == (*pending[:2], InboxImageNote("vlm_direct", "图片里的字"))
             assert missing is not None and missing[2] is None
     assert [record.content for record in enriched] == [
         "[图片]",
@@ -498,6 +499,8 @@ def test_previous_inbox_schema_keeps_text_messages(tmp_path: Path) -> None:
     assert perception is not None
     assert store.add(perception) is not None
     with closing(open_connection(path)) as connection, connection:
+        for kind, name in reversed(SENT_MEDIA_OBJECTS):
+            connection.execute(f"DROP {kind} {name}")
         connection.execute("DROP TRIGGER inbox_image_notes_changed")
         connection.execute("DROP TRIGGER inbox_media_changed")
         connection.execute("ALTER TABLE inbox_messages DROP COLUMN image_notes")

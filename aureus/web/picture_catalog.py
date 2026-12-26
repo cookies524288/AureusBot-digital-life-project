@@ -25,7 +25,7 @@ def browse_pictures(
     projections = []
     if archived:
         projections.append(
-            "SELECT archive.*, NULL, NULL, NULL, NULL, NULL, NULL, NULL "
+            "SELECT archive.*, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL "
             f"FROM ({PICTURE_ARCHIVE}) archive"
         )
     if images is not None:
@@ -36,7 +36,7 @@ def browse_pictures(
     filtered = f"""
         WITH catalog(kind, id, happened, text, source_key, status, attachment, message_id,
                      conversation, timestamp, digest, position, platform, account_id,
-                     conversation_kind, recipient_id, temporary_group_id, index_status)
+                     conversation_kind, recipient_id, temporary_group_id, index_status, origin)
             AS ({combined}),
         matching AS (SELECT * FROM catalog
             WHERE (:availability = '' OR (digest IS NOT NULL) = (:availability = 'archived'))
@@ -63,6 +63,8 @@ def browse_pictures(
         items = []
         for row in rows:
             item = dict(row)
+            if item["kind"] == "archive":
+                del item["origin"]
             source, happened = item.pop("source_key"), item.pop("happened")
             item["source"] = asdict(MemorySource.decode(source)) if source else None
             item["timestamp"] = item["timestamp"] or (

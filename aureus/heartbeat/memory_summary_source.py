@@ -12,6 +12,7 @@ from sqlite3 import Connection
 from aureus.common import Clock
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
 from aureus.heartbeat.history_windows import HistoryWindows
+from aureus.heartbeat.inbox_notes import OBSERVED_CAPTIONS
 from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
@@ -139,7 +140,7 @@ def _material(message: InboxMessage) -> SummaryMessage:
             if human
             and message.attachment_notes
             and (note := message.attachment_notes[index]) is not None
-            and note.source == "vlm"
+            and note.source in OBSERVED_CAPTIONS
         ),
     )
 

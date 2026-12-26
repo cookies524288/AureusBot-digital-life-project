@@ -10,6 +10,7 @@ from hashlib import sha256
 from itertools import count
 from typing import Literal
 
+from aureus.heartbeat.inbox_captions import CaptionMatch
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import (
     AttachmentReader,
@@ -49,6 +50,7 @@ class ImageDescriptionWorker:
         read: AttachmentReader,
         *,
         describe: ImageDescriber | None,
+        allows: Callable[[ConversationKey], bool] | None = None,
         index_image: ImageIndexer | None = None,
         on_update: TraceUpdate | None = None,
         max_images: int = 8,
@@ -59,6 +61,7 @@ class ImageDescriptionWorker:
         if not 1 <= history_limit <= 50:
             raise ValueError("后台描述历史范围必须是 1–50")
         self._store = store
+        self._allows = allows
         self._read = read
         self._describe = describe
         self._index_image = index_image
@@ -208,10 +211,21 @@ class ImageDescriptionWorker:
         source: Perception,
         position: int,
         note: InboxImageNote,
+        match: CaptionMatch | None = None,
+        digest: str | None = None,
     ) -> bool:
         if self._task is not task:
             return False
-        return self._store.save_image_note(identifier, source, position, note)
+        return self._store.save_image_note(
+            identifier,
+            source,
+            position,
+            note,
+            expected_note=None,
+            match=match,
+            digest=digest,
+            allows=self._allows,
+        )
 
     async def _write_note(
         self,
@@ -220,13 +234,15 @@ class ImageDescriptionWorker:
         source: Perception,
         position: int,
         note: InboxImageNote,
+        match: CaptionMatch | None = None,
+        digest: str | None = None,
     ) -> bool:
         async with self._write_lock:
             if not self._active(task):
                 return False
             try:
                 return await asyncio.to_thread(
-                    self._save_note, task, identifier, source, position, note
+                    self._save_note, task, identifier, source, position, note, match, digest
                 )
             except Exception as error:
                 logger.warning("后台图片说明写入失败，原因类型：%s", type(error).__name__)
@@ -312,8 +328,12 @@ class ImageDescriptionWorker:
         source: Perception,
         position: int,
         note: InboxImageNote,
+        match: CaptionMatch | None = None,
+        digest: str | None = None,
     ) -> bool:
-        write = asyncio.create_task(self._write_note(task, identifier, source, position, note))
+        write = asyncio.create_task(
+            self._write_note(task, identifier, source, position, note, match, digest)
+        )
         self._tasks.add(write)
         write.add_done_callback(self._tasks.discard)
         return await asyncio.shield(write)
@@ -341,7 +361,7 @@ class ImageDescriptionWorker:
         ) -> InboxImageNote | None:
             assert describe is not None
             text = (await describe(source, attachment, data, mime)).strip()
-            return InboxImageNote("vlm", text) if text else None
+            return InboxImageNote("vlm_direct", text) if text else None
 
         async def process(
             identifier: int,
@@ -366,7 +386,9 @@ class ImageDescriptionWorker:
                 if note is not None:
                     if not persist:
                         return
-                    saved = await self._persist(task, identifier, source, position, note)
+                    saved = await self._persist(
+                        task, identifier, source, position, note, digest=digest
+                    )
                     if saved or not self._active(task):
                         return
                     reason = reason or "说明未保存"
@@ -430,7 +452,7 @@ class ImageDescriptionWorker:
                 if media is None:
                     continue
                 data, mime = media
-                digest = sha256(data).hexdigest()
+                digest = (await asyncio.to_thread(sha256, data)).hexdigest()
                 if digest in seen_digests:
                     continue
                 if digest in self._failed_digests and describe is not None:
@@ -445,9 +467,15 @@ class ImageDescriptionWorker:
                     )
                     if not self._active(task):
                         return
-                if caption:
+                if caption and caption.kind == "exact":
                     saved = await self._persist(
-                        task, identifier, source, position, InboxImageNote("vlm", caption)
+                        task,
+                        identifier,
+                        source,
+                        position,
+                        InboxImageNote("vlm_exact", caption.text),
+                        match=caption,
+                        digest=digest,
                     )
                     if not saved and self._active(task):
                         logger.warning("后台图片说明写入失败，原因类型：说明未保存")
@@ -459,7 +487,7 @@ class ImageDescriptionWorker:
                         partial(ordinary, source, attachment, data, mime),
                         digest,
                     )
-                if self._index_image is not None and self._active(task):
+                if caption is None and self._index_image is not None and self._active(task):
                     try:
                         await self._index_image(source, attachment, data)
                     except Exception as error:
@@ -523,6 +551,10 @@ class ImageDescriptionWorker:
                 perception, stored_attachment, note = stored
                 if perception.visibility is not visibility or stored_attachment != attachment:
                     continue
-                if note is not None and note.source in {"vlm", "emoji_catalog"} and note.value:
+                if (
+                    note is not None
+                    and note.source in {"vlm", "vlm_direct", "vlm_exact", "emoji_catalog"}
+                    and note.value
+                ):
                     continue
                 yield identifier, perception, stored_attachment, position

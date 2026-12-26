@@ -32,10 +32,12 @@ def scoped_description(
     """A pre-D483 scoped sticker may contain both tag groups joined by Chinese commas."""
     if not note or note.source == "emoji_catalog":
         return "", "none"
+    if note.source in ("vlm_direct", "vlm_exact"):
+        return clean_description(note.value), "direct" if note.source == "vlm_direct" else "exact"
     if note.source != "vlm":
         return note.value.strip(), "direct"
     if not item.is_emoji:
-        return clean_description(note.value), "legacy"
+        return clean_description(note.value), "legacy" if item.kind == "image" else "direct"
     labels = short_sticker_labels(note.value.split("，"), max_count=2 * MAX_EMOJI_RECOGNITION_TAGS)
     return clean_description(note.value), "labels" if labels else "direct"
 
@@ -45,7 +47,7 @@ def marker_suffix(kind: MediaKind, origin: MediaOrigin, *, sent: bool) -> str:
     if kind == "sticker" and origin == "labels":
         return "（标签）"
     if kind == "image":
-        return "]（历史说明）" if sent and origin == "legacy" else "]"
+        return "]（历史说明）" if origin == "legacy" else "]"
     return ""
 
 

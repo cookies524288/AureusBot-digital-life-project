@@ -26,6 +26,9 @@ config_version = 1
 # background_descriptions = true
 # 每轮后台识别的普通图片上限。
 # background_description_limit = 8
+# 参考相似图片说明。相似图片的细节可能不同，只提供未确认的提示。
+# 关闭后仍可识别原图、复用相同图片的说明和匹配表情包。
+# similar_caption_hints = true
 
 # 安全网关（设计见 docs/06-safety.md 第 12 节）。下面的值都是默认值，需要改再取消注释。
 # 注意：true / false 不能写成引号或数字，数字不能加引号。

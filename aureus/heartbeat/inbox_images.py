@@ -1,9 +1,14 @@
-"""收件箱图片向量；使用原消息地址关联来源，原始图片由平台保管。"""
+"""Inbox picture vectors and authorized caption lookup.
+
+Match labels and deduplication adapt MaiBot 1.4.8 (GPL-3.0),
+src/maisaka/memory/image_injector.py, ImageMemoryInjector.build_injection_message.
+See THIRD_PARTY.md.
+"""
 
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -18,16 +23,30 @@ from PIL import Image
 
 from aureus.common import Clock, SystemClock
 from aureus.common.image_signatures import image_mime
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.heartbeat.emoji_match import primary_image_space
+from aureus.heartbeat.inbox_captions import (
+    CaptionMatch,
+    CaptionRequest,
+    exact_captions,
+    similar_caption,
+    source_current,
+    target_current,
+)
 from aureus.heartbeat.inbox_media import AttachmentReader
-from aureus.heartbeat.inbox_queries import _find_visible_message, read_attachment_note
+from aureus.heartbeat.inbox_queries import (
+    _MESSAGE_COLUMNS,
+    _find_visible_message,
+    _message,
+    read_attachment_note,
+)
 from aureus.heartbeat.inbox_store import (
     USER_VISIBLE_INBOX_MESSAGE,
     ConversationKey,
     InboxStore,
 )
-from aureus.heartbeat.perception import MediaReference, Perception
+from aureus.heartbeat.perception import MediaReference, Perception, same_image_source
 from aureus.heartbeat.vision_image import (
     DEFAULT_IMAGE_SIDE,
     DEFAULT_IMAGE_THRESHOLD_MB,
@@ -92,8 +111,10 @@ _MEDIA_FIELDS = """asset.digest, attachment.key AS position, c.platform, c.accou
     nullif(c.temporary_group_id,'') AS temporary_group_id"""
 _CAPTION = """CASE WHEN NOT coalesce(attachment.value->>'$[2]', 0)
     THEN picture_caption(m.image_notes, attachment.key) END"""
+_ORIGIN = """CASE WHEN NOT coalesce(attachment.value->>'$[2]', 0)
+    THEN picture_caption_origin(m.image_notes, attachment.key) END"""
 _PUBLIC_FIELDS = f"""v.id, v.attachment, m.id AS message_id, m.timestamp, c.name AS conversation,
-    {_CAPTION} AS text, {_MEDIA_FIELDS}"""
+    {_CAPTION} AS text, {_MEDIA_FIELDS}, {_ORIGIN} AS origin"""
 _CONVERSATION_KEY = (
     "c.platform = ? AND c.account_id = ? AND c.kind = ? AND c.recipient_id = ? "
     "AND c.temporary_group_id = ?"
@@ -117,7 +138,7 @@ GROUP BY c.id, v.space
 PICTURE_REFERENCES = f"""
     SELECT 'inbox', v.id, unixepoch(m.timestamp, 'subsec'), coalesce({_CAPTION}, c.name),
            NULL, NULL, coalesce(link.file_id, v.attachment), m.id, c.name, m.timestamp,
-           {_MEDIA_FIELDS}, picture_index_status(v.space, retry.retry_after)
+           {_MEDIA_FIELDS}, picture_index_status(v.space, retry.retry_after), {_ORIGIN}
     FROM inbox_media_links link FULL OUTER JOIN inbox_image_vectors v
         ON v.message_id = link.message_id AND v.attachment = link.file_id
     JOIN inbox_messages m ON m.id = coalesce(link.message_id, v.message_id)
@@ -133,9 +154,17 @@ PICTURE_REFERENCES = f"""
 """
 
 
+_ORIGINS = {"vlm": "legacy", "vlm_direct": "direct", "vlm_exact": "exact"}
+
+
+def _picture_caption_origin(raw: str, position: int) -> str | None:
+    note = read_attachment_note(raw, position)
+    return _ORIGINS.get(note.source) if note and note.value.strip() else None
+
+
 def _picture_caption(raw: str, position: int) -> str | None:
     note = read_attachment_note(raw, position)
-    return note.value if note and note.source == "vlm" and note.value.strip() else None
+    return note.value if note and note.source in _ORIGINS and note.value.strip() else None
 
 
 class InboxImageIndex:
@@ -148,6 +177,7 @@ class InboxImageIndex:
         enabled: Callable[[], bool],
         *,
         clock: Clock | None = None,
+        files: InboxMediaFiles | None = None,
         allows: Callable[[ConversationKey], bool] | None = None,
         spaces: Callable[[], tuple[tuple[int, str], ...]] | None = None,
         image_max_side: int = DEFAULT_IMAGE_SIDE,
@@ -155,6 +185,7 @@ class InboxImageIndex:
     ) -> None:
         self._path, self._call, self._enabled = path, call, enabled
         self._clock = clock or SystemClock()
+        self._files = files
         self._allows = allows
         self._spaces = spaces
         self._image_max_side = image_max_side
@@ -202,6 +233,9 @@ class InboxImageIndex:
         connection.create_function("picture_allowed", 5, allowed)
         connection.create_function("picture_space_current", 1, current, deterministic=True)
         connection.create_function("picture_caption", 2, _picture_caption, deterministic=True)
+        connection.create_function(
+            "picture_caption_origin", 2, _picture_caption_origin, deterministic=True
+        )
         connection.create_function("picture_index_status", 2, status, deterministic=True)
 
     async def index(self, perception: Perception, attachment: MediaReference, image: bytes) -> None:
@@ -416,7 +450,7 @@ class InboxImageIndex:
         assert route is not None
         key = ConversationKey.from_perception(perception)
         row = connection.execute(
-            f"""SELECT m.id, m.attachments FROM inbox_messages m {_ALLOWED_CONVERSATION}
+            f"""SELECT {_MESSAGE_COLUMNS} FROM inbox_messages m {_ALLOWED_CONVERSATION}
                 WHERE {_CONVERSATION_KEY} AND m.message_id = ? AND m.direction = 'incoming'
                 AND {USER_VISIBLE_INBOX_MESSAGE}
                 AND NOT EXISTS (SELECT 1 FROM inbox_image_vectors v
@@ -426,8 +460,10 @@ class InboxImageIndex:
         ).fetchone()
         if row is None:
             return None
-        originals = tuple(MediaReference(*item) for item in json.loads(row["attachments"]))
-        return int(row["id"]) if originals == perception.attachments else None
+        current = _message(row).perception
+        return (
+            int(row["id"]) if same_image_source(current, perception, allow_renames=True) else None
+        )
 
     def _mark_retry(
         self,
@@ -582,27 +618,37 @@ class InboxImageIndex:
                 vector = json.loads(row["vector"])
                 if len(vector) != len(query):
                     return None
+                score = sumprod(query, vector)
+                if not isfinite(score):
+                    return None
                 details = dict(row)
                 del details["vector"]
-                return sumprod(query, vector), details
+                return score, details
 
             matches = (match for row in rows if (match := scored(row)) is not None)
             return [
                 dict(details, score=score)
-                for score, details in nlargest(limit, matches, key=lambda item: item[0])
+                for score, details in nlargest(
+                    limit, matches, key=lambda item: (item[0], item[1]["id"])
+                )
             ]
 
-    def caption_source_edges(self) -> frozenset[int]:
+    def caption_source_edges(self, *, allow_similar: bool = True) -> frozenset[int]:
         """Read index endpoints once per batch, without scanning attachments (D428)."""
         # Separate MIN and MAX allow SQLite to seek the endpoints of each message_id index.
         queries = []
         with read_only_connection(self._path) as connection:
-            if self._has_media_links(connection):
+            if self._files and self._has_media_links(connection):
                 queries.append(
                     "SELECT min(message_id) FROM inbox_media_links "
                     "UNION ALL SELECT max(message_id) FROM inbox_media_links"
                 )
-            if self.enabled and self._spaces is not None and primary_image_space(self._spaces()):
+            if (
+                allow_similar
+                and self.enabled
+                and self._spaces is not None
+                and primary_image_space(self._spaces())
+            ):
                 queries.append(
                     "SELECT min(message_id) FROM inbox_image_vectors "
                     "UNION ALL SELECT max(message_id) FROM inbox_image_vectors"
@@ -630,11 +676,13 @@ class InboxImageIndex:
         digest: str,
         *,
         exclude_message_id: int | None = None,
-    ) -> str | None:
+    ) -> CaptionMatch | None:
         """Reuse an authorized original by digest without requesting an image embedding."""
-        return await asyncio.to_thread(
-            self._exact_caption_by_digest, conversation, visibility, digest, exclude_message_id
+        request = (conversation, visibility, digest)
+        matches = await asyncio.to_thread(
+            self.exact_captions_for, [request], exclude_message_id=exclude_message_id
         )
+        return matches.get(request)
 
     async def recall_similar_caption(
         self,
@@ -646,20 +694,21 @@ class InboxImageIndex:
         *,
         exclude_message_id: int | None = None,
         min_score: float = 0.90,
-    ) -> str | None:
+        allow_similar: bool = True,
+    ) -> CaptionMatch | None:
         """Recall a saved VLM caption for an ordinary image by exact digest or vector similarity.
 
         Only considers incoming, non-recalled, permitted, non-emoji attachments whose visibility
         is safe for the target conversation (same conversation, group, or user_only when target is
         user_only).
         """
-        digest = sha256(data).hexdigest()
+        digest = (await asyncio.to_thread(sha256, data)).hexdigest()
         exact = await self.recall_exact_caption(
             conversation, visibility, digest, exclude_message_id=exclude_message_id
         )
         if exact is not None:
             return exact
-        if not self.enabled or self._spaces is None:
+        if not allow_similar or not self.enabled or self._spaces is None or not isfinite(min_score):
             return None
         space = primary_image_space(self._spaces())
         if space is None:
@@ -691,7 +740,13 @@ class InboxImageIndex:
         except (CallRejectedError, OrganCallError, OSError, ValueError):
             logger.debug("历史图片相似向量检索不可用")
             return None
-        if response.metadata.get("embedding_space") != space or len(response.embeddings) != 1:
+        if (
+            not self.enabled
+            or primary_image_space(self._spaces()) != space
+            or response.metadata.get("embedding_space") != space
+            or len(response.embeddings) != 1
+            or (self._allows and not self._allows(conversation))
+        ):
             return None
         raw = response.embeddings[0]
         norm = hypot(*raw)
@@ -713,58 +768,20 @@ class InboxImageIndex:
         with read_only_connection(self._path) as connection:
             return _find_visible_message(connection, conversation, message_id) is not None
 
-    @staticmethod
-    def _visibility_filter(visibility: VisibilityScope) -> str:
-        # Enforce strict scope isolation: private captions never leak across conversations.
-        if visibility is VisibilityScope.USER_ONLY:
-            return f"(({_CONVERSATION_KEY}) OR m.visibility IN ('group', 'user_only'))"
-        return f"(({_CONVERSATION_KEY}) OR m.visibility = 'group')"
-
-    def _exact_caption_by_digest(
+    def exact_captions_for(
         self,
-        conversation: ConversationKey,
-        visibility: VisibilityScope,
-        digest: str,
-        exclude_message_id: int | None,
-    ) -> str | None:
-        try:
-            with read_only_connection(self._path) as connection:
-                if not self._has_media_links(connection):
-                    return None
-                self.prepare_picture_queries(connection)
-                scope_sql = self._visibility_filter(visibility)
-                row = connection.execute(
-                    f"""SELECT picture_caption(m.image_notes, link.position) AS caption
-                        FROM inbox_media_links link
-                        JOIN inbox_messages m ON m.id = link.message_id
-                        {_ALLOWED_CONVERSATION}
-                        JOIN json_each(m.attachments) attachment
-                            ON attachment.key = link.position
-                            AND attachment.value->>'$[0]' = 'image'
-                            AND NOT coalesce(attachment.value->>'$[2]', 0)
-                        WHERE link.digest = ?
-                            AND m.direction = 'incoming'
-                            AND m.direction != 'recalled'
-                            AND {USER_VISIBLE_INBOX_MESSAGE}
-                            AND (? IS NULL OR m.id <> ?)
-                            AND {scope_sql}
-                            AND picture_caption(m.image_notes, link.position) IS NOT NULL
-                        ORDER BY m.id DESC
-                        LIMIT 1""",
-                    (
-                        digest,
-                        exclude_message_id,
-                        exclude_message_id,
-                        *conversation.parameters(),
-                    ),
-                ).fetchone()
-                if row is None or not isinstance(row["caption"], str):
-                    return None
-                caption = row["caption"].strip()
-                return caption or None
-        except SQLiteError:
-            logger.debug("历史图片精确摘要检索失败", exc_info=True)
-            return None
+        rows: Sequence[CaptionRequest],
+        *,
+        exclude_message_id: int | None = None,
+    ) -> dict[CaptionRequest, CaptionMatch]:
+        """Resolve a page of approved assets or one worker query without model calls."""
+        if not rows or self._files is None:
+            return {}
+        with read_only_connection(self._path) as database:
+            if not self._has_media_links(database):
+                return {}
+            self.prepare_picture_queries(database)
+            return exact_captions(database, rows, exclude_message_id, self._files, self._allows)
 
     def _similar_caption_by_vector(
         self,
@@ -774,58 +791,70 @@ class InboxImageIndex:
         query: tuple[float, ...],
         exclude_message_id: int | None,
         min_score: float,
-    ) -> str | None:
-        try:
-            with read_only_connection(self._path) as connection:
-                self.prepare_picture_queries(connection)
-                scope_sql = self._visibility_filter(visibility)
-                rows = connection.execute(
-                    f"""SELECT v.vector,
-                               picture_caption(m.image_notes, attachment.key) AS caption,
-                               m.id AS message_id
-                        FROM inbox_image_vectors v
-                        JOIN inbox_messages m ON m.id = v.message_id
-                        {_ALLOWED_CONVERSATION}
-                        JOIN json_each(m.attachments) attachment
-                            ON attachment.key = ({_VECTOR_POSITION})
-                            AND NOT coalesce(attachment.value->>'$[2]', 0)
-                        WHERE v.space = ?
-                            AND m.direction = 'incoming'
-                            AND m.direction != 'recalled'
-                            AND {USER_VISIBLE_INBOX_MESSAGE}
-                            AND (? IS NULL OR m.id <> ?)
-                            AND {scope_sql}
-                            AND picture_caption(m.image_notes, attachment.key) IS NOT NULL""",
-                    (
-                        space,
-                        exclude_message_id,
-                        exclude_message_id,
-                        *conversation.parameters(),
-                    ),
+    ) -> CaptionMatch | None:
+        with read_only_connection(self._path) as database, database:
+            self.prepare_picture_queries(database)
+            database.execute("BEGIN")
+            return similar_caption(
+                database,
+                conversation,
+                visibility,
+                space,
+                query,
+                exclude_message_id,
+                min_score,
+                self._allows,
+            )
+
+    def caption_current(
+        self,
+        match: CaptionMatch,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        *,
+        exclude_message_id: int | None = None,
+        target: Perception | None = None,
+        target_position: int | None = None,
+        digest: str | None = None,
+    ) -> bool:
+        """Revalidate a rendered suggestion, including its source space and both originals."""
+        if match.kind == "similar":
+            if (
+                not self.enabled
+                or self._spaces is None
+                or primary_image_space(self._spaces()) != match.witness.space
+            ):
+                return False
+        elif (
+            digest is not None and digest != match.witness.digest
+        ) or not match.witness.verified_original():
+            return False
+        with read_only_connection(self._path) as database, database:
+            database.execute("BEGIN")
+            if not source_current(
+                database, match, conversation, visibility, exclude_message_id, self._allows
+            ):
+                return False
+            if exclude_message_id is None:
+                return target is None
+            if target is None:
+                row = _find_visible_message(database, conversation, exclude_message_id)
+                return (
+                    row is not None
+                    and row["direction"] == "incoming"
+                    and row["visibility"] == visibility
                 )
-                best_score: float | None = None
-                best_caption: str | None = None
-                best_id = -1
-                for row in rows:
-                    caption = row["caption"]
-                    if not isinstance(caption, str) or not caption.strip():
-                        continue
-                    vector = json.loads(row["vector"])
-                    if len(vector) != len(query):
-                        continue
-                    score = sumprod(query, vector)
-                    if score < min_score:
-                        continue
-                    message_id = int(row["message_id"])
-                    if (
-                        best_score is None
-                        or score > best_score
-                        or (score == best_score and message_id > best_id)
-                    ):
-                        best_score = score
-                        best_caption = caption.strip()
-                        best_id = message_id
-                return best_caption
-        except (SQLiteError, ValueError, TypeError):
-            logger.debug("历史图片向量相似检索失败", exc_info=True)
-            return None
+            return (
+                target.visibility is visibility
+                and ConversationKey.from_perception(target) == conversation
+                and target_position is not None
+                and target_current(
+                    database,
+                    exclude_message_id,
+                    target,
+                    target_position,
+                    None,
+                    digest,
+                    self._allows,
+                )
+            )

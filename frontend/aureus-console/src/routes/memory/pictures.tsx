@@ -7,6 +7,7 @@ import { useInitialReadWait } from '../../lib/wait'
 import { ShellIcon } from '../../shell-icons'
 import { EmptyState } from '../../ui/EmptyState'
 import { Pager } from '../../ui/Pager'
+import { mediaOrigins } from '../inbox/inbox-data'
 import { browsePictures, pictureCapacity, pictureIdentity, pictureIndexStatus, pictureMedia, pictureQueryKey, pictureSizes, pictureSource,
   pictureStatus, pictureTitle, type PictureAvailability, type PictureEntry, type PictureSelection, type PictureSize } from './picture-data'
 import './pictures.css'
@@ -27,7 +28,7 @@ function PictureDetails({ item, close, similar }: {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
   const source = pictureSource(item)
-  const caption = item.conversation && item.text !== item.conversation ? item.text : undefined
+  const caption = item.origin || (item.conversation && item.text !== item.conversation) ? item.text : undefined
   const status = pictureIndexStatus(item)
   const id = item.id
   const date = item.timestamp ? pictureTime(item.timestamp) : null
@@ -40,12 +41,12 @@ function PictureDetails({ item, close, similar }: {
     <div className="ui-dialog-body console-picture-dialog-body">
       <div className="console-picture-detail">
         {item.digest && <PictureImage key={item.digest} item={item} full />}
-        {caption && <p><strong>图片说明：</strong>{caption}</p>}
+        {caption && <p><strong>{mediaOrigins[item.origin ?? 'legacy']}</strong> · {caption}</p>}
         {date && <p><strong>时间：</strong>{date}</p>}
         {source && <p><strong>来源：</strong>{source}</p>}
         {item.status && <p><strong>状态：</strong>{pictureStatus(item.status)}</p>}
         {!item.digest && <p><strong>归档状态：</strong>仅有引用</p>}
-        {item.score !== undefined && <p><strong>相似度：</strong>{item.score.toFixed(3)}</p>}
+        {item.score !== undefined && <p><strong>相似度：</strong>{item.score.toFixed(3)}。画面相似，无法据此确认是同一张图片。</p>}
         {status && <p><strong>相似图片：</strong>{status}</p>}
         {!status && item.kind === 'inbox' && id != null && item.score === undefined &&
           <Button type="button" className="console-picture-similar" onClick={() => similar(id)}>查找相似图片</Button>}

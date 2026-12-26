@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import { configDependencyReason, parseConfigValue, type ConfigData, type ConfigField } from './config-data'
 import { FieldHelp } from './field-help'
-import { FieldControl, modelRequirement } from './settings-controls'
+import { FieldControl, modelRequirement, renderControls } from './settings-controls'
+import { useMemoCapacityStatus } from './memo-capacity'
 import { encodeRows, type SettingsRow } from './structured-values'
 import { automaticKeys, editDraft, emptyDraft, removeFields } from './runtime-draft'
 import { modes, numericHint } from './value-modes'
@@ -101,6 +102,42 @@ test('A disabled invalid draft is recoverable and cannot block the parent write'
   expect(recovered.errors).toEqual({})
   expect(recovered.raw).toEqual({})
   expect(child.original).toBe(7)
+})
+
+test('相似提示可独立保存和撤销，直传为零和后台说明关闭时仍可编辑', () => {
+  const key = 'vision.similar_caption_hints'
+  const field = { ...setting(key, true), title: '参考相似图片说明', schema: { type: 'boolean' }, defaultValue: true }
+  const data = { config: { vision: { enabled: false, max_images_per_request: 0, background_descriptions: false } },
+    schema: {}, exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
+  const draft = editDraft(emptyDraft(), [[field, false]])
+  const dependencyReason = configDependencyReason(field, data, draft.raw)
+  expect(dependencyReason).toBeUndefined()
+  const markup = renderToStaticMarkup(<FieldControl field={field} raw={draft.raw[key]} isQQ={false}
+    dependencyReason={dependencyReason} onChange={vi.fn()} />)
+  expect(markup).not.toContain('disabled=""')
+  expect(markup).not.toContain('checked=""')
+  expect(automaticKeys([field], draft, data)).toEqual([key])
+  expect(draft.values[key]).toBe(false)
+  expect(removeFields(draft, [key]).values).toEqual({})
+})
+
+test('相似提示在缺少模型时显示待重启的差异，保留开关和恢复默认值操作', () => {
+  const key = 'vision.similar_caption_hints'
+  const field: ConfigField = { ...setting(key, false), tab: 'vision', title: '参考相似图片说明',
+    effect: 'restart', schema: { type: 'boolean' }, defaultValue: true }
+  function SavedControl() {
+    const data = { config: { vision: { similar_caption_hints: false } }, pending_runtime: { [key]: true },
+      schema: {}, exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
+    return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
+      updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
+      previewCleanup: vi.fn(), locate: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
+  }
+  const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
+  expect(html).toContain('恢复参考相似图片说明默认值')
+  expect(html).toContain('缺少图片嵌入模型')
+  expect(html).toContain('只作未确认的提示')
+  expect(html).toMatch(/待重启，查看差异.*当前运行值为 开启.*已保存值为 关闭/)
+  expect(html).not.toMatch(/disabled=|checked=/)
 })
 
 test('Correction delay renders a text range input with example placeholder', () => {

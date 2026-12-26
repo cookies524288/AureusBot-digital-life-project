@@ -2,7 +2,8 @@
 
 import errno
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
 
@@ -10,8 +11,9 @@ import pytest
 
 from aureus.channels.qq_attachments import QQAttachments
 from aureus.common.clock import ManualClock
+from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
 from aureus.heartbeat.perception import (
     MediaReference,
     MessageRoute,
@@ -19,6 +21,8 @@ from aureus.heartbeat.perception import (
     TrustLevel,
     VisibilityScope,
 )
+from aureus.organs import OrganRequest, OrganResponse
+from tests.channels.test_native_chat_actions import png
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"payload"
 
@@ -115,3 +119,45 @@ async def test_read_respects_authorization_when_archive_save_fails(tmp_path: Pat
 
     result = await attachments.read(perception, attachment)
     assert result is None
+
+
+@pytest.mark.asyncio
+async def test_replaced_download_cannot_rebind_original_or_reach_reindex(tmp_path: Path) -> None:
+    store, source, item = _setup_inbox(tmp_path)
+    clock = ManualClock(datetime(2026, 12, 11, tzinfo=UTC))
+    path = tmp_path / "inbox.db"
+    directory = tmp_path / "media"
+    archive = InboxMediaArchive(
+        path, directory, clock, max_bytes=4096, total_bytes=8192, retention_days=30
+    )
+    first = store.get_message_by_id(1)
+    assert first is not None
+    original = png("yellow")
+    wrong = png("purple")
+    archive.save(first, item, original, "image/png")
+    assert store.save_image_note(first.id, source, 0, InboxImageNote("vlm_direct", "黄色"))
+    old = directory / sha256(original).hexdigest()
+    old.unlink()
+    transport = _FakeTransport(wrong)
+    attachments = QQAttachments(cast(Any, transport), cast(Any, object()), store, lambda _: True, 8)
+    attachments.archive = archive
+    assert await attachments.read(source, item) is None
+    assert not (directory / sha256(wrong).hexdigest()).exists()
+    calls: list[OrganRequest] = []
+
+    async def embed(request: OrganRequest) -> OrganResponse:
+        calls.append(request)
+        return OrganResponse(
+            request.organ_id, "", embeddings=((1.0,),), metadata={"embedding_space": "mock"}
+        )
+
+    index = InboxImageIndex(path, embed, lambda: True, clock=clock, spaces=lambda: ((1, "mock"),))
+    assert await index.backfill_batch(store, attachments.read, lambda _: True, 1) == (False, False)
+    transport._image_bytes = original
+    assert await index.backfill_batch(store, attachments.read, lambda _: True, 1) == (False, False)
+    assert not calls and not old.exists()
+    clock.advance(timedelta(minutes=31))
+    assert await index.backfill_batch(store, attachments.read, lambda _: True, 1) == (True, True)
+    assert [request.embedding_inputs for request in calls] == [(original,)]
+    assert archive.read(first, item) == (original, "image/png")
+    assert old.read_bytes() == original

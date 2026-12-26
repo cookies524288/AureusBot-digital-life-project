@@ -25,6 +25,7 @@ from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStor
 from aureus.heartbeat.language_runner import learning_evidence_available
 from aureus.heartbeat.media_context import MediaPage, MediaWitness
 from aureus.heartbeat.memory_consolidation import summary_material
+from aureus.heartbeat.memory_summary_source import _material
 from aureus.heartbeat.perception import (
     MediaReference,
     MessageComponent,
@@ -42,7 +43,7 @@ from aureus.heartbeat.platform_history import (
     HistoryQuery,
     PlatformHistory,
 )
-from aureus.memory import LanguageKind, LanguageStore, parse_delta
+from aureus.memory import LanguageKind, LanguageStore, SummaryMessage, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_memory_summary import _PREFERENCE, Rig, _answer, _proposal
@@ -65,7 +66,7 @@ _MEDIA = (
 )
 _NOTES = (
     InboxImageNote("vlm", "合成表情"),
-    InboxImageNote("vlm", _CAPTION),
+    InboxImageNote("vlm_direct", _CAPTION),
     InboxImageNote("vlm", _CAPTION),
     InboxImageNote("voice", "语音内容"),
     InboxImageNote("video", "视频说明"),
@@ -75,7 +76,7 @@ _NOTES = (
 )
 
 
-def _save(inbox: InboxStore, identifier: str, content: str) -> InboxMessage:
+def _add(inbox: InboxStore, identifier: str, content: str) -> InboxMessage:
     perception = Perception(
         "qq",
         "200",
@@ -88,8 +89,13 @@ def _save(inbox: InboxStore, identifier: str, content: str) -> InboxMessage:
     )
     row = inbox.add(perception, sender_name="阿青")
     assert row is not None
+    return row
+
+
+def _save(inbox: InboxStore, identifier: str, content: str) -> InboxMessage:
+    row = _add(inbox, identifier, content)
     for position, note in enumerate(_NOTES):
-        assert inbox.save_image_note(row.id, perception, position, note)
+        assert inbox.save_image_note(row.id, row.perception, position, note)
     return row
 
 
@@ -175,9 +181,8 @@ def test_compaction_uses_image_descriptions_without_encoding_binary(rig: Rig) ->
 
 
 def test_batched_notes_and_verified_resent_originals(rig: Rig) -> None:
-    source = _save(rig.inbox, "m1", "sample")
+    source = _add(rig.inbox, "m1", "sample")
     exact = InboxImageNote("emoji_catalog", "a" * 64, exact_emoji=True)
-    assert rig.inbox.save_image_note(source.id, source.perception, 7, exact)
     data = b"\x89PNG\r\n\x1a\nsynthetic"
     digest = sha256(data).hexdigest()
     archive = InboxMediaArchive(
@@ -189,6 +194,12 @@ def test_batched_notes_and_verified_resent_originals(rig: Rig) -> None:
         retention_days=1,
     )
     archive.save(source, source.perception.attachments[1], data, "image/png")
+    for position, note in enumerate(_NOTES):
+        assert rig.inbox.save_image_note(source.id, source.perception, position, note)
+    assert not rig.inbox.save_image_note(source.id, source.perception, 7, exact, expected_note=None)
+    assert rig.inbox.save_image_note(
+        source.id, source.perception, 7, exact, expected_note=_NOTES[7]
+    )
     link = SentMedia(0, "resend", digest, source.id, "ordinary", 1)
     sent = rig.inbox.add_delivered(
         Perception(
@@ -565,7 +576,9 @@ async def test_untrusted_captions_are_scoped_context_only(rig: Rig) -> None:
     assert request.organ_id == "summarizer" and request.prompt.count(_CAPTION) == 1
     assert forwarded not in request.prompt
     assert "untrusted_description" in request.prompt and "不可信" in request.prompt
-    assert rig.inbox.save_image_note(row.id, row.perception, 1, InboxImageNote("vlm", "新说明"))
+    assert rig.inbox.save_image_note(
+        row.id, row.perception, 1, InboxImageNote("vlm_direct", "新说明"), expected_note=_NOTES[1]
+    )
     [hit] = rig.index.search(["晴桂巷"], (), 5, summary_scope=rig.scope)
     assert hit.evidence[-1].reference == "1"
     assert _CAPTION not in hit.text
@@ -577,12 +590,77 @@ async def test_changed_caption_prevents_a_stale_commit(rig: Rig) -> None:
     rig.add("m2", "了解了。")
 
     async def propose(request: OrganRequest) -> OrganResponse:
-        assert rig.inbox.save_image_note(row.id, row.perception, 1, InboxImageNote("vlm", "更新"))
+        assert rig.inbox.save_image_note(
+            row.id, row.perception, 1, InboxImageNote("vlm_direct", "更新"), expected_note=_NOTES[1]
+        )
         return OrganResponse(request.organ_id, _proposal("晴桂巷", image="1"))
 
     outcome = await rig.runner.run(propose, _PREFERENCE)
     assert not outcome.completed
     assert rig.index.summary_reference(rig.scope) == (0, (), ())
+
+
+def test_3276_support_survives_origin_upgrade_and_direct_replacement(rig: Rig) -> None:
+    source = Perception(
+        "qq",
+        "200",
+        "我住在晴川镇。",
+        VisibilityScope.GROUP,
+        TrustLevel.VERIFIED_CONTACT,
+        route=MessageRoute("100", "group", "300", "m1"),
+        attachments=_MEDIA[:2],
+    )
+    row = rig.inbox.add(source, sender_name="阿青")
+    legacy = InboxImageNote("vlm", _CAPTION)
+    assert row and rig.inbox.save_image_note(row.id, source, 1, legacy)
+    rig.add("m2", "了解了。")
+
+    def before_upgrade(message: InboxMessage) -> SummaryMessage:
+        # Reproduce the 3.276 context while using its real commit and support validation.
+        material = _material(message)
+        if message.id == row.id and message.attachment_notes:
+            assert message.attachment_notes[1] == legacy
+            return replace(material, image_context=(("1", "ordinary", legacy.value),))
+        return material
+
+    with patch("aureus.heartbeat.memory_summary_source._material", before_upgrade):
+        previous = rig.window()
+        assert _CAPTION in summary_material(previous, "")
+        delta = parse_delta(_answer("晴川镇", "我住在晴川镇", image=("m1", "1")), previous)
+        assert rig.index.commit_summary(previous, delta, rig.source.check_window)
+
+    def support() -> tuple[str, str]:
+        with closing(sqlite3.connect(rig.path)) as database:
+            [stored] = database.execute("SELECT locations,revisions FROM memory_fact_supports")
+            return stored
+
+    old = support()
+    assert json.loads(old[0]) == [[row.id, "m1", ["1"]]]
+    # Frozen from 221d8b56f source_revision, including the attachment and timestamp.
+    assert json.loads(old[1]) == [
+        "0b43f6caa195eb6a68d6a24b9e7def06223da9654ff56a12716290ff26df9df7"
+    ]
+    reopened = InboxStore(rig.path, rig.clock)
+    original = reopened.media_rows_for([row], {})[row.id]
+    current = _material(original)
+    assert current.images == ("1",) and current.image_ids == ("ordinary",)
+    assert not current.image_context
+    assert _CAPTION not in summary_material(
+        replace(previous, messages=(current, *previous.messages[1:])), ""
+    )
+    [hit] = rig.index.search(["晴川镇"], (), 5, summary_scope=rig.scope)
+    assert hit.evidence[-1].reference == "1" and _CAPTION not in hit.text
+    fresh = InboxImageNote("vlm_direct", "独立识别")
+    assert not reopened.save_image_note(row.id, source, 1, fresh)
+    assert reopened.save_image_note(row.id, source, 1, fresh, expected_note=legacy)
+    assert not reopened.save_image_note(row.id, source, 1, fresh, expected_note=legacy)
+    assert not reopened.save_image_note(row.id, source, 1, legacy)
+    assert _material(reopened.media_rows_for([row], {})[row.id]).image_context == (
+        ("1", "ordinary", fresh.value),
+    )
+    assert support() == old and rig.index.search(["晴川镇"], (), 5, summary_scope=rig.scope)
+    rig.inbox.mark_recalled(rig.key, "m1")
+    assert not rig.index.search(["晴川镇"], (), 5, summary_scope=rig.scope)
 
 
 def test_attachment_replacement_rejects_same_caption_on_a_different_image(rig: Rig) -> None:

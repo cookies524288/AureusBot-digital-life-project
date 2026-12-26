@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from aureus.common.config_meta import FILE_ONLY_FIELD, meta_field
 from aureus.common.config_types import (
@@ -75,6 +75,16 @@ class VisionConfig(BaseModel):
             "每轮后台描述上限", "每轮最多处理多少张缺少说明的普通图片。", "vision", order=56
         ),
     ] = Field(default=8, ge=1, le=20)
+    similar_caption_hints: Annotated[
+        StrictBool,
+        meta_field(
+            "参考相似图片说明",
+            "相似图片的细节可能不同，说明只作未确认的提示。关闭后仍可识别原图、"
+            "复用相同图片的说明和匹配表情包。",
+            "vision",
+            order=57,
+        ),
+    ] = True
 
 
 class IndexingConfig(BaseModel):

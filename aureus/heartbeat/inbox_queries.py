@@ -534,7 +534,10 @@ class InboxQueries:
         if not 0 <= position < len(perception.attachments):
             return None
         attachment = perception.attachments[position]
-        return perception, attachment, read_attachment_note(row["image_notes"], position)
+        note = read_attachment_note(row["image_notes"], position)
+        if note and (not _note_matches(attachment, note.source) or not note.value.strip()):
+            note = None
+        return perception, attachment, note
 
     def find_visible_avatar_message(
         self, conversation: ConversationKey, sender_id: str

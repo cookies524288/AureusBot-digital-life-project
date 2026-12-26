@@ -772,12 +772,18 @@ def open_core(
                 assets = ApprovedAssets(paths.chat_assets_dir)
                 heartbeat.set_chat_asset_names(assets.names)
                 qq.set_asset_reader(assets.read, assets.allows)
+            media_files = (
+                InboxMediaFiles(paths.inbox_media_dir, runtime.qq.inbox_media_max_bytes)
+                if runtime.qq.inbox_media_enabled
+                else None
+            )
             inbox_images = InboxImageIndex(
                 paths.database_file,
                 gateway.call,
                 lambda: "image_embedding" in models.available_organs,
                 clock=the_clock,
                 allows=qq.allows_inbox_conversation,
+                files=media_files,
                 spaces=lambda: models.embedding_spaces.image,
                 image_max_side=runtime.vision.image_max_side,
                 image_compression_threshold_mb=runtime.vision.image_compression_threshold_mb,
@@ -785,9 +791,7 @@ def open_core(
             heartbeat.set_inbox_image_indexer(inbox_images)
             heartbeat.set_inbox_attachment_reader(
                 qq.read_inbox_attachment,
-                files=InboxMediaFiles(paths.inbox_media_dir, runtime.qq.inbox_media_max_bytes)
-                if runtime.qq.inbox_media_enabled
-                else None,
+                files=media_files,
                 assets=assets,
             )
             heartbeat.attach_channel(

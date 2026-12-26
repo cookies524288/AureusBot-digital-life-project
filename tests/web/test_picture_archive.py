@@ -125,6 +125,41 @@ def test_unindexed_archives_keep_their_own_position_and_caption(
     assert client.get(PICTURES).json()["total"] == 2
 
 
+def test_picture_search_keeps_each_candidates_origin_even_at_maximum_similarity(
+    gallery: Gallery, client: TestClient
+) -> None:
+    gallery.enabled = True
+    image = MediaReference("image", "query")
+    query = gallery.receive("query", image)
+    gallery.images._save(query.id, image.file_id, "fixture", (1.0,))
+    expected = {}
+    for tag, origin in (("vlm", "legacy"), ("vlm_direct", "direct"), ("vlm_exact", "exact")):
+        row = gallery.receive(tag, MediaReference("image", tag))
+        caption = f"船只 {origin}"
+        with write_transaction(gallery.path, operation="test.caption_origin") as db:
+            db.execute(
+                "UPDATE inbox_messages SET image_notes=json_object('0',json_array(?,?)) WHERE id=?",
+                (tag, caption, row.id),
+            )
+        gallery.images._save(row.id, tag, "fixture", (1.0,))
+        expected[row.id] = (caption, origin)
+    search = client.get(PICTURES, params={"q": "船只"})
+    indexed = client.get(IMAGES)
+    query_item = next(item for item in indexed.json()["items"] if item["message_id"] == query.id)
+    assert query_item["origin"] is None and query_item["text"] is None
+    similar = client.get(IMAGES, params={"similar_to": query_item["id"]})
+    for result in (search, indexed, similar):
+        assert result.headers["Cache-Control"] == "no-store"
+        actual = {
+            item["message_id"]: (item["text"], item["origin"])
+            for item in result.json()["items"]
+            if item["message_id"] != query.id
+        }
+        assert actual == expected
+    assert search.json()["total"] == 3
+    assert all(item["score"] == 1.0 for item in similar.json()["items"])
+
+
 def test_repeated_file_ids_keep_valid_per_position_notes(
     gallery: Gallery, client: TestClient
 ) -> None:

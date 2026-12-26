@@ -11,6 +11,7 @@ from PIL import Image
 
 from aureus.attention import WorkingMemory
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_images import InboxImageIndex
@@ -148,7 +149,9 @@ async def test_image_ten_messages_back_uses_image_window_not_text_window(
             [original.id] if direct and image_limit >= 10 else []
         )
         stored = store.get_visible_image(first.conversation, first.id, 0)
-        assert stored and stored[2] == (None if direct else InboxImageNote("vlm", "识别出的内容"))
+        assert stored and stored[2] == (
+            None if direct else InboxImageNote("vlm_direct", "识别出的内容")
+        )
     finally:
         await heart.shut_down()
         timeline.close()
@@ -504,6 +507,7 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
         clock=clock,
         spaces=lambda: ((1, "mock"),),
         allows=lambda key: key.recipient_id not in blocked,
+        files=InboxMediaFiles(tmp_path / "media", 4 << 20),
     )
     heart.set_inbox_image_indexer(index)
     raw = image_bytes("red", size=(1536, 768), compress_level=0)
@@ -553,12 +557,14 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
                 heart.set_inbox_route_filter(lambda key: key.recipient_id not in blocked)
         expected_calls = 1 if case in {"exact", "indexed"} else 2
         assert len(calls) == expected_calls
-        assert len(embeddings) == (2 if case == "indexed" else 0)
+        assert len(embeddings) == (1 if case == "indexed" else 0)
         assert (
             len(timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))) == expected_calls
         )
         snapshot = store.get_visible_image(message.conversation, message.id, 0)
-        assert snapshot and snapshot[2] == InboxImageNote("vlm", f"合成图注{expected_calls}")
+        assert snapshot and snapshot[2] == InboxImageNote(
+            "vlm_exact" if expected_calls == 1 else "vlm_direct", f"合成图注{expected_calls}"
+        )
         for payload in calls:
             assert payload
             with Image.open(BytesIO(payload)) as picture_data:
@@ -789,7 +795,7 @@ async def test_only_visual_calls_wait_for_pictures(tmp_path: Path, mode: str) ->
                 release.set()
                 await heart._wait_for_background_images()
                 snapshot = store.get_visible_image(msg.conversation, msg.id, 0)
-                assert snapshot and snapshot[2] == InboxImageNote("vlm", "识别出的内容")
+                assert snapshot and snapshot[2] == InboxImageNote("vlm_direct", "识别出的内容")
     finally:
         planned.set()
         release.set()
@@ -888,7 +894,7 @@ async def test_heartbeat_discard_late_background_image_description(
             if new is not None:
                 assert traces[new.id]["status"] == "completed"
                 saved = store.get_visible_image(new.conversation, new.id, 0)
-                assert saved is not None and saved[2] == InboxImageNote("vlm", "新会话图注")
+                assert saved is not None and saved[2] == InboxImageNote("vlm_direct", "新会话图注")
     finally:
         organs.release_old.set()
         await heart.shut_down()

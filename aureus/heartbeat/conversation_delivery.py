@@ -16,6 +16,7 @@ from aureus.common import (
     StyleGuardConfig,
 )
 from aureus.common.config import SpeechRulesConfig
+from aureus.heartbeat.caption_hints import refresh_reply_hints
 from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.chat_play import followup_emotion, group_repeat
 from aureus.heartbeat.chat_plugins import ChatPluginTools
@@ -694,6 +695,7 @@ class ConversationDelivery:
         )
         recall_text, keywords, hits = material.text, material.words, material.hits
         used_expressions: list[str] = []
+        job = await refresh_reply_hints(job, self.inbox_media, recall)
         messages = reply_page(job, plan, self._timezone)
         people_context = ""
         if job.person_id is not None and job.messages:

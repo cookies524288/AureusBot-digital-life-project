@@ -12,6 +12,7 @@ from aureus.common import AureusPaths, ManualClock, RuntimeConfig, WebConfig
 from aureus.core.model_runtime import ModelRuntime
 from aureus.heartbeat import registered_templates
 from aureus.heartbeat.history_retention import HistoryRetention
+from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.live import LiveEventHub
@@ -37,6 +38,7 @@ class ConfigRig:
         clock: ManualClock | None = None,
         prompt_identity: Identity | None = None,
         inbox_store: InboxStore | None = None,
+        resource_images: InboxImageIndex | None = None,
         inbox_retention: HistoryRetention | None = None,
         allows_inbox_conversation: Callable[[ConversationKey], bool] | None = None,
         read_inbox_attachment: AttachmentReader | None = None,
@@ -95,6 +97,7 @@ class ConfigRig:
                 inbox_store=inbox_store,
                 memos=memos,
                 resource_emojis=emoji_store,
+                resource_images=resource_images,
                 resource_database=self.paths.database_file,
                 crash_summary_path=crash_summary_path,
             ),

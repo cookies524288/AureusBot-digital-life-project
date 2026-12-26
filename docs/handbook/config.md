@@ -277,6 +277,7 @@ Declared by [VisionConfig](../../aureus/common/config_memory.py).
 | `vision.image_compression_threshold_mb` | `number` | `1.5` | minimum=0, maximum=8 | Editable / Restart | Ordinary Image Compression Threshold (MB) Direct vision, background captions and image indexing attempt compression only for ordinary static images above this size. One MB is 1024 × 1024 bytes. Set zero to attempt compression on every ordinary static image. |
 | `vision.image_max_side` | `integer` | `512` | minimum=256, maximum=2048 | Editable / Restart | Maximum Side After Compression (Pixels) Compress ordinary static images to this side limit without changing the aspect ratio or enlarging them. Use the original if compression does not reduce file size. Sticker thumbnails have a maximum long side of 256 pixels. Stored originals stay intact. |
 | `vision.max_images_per_request` | `integer` | `3` | minimum=0, maximum=10 | Editable / Restart | Maximum Images per Request Each Planner or Replyer request shares this limit between ordinary images and stickers without a scene description. Zero disables image input. |
+| `vision.similar_caption_hints` | `boolean` | `true` | — | Editable / Restart | 参考相似图片说明 相似图片的细节可能不同，说明只作未确认的提示。关闭后仍可识别原图、复用相同图片的说明和匹配表情包。 |
 
 ## body
 

@@ -9,7 +9,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import WebSocketException
 
 from aureus.common.image_signatures import image_mime
-from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive, OriginalImageChangedError
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MediaReference, Perception
 
@@ -130,6 +130,9 @@ class QQAttachments:
         if archive is not None and media is not None:
             try:
                 await asyncio.to_thread(archive.save, original, attachment, *media)
+            except OriginalImageChangedError:
+                logger.warning("QQ 图片与已确认的原件不一致（收件箱编号 %s）", original.id)
+                return None
             except (OSError, SQLiteError, ValueError) as error:
                 logger.warning(
                     "QQ 会话图片归档失败，本次仍返回已下载原图（收件箱编号 %s，%s：%s）",

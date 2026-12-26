@@ -305,6 +305,7 @@ class Heartbeat:
                 inbox_store,
                 self._read_background_image,
                 describe=self._describe_background_image,
+                allows=self._conversation.context._route_allowed,
                 index_image=self._index_background_image,
                 on_update=self._record_background_images,
                 max_images=vision_config.background_description_limit,

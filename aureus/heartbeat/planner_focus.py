@@ -6,6 +6,7 @@ from aureus.attention.experience import SummaryText
 from aureus.attention.focus_memory import FocusContext
 from aureus.attention.focus_render import memory_row
 from aureus.common.token_estimate import estimate_tokens
+from aureus.heartbeat.focus_media import focus_original
 
 _PREVIEW_CHARS = 32
 
@@ -69,6 +70,16 @@ def fragment_focus(
         content = row.get("content")
         if not isinstance(content, str) or len(content) <= _PREVIEW_CHARS:
             continue
+        original = focus_original(row)
+        if original is not row:
+            # A partial body loses its media witness. Page the verified original instead.
+            remaining += estimate_tokens(memory_row(row, focus.timezone)) - estimate_tokens(
+                memory_row(original, focus.timezone)
+            )
+            row = rows[index] = original
+            content = str(original["content"])
+            if remaining >= 0 or len(content) <= _PREVIEW_CHARS:
+                continue
         fragment = {
             **row,
             "content": content[:_PREVIEW_CHARS] + "…",

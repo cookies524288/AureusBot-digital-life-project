@@ -67,7 +67,8 @@ test('收件说明兼容旧服务器，并分别处理加载、缺失、不可�
   expect(imageDescription({ description: null, source: null, reason: 'missing' })).toBe('没有已保存的图片说明。')
   expect(imageDescription({ description: null, source: null, reason: 'failed' })).toBe('图片说明不可用。')
   const old = { description: '原说明', source: 'vlm' as const, reason: null }
-  expect(imageDescription(old)).toBe('视觉模型（VLM）\n原说明')
+  expect(imageDescription(old)).toBe('历史说明（来源未核实）\n原说明')
+  expect(imageDescription({ ...old, origin: 'direct' })).toBe('视觉模型识别\n原说明')
   expect(imageDescription({ ...old, origin: 'legacy' })).toBe('历史说明（来源未核实）\n原说明')
   expect(imageDescription({ ...old, origin: 'exact' })).toBe('相同原图的说明\n原说明')
 })

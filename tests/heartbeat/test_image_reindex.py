@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from aureus.common import ManualClock, VisionConfig
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.sqlite import open_connection, write_transaction
 from aureus.core.embedding_progress import EmbeddingProgress, IndexProgress
 from aureus.core.model_runtime import EmbeddingSpaces
@@ -116,7 +117,7 @@ async def test_ordinary_image_embedding_sizes_only_the_model_copy(
         retention_days=30,
     )
     archive.save(row, attachment, original, "image/png")
-    assert rig.store.save_image_note(row.id, source, 0, InboxImageNote("vlm", "蓝色"))
+    assert rig.store.save_image_note(row.id, source, 0, InboxImageNote("vlm_direct", "蓝色"))
     calls: list[OrganRequest] = []
 
     async def embed(request: OrganRequest) -> OrganResponse:
@@ -133,6 +134,7 @@ async def test_ordinary_image_embedding_sizes_only_the_model_copy(
         embed,
         lambda: True,
         clock=rig.clock,
+        files=InboxMediaFiles(tmp_path / "media", len(original)),
         allows=rig.allows,
         spaces=lambda: rig.runtime.embedding_spaces.image,
         image_max_side=side or VisionConfig().image_max_side,
@@ -140,22 +142,20 @@ async def test_ordinary_image_embedding_sizes_only_the_model_copy(
     )
     await index.index(source, attachment, original)
     assert rig.vectors() == [(1, attachment.file_id, "old")]
-    assert (
-        await index.recall_similar_caption(
-            row.conversation, source.visibility, original, "image/png"
-        )
-        == "蓝色"
+    exact = await index.recall_similar_caption(
+        row.conversation, source.visibility, original, "image/png"
     )
+    assert exact and exact.kind == "exact" and exact.text == "蓝色"
+    [picture] = index.browse(None, 1)
+    assert picture["text"] == "蓝色" and picture["origin"] == "direct"
     assert len(calls) == 1
     other = rig.add("other")
     assert await index.backfill_batch(rig.store, read, rig.allows, 1) == (True, True)
     query = image_bytes("purple", size=(2160, 3840))
-    assert (
-        await index.recall_similar_caption(
-            row.conversation, source.visibility, query, "image/png", exclude_message_id=other.id
-        )
-        == "蓝色"
+    similar = await index.recall_similar_caption(
+        row.conversation, source.visibility, query, "image/png", exclude_message_id=other.id
     )
+    assert similar and similar.kind == "similar" and similar.text == "蓝色" and similar.score == 1
     assert [call.embedding_space for call in calls] == [None, None, "old"]
     longest = side or 3840
     size = (longest, longest * 9 // 16)
