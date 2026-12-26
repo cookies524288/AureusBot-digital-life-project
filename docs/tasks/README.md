@@ -23,9 +23,9 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 | [13 · Documentation](round13.md) | R133–R137 | P2 | Verify current claims against runtime, tests and the contracts delivered by Rounds 9–12. |
 | [14 · Windows acceptance](round14.md) | R138–R143 | P1 | Run 12 joint scenarios, installed-package checks and sustained-load validation on one reviewed candidate from Rounds 9–13. |
 | [15 · Product decisions and verification](round15.md) | R144–R150 | P1 | Implemented D506–D511. [Focused verification and short diagnostics](round15.md#integrated-checks) cover memo safety, host health, Overview and QQ evidence. |
-| [16 · SQLite write latency](round16.md) | R151–R158 | P0–P2 | Planned under [D512](../10-decisions.md#d512--plan-short-checks-for-write-latency-2026-12-25). Compare both writer paths, isolate delays and verify eligible optimizations with [short checks only](round16.md#r158--short-performance-acceptance-only). |
+| [16 · SQLite write latency](round16.md) | R151–R158 | P0–P2 | Implemented D512–D514. [Short review](round16.md#r158--d77-verdict) verified correctness and connection reuse. One runtime Inbox write exceeded 250 ms. [Measurements](evidence/round16-performance.md). |
 
-P0 covers write latency and correctness in Round 16. P1 covers reliability and final acceptance. P2 covers structural work, documentation and conditional experiments. Integrate in numeric order. Capture baseline measurements before each relevant refactor and update affected handbook entries with each change. For Round 16 start with R151 and use R158 for integrated review.
+P0 covers write latency and correctness in Round 16. P1 covers reliability and final acceptance. P2 covers structural work, documentation and conditional experiments. Integrate in numeric order. Capture baseline measurements before each relevant refactor and update affected handbook entries with each change. Round 16 preserves the pre-change baseline and the measured candidate in R158.
 
 ## Verification and evidence
 

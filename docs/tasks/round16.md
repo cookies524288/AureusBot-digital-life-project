@@ -1,6 +1,6 @@
 # Phase 3 · Round 16 · SQLite write latency and short verification
 
-**Status** Implementation in progress · R151–R158 · P0 for diagnosis and write safety. See [acceptance review](#acceptance-review) for the tested revisions.
+**Status** R151–R158 implemented and reviewed. **Runtime performance failed** on one of 519 large Inbox inserts. [Correctness and evidence](#r158--d77-verdict) passed within the short scope. [Comparison tables](evidence/round16-performance.md) retain both revisions and the original exits.
 
 **Baseline** Local main at `2c941eb03`. [R150](round15.md#short-diagnostics) measured `2baa5da4e`. Only documentation changed between those revisions. The plan was committed as `7d428f597`. The review records the parents of the runnable increments.
 
@@ -226,11 +226,11 @@ Report affected windows and observed operation peaks separately. Preserve [minut
 - [x] R152. Smoke and window tests verify both modes, actual queue and reader usage, cleanup, provenance and the recorded baseline before optimization.
 - [x] R153. Bounded contention and disk observations distinguish a reproduced mechanism from a confirmed project workload. Counterexamples and unavailable traces are recorded.
 - [x] R154. The writer inventory and queue, session, Core, ledger and Inbox checks prove connection reuse, safe standalone behavior, cancellation, priority and shutdown.
-- [ ] R155. Snapshot equivalence, injected failures, receipt ordering and QQ intake tests pass. Evidence identifies the work removed from the gate and its effect.
+- [x] R155. Snapshot equivalence, injected failures, receipt ordering and QQ intake tests pass. Evidence identifies the work removed from the gate and its effect.
 - [x] R156. The identified owner passes result and lifecycle comparisons, or a documented evidence review supports leaving execution unchanged.
 - [x] R157. Checkpoint observations, current production settings, short recovery cases and any rejected experiment are documented without weakening D405.
-- [ ] R158. Focused functional results, A–F receipts, limits, comparison, negative controls and D77 disposition are present. All required short checks pass before marking performance accepted.
-- [ ] R158. Documentation, affected exports, D311, relevant D312 checks, import contracts, local links and Git whitespace pass. No long run was started or scheduled.
+- [ ] R158. Focused functional results, A–F receipts, limits, comparison, negative controls and D77 disposition are present. All required short checks must pass before performance acceptance. **Open** — the [candidate hold](#r158--d77-verdict) reached 315.033 ms against 250 ms.
+- [x] R158. Documentation, affected exports, D311, relevant D312 checks, import contracts, local links and Git whitespace pass. No long run was started or scheduled.
 
 ## Known Pitfalls
 
@@ -246,7 +246,7 @@ Database replacement, rewrites of unrelated stores, schema or persona changes, m
 
 ## Open Design Questions
 
-The maintainer selected short checks only. The baseline design has no unresolved product choices. R153 must identify any production compute owner. R154 must establish which deadline-sensitive writers can safely share the queue. R157 must distinguish checkpoint progress from elapsed time. Leave these as engineering questions until evidence exists.
+The maintainer selected short checks only. No product choice is pending. D513 establishes queue ownership. D514 keeps compute and checkpoint policies unchanged. The physical cause of the long transaction exit remains unresolved.
 
 If a proposed change affects delivery order, cancellation, accounting guarantees, durability, user configuration or a new process lifetime, record the trigger, evidence, choices, consequences and recommendation here before changing that behavior. Pause the dependent change and continue independent items under D503.
 
@@ -331,6 +331,16 @@ The two Inbox suites and QQ intake passed 60 cases in 5.52 s. Component parsing,
 
 The reviewed Inbox revision is `6bad98242`. The phase comparison below uses the original synthetic snapshot and the unchanged probe.
 
+On `7f5bcdcdb` the probe exited 0 in 2.045 s. Plans were identical. Each row contains 12 calls per revision on the restored snapshot. These are instrumented microseconds, so compare within each case. The caller column includes preparation and the receipt. The reported worker JSON covers component encoding only.
+
+| Message | Hold median | Hold P95 | Preparation median | Outer caller median | Worker component JSON median |
+|---|---:|---:|---:|---:|---:|
+| Simple | 117.4 → 109.5 | 139.7 → 125.8 | 11.5 → 20.1 | 500.2 → 481.6 | 5.2 → absent |
+| Image and forward | 158.2 → 116.5 | 181.4 → 137.4 | 15.2 → 43.5 | 567.0 → 504.6 | 9.7 → absent |
+| Quoted | 173.4 → 176.5 | 197.8 → 195.9 | 13.5 → 18.9 | 526.3 → 571.5 | 9.4 → 9.9 |
+
+For non-reply components, the original median conversion took 20.4 µs before encoding. That work now executes on the caller. The quote helper now includes encoding, so its old and new totals have different boundaries. Reply lookup execution remained 4.7 → 4.8 µs and result conversion 35.2 → 35.2 µs. The quoted caller median rose by 45.2 µs. There is no demonstrated improvement for that case. Its extra preparation checks for a reference and the transaction still performs the scoped lookup and serialization. The gain on independent inputs is too small to explain the B peak.
+
 ### R156 · Compute disposition
 
 Keep execution in process. The synthetic loops in R153 have no production role. Connection setup is shared across reads and critical sections and cannot be extracted as a pure calculation. Comparing the busiest plausible list path, `emoji_list_96`, held all inputs fixed. Both schedules produced 40 identical response bodies by digest and 40 committed writes. All 40 writes overlapped requests in the first schedule and none in the second. The measured effect on maximum hold was 0.162 ms. This does not explain the baseline breach.
@@ -350,9 +360,47 @@ There was no independently observed increase in copied frames during a long exit
 
 The [recovery tests](../../tests/common/test_sqlite_recovery.py) observed no checkpoint statement during sampling. A separate forced checkpoint with a reader holding a snapshot returned busy and copied fewer frames than were available. The old reader saw ID 1 until release. A new reader saw 1 and 2. A synthetic process exited 73 mid-transaction with its WAL intact. The unchanged main file recovered IDs 1 and 2. A failed foreign key rolled back the whole batch. Reopening after another commit returned exactly 1, 2 and 5, with integrity and foreign keys clean. No tuning changed.
 
-| Review item | Baseline | Integrated candidate | Result and evidence |
-|---|---|---|---|
-| R151–R153 · clocks, benchmark modes and attribution | Pending | Pending | Include overhead and unresolved causes. |
-| R154–R155 · reuse, atomicity and caller latency | Pending | Pending | Compare each writer and its resulting state. |
-| R156–R157 · conditional experiments | Pending | Pending | Record adoption or rejection and supporting evidence. |
-| R158 · A–F and focused checks | Pending | Pending | Record separate runtime, control, correctness and evidence verdicts. |
+### R158 · Integrated checks
+
+On `7f5bcdcdb549a574dff75e1d17651ca75c133811` the six selections passed 663 cases. The exact node IDs, commands, elapsed times, exits and output digests are in `D:/p3-results-7f5bcdcdb-r16-checks`. The selections use the [short commands](#tests) with the additions below. All six exited 0 with no skips. Only F was deselected from group 2 for its own process receipt. E and F each ran separately once per revision. The candidate total including those two cases is 665.
+
+| Group | Selection | Passed | Pytest s | Process s |
+|---|---|---:|---:|---:|
+| 1 | SQLite, store base, pool, queue and [recovery](../../tests/common/test_sqlite_recovery.py) | 47 | 3.75 | 4.464 |
+| 2 | Windows, smoke, checker and release evaluators | 296 | 23.61 | 24.619 |
+| 3 | Inbox, [both writer paths](../../tests/heartbeat/test_inbox_queue.py), QQ intake, sessions and four assembly cases covering approval, drain, failed drain and workbench shutdown | 100 | 9.61 | 10.554 |
+| 4 | Core startup migration failure and queue shutdown, Timeline ordering, ledger and concurrent job claims | 47 | 2.30 | 3.456 |
+| 5 | [Probe](../../tests/web/test_write_contention.py), request timing, loop watchdog, snapshot publication, lease renewal and ownership, memo post-commit failure, withdrawal, cancellation, Timeline lifecycle and two attention cases | 37 | 6.35 | 7.605 |
+| 6 | Vision selection, QQ components, forward lookup and history, private quote and quote distance, plus [native actions](../../tests/channels/test_native_chat_actions.py) for forwarded images, unlabelled stickers and quoted mentions | 136 | 18.73 | 19.621 |
+
+Pytest reported 2 and 24 datetime adapter warnings in groups 3 and 6. The environment also emitted the existing pytest-asyncio fixture-scope warning. No QQ routing, delivery or protocol contract changed. No live services, real accounts, deployment or full-suite checks were used. Ruff format and lint passed for 28 changed Python files. Pyright reported zero findings in 5.536 s. D312 passed in 0.949 s, all 11 dependency contracts passed in 0.424 s, and handbook exports matched in 2.285 s. Every direct exit was 0. All 11 check receipts including the phase comparison matched their digests.
+
+### R158 · Measurement conditions
+
+Both Windows 11 build 26200 runs used disk 1, the same NTFS NVMe volume, high-performance profile, i9-13900HX with 32 logical processors, Python 3.13.18, SQLite 3.53.1 and the repository's `aureus/__init__.py`. Initial free disk was 75,425,492,992 and 74,351,271,936 bytes. Free memory was 35,384 and 35,277 MiB. Host CPU load snapshots were 3% and 8%. No parallel build or other suite ran during A–F. External host scheduling was uncontrolled. The seed was 20261129. See the [workload and scale](#r158--short-performance-acceptance-only) and [report tables](evidence/round16-performance.md).
+
+Measurement and application revisions were `533d58badd7228787205574028bb0d4dcac41b44` and `7f5bcdcdb549a574dff75e1d17651ca75c133811`. The measured scripts, endpoints, intervals, deadlines, distributions and E replay were identical except for the reviewed Web dependency injection that tracks production. The R152 fix affects only evaluation. The historical comparison used the same corrected validation logic as the candidate. Each concurrent sample had 18 endpoints. C immediately reused its own B fixture for 100 requests per list. Seeds, modes, import paths and receipt hashes were independently checked.
+
+### R158 · D77 verdict
+
+**Runtime performance failed.** B shows one over-limit write per revision. The baseline peak was 312.287 ms. The candidate peak was 315.033 ms, 65.033 ms above the unchanged 250 ms threshold. Its full gate was 315.057 ms. On the candidate, foreground sample 46 held the transaction from 4,104.314 to 4,419.347 ms. It reused the connection, waited 0.151 ms in the queue and 0.002 ms at the gate. Its body took 5.369 ms, exit took 309.664 ms and the caller waited 317.102 ms. The same exit phase dominates both peaks. A 0 ms CPU reading and no overlap with a retained peak cannot identify the wait.
+
+The peaks occurred before the first 30 s expression index publication. That periodic job cannot explain these two events. Only the baseline peak overlapped the retained worst Emoji review. A connection open or a long queue wait cannot explain either slow hold. The earlier [R150](round15.md#million-message-results) standalone peak had 301.286 ms in exit. The next useful observation would align the first seconds of a large synthetic fixture with independent thread scheduling, file I/O and checkpoint progress. Preserve the original evidence. Do not extend or repeat this schedule to obtain a pass.
+
+A passed both windows. It served 14,213 → 15,361 requests with 952 → 967 inserts. The Inbox hold maxima fell from 171.738/114.735 to 127.157/110.328 ms. Session persistence used the background queue in both candidate windows. The trigger counts were 2 and 2 and the corresponding HTTP completion counts were 1 and 3. One response crossed the boundary, with four responses and four successful updates overall. The oldest sampled pending age rose from 76.723 to 101.735 ms in A2. Both candidate loop peaks rose to about 17 ms. The window measurements do not establish a uniform latency improvement.
+
+B completed 5,098 → 5,476 requests with 518 → 519 inserts. Inbox hold P95 rose from 11.188 to 12.351 ms while caller P95 changed from 14.610 to 14.549 ms. The peak pending age rose from 248.416 to 262.434 ms, with two observed pending items at peak and none remaining after drain. Two session writes per revision are too few to estimate a stable tail. Their maximum hold fell from 72.278 to 3.294 ms and caller maximum from 77.509 to 4.254 ms. B's highest concurrent non-list P95 fell from 467.972 to 434.258 ms. C finished in 27.145 → 26.931 s. Its worst P95 was 71.588 → 71.654 ms, below the 150 ms limit.
+
+The elapsed delay reached a second caller. The candidate's slowest `memory.language.observe_samples` spent 251.536 of 258.331 ms waiting in the queue, from 4,168.312 to 4,419.849 ms. Its own hold was 6.058 ms. Its queue wait covers the remaining part of the Inbox transaction. In A1 the worst Timeline caller rose from 23.221 to 55.045 ms, including 46.968 ms waiting at the gate. Direct index staging P95 also rose in both A windows with only two and four calls. No persistent backlog remained. Background wait and session response latency must be assessed separately from the writing time. In B the trigger-to-response maximum rose from 228.821 to 290.943 ms even as the slowest flush fell from 77.859 to 4.821 ms. Different requests can trigger each flush.
+
+**Standalone control passed.** D's original hold maximum fell from 218.422 to 127.329 ms. Its request count fell from 5,239 to 5,178 and writes from 473 to 470. The control still opened a connection per write. Its Inbox gate-wait P95 rose from 30.147 to 41.954 ms and hold P95 from 87.981 to 89.490 ms. Caller P95 rose from 117.27 to 123.71 ms. The closed-loop driver waits for each operation, so slower completions reduce its count even at fixed concurrency. Its worst non-list P95 rose from 451.320 to 457.041 ms. Neither the improved maximum nor this small throughput decline identifies a specific change in host scheduling. Concurrent list P95 reached 612.661 ms in B and 656.602 ms in D. Only C has a list threshold.
+
+**Intake improved on the measured path.** E took 266.556 → 162.868 ms for 30 cycles, with 181 committed writes per revision. It changed 30 read-through, 30 heard and 30 session writes from direct to reuse. The one cold Inbox connection and one direct revoke remained. The number of opens fell from 92 to 2. Application P95 fell from 2.204 to 1.041 ms for read-through, 2.230 to 0.841 ms for heard records and 1.808 to 0.711 ms for the 29 normal flushes. The momentary pending count at result readiness stayed at one. The maximum age rose from 2.085 to 2.382 ms with 90 → 180 queue observations. The last revoke drained and no activity remained. The fixed workload verified 90 messages, 60 heard rows, three unread rows and no restored session in each home.
+
+**Correctness and evidence passed for the selected cases.** Baseline and candidate returned 25,750 → 27,215 successful responses and 2,735 → 2,761 successful measured writes across distinct fixtures. There were no non-2xx responses or failed writes. Reopen checked database integrity, foreign keys and exact contiguous unique additions for candidate A, B and D (967, 519 and 319). All original A–F process exits were 0. The independent evaluators returned 0/1/0/0 for A/B/C/D on the candidate. Both F runs retained the breach and incomplete samples, each exiting 1 as required, while the exact-limit child exited 0. E and F passed in 1.66/6.07 s on the baseline and 1.59/5.54 s on the candidate. No cases were skipped. The 13 receipts per revision were checked against their original reports. Summed reported sample durations were 267.559 and 267.186 s including A's final drain, within 390 s. Preparation and direct process times appear separately in the [evidence tables](evidence/round16-performance.md#timing-and-session-activity).
+
+[R142 minute 302](round14.md#r142--request-latency-across-endpoints) recorded a `jargon_list_96` P99 of 1,002.046 ms with a maximum write hold of only 138.512 ms. In the candidate A1, A2 and B the same endpoint had P99 values of 541.880, 568.280 and 378.426 ms. A write-only alert can miss problematic reads. Treat these concurrent list figures as diagnostics. The original 111 failed minutes, 880.606 ms peak and missing day-run exits remain unchanged under D505.
+
+D311 and handbook export checks passed after the documentation update. The nine reviewed Markdown files had 1,016 local references including 350 anchor references, with no broken targets. All 12 evidence tables had consistent column counts. The decision file retained CRLF, the roadmap stayed at 419 lines and the handoff at 26. Git whitespace checks passed. The review commit after `7f5bcdcdb` contains only documentation.
+
+D77 accepts the connection reuse, rollback and lifecycle safeguards and the evidence collection for this engineering increment. The storage owner retains responsibility for all mutations. The existing queue remains the sole Core writer worker. Measurement tools are opt-in. No new tables, network calls, persona changes, release actions, production worker processes or application settings were introduced. The implementation review and the performance verdict are separate. Defer unconditional performance approval and commercial release. The review did not invoke the daily or full suite, dispatch a remote workflow, run the release gate or schedule an endurance test.
