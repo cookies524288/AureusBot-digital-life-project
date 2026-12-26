@@ -2108,6 +2108,7 @@ export interface components {
       "page_index": number;
       "page_kind"?: ("lobby" | "conversation" | "qzone" | "idle") | (null);
       "pending_newer_count": number;
+      "recall_dispatches"?: Array<components["schemas"]["RecallDispatchResponse"]>;
       "request_images"?: Array<components["schemas"]["PlannerImageResponse"]>;
       "request_source"?: string;
       "request_started_at"?: (string) | (null);
@@ -2279,6 +2280,12 @@ export interface components {
       "revision": string;
       "running": number;
       "saved": number;
+    };
+    "RecallDispatchResponse": {
+      "explicit": Array<string>;
+      "natural": Array<string>;
+      "sources": Array<string>;
+      "task": "plan" | "reply";
     };
     "RecallFeedbackItem": {
       "key": string;

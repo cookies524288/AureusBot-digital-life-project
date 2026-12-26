@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from secrets import token_hex
 from string import Template
@@ -17,6 +17,7 @@ from aureus.organs.llm_tools import encode_tool_history, encode_tools
 from aureus.organs.prompts import PromptStore
 
 if TYPE_CHECKING:
+    from aureus.heartbeat.conversation_recall_status import RecallDispatch
     from aureus.heartbeat.main_loop import Heartbeat
     from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
     from aureus.heartbeat.qzone_platform import QzonePlatform
@@ -66,6 +67,7 @@ class RequestOrigin:
     images: tuple[RequestImage, ...] = ()
     serial: int = 0
     space: _SpaceAccess | None = None
+    dispatches: list[RecallDispatch] = field(default_factory=list, repr=False, compare=False)
 
 
 def idle_snapshot(now: datetime) -> PseudoCliSnapshot:
@@ -181,6 +183,8 @@ class DispatchRecorder:
         host = self._host
         page = host.pseudo_cli_snapshot()
         task = request.context.get("task")
+        turn = host._conversation.recall.status if task == "plan" else None
+        previous_count = len(turn.dispatches) if turn is not None else 0
         key = target_key
         space = None
         current_window = None
@@ -263,7 +267,12 @@ class DispatchRecorder:
                 RequestImage(i, image.label(i, len(images)), image.mime, token_hex(16))
                 for i, image in enumerate(images, 1)
             )
-            origin = RequestOrigin(source, started, status, key, refs, serial, space)
+            dispatches = (
+                turn.dispatches
+                if turn is not None and len(turn.dispatches) > previous_count
+                else []
+            )
+            origin = RequestOrigin(source, started, status, key, refs, serial, space, dispatches)
             if not self._allowed(origin):
                 return
             current = host.pseudo_cli_snapshot() or idle_snapshot(started)

@@ -101,6 +101,9 @@ def register_pseudo_cli_routes(
             "request_started_at": snapshot.request.started_at if snapshot.request else None,
             "request_status": snapshot.request.status if snapshot.request else None,
             "request_images": snapshot.request.images if snapshot.request else [],
+            "recall_dispatches": tuple(snapshot.request.dispatches)
+            if snapshot.request and snapshot.model_context_text
+            else (),
             "tools_by_category": rendered_tools if snapshot.mode != "idle" else {},
             "layers": layers,
             "working_memory": memory,

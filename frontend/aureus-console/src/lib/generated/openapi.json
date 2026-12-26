@@ -13098,6 +13098,13 @@
             "title": "Pending Newer Count",
             "type": "integer"
           },
+          "recall_dispatches": {
+            "items": {
+              "$ref": "#/components/schemas/RecallDispatchResponse"
+            },
+            "title": "Recall Dispatches",
+            "type": "array"
+          },
           "request_images": {
             "items": {
               "$ref": "#/components/schemas/PlannerImageResponse"
@@ -14067,6 +14074,48 @@
           "results"
         ],
         "title": "RecallCompareResponse",
+        "type": "object"
+      },
+      "RecallDispatchResponse": {
+        "description": "Opaque IDs for fitted spans sent to a main Planner or Replyer.",
+        "properties": {
+          "explicit": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Explicit",
+            "type": "array"
+          },
+          "natural": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Natural",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "task": {
+            "enum": [
+              "plan",
+              "reply"
+            ],
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "sources",
+          "natural",
+          "explicit"
+        ],
+        "title": "RecallDispatchResponse",
         "type": "object"
       },
       "RecallFeedbackItem": {

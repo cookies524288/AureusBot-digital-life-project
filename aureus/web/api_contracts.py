@@ -670,6 +670,15 @@ class PlannerImageResponse(BaseModel):
     image_ref: str
 
 
+class RecallDispatchResponse(BaseModel):
+    """Opaque IDs for fitted spans sent to a main Planner or Replyer."""
+
+    task: Literal["plan", "reply"]
+    sources: list[str]
+    natural: list[str]
+    explicit: list[str]
+
+
 class PseudoCliSnapshotResponse(BaseModel):
     """观察页使用的 Planner 伪 CLI 屏幕快照。"""
 
@@ -690,6 +699,7 @@ class PseudoCliSnapshotResponse(BaseModel):
     request_started_at: datetime | None = None
     request_status: Literal["completed", "failed", "cancelled"] | None = None
     request_images: list[PlannerImageResponse] = Field(default_factory=list)
+    recall_dispatches: list[RecallDispatchResponse] = Field(default_factory=list)
     tools_by_category: dict[str, list[PseudoCliToolResponse]]
     working_memory: PseudoCliWorkingMemoryResponse
     layers: list[str] = Field(default_factory=list)

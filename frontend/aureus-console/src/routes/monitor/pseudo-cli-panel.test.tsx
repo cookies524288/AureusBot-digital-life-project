@@ -75,3 +75,19 @@ test('图片按派发顺序提供键盘入口，先展示纯文本，不提前�
   expect(html.indexOf('查看图片 2 · 图乙')).toBeGreaterThan(html.indexOf('查看图片 1 · 图甲'))
   expect(html).not.toMatch(/<img|synthetic-|<script>/)
 })
+
+test('仅在获准请求中展示实发来源，区分规划、回复与投递', () => {
+  const issued: PseudoCliSnapshot = { ...snapshot, recall_dispatches: [
+    { task: 'plan', sources: ['a00000000001', 'b00000000002'], natural: ['a00000000001'], explicit: ['b00000000002'] },
+    { task: 'reply', sources: ['a00000000001'], natural: ['a00000000001'], explicit: [] },
+  ] }
+  const html = renderToStaticMarkup(<PseudoCliPanel snapshot={issued} />)
+  for (const text of ['本轮记忆来源', '规划器 · 2 条来源', '回复器 · 1 条来源', '模型是否采纳', '回复是否送达']) {
+    expect(html).toContain(text)
+  }
+  expect(html.match(/a00000000001/g)).toHaveLength(2)
+  expect(html.match(/b00000000002/g)).toHaveLength(1)
+  const denied = renderToStaticMarkup(<PseudoCliPanel snapshot={{ ...issued, model_context_text: '' }} />)
+  expect(denied).not.toContain('a00000000001')
+  expect(denied).not.toContain('本轮记忆来源')
+})

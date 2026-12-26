@@ -63,6 +63,17 @@ function CopyRequest({ text }: { text: string }) {
   </>
 }
 
+function IssuedRecall({ dispatches }: { dispatches: NonNullable<PseudoCliSnapshot['recall_dispatches']> }) {
+  return <Disclosure summary={'本轮记忆来源 · 已发出 ' + dispatches.length + ' 次请求'}>
+    <p>仅记录随请求发出的来源编号。模型是否采纳、回复是否送达，需另行核对。</p>
+    <ol>{dispatches.map((row, index) => <li key={index}>
+      <strong>{row.task === 'plan' ? '规划器' : '回复器'} · {row.sources.length} 条来源</strong>
+      {row.natural.length > 0 && <div>自动召回 <code>{row.natural.join('、')}</code></div>}
+      {row.explicit.length > 0 && <div>主动查询 <code>{row.explicit.join('、')}</code></div>}
+    </li>)}</ol>
+  </Disclosure>
+}
+
 export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
   const text = snapshot.model_context_text || '[暂无可显示的已发出请求]'
   const status = snapshot.request_status && { completed: '已完成', failed: '调用失败', cancelled: '已取消' }[snapshot.request_status]
@@ -106,6 +117,8 @@ export function PseudoCliPanel({ snapshot }: { snapshot: PseudoCliSnapshot }) {
         </time>}
         <br />含私密内容，仅供已登录的维护者查看。
       </p>}
+      {snapshot.model_context_text && !!snapshot.recall_dispatches?.length &&
+        <IssuedRecall dispatches={snapshot.recall_dispatches} />}
       {snapshot.model_context_text && snapshot.request_images?.map(image =>
         <RequestImagePanel key={image.image_ref} image={image} />)}
       <pre>{text}</pre>

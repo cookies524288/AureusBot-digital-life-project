@@ -10,6 +10,7 @@ import pytest
 
 from aureus.common import HeartbeatConfig
 from aureus.common.sqlite import write_transaction
+from aureus.heartbeat.conversation_recall_status import source_id
 from aureus.heartbeat.heartbeat_navigation import WEB_KEY
 from aureus.heartbeat.platform_directory import PlatformConversationEntry
 from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot, ViewportPage
@@ -61,13 +62,20 @@ async def test_monitor_matches_attempted_input(
         platform.authorize_visit()
         heart.set_pseudo_cli_snapshot(replace(lobby, page_kind="qzone", layers=("QQ", "QQ 空间")))
     request = wire.request(scene)
+    recall = heart._conversation.recall
+    natural = ("timeline:241",)
 
     async def run() -> None:
         if scene in {"qzone_visit", "initiative_plan"}:
             await heart._call_organ(request)
         else:
-            await heart._conversation.recall.call_with_recall(
-                request, heart._call_organ, set(), None, prepare_context=navigation.dispatch.prepare
+            await recall.call_with_recall(
+                request,
+                heart._call_organ,
+                natural,
+                None,
+                status=recall.status,
+                prepare_context=navigation.dispatch.prepare,
             )
 
     if outcome in {"failed", "cancelled"}:
@@ -79,6 +87,19 @@ async def test_monitor_matches_attempted_input(
     assert request.observe_dispatch is None
     previous = heart.pseudo_cli_snapshot()
     assert previous.request and previous.model_context_text == expected
+    if scene == "plan" and outcome == "completed":
+
+        async def reply(_: OrganRequest) -> OrganResponse:
+            return OrganResponse("replyer", "合成回复")
+
+        await recall.call_with_recall(
+            OrganRequest("replyer", "本轮合成回复", context={"task": "reply"}),
+            reply,
+            (),
+            None,
+            status=recall.status,
+            explicit=natural,
+        )
     if scene == "qzone_visit":
         platform.finish_visit()
     if scene == "initiative_plan":
@@ -113,6 +134,26 @@ async def test_monitor_matches_attempted_input(
         }
         assert source[scene] in snapshot["request_source"]
         assert snapshot["request_status"] == ("completed" if outcome == "fallback" else outcome)
+        dispatches = snapshot["recall_dispatches"]
+        if scene == "plan":
+            assert dispatches[0] == {
+                "task": "plan",
+                "sources": [source_id(natural[0])],
+                "natural": [source_id(natural[0])],
+                "explicit": [],
+            }
+            assert natural[0] not in response.text
+            if outcome == "completed":
+                assert dispatches[1] == {
+                    "task": "reply",
+                    "sources": [source_id(natural[0])],
+                    "natural": [],
+                    "explicit": [source_id(natural[0])],
+                }
+            else:
+                assert len(dispatches) == 1
+        else:
+            assert dispatches == []
         refs = snapshot["request_images"]
         assert len({item["image_ref"] for item in refs}) == len(images)
         for i, (item, (label, mime, data)) in enumerate(zip(refs, images, strict=True), 1):
@@ -153,10 +194,12 @@ async def test_monitor_matches_attempted_input(
             assert expired.headers["x-content-type-options"] == "nosniff"
         if scene != "lobby":
             assert not rig.client.get(fast).json()["model_context_text"]
+            assert not rig.client.get(fast).json()["recall_dispatches"]
         heart.set_pseudo_cli_snapshot(None)
         late("completed")
         cleared = rig.client.get(fast).json()
         assert not cleared["model_context_text"] and not cleared["request_images"]
+        assert not cleared["recall_dispatches"]
     finally:
         rig.close()
 
