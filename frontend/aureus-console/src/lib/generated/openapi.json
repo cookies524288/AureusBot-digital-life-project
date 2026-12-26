@@ -8845,6 +8845,48 @@
         "title": "MemeImportResponse",
         "type": "object"
       },
+      "MemoCapacityReview": {
+        "description": "Saved and effective limits plus the ordered versions subject to removal.",
+        "properties": {
+          "active_limit": {
+            "title": "Active Limit",
+            "type": "integer"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/MemoSummary"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "saved_limit": {
+            "title": "Saved Limit",
+            "type": "integer"
+          },
+          "snapshot": {
+            "title": "Snapshot",
+            "type": "string"
+          },
+          "target_limit": {
+            "title": "Target Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved_limit",
+          "active_limit",
+          "target_limit",
+          "count",
+          "candidates",
+          "snapshot"
+        ],
+        "title": "MemoCapacityReview",
+        "type": "object"
+      },
       "MemoCreateBody": {
         "additionalProperties": false,
         "description": "Request body for adding a memo from the console.",
@@ -14073,6 +14115,12 @@
             "title": "Changed",
             "type": "array"
           },
+          "memos_removed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Memos Removed",
+            "type": "integer"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"
@@ -14211,6 +14259,16 @@
             "title": "Changes",
             "type": "array"
           },
+          "memo_capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoCapacityReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "snapshot": {
             "title": "Snapshot",
             "type": "string"
@@ -14238,6 +14296,12 @@
             "title": "Config",
             "type": "object"
           },
+          "memos_removed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Memos Removed",
+            "type": "integer"
+          },
           "restart_required": {
             "title": "Restart Required",
             "type": "boolean"
@@ -14257,6 +14321,12 @@
           "changed": {
             "title": "Changed",
             "type": "boolean"
+          },
+          "memos_removed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Memos Removed",
+            "type": "integer"
           },
           "restart_required": {
             "title": "Restart Required",
@@ -18382,6 +18452,17 @@
                     ],
                     "title": "Expected"
                   },
+                  "memo_capacity_snapshot": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Memo Capacity Snapshot"
+                  },
                   "password": {
                     "anyOf": [
                       {
@@ -18419,6 +18500,57 @@
         "summary": "Edit Config"
       }
     },
+    "/api/config/memos/preview": {
+      "post": {
+        "operationId": "preview_memo_capacity_api_config_memos_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "Preview a typed limit or use the server's current default.",
+                "properties": {
+                  "max_items": {
+                    "anyOf": [
+                      {
+                        "maximum": 100.0,
+                        "minimum": 1.0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Max Items"
+                  },
+                  "restore_default": {
+                    "default": false,
+                    "title": "Restore Default",
+                    "type": "boolean"
+                  }
+                },
+                "title": "MemoCapacityRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoCapacityReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preview Memo Capacity"
+      }
+    },
     "/api/config/restore-default": {
       "post": {
         "operationId": "restore_runtime_default_api_config_restore_default_post",
@@ -18443,6 +18575,17 @@
                   "field": {
                     "title": "Field",
                     "type": "string"
+                  },
+                  "memo_capacity_snapshot": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Memo Capacity Snapshot"
                   },
                   "password": {
                     "anyOf": [
@@ -18503,6 +18646,17 @@
                       }
                     ],
                     "title": "Fields"
+                  },
+                  "memo_capacity_snapshot": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Memo Capacity Snapshot"
                   },
                   "password": {
                     "anyOf": [

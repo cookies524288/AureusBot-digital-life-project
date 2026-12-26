@@ -87,7 +87,7 @@ export function SettingsLayout({ tabs, selected, selectSection, draftCounts, sea
           {notice}
           <div className="card">
             <div className="card-head cfg-section-head">
-              <h3><FieldHelp id="config-section-help" title={section?.title ?? '设置'}>{section?.description}普通设置自动保存，重启后使用新值。</FieldHelp></h3>
+              <h3><FieldHelp id="config-section-help" title={section?.title ?? '设置'}>{section?.description}普通设置自动保存，生效时间见各项说明。</FieldHelp></h3>
               {sectionActions}
             </div>
             <section className="cfg-section-body" aria-label={section?.title}>

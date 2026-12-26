@@ -389,7 +389,7 @@ Aureus opens the connection as the client. The [2026-11-22 deployment baseline](
 |---|---|
 | Save models or organ bindings | A live model runtime switches after a successful write. In-flight calls keep their routes. An offline change takes effect on startup. Sensitive provider edits require the current page's origin. |
 | Change a vault entry | A local write with password confirmation refreshes the attached resolver. QQ uses a changed credential at the next handshake. |
-| Edit or restore runtime settings | The editor saves overrides or removes them for reset. Restart to apply differences shown in `GET /api/config` under `pending_runtime`. File-only connection settings are outside this comparison. |
+| Edit or restore runtime settings | The editor saves overrides or removes them for reset. [Memo capacity](handbook/frontend.md#authorization-and-reset) applies immediately to the running store. Confirm the exact removal list before lowering it. Restart to apply differences shown in `GET /api/config` under `pending_runtime`. File-only connection settings are outside this comparison. |
 
 The write receipt describes that operation. [GET /api/overview](handbook/http.md#overview) reports the combined restart status across pending runtime fields and changes saved without a live model runtime or resolver.
 

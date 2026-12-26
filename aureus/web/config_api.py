@@ -9,10 +9,10 @@ from functools import partial
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from tomlkit.exceptions import TOMLKitError
 
-from aureus.common import ConfigError
+from aureus.common import ConfigError, RuntimeConfig
 from aureus.common.budget_calendar import FIXED_TIMEZONES
 from aureus.common.vault import ENTRY_ID_PATTERN, MAX_SECRET_CHARS, VaultError
 from aureus.core.model_runtime import ModelRuntime
@@ -31,6 +31,8 @@ from aureus.organs.model_catalog import list_provider_models, probe_provider
 from aureus.safety import CallRejectedError
 
 from .api_contracts import (
+    MemoCapacityRequest,
+    MemoCapacityReview,
     PlannerToolGroup,
     PlannerToolMode,
     PlannerToolResponse,
@@ -47,6 +49,7 @@ from .api_contracts import (
     RuntimeRestoreResponse,
 )
 from .auth import LoginLockedError, LoginRejectedError, WebAuth, is_loopback
+from .config_capacity import MemoCapacity
 from .config_contracts import (
     KeyChangeResponse,
     KeyCreatedResponse,
@@ -121,7 +124,7 @@ async def _body(request: Request) -> dict[str, Any]:
     return raw
 
 
-def _request_contract(model: type[RuntimePasswordRequest]) -> dict[str, Any]:
+def _request_contract(model: type[BaseModel]) -> dict[str, Any]:
     # 配置路由先检查登录再手动校验 JSON，让 422 保留原文而且不回显密码。
     return {
         "requestBody": {
@@ -131,7 +134,7 @@ def _request_contract(model: type[RuntimePasswordRequest]) -> dict[str, Any]:
     }
 
 
-def _runtime_request[T: RuntimePasswordRequest](model: type[T], raw: dict[str, Any]) -> T:
+def _runtime_request[T: BaseModel](model: type[T], raw: dict[str, Any]) -> T:
     try:
         return model.model_validate(raw, strict=True)
     except ValidationError:
@@ -169,7 +172,7 @@ def _entry_id(body: dict[str, Any]) -> str:
     return value
 
 
-def _runtime_changes(changes: dict[str, Any]) -> dict[str, Any]:
+def _check_runtime_changes(changes: dict[str, Any]) -> None:
     check_biochemical_write(changes)
     _check_hidden_runtime_fields(runtime_field_names(changes))
     for section, value in changes.items():
@@ -178,7 +181,6 @@ def _runtime_changes(changes: dict[str, Any]) -> dict[str, Any]:
                 check_runtime_value(f"{section}.{field}", item)
         else:
             check_runtime_value(section, value)
-    return changes
 
 
 def _check_hidden_runtime_fields(names: list[str]) -> None:
@@ -230,6 +232,8 @@ def register_config_routes(
     | None = None,
     *,
     require_active: Callable[..., Awaitable[str]],
+    same_origin: Callable[[Request], bool],
+    active_session: Callable[[str], bool],
     planner_tool_definitions: Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None = None,
     bridge: Bridge | None = None,
     on_change: Callable[[str], None] | None = None,
@@ -566,42 +570,76 @@ def register_config_routes(
             async with service.write_lock:
                 return await asyncio.to_thread(service.view_runtime)
 
+    def memo_capacity(request: Request, token: str) -> MemoCapacity:
+        origin_matches = same_origin(request)
+
+        def require_access() -> None:
+            if not origin_matches:
+                raise HTTPException(403, "请从当前网页核对备忘录。")
+            if not active_session(token):
+                raise HTTPException(401, "请先登录。")
+            if auth.password_is_default:
+                raise HTTPException(403, "请先修改默认密码。")
+
+        return MemoCapacity(service, require_access, notify)
+
+    @app.post(
+        "/api/config/memos/preview",
+        response_model=MemoCapacityReview,
+        openapi_extra=_request_contract(MemoCapacityRequest),
+    )
+    async def preview_memo_capacity(
+        request: Request, token: Annotated[str, Depends(require_active)]
+    ) -> MemoCapacityReview:
+        with _translate_errors(service):
+            body = _runtime_request(MemoCapacityRequest, await _body(request))
+            target = (
+                RuntimeConfig().heartbeat.memos_max_items
+                if body.restore_default
+                else body.max_items
+            )
+            if target is None:
+                raise HTTPException(422, "请填写备忘录条数上限。")
+            async with service.write_lock:
+                return await asyncio.to_thread(memo_capacity(request, token).preview, target)
+
     @app.put(
         "/api/config",
         response_model=RuntimeEditResponse,
+        response_model_exclude_unset=True,
         openapi_extra=_request_contract(RuntimeEditRequest),
     )
     async def edit_config(
-        request: Request, _token: Annotated[str, Depends(require_ready)]
+        request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
             raw = await _body(request)
             if not isinstance(raw.get("changes"), dict):
                 raise HTTPException(422, detail="提交的配置改动必须是对象。")
             body = _runtime_request(RuntimeEditRequest, raw)
-            changes = _runtime_changes(body.changes)
+            _check_runtime_changes(body.changes)
+            capacity = memo_capacity(request, token)
             async with service.write_lock:
-                changed = await asyncio.to_thread(
-                    service.changed_runtime, changes, body.expected, body.confirm_retention
-                )
+                changed = await asyncio.to_thread(capacity.prepare_edit, body)
                 names = runtime_field_names(changed)
                 await _confirm_runtime_edit(names, auth, body, request)
-                if changed:
-                    await asyncio.to_thread(service.write_runtime, changed, expected=body.expected)
-                    notify("config")
-            return {
-                "ok": True,
-                "changed": names,
-                "restart_required": service.runtime_restart_required(names),
-            }
+
+                def save() -> dict[str, Any]:
+                    if changed:
+                        service.write_runtime(changed, expected=body.expected)
+                    return {"ok": True, "changed": names}
+
+                result = await capacity.commit(body, save)
+                return {**result, "restart_required": service.runtime_restart_required(names)}
 
     @app.post(
         "/api/config/restore-default",
         response_model=RuntimeRestoreResponse,
+        response_model_exclude_unset=True,
         openapi_extra=_request_contract(RuntimeRestoreRequest),
     )
     async def restore_runtime_default(
-        request: Request, _token: Annotated[str, Depends(require_ready)]
+        request: Request, token: Annotated[str, Depends(require_ready)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
             raw = await _body(request)
@@ -611,55 +649,53 @@ def register_config_routes(
             body = _runtime_request(RuntimeRestoreRequest, raw)
             async with service.write_lock:
                 await _confirm_runtime_edit([field], auth, body, request)
-                value, changed = await asyncio.to_thread(
-                    service.restore_runtime, field, body.expected
-                )
-                if changed:
-                    notify("config")
-            return {
-                "value": value,
-                "changed": changed,
-                "restart_required": changed and service.runtime_restart_required([field]),
-            }
+
+                def restore() -> dict[str, Any]:
+                    value, changed = service.restore_runtime(field, body.expected)
+                    return {"value": value, "changed": changed}
+
+                result = await memo_capacity(request, token).commit(body, restore)
+                restart = result["changed"] and service.runtime_restart_required([field])
+                return {**result, "restart_required": restart}
 
     @app.post(
         "/api/config/restore-defaults/preview",
         response_model=RuntimeResetPreview,
+        response_model_exclude_unset=True,
         openapi_extra=_request_contract(RuntimeResetScope),
     )
     async def preview_runtime_defaults(
-        request: Request, _token: Annotated[str, Depends(require_active)]
+        request: Request, token: Annotated[str, Depends(require_active)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
             scope = _runtime_request(RuntimeResetScope, await _body(request))
             async with service.write_lock:
-                return await asyncio.to_thread(
-                    service.preview_runtime_reset, scope.fields, scope.protected
-                )
+                return await asyncio.to_thread(memo_capacity(request, token).preview_reset, scope)
 
     @app.post(
         "/api/config/restore-defaults",
         response_model=RuntimeRestoreAllResponse,
+        response_model_exclude_unset=True,
         openapi_extra=_request_contract(RuntimeResetRequest),
     )
     async def restore_runtime_defaults(
-        request: Request, _token: Annotated[str, Depends(require_active)]
+        request: Request, token: Annotated[str, Depends(require_active)]
     ) -> dict[str, Any]:
         with _translate_errors(service):
             raw = await _body(request)
             async with service.write_lock:
                 await _confirm(auth, raw, request)
                 body = _runtime_request(RuntimeResetRequest, raw)
-                config, changed = await asyncio.to_thread(
-                    service.restore_all_runtime, body.fields, body.protected, body.snapshot
-                )
-                if changed:
-                    notify("config")
-            return {
-                "config": config,
-                "changed": changed,
-                "restart_required": service.runtime_restart_required(changed),
-            }
+
+                def restore() -> dict[str, Any]:
+                    config, changed = service.restore_all_runtime(
+                        body.fields, body.protected, body.snapshot
+                    )
+                    return {"config": config, "changed": changed}
+
+                result = await memo_capacity(request, token).commit(body, restore)
+                restart = service.runtime_restart_required(result["changed"])
+                return {**result, "restart_required": restart}
 
     @app.post("/api/keys/remove", response_model=KeyChangeResponse)
     async def remove_key(

@@ -14,6 +14,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 from tomlkit.toml_document import TOMLDocument
 
+from aureus.agenda.memos import MemoStore
 from aureus.common import (
     AureusPaths,
     ConfigError,
@@ -49,6 +50,7 @@ from aureus.organs.topology import organ_connections
 from .config_reset import (
     DUEL_COOLDOWN,
     FOLLOWUP_COOLDOWN,
+    MEMO_LIMIT,
     RETENTION_WARNINGS,
     RETIRED_OVERRIDES,
     RuntimeConflictError,
@@ -389,6 +391,7 @@ class ConfigService:
     def __init__(self, paths: AureusPaths, runtime: RuntimeConfig | None = None) -> None:
         self.paths = paths
         self._runtime = runtime if runtime is not None else RuntimeConfig()
+        self.memos: MemoStore | None = None
         self._vault = SecretVault(
             paths.vault_file, paths.master_key_file, before_unbind=self._check_qq_unbind
         )
@@ -406,7 +409,16 @@ class ConfigService:
     @property
     def runtime(self) -> RuntimeConfig:
         """当前进程生效的运行设置。"""
+        if self.memos is not None:
+            active = self.memos.max_items
+            if active != self._runtime.heartbeat.memos_max_items:
+                heartbeat = self._runtime.heartbeat.model_copy(update={"memos_max_items": active})
+                return self._runtime.model_copy(update={"heartbeat": heartbeat})
         return self._runtime
+
+    def memo_limit_applied(self) -> None:
+        """Clear the temporary difference recorded before Agenda applied the saved limit."""
+        self._pending_runtime.pop(MEMO_LIMIT, None)
 
     @property
     def restart_required(self) -> bool:
@@ -423,7 +435,7 @@ class ConfigService:
 
     def _compare_runtime(self, config: RuntimeConfig) -> dict[str, Any]:
         saved = _visible_runtime_values(config)
-        running = _visible_runtime_values(self._runtime)
+        running = _visible_runtime_values(self.runtime)
         pending: dict[str, Any] = {}
         for key in _WRITABLE_FIELDS:
             section, _, field = key.rpartition(".")

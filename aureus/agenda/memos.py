@@ -1,12 +1,14 @@
 """Long-term manually maintained memos with LRU capacity eviction (D501)."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import Connection, Row
+from threading import RLock
 
 from aureus.agenda.store import parse, stamp
 from aureus.common import Clock
@@ -15,6 +17,7 @@ from aureus.common.sqlite import open_connection, write_transaction
 
 MAX_MEMO_CONTENT = 200
 DEFAULT_MEMO_MAX_ITEMS = 20
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,24 @@ class MemoSnapshot:
     def over_capacity(self) -> bool:
         """Only existing overflow pauses additions (D507)."""
         return len(self.items) > self.max_items
+
+
+@dataclass(frozen=True)
+class MemoCapacityPreview:
+    """Current and proposed limits plus the exact oldest-first removals (D508)."""
+
+    active_limit: int
+    target_limit: int
+    count: int
+    candidates: tuple[Memo, ...]
+
+
+class MemoUnavailable(RuntimeError):  # noqa: N818 - R146 settings contract
+    """The running store cannot expose the rows needed for review."""
+
+
+class MemoCleanupError(RuntimeError):
+    """The new limit is active, but removal of the reviewed batch rolled back."""
 
 
 class MemoOverCapacityError(RuntimeError):
@@ -85,6 +106,7 @@ class MemoStore:
         self._clock = clock
         self.enabled = enabled
         self._max_items = max_items
+        self._lock = RLock()
 
     @property
     def max_items(self) -> int:
@@ -97,13 +119,64 @@ class MemoStore:
 
     def snapshot(self) -> MemoSnapshot:
         """Read without pruning, including after a limit change or import."""
-        if not self.enabled:
-            return MemoSnapshot(max_items=self._max_items)
-        with closing(open_connection(self._path, read_only=True)) as conn:
-            rows = conn.execute("SELECT * FROM memos ORDER BY updated_at DESC, id DESC").fetchall()
-        return MemoSnapshot(
-            enabled=True, max_items=self._max_items, items=tuple(_from_row(row) for row in rows)
-        )
+        with self._lock:
+            if not self.enabled:
+                return MemoSnapshot(max_items=self._max_items)
+            with closing(open_connection(self._path, read_only=True)) as conn:
+                return MemoSnapshot(enabled=True, max_items=self._max_items, items=_read_rows(conn))
+
+    def preview_capacity(self, max_items: int) -> MemoCapacityPreview:
+        """Compute a consistent, read-only preview for settings changes and cleanup."""
+        if type(max_items) is not int or not 1 <= max_items <= 100:
+            raise ValueError("备忘录条数上限须为 1 至 100 的整数。")
+        snapshot = self.snapshot()
+        if not snapshot.enabled:
+            raise MemoUnavailable("备忘录未开启，无法核对清单。")
+        return _preview(snapshot.items, snapshot.max_items, max_items)
+
+    def apply_capacity(
+        self,
+        max_items: int,
+        *,
+        save: Callable[[MemoCapacityPreview], None],
+        cleanup: bool,
+    ) -> MemoCapacityPreview:
+        """Serialize review and activation with writes, taking the SQLite gate only for removal."""
+        with self._lock:
+            preview = self.preview_capacity(max_items)
+            if cleanup and max_items > preview.active_limit:
+                raise ValueError("调高备忘录上限时须保留全部条目。")
+            save(preview)
+            # The file now owns the effective limit even if SQLite rolls back (D507).
+            self._max_items = max_items
+            if cleanup and preview.candidates:
+                self._remove_reviewed(preview)
+            return preview
+
+    def _remove_reviewed(self, preview: MemoCapacityPreview) -> None:
+        committed = False
+
+        def record_commit(success: bool) -> None:
+            nonlocal committed
+            committed = success
+
+        try:
+            with write_transaction(
+                self._path, operation="memos.cleanup", transaction_ended=record_commit
+            ) as conn:
+                current = _preview(_read_rows(conn), preview.active_limit, preview.target_limit)
+                if not self.enabled or current != preview:
+                    raise RuntimeError("待清理的备忘录清单有变化。")
+                deleted = conn.executemany(
+                    "DELETE FROM memos WHERE id = ? AND revision = ?",
+                    [(row.id, row.revision) for row in preview.candidates],
+                )
+                if deleted.rowcount != len(preview.candidates):
+                    raise RuntimeError("部分备忘录未能删除，已撤销整批清理。")
+        except Exception as error:
+            if not committed:
+                raise MemoCleanupError("备忘录清理失败，请重新预览后清理。") from error
+            logger.error("备忘录清理已提交，收尾失败（%s）", type(error).__name__)
 
     def add_memo(self, content: str) -> Memo:
         """Replace one existing row at capacity and reject additions above it."""
@@ -111,7 +184,7 @@ class MemoStore:
             raise RuntimeError("备忘录未开启")
         text = _normalize_content(content)
         now = stamp(self._clock.now())
-        with write_transaction(self._path, operation="memos.add") as conn:
+        with self._lock, write_transaction(self._path, operation="memos.add") as conn:
             count = conn.execute("SELECT COUNT(*) FROM memos").fetchone()[0]
             if count > self._max_items:
                 raise MemoOverCapacityError(
@@ -136,7 +209,7 @@ class MemoStore:
             raise RuntimeError("备忘录未开启")
         text = _normalize_content(content)
         now = stamp(self._clock.now())
-        with write_transaction(self._path, operation="memos.update") as conn:
+        with self._lock, write_transaction(self._path, operation="memos.update") as conn:
             row = conn.execute(
                 "UPDATE memos SET content = ?, updated_at = ?, revision = revision + 1 "
                 "WHERE id = ? AND revision = ? RETURNING *",
@@ -151,13 +224,22 @@ class MemoStore:
         """Delete only the exact revision reviewed by the caller."""
         if not self.enabled:
             raise RuntimeError("备忘录未开启")
-        with write_transaction(self._path, operation="memos.delete") as conn:
+        with self._lock, write_transaction(self._path, operation="memos.delete") as conn:
             cursor = conn.execute(
                 "DELETE FROM memos WHERE id = ? AND revision = ?", (memo_id, revision)
             )
             if not cursor.rowcount:
                 _check_conflict(conn, memo_id)
         return bool(cursor.rowcount)
+
+
+def _read_rows(conn: Connection) -> tuple[Memo, ...]:
+    rows = conn.execute("SELECT * FROM memos ORDER BY updated_at DESC, id DESC")
+    return tuple(_from_row(row) for row in rows)
+
+
+def _preview(items: tuple[Memo, ...], active: int, target: int) -> MemoCapacityPreview:
+    return MemoCapacityPreview(active, target, len(items), tuple(reversed(items[target:])))
 
 
 def _check_conflict(conn: Connection, memo_id: int) -> None:

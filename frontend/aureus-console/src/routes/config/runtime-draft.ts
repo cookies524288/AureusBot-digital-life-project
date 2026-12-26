@@ -1,10 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { typedPut } from '../../lib/typed-api'
+import type { MemoCapacity } from './memo-capacity'
 import {
   changeConfigValue, configDependencyReason, configError, configKey, configOptions, configReceipt,
-  nestedChanges, parseConfigValue, type ConfigData, type ConfigField,
+  memoLimitKey, nestedChanges, parseConfigValue, retentionReduction, type ConfigData, type ConfigField,
 } from './config-data'
 
 export const draftRoot = ['config', 'draft'] as const
@@ -56,13 +58,13 @@ export function editDraft(draft: Draft, entries: Entry[]) {
     if (parsed.error) next.errors[key] = parsed.error
     else next.values[key] = parsed.value
   }
-  if (!Object.keys(next.raw).length) next.failed = undefined
+  if (!Object.keys(next.raw).length || !Object.keys(draft.raw).length) next.failed = undefined
   return next
 }
 
 export function requiresReview(field: ConfigField, value: unknown, data: ConfigData) {
   if (data.password_sections.includes(field.section)) return true
-  if (data.retention_warnings?.[field.key]) return Number(value) < Number(field.original)
+  if (retentionReduction(field, value, data)) return true
   if (field.key === 'qzone.allowed_friend_account_ids' || field.key === 'heartbeat.qq_reaction_allowed_ids'
     || field.key === 'qzone.bot_work_directory' || field.key === 'exploration.search_endpoint') return true
   return value === true && (/^(qq\.|qzone\.|heartbeat\.(chat_|qq_repeat|qq_reaction_enabled|qq_emoji_(collection|review_auto_register)))/.test(field.key)
@@ -91,6 +93,12 @@ export function acknowledge(draft: Draft, sent: Values, expected: Values, receip
 
 export function invalidateRelated(client: QueryClient) {
   for (const queryKey of [queryKeys.overview, queryKeys.inbox, queryKeys.qqStatus, queryKeys.people, queryKeys.persona]) {
+    void client.invalidateQueries({ queryKey })
+  }
+}
+
+export function refreshCapacity(client: QueryClient) {
+  for (const queryKey of [configKey, queryKeys.overview, queryKeys.monitor]) {
     void client.invalidateQueries({ queryKey })
   }
 }
@@ -130,16 +138,19 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
     }
   }
 
-  async function save(keys: string[], password?: string, confirmRetention = false) {
+  async function save(keys: string[], password?: string, confirmRetention = false,
+    capacity?: Pick<MemoCapacity, 'saved_limit' | 'snapshot'>) {
     const draft = read()
     if (!current() || !draft || draft.pending || !keys.length) return
     pause()
     const sent = Object.fromEntries(keys.map(key => [key, draft.values[key]]))
     const expected = Object.fromEntries(keys.map(key => [key, draft.expected[key]]))
+    // A fresh review shows the current saved limit. Other fields still bind to their original drafts.
+    if (capacity && memoLimitKey in sent) expected[memoLimitKey] = capacity.saved_limit
     write({ ...draft, pending: keys, failed: undefined, receipt: undefined })
     try {
       const result = await typedPut('/api/config', { changes: nestedChanges(sent), expected, password,
-        confirm_retention: confirmRetention })
+        confirm_retention: confirmRetention, memo_capacity_snapshot: capacity?.snapshot })
       if (!current()) return
       await client.cancelQueries({ queryKey: configKey, exact: true })
       if (!current() || !read()) return
@@ -151,16 +162,18 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
         for (const field of fields.filter(field => field.key in sent)) {
           const key = field.key
           const running = Object.hasOwn(pending, key) ? pending[key] : expected[key]
-          if (same(sent[key], running)) delete pending[key]
+          if (same(sent[key], running) || (key === memoLimitKey && result.memos_removed != null)) delete pending[key]
           else pending[key] = running
           config = changeConfigValue(config, field, sent[key])
         }
         return { ...data, config, pending_runtime: pending }
       })
-      const receipt = configReceipt('配置已保存（改了 ' + result.changed.length + ' 项）', !!result.changed.length, result.restart_required)
+      const receipt = configReceipt('配置已保存（改了 ' + result.changed.length + ' 项）',
+        !!result.changed.length, result.restart_required, result.memos_removed)
       const acknowledged = acknowledge(read()!, sent, expected, receipt)
       write({ ...acknowledged, pending: [] })
       invalidateRelated(client)
+      if (memoLimitKey in sent) void client.invalidateQueries({ queryKey: queryKeys.monitor })
       await client.fetchQuery(options)
       const latest = read()
       if (current() && latest) {
@@ -171,6 +184,16 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
     } catch (failure) {
       const latest = read()
       if (!current() || !latest) return
+      if (failure instanceof ApiError && failure.detail?.code === 'memo_cleanup_incomplete') {
+        const saved = acknowledge(latest, sent, expected, '')
+        write({ ...saved, failed: failure.message })
+        invalidateRelated(client)
+        refreshCapacity(client)
+        return
+      }
+      if (failure instanceof ApiError && failure.detail?.code === 'memo_capacity_review_required') {
+        refreshCapacity(client)
+      }
       const prefix = latest.pending?.length ? '未保存，草稿已保留。' : '已保存，但重新读取失败。'
       write({ ...latest, pending: undefined, failed: prefix + configError(failure) })
     }

@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from aureus.agenda.memos import MemoStore
 from aureus.channels import QQAvatars, QQDesktop, WebChannel
 from aureus.common import AureusPaths, ManualClock, RuntimeConfig, WebConfig
 from aureus.core.model_runtime import ModelRuntime
@@ -13,6 +14,7 @@ from aureus.heartbeat import registered_templates
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.live import LiveEventHub
 from aureus.identity import Identity
 from aureus.memory import EmojiStore
 from aureus.organs import KeyResolver, OrganBus, PromptStore, ToolDefinition
@@ -43,6 +45,8 @@ class ConfigRig:
         allows_qq_delivery: Callable[[], bool] | None = None,
         qq_status: Callable[[], dict[str, bool | str | None]] | None = None,
         emoji_store: EmojiStore | None = None,
+        memos: MemoStore | None = None,
+        live_hub: LiveEventHub | None = None,
         runtime: RuntimeConfig | None = None,
         planner_tool_definitions: (
             Callable[[PlannerToolMode], tuple[ToolDefinition, ...]] | None
@@ -84,10 +88,12 @@ class ConfigRig:
             channel=WebChannel(self.heartbeat),
             heartbeat=self.heartbeat,
             clock=self.clock,
+            live_hub=live_hub,
             stores=WebStoreDeps(
                 session_store=self.sessions,
                 timeline_db=self.timeline,
                 inbox_store=inbox_store,
+                memos=memos,
                 resource_emojis=emoji_store,
                 resource_database=self.paths.database_file,
                 crash_summary_path=crash_summary_path,

@@ -8,8 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { apiData, jsonPost } from '../../lib/api'
-import { typedGet, typedPost } from '../../lib/typed-api'
+import { ApiError, apiData, jsonPost } from '../../lib/api'
+import { typedGet, typedPost, typedPut } from '../../lib/typed-api'
 import { getAuth, requestPasswordChange } from '../../lib/auth'
 import { queryKeys, platformStatusRefresh, platformStatusSignal } from '../../lib/query'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
@@ -20,11 +20,13 @@ import { ThemeToggle } from '../../Shell'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { accessDenied, challengeKey, changeConfigValue, configError, configReceipt, configFields, configGroups, configKey, configOptions, configSection, fontField } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
+import { lowersActiveLimit, memoLimitKey, retentionReduction } from './config-data'
+import { CapacityReview, type MemoCapacity, useMemoCapacityStatus } from './memo-capacity'
 import { destinations, editors, isPlatformField, scenarioFor, searchDestinations, settingKey, type Editor } from './destinations'
 import { AppearancePanel } from './AppearancePanel'
 import { ResetPreview, resetValue, type ResetReview } from './reset-preview'
 import { draftRoot, editDraft, emptyDraft, globalDraft, invalidateRelated, qqDraft, removeFields, requiresReview,
-  runtimeEditor, type Draft, type Entry } from './runtime-draft'
+  refreshCapacity, runtimeEditor, type Draft, type Entry } from './runtime-draft'
 import { modelsOptions } from '../models/models-data'
 import { fieldId, renderControls } from './settings-controls'
 import { SettingsLayout } from './settings-layout'
@@ -79,11 +81,34 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const [search, setSearch] = useState('')
   const pendingCount = Object.keys(data?.pending_runtime ?? {}).length
   const [review, setReview] = useState<ResetReview>()
-  const [reviewEdits, setReviewEdits] = useState(false)
-  const [restoreTarget, showRestore] = useState<ConfigField>()
-  function setRestoreTarget(field?: ConfigField) {
-    if (field && draft.pending) { setError('正在保存，请稍后再恢复。'); return }
-    showRestore(field)
+  const [reviewEdits, setReviewEdits] = useState<{ capacity?: MemoCapacity }>()
+  const [restore, showRestore] = useState<{ field: ConfigField; capacity?: MemoCapacity }>()
+  const restoreTarget = restore?.field
+  const [cleanup, setCleanup] = useState<MemoCapacity>()
+  const reviewingMemos = Boolean(reviewEdits?.capacity || restore?.capacity || review?.memo_capacity || cleanup)
+  const memoStatus = useMemoCapacityStatus(Boolean(data && (reviewingMemos ||
+    fields.some(field => field.key === memoLimitKey && sectionFor(field) === selected))))
+  const lostMemoAccess = reviewingMemos && (accessDenied(memoStatus.error) ||
+    (!memoStatus.isFetching && memoStatus.data?.enabled === false))
+  const canReview = Boolean(data) && !lostMemoAccess
+  useEffect(() => {
+    if (!denied && !lostMemoAccess) return
+    setReview(undefined)
+    setReviewEdits(undefined)
+    showRestore(undefined)
+    setCleanup(undefined)
+    if (lostMemoAccess) setError('当前无法查看备忘录，请重新核对。')
+  }, [denied, lostMemoAccess])
+
+  function setRestoreTarget(field: ConfigField) {
+    if (!data || draft.pending) { setError('正在保存，请稍后再恢复。'); return }
+    if (lowersActiveLimit(field, field.defaultValue, data)) {
+      void perform(async () => {
+        const currentSession = getAuth()
+        const capacity = await typedPost('/api/config/memos/preview', { restore_default: true })
+        if (getAuth() === currentSession) showRestore({ field: { ...field, original: capacity.saved_limit }, capacity })
+      })
+    } else showRestore({ field })
   }
   const [discardConfirm, setDiscardConfirm] = useState(false)
   const password = useRef<HTMLInputElement>(null)
@@ -142,7 +167,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const matches = useMemo(() => searchDestinations(full ? inventory : fields, search, full), [fields, inventory, full, search])
   const count = Object.keys(draft.raw).length
   const editor = runtimeEditor(client, draftKey, fields)
-  const reviewing = Boolean(reviewEdits || discardConfirm || restoreTarget || review || busy)
+  const reviewing = Boolean(reviewEdits || discardConfirm || restoreTarget || review || cleanup || busy)
   useEffect(() => {
     if (!reviewing) return
     editor.pause()
@@ -166,8 +191,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     Object.keys(draft.values).some(key => key.startsWith(name + '.'))))
   const protectedReset = restoreTarget && (data?.password_sections.includes(restoreTarget.section)
     || data?.protected_resets?.includes(restoreTarget.key))
-  const reductions = fields.filter(field => data?.retention_warnings?.[field.key]
-    && Number(draft.values[field.key]) < Number(field.original))
+  const reductions = changedFields.filter(field => data && retentionReduction(field, draft.values[field.key], data))
   const value = (key: string) => key in draft.errors ? '待修正' : Object.hasOwn(draft.values, key)
     ? draft.values[key] : inventory.find(field => field.key === key)?.original
   const qqConfig = data && configSection(data.config, 'qq')
@@ -218,7 +242,16 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     setError('')
     setMessage('')
     try { await runActiveRequest(action, 'save') }
-    catch (failure) { setError(configError(failure)) }
+    catch (failure) {
+      setCleanup(undefined)
+      if (review?.memo_capacity && accessDenied(failure)) setReview(undefined)
+      if (failure instanceof ApiError && (failure.detail?.code === 'memo_capacity_review_required'
+        || failure.detail?.code === 'memo_cleanup_incomplete')) {
+        setReview(undefined)
+        refreshCapacity(client)
+      }
+      setError(configError(failure))
+    }
     finally { pending.current = false; setBusy(false) }
   }
 
@@ -231,18 +264,67 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   function save(confirmed = false) {
     if (!data || controlsBlocked || !changedFields.length) return
     if (needsPassword && !password.current?.reportValidity()) return
-    if (confirmation && !confirmed) { setReviewEdits(true); return }
-    setReviewEdits(false)
+    if (confirmation && !confirmed) {
+      const limit = changedFields.find(field => lowersActiveLimit(field, draft.values[field.key], data))
+      if (limit) {
+        void perform(async () => {
+          const currentSession = getAuth()
+          const capacity = await typedPost('/api/config/memos/preview', { max_items: Number(draft.values[limit.key]) })
+          if (getAuth() !== currentSession) return
+          if (capacity.target_limit >= capacity.active_limit) {
+            refreshCapacity(client)
+            setMessage('备忘录上限已变化，请重新核对。')
+            return
+          }
+          setReviewEdits({ capacity })
+        })
+      } else setReviewEdits({})
+      return
+    }
+    setReviewEdits(undefined)
     setMessage('')
     setError('')
-    void editor.save(changedFields.map(field => field.key), takePassword(), reductions.length > 0)
+    void editor.save(changedFields.map(field => field.key), takePassword(), reductions.length > 0,
+      reviewEdits?.capacity)
+  }
+
+  function previewCleanup(field: ConfigField) {
+    void perform(async () => {
+      const currentSession = getAuth()
+      const capacity = await typedPost('/api/config/memos/preview', { max_items: Number(field.original) })
+      if (getAuth() !== currentSession) return
+      if (capacity.saved_limit !== capacity.target_limit || capacity.active_limit !== capacity.target_limit
+        || !capacity.candidates.length) {
+        refreshCapacity(client)
+        setMessage('备忘录或上限已变化，请重新核对。')
+        return
+      }
+      setCleanup(capacity)
+    })
+  }
+
+  async function confirmCleanup() {
+    if (!cleanup) return
+    const currentSession = getAuth()
+    const result = await typedPut('/api/config', {
+      changes: { heartbeat: { memos_max_items: cleanup.target_limit } },
+      expected: { [memoLimitKey]: cleanup.saved_limit },
+      memo_capacity_snapshot: cleanup.snapshot,
+    })
+    if (getAuth() !== currentSession) return
+    setCleanup(undefined)
+    const latest = editor.read()
+    if (latest?.failed && !Object.keys(latest.raw).length) editor.write({ ...latest, failed: undefined })
+    refreshCapacity(client)
+    setMessage(configReceipt('已清理备忘录', false, result.restart_required, result.memos_removed))
   }
 
   async function restoreField(field: ConfigField, confirmation?: string) {
     if (!data) return
     const currentSession = getAuth()
     const result = await typedPost('/api/config/restore-default',
-      { field: field.key, expected: { [field.key]: field.original }, password: confirmation })
+      { field: field.key, expected: { [field.key]: field.original }, password: confirmation,
+        memo_capacity_snapshot: restore?.capacity?.snapshot })
     if (getAuth() !== currentSession) return
     client.setQueryData<ConfigData>(configKey, current => current && { ...current,
       config: changeConfigValue(current.config, field, result.value) })
@@ -250,7 +332,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     editor.write({ ...next, receipt: undefined, failed: undefined, undo: result.changed
       ? { previous: { [field.key]: field.original }, saved: { [field.key]: result.value } } : next.undo })
     invalidateRelated(client)
-    setMessage(configReceipt('已恢复默认', result.changed, result.restart_required))
+    if (field.key === memoLimitKey) void client.invalidateQueries({ queryKey: queryKeys.monitor })
+    setMessage(configReceipt('已恢复默认', result.changed, result.restart_required, result.memos_removed))
     await query.refetch({ throwOnError: true })
   }
 
@@ -268,13 +351,15 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   async function confirmRestore(password: string) {
     if (!review || !data) return
     const currentSession = getAuth()
-    const result = await typedPost('/api/config/restore-defaults', { ...review.scope, snapshot: review.snapshot, password })
+    const result = await typedPost('/api/config/restore-defaults', { ...review.scope, snapshot: review.snapshot, password,
+      memo_capacity_snapshot: review.memo_capacity?.snapshot })
     if (getAuth() !== currentSession) return
     await client.cancelQueries({ queryKey: configKey, exact: true })
     if (getAuth() !== currentSession) return
     client.setQueryData(configKey, { ...data, config: result.config })
     invalidateRelated(client)
-    setMessage(configReceipt('已恢复核对过的设置', result.changed.length > 0, result.restart_required))
+    if (result.memos_removed != null) void client.invalidateQueries({ queryKey: queryKeys.monitor })
+    setMessage(configReceipt('已恢复核对过的设置', result.changed.length > 0, result.restart_required, result.memos_removed))
     setReview(undefined)
     editor.write({ ...draft, receipt: undefined, undo: undefined })
     await query.refetch({ throwOnError: true })
@@ -331,7 +416,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     && client.getQueryState(timeZoneKey)?.status === 'success'
     && client.getQueryState(THEME_PACK_QUERY_KEY)?.status === 'success'
   const renderField = renderControls({
-    data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models: models.isError ? undefined : models.data,
+    data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, previewCleanup, memoStatus,
+    locate, models: models.isError ? undefined : models.data,
   })
 
   const draftCounts = useMemo(() => {
@@ -469,34 +555,43 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       {message && <p role="status">{message}</p>}
       {!review && error && <p role="alert">{error}</p>}
     </div>
-    {review && data && <ResetPreview data={data} review={review} pending={busy} error={error}
+    {review && data && canReview && <ResetPreview data={data} review={review} pending={busy} error={error}
       drafts={[['全站设置', client.getQueryData<Draft>(globalDraft)?.raw ?? {}], ['QQ 设置', client.getQueryData<Draft>(qqDraft)?.raw ?? {}]]}
       onCancel={() => { setReview(undefined); setError('') }} onConfirm={password => void perform(() => confirmRestore(password))} />}
-    {reviewEdits && <ConfirmDialog open title={reductions.length ? '缩短数据保留范围' : '核对设置变更'} danger
+    {cleanup && canReview && <ConfirmDialog open title="清理超额备忘录" danger pending={busy}
+      message={<CapacityReview preview={cleanup} />} confirmLabel="确认删除清单中的备忘录"
+      onCancel={() => setCleanup(undefined)} onConfirm={() => perform(confirmCleanup)} />}
+    {reviewEdits && canReview && <ConfirmDialog open title={reductions.length ? '缩短数据保留范围' : '核对设置变更'} danger
       message={<>
-        <p>仅保存下列修改，重启后生效。启用权限可能扩大可用资料或公开操作的范围。</p>
-        {changedFields.map(field => <p key={field.key}>{field.title} · {resetValue(field, field.original)} → {resetValue(field, draft.values[field.key])}。{data?.retention_warnings?.[field.key]}</p>)}
+        <p>仅保存下列修改。{changedFields.some(field => field.key === memoLimitKey) && '备忘录上限立即生效。'}
+          {changedFields.some(field => field.key !== memoLimitKey) && '其他设置重启后生效。启用权限可能扩大可用资料或公开操作的范围。'}</p>
+        {changedFields.map(field => {
+          const before = field.key === memoLimitKey && reviewEdits.capacity ? reviewEdits.capacity.saved_limit : field.original
+          return <p key={field.key}>{field.title} · {resetValue(field, before)} → {resetValue(field, draft.values[field.key])}。{data?.retention_warnings?.[field.key]}</p>
+        })}
+        {reviewEdits.capacity && <CapacityReview preview={reviewEdits.capacity} />}
       </>}
-      confirmLabel="确认变更并保存" onCancel={() => setReviewEdits(false)} onConfirm={() => save(true)} />}
+      confirmLabel="确认变更并保存" onCancel={() => setReviewEdits(undefined)} onConfirm={() => save(true)} />}
     <ConfirmDialog
-      open={Boolean(restoreTarget)}
+      open={Boolean(restoreTarget && canReview)}
       title="恢复默认设置"
-      message={restoreTarget && <>
-        <p>恢复「{restoreTarget.title}」· {resetValue(restoreTarget, restoreTarget.original)} → {resetValue(restoreTarget, restoreTarget.defaultValue)}。重启后使用恢复值。未保存的该项草稿会被丢弃。</p>
+      message={restoreTarget && canReview && <>
+        <p>恢复「{restoreTarget.title}」· {resetValue(restoreTarget, restoreTarget.original)} → {resetValue(restoreTarget, restoreTarget.defaultValue)}。{restoreTarget.key === memoLimitKey ? '保存后立即生效。' : '重启后使用恢复值。'}未保存的该项草稿会被丢弃。</p>
         {data?.retention_warnings?.[restoreTarget.key] && <p>{data.retention_warnings[restoreTarget.key]}</p>}
+        {restore?.capacity && <CapacityReview preview={restore.capacity} />}
         {protectedReset && <label>当前网页密码<Input ref={resetPassword} required type="password" autoComplete="current-password" disabled={busy} /></label>}
       </>}
       confirmLabel="确认恢复"
       cancelLabel="取消"
       danger
       pending={busy}
-      onCancel={() => setRestoreTarget(undefined)}
+      onCancel={() => showRestore(undefined)}
       onConfirm={() => {
         const target = restoreTarget
         if (protectedReset && !resetPassword.current?.reportValidity()) return
         const confirmation = protectedReset ? resetPassword.current?.value : undefined
         if (resetPassword.current) resetPassword.current.value = ''
-        setRestoreTarget(undefined)
+        showRestore(undefined)
         if (target) void perform(() => restoreField(target, confirmation))
       }}
     />

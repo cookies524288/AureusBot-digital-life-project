@@ -3,7 +3,8 @@ import type { FormEvent } from 'react'
 
 import type { EndpointResponse } from '../../lib/typed-api'
 import { Button, Dialog, Input, Stack } from '../../ui'
-import { configDisplayValue, configFields, type ConfigData, type ConfigField } from './config-data'
+import { configDisplayValue, configFields, memoLimitKey, type ConfigData, type ConfigField } from './config-data'
+import { CapacityReview } from './memo-capacity'
 
 export type ResetScope = { fields?: string[]; protected: boolean }
 export type ResetReview = EndpointResponse<'POST /api/config/restore-defaults/preview'> & {
@@ -47,8 +48,10 @@ export function ResetPreview({ data, review, drafts, pending, error, onCancel, o
         return <section key={key}>
           <strong>{field?.title ?? key}</strong> <code>{key}</code>
           <p>{display(before)} → {display(after)}{JSON.stringify(before) === JSON.stringify(after) && '（仅移除显式设置）'}</p>
-          <p>当前运行值为 {display(running)} · {JSON.stringify(after) === JSON.stringify(running) ? '恢复后与当前运行值一致' : '重启后生效'}</p>
+          <p>当前运行值为 {display(running)} · {key === memoLimitKey ? '恢复后立即生效'
+            : JSON.stringify(after) === JSON.stringify(running) ? '恢复后与当前运行值一致' : '重启后生效'}</p>
           {data.retention_warnings?.[key] && <p>{data.retention_warnings[key]}</p>}
+          {key === memoLimitKey && review.memo_capacity && <CapacityReview preview={review.memo_capacity} />}
         </section>
       })}
       {drafts.map(([editor, raw]) => Object.keys(raw).length > 0 && <section key={editor}>

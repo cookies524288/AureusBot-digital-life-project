@@ -8,6 +8,7 @@
 .config-sections [aria-current='true'] {border-color:hsl(var(--primary));color:hsl(var(--primary))}
 .config-pending {flex-basis:100%;min-width:0;overflow-wrap:anywhere;font-size:var(--text-caption)}
 .config-feedback {display:grid;gap:var(--space-2xs)}
+.config-memo-content {white-space:pre-wrap;overflow-wrap:anywhere}
 .full-config-settings {
   --cfg-accent:var(--gold);--cfg-accent-strong:var(--gold);--cfg-on-accent:var(--bg);
   --cfg-accent-soft:var(--gold-soft);--cfg-danger:var(--danger);--cfg-danger-soft:var(--danger-soft);--cfg-ink-danger:var(--danger);

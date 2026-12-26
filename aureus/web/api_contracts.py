@@ -315,6 +315,25 @@ class RuntimeConfigResponse(BaseModel):
     retention_warnings: dict[str, str] = Field(default_factory=dict)
 
 
+class MemoCapacityRequest(BaseModel):
+    """Preview a typed limit or use the server's current default."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    max_items: int | None = Field(default=None, ge=1, le=100)
+    restore_default: bool = False
+
+
+class MemoCapacityReview(BaseModel):
+    """Saved and effective limits plus the ordered versions subject to removal."""
+
+    saved_limit: int
+    active_limit: int
+    target_limit: int
+    count: int
+    candidates: list[MemoSummary]
+    snapshot: str
+
+
 class RuntimePasswordRequest(BaseModel):
     """配置操作的可选确认密码，缺失和非字符串仍按未提供处理。"""
 
@@ -333,6 +352,7 @@ class RuntimeEditRequest(RuntimePasswordRequest):
     changes: dict[str, Any]
     expected: dict[str, Any] | None = None
     confirm_retention: bool = False
+    memo_capacity_snapshot: str | None = None
 
 
 class RuntimeResetScope(RuntimePasswordRequest):
@@ -346,6 +366,7 @@ class RuntimeResetRequest(RuntimeResetScope):
     """The review token binds a batch operation to its source and scope."""
 
     snapshot: str
+    memo_capacity_snapshot: str | None = None
 
 
 class RuntimeResetChange(BaseModel):
@@ -362,6 +383,7 @@ class RuntimeResetPreview(BaseModel):
 
     snapshot: str
     changes: list[RuntimeResetChange]
+    memo_capacity: MemoCapacityReview | None = None
 
 
 class RuntimeRestoreRequest(RuntimePasswordRequest):
@@ -369,6 +391,7 @@ class RuntimeRestoreRequest(RuntimePasswordRequest):
 
     field: str
     expected: dict[str, Any] | None = None
+    memo_capacity_snapshot: str | None = None
 
 
 class RuntimeEditResponse(OkResponse):
@@ -376,6 +399,7 @@ class RuntimeEditResponse(OkResponse):
 
     changed: list[str]
     restart_required: bool
+    memos_removed: int = Field(default=0, ge=0)
 
 
 class RuntimeRestoreResponse(BaseModel):
@@ -384,6 +408,7 @@ class RuntimeRestoreResponse(BaseModel):
     value: Any
     changed: bool
     restart_required: bool
+    memos_removed: int = Field(default=0, ge=0)
 
 
 class RuntimeRestoreAllResponse(BaseModel):
@@ -392,6 +417,7 @@ class RuntimeRestoreAllResponse(BaseModel):
     config: dict[str, Any]
     changed: list[str]
     restart_required: bool
+    memos_removed: int = Field(default=0, ge=0)
 
 
 class ThemePackMetadata(BaseModel):

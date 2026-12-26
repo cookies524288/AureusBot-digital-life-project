@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { ApiError } from '../../lib/api'
 import { afterEach, expect, test, vi } from 'vitest'
 import { configFields, configKey, type ConfigData } from './config-data'
 import { automaticKeys, editDraft, EDIT_DELAY, emptyDraft, globalDraft, qqDraft, runtimeEditor } from './runtime-draft'
@@ -22,6 +23,62 @@ const [sleep, retention, samples] = fields
 samples.key = 'heartbeat.chat_assets_enabled'
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 afterEach(() => { client.clear(); vi.useRealTimers(); vi.clearAllMocks() })
+
+const memo = { ...retention, key: 'heartbeat.memos_max_items', section: 'heartbeat',
+  field: 'memos_max_items', original: 3, effect: 'live' as const }
+const memoData = { ...data, config: { ...data.config, heartbeat: { memos_max_items: 3 } },
+  retention_warnings: { [memo.key]: '会永久删除清单中的备忘录' } }
+
+test('保存值低于生效值时仍核对备忘录，失败的清单不能自动重试', async () => {
+  vi.useFakeTimers()
+  const settings = { ...memoData, pending_runtime: { [memo.key]: 6 } }
+  client.setQueryData(configKey, settings)
+  const editor = runtimeEditor(client, globalDraft, [memo])
+  editor.schedule(editDraft(emptyDraft(), [[memo, '4']]), false)
+  await vi.advanceTimersByTimeAsync(EDIT_DELAY)
+  expect(fake.write).not.toHaveBeenCalled()
+  const detail = { code: 'memo_capacity_review_required', message: '请重新预览备忘录' }
+  fake.write.mockRejectedValueOnce(new ApiError(409, detail.message, null, { detail }))
+  await editor.save([memo.key], undefined, true, { snapshot: 'old-review', saved_limit: 3 })
+  expect(fake.write.mock.calls[0][1]).toMatchObject({
+    changes: { heartbeat: { memos_max_items: 4 } }, expected: { [memo.key]: 3 },
+    confirm_retention: true, memo_capacity_snapshot: 'old-review',
+  })
+  expect(editor.read()?.failed).toContain('请重新预览备忘录')
+  expect(editor.read()?.raw[memo.key]).toBe('4')
+  await vi.advanceTimersByTimeAsync(EDIT_DELAY * 2)
+  expect(fake.write).toHaveBeenCalledTimes(1)
+})
+
+test('备忘录设置已生效，仍提示其他设置等待重启，清理条数单列', async () => {
+  client.setQueryData(configKey, memoData)
+  const editor = runtimeEditor(client, globalDraft, [memo, sleep])
+  editor.write(editDraft(emptyDraft(), [[memo, '2'], [sleep, false]]))
+  fake.write.mockResolvedValueOnce({ changed: [memo.key, sleep.key], restart_required: true, memos_removed: 1 })
+  fake.read.mockRejectedValueOnce(new Error('重新读取失败'))
+  await editor.save([memo.key, sleep.key], undefined, true, { snapshot: 'confirmed', saved_limit: 5 })
+  expect(fake.write.mock.calls[0][1].expected).toEqual({ [memo.key]: 5, [sleep.key]: true })
+  expect(editor.read()?.undo?.previous).toEqual({ [memo.key]: 5, [sleep.key]: true })
+  expect(client.getQueryData<ConfigData>(configKey)?.pending_runtime).toEqual({ [sleep.key]: true })
+  expect(editor.read()?.receipt).toContain('已删除 1 条备忘录')
+  expect(editor.read()?.receipt).toContain('重启后生效')
+  expect(editor.read()?.failed).toContain('已保存')
+})
+
+test('文件提交后清理失败时只提示清理未完成，不自动重新保存或清理', async () => {
+  vi.useFakeTimers()
+  client.setQueryData(configKey, memoData)
+  const editor = runtimeEditor(client, globalDraft, [memo])
+  editor.write(editDraft(emptyDraft(), [[memo, '2']]))
+  const detail = { code: 'memo_cleanup_incomplete', message: '已保存为 2 条，当前生效 2 条。请重新预览后清理。' }
+  fake.write.mockRejectedValueOnce(new ApiError(500, detail.message, null, { detail }))
+  await editor.save([memo.key], undefined, true, { snapshot: 'reviewed', saved_limit: 3 })
+  expect(editor.read()?.failed).toBe(detail.message)
+  expect(editor.read()?.raw).toEqual({})
+  expect(client.getQueryState(configKey)?.isInvalidated).toBe(true)
+  await vi.advanceTimersByTimeAsync(EDIT_DELAY * 2)
+  expect(fake.write).toHaveBeenCalledTimes(1)
+})
 
 test('无效草稿和敏感确认不能随其他有效值提交', () => {
   const draft = editDraft(emptyDraft(), [[sleep, false], [retention, '0'], [samples, true]])

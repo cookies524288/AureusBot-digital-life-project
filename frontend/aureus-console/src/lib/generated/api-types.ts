@@ -1431,6 +1431,14 @@ export interface components {
     "MemeImportResponse": {
       "imported": number;
     };
+    "MemoCapacityReview": {
+      "active_limit": number;
+      "candidates": Array<components["schemas"]["MemoSummary"]>;
+      "count": number;
+      "saved_limit": number;
+      "snapshot": string;
+      "target_limit": number;
+    };
     "MemoCreateBody": {
       "content": string;
     };
@@ -2290,6 +2298,7 @@ export interface components {
     };
     "RuntimeEditResponse": {
       "changed": Array<string>;
+      "memos_removed"?: number;
       "ok": boolean;
       "restart_required": boolean;
     };
@@ -2313,15 +2322,18 @@ export interface components {
     };
     "RuntimeResetPreview": {
       "changes": Array<components["schemas"]["RuntimeResetChange"]>;
+      "memo_capacity"?: (components["schemas"]["MemoCapacityReview"]) | (null);
       "snapshot": string;
     };
     "RuntimeRestoreAllResponse": {
       "changed": Array<string>;
       "config": Record<string, unknown>;
+      "memos_removed"?: number;
       "restart_required": boolean;
     };
     "RuntimeRestoreResponse": {
       "changed": boolean;
+      "memos_removed"?: number;
       "restart_required": boolean;
       "value": unknown;
     };
@@ -3014,16 +3026,27 @@ export interface ApiEndpoints {
       "changes": Record<string, unknown>;
       "confirm_retention"?: boolean;
       "expected"?: (Record<string, unknown>) | (null);
+      "memo_capacity_snapshot"?: (string) | (null);
       "password"?: (string) | (null);
     };
     bodyContent: "application/json";
     response: components["schemas"]["RuntimeEditResponse"];
     responseContent: "application/json";
   };
+  "POST /api/config/memos/preview": {
+    body: {
+      "max_items"?: (number) | (null);
+      "restore_default"?: boolean;
+    };
+    bodyContent: "application/json";
+    response: components["schemas"]["MemoCapacityReview"];
+    responseContent: "application/json";
+  };
   "POST /api/config/restore-default": {
     body: {
       "expected"?: (Record<string, unknown>) | (null);
       "field": string;
+      "memo_capacity_snapshot"?: (string) | (null);
       "password"?: (string) | (null);
     };
     bodyContent: "application/json";
@@ -3033,6 +3056,7 @@ export interface ApiEndpoints {
   "POST /api/config/restore-defaults": {
     body: {
       "fields"?: (Array<string>) | (null);
+      "memo_capacity_snapshot"?: (string) | (null);
       "password"?: (string) | (null);
       "protected"?: boolean;
       "snapshot": string;

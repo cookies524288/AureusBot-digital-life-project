@@ -667,6 +667,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         )
 
     if config_files is not None:
+        config_files.memos = memos_store
         register_config_folder_route(app, config_files, require_ready, _same_http_origin)
         register_config_routes(
             app,
@@ -677,6 +678,8 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             run_model_test,
             planner_tool_definitions=planner_tool_definitions,
             require_active=require_inspection_access,
+            same_origin=_same_http_origin,
+            active_session=sessions.is_active,
             bridge=bridge,
             on_change=publish_console,
         )

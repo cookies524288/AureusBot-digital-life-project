@@ -19,6 +19,16 @@ export interface ConfigField {
 }
 
 export const configKey = ['config', 'runtime'] as const
+export const memoLimitKey = 'heartbeat.memos_max_items'
+
+export function lowersActiveLimit(field: ConfigField, value: unknown, data: ConfigData) {
+  return field.key === memoLimitKey && Number(value) < Number(data.pending_runtime?.[field.key] ?? field.original)
+}
+
+export function retentionReduction(field: ConfigField, value: unknown, data: ConfigData) {
+  return lowersActiveLimit(field, value, data)
+    || Boolean(data.retention_warnings?.[field.key] && Number(value) < Number(field.original))
+}
 export const challengeKey = ['config', 'qq-challenge'] as const
 export const configOptions = queryOptions({ queryKey: configKey,
   queryFn: ({ signal }) => typedGet('/api/config', { signal }), staleTime: 30_000 })
@@ -232,7 +242,11 @@ export function configDisplayValue(field: ConfigField, value: unknown): string {
   return field.choiceLabels?.[String(value)] ?? (typeof value === 'object' ? JSON.stringify(value) : String(value))
 }
 
-export function configReceipt(action: string, changed: boolean, restart: boolean): string {
+export function configReceipt(action: string, changed: boolean, restart: boolean, removed?: number | null): string {
+  if (removed != null) {
+    const receipt = changed ? action + '。备忘录上限已生效。' : '设置没有变化。'
+    return receipt + `已删除 ${removed} 条备忘录。` + (restart ? '其余有差异的设置重启后生效。' : '')
+  }
   if (!changed) return '设置没有变化。'
   return action + (restart ? '，重启后生效。' : '，与当前运行值一致。')
 }

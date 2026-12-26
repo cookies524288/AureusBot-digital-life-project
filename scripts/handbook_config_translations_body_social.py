@@ -146,11 +146,13 @@ TRANSLATIONS: dict[str, str] = {
     "备忘录条数上限": "Maximum memo items",
     (
         "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
+        "降低上限前先核对清单，确认后永久删除列出的备忘录。"
         "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。"
     ): (
         "All sessions share this limit. At capacity, adding a memo replaces the least recently "
-        "updated entry. Above capacity, keep all entries and pause additions. Edits and "
-        "deletions remain available."
+        "updated entry. Review the list before lowering the limit. Confirmation permanently "
+        "deletes the listed memos. Above capacity, keep all entries and pause additions. "
+        "Edits and deletions remain available."
     ),
     "空闲冲动竞争": "Idle-impulse arbitration",
     "按当下状态选择空闲行为，关闭时恢复原有顺序。": (

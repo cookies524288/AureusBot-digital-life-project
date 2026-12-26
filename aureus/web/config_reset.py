@@ -8,7 +8,9 @@ from typing import Any
 from tomlkit.toml_document import TOMLDocument
 
 from aureus.common import ConfigError, RuntimeConfig
+from aureus.common.config_heartbeat_planning import MEMO_LIMIT_HINT
 
+MEMO_LIMIT = "heartbeat.memos_max_items"
 FOLLOWUP_COOLDOWN = "qq_emoji_followup_cooldown_seconds"
 DUEL_COOLDOWN = "qq_emoji_duel_cooldown_seconds"
 RETIRED_OVERRIDES = {
@@ -26,10 +28,7 @@ RETIRED_OVERRIDES = {
 RETENTION_WARNINGS = {
     "heartbeat.thoughts_max_active": "减少上限会让旧念头更早被放下，历史记录仍保留。",
     "heartbeat.thoughts_decay_hours": "缩短半衰期会让念头更早被放下，历史记录仍保留。",
-    "heartbeat.memos_max_items": (
-        "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
-        "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。"
-    ),
+    MEMO_LIMIT: MEMO_LIMIT_HINT,
     "body.sample_retention_days": (
         "正常启动时永久删除超期身体读数，即使停止采样也会清理。最短保留期为 1 天。"
     ),
@@ -241,7 +240,7 @@ def remove_overrides(document: TOMLDocument, keys: set[str]) -> list[str]:
             del table[legacy]
             if field not in table:
                 changed.append(key)
-        if key in {"heartbeat.memos_enabled", "heartbeat.memos_max_items"}:
+        if key in {"heartbeat.memos_enabled", MEMO_LIMIT}:
             for retired_key in ("thought_todo_retention_days", "thought_todo_max_pending"):
                 if retired_key in table:
                     del table[retired_key]

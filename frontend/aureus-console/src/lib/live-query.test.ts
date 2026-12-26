@@ -2,7 +2,7 @@ import { QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { createLiveQueryUpdates } from './live-query'
-import { coverageKeys, createConsoleQueryClient, learningResourceKeys, queryKeys } from './query'
+import { coverageKeys, createConsoleQueryClient, learningResourceKeys, memoCapacityKey, queryKeys } from './query'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -54,6 +54,7 @@ test.each([
   ['models', ['prompts', 'catalog']],
   ['theme-packs', ['theme-packs']],
   ['config', queryKeys.qzoneStatus],
+  ['memos', memoCapacityKey],
 ] as const)('%s 事件补读真实依赖数据并合并重复通知', async (section, key) => {
   const state = watch(key, '旧内容')
   const updates = createLiveQueryUpdates(state.client)

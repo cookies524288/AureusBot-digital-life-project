@@ -11,6 +11,12 @@ from aureus.common.config_types import (
     drop_legacy_keys,
 )
 
+MEMO_LIMIT_HINT = (
+    "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
+    "降低上限前先核对清单，确认后永久删除列出的备忘录。"
+    "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。"
+)
+
 
 class HeartbeatPlanningConfig(BaseModel):
     """心跳的配置（aureus.toml 的 [heartbeat]，设计见 docs/10-decisions.md 的 D41）。"""
@@ -60,9 +66,9 @@ class HeartbeatPlanningConfig(BaseModel):
         int,
         meta_field(
             "备忘录条数上限",
-            "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
-            "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。",
+            MEMO_LIMIT_HINT,
             "heartbeat",
+            effect="live",
             order=142,
             depends_on="heartbeat.memos_enabled",
         ),

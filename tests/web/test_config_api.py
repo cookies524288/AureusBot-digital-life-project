@@ -222,21 +222,24 @@ def test_priority_handoff_settings_restore_legacy_value(rig: ConfigRig, save_fir
 def test_thought_and_memo_limits_are_editable_and_validated(rig: ConfigRig) -> None:
     data = rig.client.get("/api/config").json()
     fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
-    for name, default, maximum, depends in (
-        ("thoughts_max_active", 8, 30, "heartbeat.thoughts_enabled"),
-        ("memos_max_items", 20, 100, "heartbeat.memos_enabled"),
+    for name, default, maximum, depends, effect in (
+        ("thoughts_max_active", 8, 30, "heartbeat.thoughts_enabled", "restart"),
+        ("memos_max_items", 20, 100, "heartbeat.memos_enabled", "live"),
     ):
         assert data["config"]["heartbeat"][name] == default
         field = fields[name]
         assert (field["type"], field["minimum"], field["maximum"]) == ("integer", 1, maximum)
         meta = field["x-aureus-meta"]
         assert meta["tab"] == "heartbeat" and not meta["hidden"]
-        assert meta["effect"] == "restart" and meta["depends_on"] == depends
+        assert meta["effect"] == effect and meta["depends_on"] == depends
         for invalid in (0, maximum + 1, 1.5):
             response = rig.client.put(
                 "/api/config", json={"changes": {"heartbeat": {name: invalid}}}
             )
             assert response.status_code == 422
+    warning = data["retention_warnings"]["heartbeat.memos_max_items"]
+    assert warning == fields["memos_max_items"]["x-aureus-meta"]["hint"]
+    assert "确认后永久删除" in warning and "暂停新增" in warning
     changes = {"thoughts_max_active": 12, "memos_max_items": 40, "memos_enabled": False}
     saved = rig.client.put("/api/config", json={"changes": {"heartbeat": changes}})
     assert saved.status_code == 200 and saved.json()["restart_required"]

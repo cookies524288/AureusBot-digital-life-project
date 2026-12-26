@@ -55,6 +55,7 @@ config_version = 1
 # thoughts_decay_hours = 48.0
 # Shared memos replace the oldest update at capacity. Above the limit, all rows stay and additions pause.
 # memos_enabled = true
+# Use the console to preview and confirm removals. A lower file value preserves overflow on startup.
 # memos_max_items = 20
 # 开启后按当前状态竞争空闲任务。关闭可恢复固定顺序。
 # impulse_arbiter_enabled = true

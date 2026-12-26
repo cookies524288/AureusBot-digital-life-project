@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 
 import { ResetPreview, type ResetReview } from './reset-preview'
+import { CapacityReview } from './memo-capacity'
 import type { ConfigData } from './config-data'
 
 const data: ConfigData = {
@@ -14,6 +15,28 @@ const data: ConfigData = {
     snapshots: { properties: { max_total_megabytes: { type: 'integer', 'x-aureus-meta': { tab: 'snapshots', title: '快照清理目标', hint: '' } } } },
   } },
 }
+
+const capacity = {
+  active_limit: 25, saved_limit: 24, target_limit: 20, count: 21, snapshot: 'capacity-snapshot',
+  candidates: [{ id: 3, revision: 2, content: '需要核对的第一条和第二行\n第二行',
+    created_at: '2026-12-23T11:00:00Z', updated_at: '2026-12-23T12:30:00Z' }],
+}
+
+test('批量恢复的清单包括每条正文、编号和最后修改时间', () => {
+  const review: ResetReview = { scope: { protected: true }, title: '预览受保护设置', snapshot: 'settings-snapshot',
+    memo_capacity: capacity, changes: [{ key: 'heartbeat.memos_max_items', before: 24, after: 20, running: 25 }] }
+  const markup = renderToStaticMarkup(<ResetPreview data={data} review={review} pending={false} error=""
+    drafts={[]} onConfirm={() => { throw Error('unexpected write') }} onCancel={() => undefined} />)
+  for (const phrase of ['备忘录上限 · 25 → 20 条', '文件已保存 24 条', '恢复后立即生效',
+    '现有 21 条，保留 20 条，永久删除 1 条', '#3', capacity.candidates[0].content, capacity.candidates[0].updated_at,
+    '当前网页密码']) expect(markup).toContain(phrase)
+})
+
+test('降低上限但无超额条目时明确显示删除零条', () => {
+  const markup = renderToStaticMarkup(<CapacityReview preview={{ ...capacity, count: 3, candidates: [] }} />)
+  expect(markup).toContain('现有 3 条，保留 3 条，永久删除 0 条')
+  expect(markup).not.toContain('无法恢复')
+})
 
 test('J02 受保护预览同时列出实际后果、两份草稿和生效时间，不自动提交', () => {
   const review: ResetReview = { scope: { protected: true }, title: '预览受保护设置', snapshot: 'synthetic', changes: [

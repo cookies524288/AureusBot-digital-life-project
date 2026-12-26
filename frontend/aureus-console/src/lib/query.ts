@@ -26,6 +26,8 @@ export const queryKeys = {
   memoryOperations: ['memory', 'operations'],
 } as const
 
+export const memoCapacityKey = [...queryKeys.monitor, 'memo-capacity'] as const
+
 type StatusQuery = { state: { error: Error | null } }
 
 function canReadStatus(query: StatusQuery) {

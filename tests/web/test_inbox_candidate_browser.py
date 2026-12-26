@@ -16,6 +16,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
+from aureus.agenda.memos import MemoStore
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, WebConfig
 from aureus.common.config import load_runtime_config
@@ -241,7 +242,7 @@ class Fixture:
 
 @contextmanager
 def app_fixture(
-    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None
+    tmp_path: Path, *, heartbeat: FakeHeartbeat | None = None, memos: MemoStore | None = None
 ) -> Iterator[tuple[str, Fixture, SessionStore]]:
     fixture = Fixture()
     config = WebConfig(incremental_updates_enabled=False)
@@ -276,6 +277,7 @@ def app_fixture(
         stores=WebStoreDeps(
             session_store=sessions,
             timeline_db=timeline,
+            memos=memos,
         ),
         services=WebServiceDeps(
             allows_inbox_conversation=lambda key: key.recipient_id == "p" or fixture.group_allowed,

@@ -3,7 +3,9 @@ import { BodyTopic } from './body-settings'
 import { Button, IconButton, Input, Select, Stack, Switch, Textarea } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import type { ModelsView } from '../models/models-data'
-import { configDependencyReason, configDisplayValue, configFieldEffect, configSection, dependencyKeys, type ConfigData, type ConfigField } from './config-data'
+import { configDependencyReason, configDisplayValue, configFieldEffect, configSection, dependencyKeys,
+  memoLimitKey, type ConfigData, type ConfigField } from './config-data'
+import { MemoCleanup, type useMemoCapacityStatus } from './memo-capacity'
 import { GroupSelect, StructuredEditor } from './structured-editor'
 import { structuredLabels, type Group } from './structured-values'
 import { modes, numericHint } from './value-modes'
@@ -94,11 +96,14 @@ interface RenderContext {
   updateFields: (entries: [ConfigField, string | boolean][]) => void
   discardField: (field: ConfigField) => void
   setRestoreTarget: (field: ConfigField) => void
+  previewCleanup: (field: ConfigField) => void
+  memoStatus: ReturnType<typeof useMemoCapacityStatus>
   locate: (field: ConfigField) => void
   models?: ModelsView
 }
 
-export function renderControls({ data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, locate, models }: RenderContext) {
+export function renderControls({ data, fields, draft, updateField, updateFields, discardField, setRestoreTarget,
+  previewCleanup, memoStatus, locate, models }: RenderContext) {
   return function renderField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
@@ -123,7 +128,7 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
     return <div key={field.key} className="qq-setting-row cfg-field">
       <div className="qq-setting-name">
         <FieldHelp id={`${id}-help`} title={field.title} live={live}>
-          <span id={`${id}-hint`}>{hint} {field.readonlyReason} {warning} {range}</span>
+          <span id={`${id}-hint`}>{hint} {field.readonlyReason} {warning !== hint && warning} {range}</span>
           {dependencyReason && <p id={`${id}-dependency`}>{dependencyReason}</p>}
           {field.key === 'heartbeat.reply_review_window_seconds' && <p>例如设置 60 秒，首次回复结果返回超过一分钟再被驳回时，就不再继续重试。</p>}
           {field.key === 'time.timezone' && Boolean(field.original) && <p>已保存时区：{String(field.original)}</p>}
@@ -153,6 +158,9 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
             onChange={raw => updateField(field, raw)} />}
         {field.canRestore && <IconButton size="sm" className="qq-setting-restore" icon="refresh"
           disabled={Boolean(dependencyReason || draft.pending)} label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)} />}
+        {field.key === memoLimitKey && !field.readonly && !dependencyReason && <MemoCleanup
+          capacity={memoStatus} saved={Number(field.original)} disabled={Boolean(draft.pending || Object.hasOwn(draft.raw, field.key))}
+          preview={() => previewCleanup(field)} />}
         {active && <details className="config-pending">
           <summary>待重启，查看差异</summary>
           <p>当前运行值为 {configDisplayValue(field, pending[field.key])}</p>
