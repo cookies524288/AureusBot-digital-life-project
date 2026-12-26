@@ -277,6 +277,7 @@ def check_report(
                     serial=False,
                     expected_wiring=expected_wiring,
                     limit=release_gate.BACKEND_WRITE_HELD_MS,
+                    previous_inbox_adds=summary.writes.get("inbox.add", {}).get("count", 0),
                 )
                 if labels is not None:
                     if not release_gate._is_candidate_package(source):

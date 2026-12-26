@@ -75,7 +75,12 @@ def _at_limit() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _labelled_window(
-    window: int, wiring: str = "runtime", *, failed: str | None = None, over: bool = False
+    window: int,
+    wiring: str = "runtime",
+    *,
+    failed: str | None = None,
+    over: bool = False,
+    inbox_adds: int = 1,
 ) -> dict[str, Any]:
     row = _row(window)
     environment = Mock(spec=bench.BenchEnvironment)
@@ -96,6 +101,7 @@ def _labelled_window(
         "memory.expression_index_stage",
         "session.touch",
     ]
+    operations.extend(["inbox.add"] * (inbox_adds - 1))
     for index, operation in enumerate(operations, 1):
         priority = priorities.get(operation) if wiring == "runtime" else None
         queued = priority is not None
@@ -110,7 +116,7 @@ def _labelled_window(
                 "committed",
                 queued=queued,
                 priority=priority,
-                sample_id=window * 10 + index,
+                sample_id=window * 100 + index,
                 setup_seconds=0 if queued else None,
                 connection_mode="reuse" if queued else "direct",
                 gate_held_seconds=held,
@@ -128,7 +134,7 @@ def _labelled_window(
                 0,
                 0,
                 failed,
-                sample_id=window * 10 + 9,
+                sample_id=window * 100 + len(operations) + 1,
                 queued=True,
                 priority=1,
                 setup_seconds=0,
@@ -247,6 +253,33 @@ def test_mixed_wiring_and_incomplete_samples_fail_review(
     result = capsys.readouterr()
     assert "C:/copy" not in result.err
     assert result.err or json.loads(result.out)["write_performance_passed"] is False
+
+
+@pytest.mark.parametrize(
+    ("extra", "adds", "borrows", "status"),
+    [
+        (0, 1, 0, 1),
+        (0, 1, 1, 0),
+        (1, 1, 0, 0),
+        (1, 1, -1, 1),
+        (1, 1, False, 1),
+        (1, 1, None, 1),
+        (0, bench.INBOX_CONVERSATION_COUNT - 2, 0, 1),
+        (0, bench.INBOX_CONVERSATION_COUNT - 1, 0, 0),
+    ],
+)
+def test_runtime_borrow_count_depends_on_first_page_and_background_inserts(
+    tmp_path: Path, extra: int, adds: int, borrows: int | None, status: int
+) -> None:
+    first, second = _labelled_window(1, inbox_adds=adds), _labelled_window(2)
+    for row in (first, second):
+        row["scale"]["inbox_messages"] = (
+            bench.INBOX_CONVERSATION_COUNT * bench.MESSAGE_PAGE_LIMIT + extra
+        )
+    second["reader_borrows"] = borrows
+    path = tmp_path / "reader.jsonl"
+    path.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(path, "--strict") == status
 
 
 @pytest.mark.parametrize("wiring", ["standalone", "runtime"])

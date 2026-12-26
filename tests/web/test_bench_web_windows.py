@@ -560,6 +560,49 @@ def test_sidecar_permission_error_is_not_reported_as_zero(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [0, 1])
+async def test_inbox_page_borrows_only_for_legacy_lookahead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: int
+) -> None:
+    clock = ManualClock(datetime(2026, 12, 25, tzinfo=UTC))
+    monkeypatch.setattr(bench, "SystemClock", lambda: clock)
+    scale = replace(
+        SCALE, inbox_messages=bench.INBOX_CONVERSATION_COUNT * bench.MESSAGE_PAGE_LIMIT + extra
+    )
+    with bench.open_environment(tmp_path, scale, wiring="runtime") as env:
+        pool = env.reader_pool
+        assert pool is not None
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=env.app),
+            base_url=bench.BENCH_ORIGIN,
+            headers={"Origin": bench.BENCH_ORIGIN},
+        ) as client:
+            login = await client.post("/api/login", json={"password": bench.BENCH_PASSWORD})
+            assert login.status_code == 200
+            pool.take_count()
+            key = env.first_conversation
+            response = await client.get(
+                "/api/inbox/messages",
+                params={
+                    "platform": key.platform,
+                    "account_id": key.account_id,
+                    "kind": key.kind,
+                    "recipient_id": key.recipient_id,
+                    "page": 1,
+                    "limit": bench.MESSAGE_PAGE_LIMIT,
+                },
+            )
+            assert response.status_code == 200
+            page = response.json()
+            assert len(page["messages"]) == bench.MESSAGE_PAGE_LIMIT
+            assert (page["next_before_id"] is not None) == bool(extra)
+            assert pool.take_count() == (0 if extra else 1)
+            with sqlite.read_only_connection(env.paths.database_file) as reader:
+                assert reader.execute("PRAGMA query_only").fetchone()[0] == 1
+            assert pool.take_count() == 1
+
+
+@pytest.mark.asyncio
 async def test_runtime_wiring_reports_actual_writers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

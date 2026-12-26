@@ -7,6 +7,8 @@ from typing import Any, TypeGuard
 
 from aureus.common.sqlite import WritePhases
 from aureus.common.write_queue import WritePriority
+from aureus.web.session import TOUCH_WRITE_INTERVAL
+from scripts import bench_web_load as bench
 from scripts.bench_metrics import BACKGROUND_WRITERS, SAMPLE_CAPACITY
 
 _LISTS = {
@@ -49,9 +51,7 @@ def valid_counts(count: object, failed: object) -> bool:
 
 def validate_scale(scale: object) -> None:
     """Require all scale parameters, including the seed, without accepting bool as int."""
-    from scripts.bench_web_load import Scale
-
-    keys = {item.name for item in fields(Scale)}
+    keys = {item.name for item in fields(bench.Scale)}
     if (
         not isinstance(scale, dict)
         or scale.keys() != keys
@@ -213,9 +213,6 @@ def _validate_write(operation: str, stats: object, wiring: str, limit: float) ->
 
 def require_writers(observed: set[str], duration: float, no_writers: bool) -> None:
     """Check periodic jobs across the full run, including jobs spanning short windows."""
-    from aureus.web.session import TOUCH_WRITE_INTERVAL
-    from scripts import bench_web_load as bench
-
     if "memory.emoji.review_catalog" not in observed:
         raise ValueError("缺少审批写入")
     if duration > TOUCH_WRITE_INTERVAL.total_seconds() and "session.touch" not in observed:
@@ -242,14 +239,20 @@ def require_writers(observed: set[str], duration: float, no_writers: bool) -> No
         raise ValueError("缺少表达索引写入")
 
 
-def _check_activity(row: dict[str, Any], wiring: str) -> None:
+def _check_activity(row: dict[str, Any], wiring: str, previous_inbox_adds: int) -> None:
     final = row.get("window") == row.get("expected_windows")
     if wiring == "runtime":
+        # Seeds rotate from group zero, background inserts from group one. Only a page
+        # missing its lookahead row needs the pooled legacy timeline lookup.
+        groups = bench.INBOX_CONVERSATION_COUNT
+        seeded = (row["scale"]["inbox_messages"] + groups - 1) // groups
+        added = previous_inbox_adds + row["writes"].get("inbox.add", {}).get("count", 0)
+        full_page = seeded + added // groups > bench.MESSAGE_PAGE_LIMIT
+        minimum_borrows = 0 if row.get("serial") or full_page else 1
         count, age = row.get("pending_count"), row.get("oldest_pending_ms")
         if (
             type(row.get("reader_borrows")) is not int
-            # Serial lists omit the Inbox endpoints that borrow from Core's reader pool.
-            or row["reader_borrows"] < (0 if row.get("serial") else 1)
+            or row["reader_borrows"] < minimum_borrows
             or type(count) is not int
             or count < 0
             or (final and count)
@@ -286,7 +289,12 @@ def _check_activity(row: dict[str, Any], wiring: str) -> None:
 
 
 def validate_benchmark(
-    row: dict[str, Any], *, serial: bool, expected_wiring: str | None, limit: float
+    row: dict[str, Any],
+    *,
+    serial: bool,
+    expected_wiring: str | None,
+    limit: float,
+    previous_inbox_adds: int = 0,
 ) -> tuple[str, str] | None:
     """Read historical records but require complete labels for a new comparison."""
     if expected_wiring is None and not _LABELS.intersection(row):
@@ -302,7 +310,7 @@ def validate_benchmark(
         or not isinstance(revision, str)
         or not re.fullmatch("[0-9a-f]{40}", revision)
         or type(pool_size) is not int
-        or pool_size != (8 if wiring == "runtime" else 0)
+        or pool_size != (bench.RUNTIME_READER_COUNT if wiring == "runtime" else 0)
         or not isinstance(disabled, bool)
         or not isinstance(writers, list)
         or not all(isinstance(item, str) for item in writers)
@@ -339,5 +347,5 @@ def validate_benchmark(
         raise ValueError("缺少写入样本")
     for operation, write in writes.items():
         _validate_write(operation, write, wiring, limit)
-    _check_activity(row, wiring)
+    _check_activity(row, wiring, previous_inbox_adds)
     return wiring, revision
