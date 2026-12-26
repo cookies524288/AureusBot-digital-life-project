@@ -10,6 +10,10 @@ Reviews use the task document, commits, and working tree as evidence, rerunning 
 
 The maintainer accepted all tasks through `13b80d9de`. The latest archived records cover [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md), [thoughts and memos](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) and the worker startup repair (`git show 13b80d9de:docs/tasks/worker-mpo.md`).
 
+## Phase 3 · Long-term memory V2
+
+[3.276](3.276.md) is ready for implementation under [D515–D518](../10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25). Begin with [M1](3.276.md#m1) and the [pinned reference inventory](evidence/3.276-maibot.md). Follow the [eight increments](3.276.md#substeps) and record T1–T9 and D77 outcomes in the [review register](3.276.md#acceptance-review). Historical work requires a separate selection and confirmation. The previous governance rounds retain their original scope.
+
 ## Phase 3 governance
 
 [D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–16 continue after R113. Each round contains the work items, evidence required for each increment and its D77 review. Under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23), record choices affecting product behavior with their consequences and continue independent work. Revisit dependent checks after the maintainer decides.

@@ -8,6 +8,9 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Long-term memory V2, source inventory and comparisons | D515, D518 | [3.276](tasks/3.276.md) · [Reference](tasks/evidence/3.276-maibot.md) |
+| Independent fact formation, durable work and scheduling | D516 | [M2](tasks/3.276.md#m2) · [M3](tasks/3.276.md#m3) · [M4](tasks/3.276.md#m4) |
+| Natural association and fitted Replyer facts | D517 | [M5](tasks/3.276.md#m5) · [M6](tasks/3.276.md#m6) |
 | Memo revision, overflow and reviewed reductions | D506–D508 | [Round 15](tasks/round15.md#interfaces) |
 | Scheduler readiness and live warnings | D509–D510 | [Runtime and console](tasks/round15.md#behavioral-details-and-edge-cases) |
 | Supported QQ bridge builds | D511 | [Support evidence](tasks/round15.md#r149--evidence-for-qq-support) |
@@ -220,3 +223,19 @@ The maintainer requested a [Round 16 plan](tasks/round16.md) before changing cod
 ### D514 · Keep process and checkpoint policy unchanged (2026-12-25)
 
 [Thread competition](tasks/round16.md#r153--diagnostic-results) reproduced long holds in memory. The [matched application work](tasks/round16.md#r156--compute-disposition) changed the maximum by less than a millisecond. There is no demonstrated pure compute owner to isolate. Prepare independent Inbox values outside the gate, retaining quote and snapshot checks inside. [Recovery and timing observations](tasks/round16.md#r157--checkpoint-disposition) did not connect long exits to checkpoint progress. Keep D405 and D505. Reconsider scheduling only with independent evidence from the same interval and a separate decision before production adoption.
+
+### D515 · Adopt the MaiBot memory reference for 3.276 (2026-12-25)
+
+The maintainer approved [long-term memory V2](tasks/3.276.md) after repeated questions exposed gaps in formation, association and delivery. Use [MaiBot 1.4.8 and its embedded A_Memorix 2.0.0](tasks/evidence/3.276-maibot.md) as the source and behavior reference. Port compatible functions, prompts and tests first. Verify existing ports before replacing them. Record adaptations and attribution. Keep one Aureus store, model gateway, identity directory, four time scales, evidence owners and write queue. D515–D518 describe the target as each increment ships. The planning commit changes no runtime behavior.
+
+### D516 · Separate fact formation and resumable consolidation (2026-12-25)
+
+A brief answer can disappear before a full summary is ready. An invalid window can repeatedly consume the opportunity to process newer evidence. [M2–M4](tasks/3.276.md#m2) separate confirmed-reply facts from conversation summaries. Resolve verified speakers and original references in code. Deduplicate independent supports, preserve historical corrections and commit only validated dependency groups. Track scanned work and contiguous completion separately. Supersedes D401 only for window settlement and retry handling, and D441 for daytime pacing. Keep one idle unit at a time, foreground priority, durable spacing, budget checks and the quiet hour for partial conversations. Limit repeated attempts and expose unresolved work. New originals can progress without activating historical recovery.
+
+### D517 · Share verified automatic facts with the Replyer (2026-12-25)
+
+[M5–M6](tasks/3.276.md#m5) use local topic and speaker association on ordinary statements. Accumulate impression inputs across turns without blocking replies. Automatic facts can otherwise stop at the Planner even when needed to avoid a repeated question. Supersedes D402 only for automatic fact exposure. Pass a bounded, target-relevant subset actually dispatched to the main Planner through the existing fit and evidence checks. Preserve the shared count, character limit, profile and tool budgets, D416, D432, D443 and D500. Reinforce each displayed source at most once per main turn. Keep the previous exposure rule selectable.
+
+### D518 · Preserve provenance through upgrades and compare observable outcomes (2026-12-25)
+
+[M7–M8](tasks/3.276.md#m7) distinguish dated conversational reports, current personal facts and confirmed actions. Preserve manual work, linked identities, withdrawal rules and permanent exclusions during incremental projection and recovery. Existing backlog can be large and processing it can incur costs. Require a scoped preview and explicit confirmation before historical work. Freeze synthetic comparisons before implementation and measure formation, retrieval, actual dispatch, repeated questions and costs separately. Unmeasured live outcomes remain open. Preserve D405, D505 and D514. Design approval does not authorize live calls or processing personal history.

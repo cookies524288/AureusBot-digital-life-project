@@ -102,12 +102,12 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 | Reaction | Seconds | Reply to messages, execute actions |
 | Emotional fluctuation | Minutes | Events trigger hormones, which then gradually decay according to their half-lives |
 | Daily life | Minutes to hours | Advance the agenda, socialize proactively, explore |
-| Organization | Idle periods and scheduled windows | Index committed records incrementally. Compress older selections at eligible idle beats. Consolidate long-term material by day or night under D441. Reflection has its own conditions under D442. Diary writing retains its schedule |
+| Organization | Idle periods and scheduled windows | Index committed records incrementally. Compress older selections at eligible idle beats. Consolidate long-term material under D441 until [3.276 M2](tasks/3.276.md#m2) introduces D516 pacing. Reflection has its own conditions under D442. Diary writing retains its schedule |
 | Growth | Weeks to months | Weekly and monthly reviews; build skills, change relationships, and change what it knows about its strengths |
 
 ### Memory across four time scales
 
-Aureus shares one history of experience across conversations. Each time scale answers a different question. [D499](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md) models selective attention, limited recent capacity, idle compression and recall by association. The same source can contribute to more than one time scale.
+Aureus shares one history of experience across conversations. [Long-term memory V2](tasks/3.276.md) retains the four time scales and the same source owners. Its approved design separates confirmed-reply facts from summary windows, then traces the selected evidence through both fitted requests. Each time scale answers a different question. [D499](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/3.274.md) models selective attention, limited recent capacity, idle compression and recall by association. The same source can contribute to more than one time scale.
 
 | Time scale | Question | What the system uses | What it preserves |
 |---|---|---|---|

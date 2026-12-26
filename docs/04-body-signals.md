@@ -96,7 +96,7 @@ From the last completed effective activity, it rises according to `1 − exp(−
 ### Sleep `sleep`
 
 - **Source**: Time from the previous core-process shutdown to this startup; computer sleep duration (clock jump between heartbeats); configured nighttime hours.
-- **Impact**: On waking, record "how long I slept" in the timeline, catch up on messages missed during sleep, and handle them by priority; while idle at night, organize (write a diary, consolidate memories) and disturb people less. D441 and D442 also allow rate-limited daytime consolidation and reflection during idle time.
+- **Impact**: On waking, record "how long I slept" in the timeline, catch up on messages missed during sleep, and handle them by priority; while idle at night, organize (write a diary, consolidate memories) and disturb people less. D441 and D442 also allow rate-limited daytime consolidation and reflection during idle time. [3.276 M2](tasks/3.276.md#m2) changes consolidation pacing under D516 while retaining the energy, idle and reflection conditions.
 - **Note**: This is actual sleep—the process really was not running during that time.
 
 ---

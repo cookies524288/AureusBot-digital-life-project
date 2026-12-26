@@ -42,6 +42,12 @@ Sections 2.2 and 2.5 record separate source reviews. Section 2.3 compares the pu
 
 ### 2.3 Mapping to AureusBot
 
+#### MaiBot 1.4.8 long-term memory
+
+[3.276](tasks/3.276.md#source-and-port-map) uses the supplied 1.4.8 source tree and its embedded A_Memorix 2.0.0 for new memory work. The [inventory](tasks/evidence/3.276-maibot.md) pins file bytes because this copy has no Git revision. The earlier migration and deployment baseline remains the provenance for already imported data and older ports. Check each upstream file and its notices. Record copied functions, prompts and tests in [THIRD_PARTY.md](../THIRD_PARTY.md) when they enter the project.
+
+Use MaiBot's independent sent-message and summary paths, identity formatting and heuristic context. Compare A_Memorix normalization, fact reuse, sparse retrieval, graph and episode ranking, profiles and lifecycle policy with current code before porting. Keep Aureus source checks, identity links, clocks, budget, writer, indexes and management contracts. No new dependency on an installed reference host or automatic import of its data follows from this design.
+
 #### MaiBot 1.4.8 images and stickers
 
 The public implementation saves ordinary image descriptions in `images`. Its sticker manager can write a comma-separated list of emotions to the same column. The optional semantic index has grouped labels, with no guarantee of a factual scene. See the [source comparison](https://github.com/cookies524288/AureusBot-digital-life-project/blob/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks/qq-sticker-scenes.md#source-comparison). This comparison concerns public MaiBot 1.4.8. The local Phase 3 inventory in §2.5 examined MaiBot 1.3.15. Check the actual source schema and available originals before publication.
