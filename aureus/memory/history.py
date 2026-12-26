@@ -24,6 +24,7 @@ from aureus.memory.message_boundary import (
 from aureus.memory.sparse import relevance_expression
 
 type SourceValue = str | int | float | dict[str, str]
+type FactOrigin = Literal["person", "summary", "historical", "legacy"]
 type MemoryStatus = Literal[
     "active", "inactive", "conflicted", "superseded", "retracted", "deleted", "missing"
 ]
@@ -65,6 +66,17 @@ class MemoryEvidence:
 
 
 @dataclass(frozen=True)
+class FactSupport:
+    """One independently verifiable source group exposed to the authorized detail view."""
+
+    origin: FactOrigin
+    observed_at: datetime | None
+    recorded_at: datetime
+    status: MemoryStatus
+    evidence: tuple[MemoryEvidence, ...]
+
+
+@dataclass(frozen=True)
 class HistoricalMemory:
     """迁入的一件资料，标签仅供展示，人物键用于精确过滤。"""
 
@@ -84,6 +96,7 @@ class HistoricalMemory:
     is_recallable: bool = True
     original_text: str | None = None
     is_removed: bool = False
+    supports: tuple[FactSupport, ...] = ()
 
 
 class MemorySnapshotConflictError(ValueError):

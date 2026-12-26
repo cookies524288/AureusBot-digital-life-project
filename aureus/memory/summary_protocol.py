@@ -4,6 +4,8 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -11,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from aureus.memory.message_boundary import has_knowledge_text
 
 if TYPE_CHECKING:
+    from aureus.memory.person_work import ReceiptBatch
     from aureus.memory.summary_work import WorkItem
 
 MAX_MESSAGE_CHARS = 1600
@@ -57,6 +60,9 @@ class SummaryMessage:
     # (component path, original attachment ID, untrusted description).
     # The ID is for transactional comparison only. None of this is authored text.
     image_context: tuple[tuple[str, str, str], ...] = ()
+    observed_at: datetime | None = None
+    directed_to: str | None = None
+    image_ids: tuple[str, ...] = ()
 
     @property
     def authored_text(self) -> str:
@@ -69,6 +75,23 @@ class SummaryMessage:
     def can_be_evidence(self) -> bool:
         """报告是否存在可用人类正文；具体片段仍要复核。"""
         return self.is_human and any(_plain_statements(self))
+
+
+def source_revision(message: SummaryMessage) -> str:
+    """Bind the authored projection and original attachments, never display names or VLM notes."""
+    key = (
+        message.sequence,
+        message.message_id,
+        message.sender_id,
+        message.is_human,
+        message.content,
+        message.quoted_message_id,
+        message.images,
+        message.image_ids,
+        message.observed_at.isoformat() if message.observed_at else None,
+        message.directed_to,
+    )
+    return sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -94,6 +117,8 @@ class SummaryWindow:
     previous_facts: tuple[PreviousFact, ...] = ()
     quiet_tail: bool = False
     work: "WorkItem | None" = None
+    targets: tuple[int, ...] = ()
+    receipts: "ReceiptBatch | None" = None
 
 
 class _Strict(BaseModel):
@@ -125,6 +150,7 @@ class SummaryFact(_Strict):
     context: _Source | None = None
     shared: bool = False
     replaces: Annotated[int, Field(gt=0)] | None = None
+    time: str = Field(default="", max_length=120)
 
     @property
     def claim_owner(self) -> str:
@@ -220,6 +246,8 @@ class SummaryEvidence:
     locations: tuple[tuple[int, str, tuple[str, ...]], ...]
     value: str
     sender_id: str
+    revisions: tuple[str, ...] = ()
+    person_id: int | None = None
 
     def supported_by(self, messages: list[SummaryMessage]) -> bool:
         """Recheck a changed projection using the original confirmation rules (D419)."""
@@ -254,6 +282,10 @@ def _validate_fact(
     if not has_knowledge_text(fact.text):
         raise ValueError("事实缺少可读正文")
     source, parts = _locate(fact.source, material)
+    if window.targets and source.sequence not in window.targets:
+        raise ValueError("上下文不能作为新的观察来源")
+    if fact.time not in ("", "current") and fact.time not in source.authored_text:
+        raise ValueError("时间限定必须来自本人原话")
     grounded_value = _has_final_value(fact.source.excerpt, parts, fact.value)
     evidence = {source.message_id: source}
     anchors = {fact.source.excerpt, source.sender_name}

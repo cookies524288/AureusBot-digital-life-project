@@ -289,6 +289,8 @@ def _text_resource(
             "original_text": original,
             **({"lived_episode": True} if row["lived_episode"] else {}),
         }
+    # Evidence groups belong to the authorized detail endpoint only.
+    resource.pop("supports", None)
     revision = connection.execute(
         "SELECT revision FROM memory_edits WHERE kind=? AND entry_id=?", (row["kind"], entry_id)
     ).fetchone()

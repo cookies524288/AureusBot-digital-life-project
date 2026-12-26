@@ -4,6 +4,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 
 | Task | Where to look | Searchable names |
 |---|---|---|
+| Follow a confirmed reply into person work | [Conversation work](backend.md#conversation-work) · [Migration](../../migrations/versions/0035_fact_supports.py) | `memory_person_receipts`, `memory_fact_supports`, `ReceiptBatch`, `enqueue_receipt`, `ready_receipts`, `reserve_receipts`, `drop_receipts`, `source_revision`, `FactSupport` |
 | Inspect and resume a paused chat window | [Memory flow](frontend.md#memory-and-learning) · [Conversation work](backend.md#conversation-work) · [Routes](http.md) | `MemoryWork`, `WorkList`, `register_memory_work_routes`, `MemoryProduction`, `MemoryWorkResponse`, `ResumeSummaryWork`, `MemoryWorkReceipt` |
 | Trace an idle summary attempt | [Consolidation](backend.md#state-and-source-records) · [Worker](../../aureus/heartbeat/summary_jobs.py) · [Settings](config.md) | `SummaryJobs`, `MemoryConsolidator.conversation_size`, `PlatformSummarySource.scan_windows`, `conversation_batch`, `consolidation_min_interval_seconds`, `consolidation_attempt_limit`, `memory_work_status` |
 | Inspect a conversation's processing range or a paused window | [Memory work](backend.md#conversation-work) · [Migration](../../migrations/versions/0034_summary_work.py) | `memory_summary_cutover`, `Partition`, `progress`, `reserve_window`, `checkpoint_delta`, `restore_delta`, `settle_work`, `MemoryIndex.list_summary_work`, `MemoryIndex.resume_summary_work` |

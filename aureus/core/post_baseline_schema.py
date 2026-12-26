@@ -2,6 +2,7 @@
 
 # Preserve SQL as captured by the schema inventory.
 # ruff: noqa: E501
+from aureus.common.fact_support_schema import FACT_SUPPORT_OBJECTS
 from aureus.common.feedback_response_schema import FEEDBACK_RESPONSE_SCHEMA
 from aureus.common.inbox_media_schema import MEDIA_OBJECTS
 from aureus.common.inbox_message_schema import (
@@ -33,6 +34,7 @@ LEGACY_FOCUS_TABLES = {
 
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **SUMMARY_WORK_OBJECTS,
+    **FACT_SUPPORT_OBJECTS,
     **HEARD_OBJECTS,
     ("table", "feedback_responses"): FEEDBACK_RESPONSE_SCHEMA,
     ("table", "memory_exclusions"): EXCLUSIONS_SCHEMA,

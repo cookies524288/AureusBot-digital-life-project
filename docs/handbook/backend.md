@@ -128,6 +128,10 @@ The focus window is loaded by `WorkingMemory` calling `ChatHistory.project_many`
 
 ### Conversation work
 
+[Person work](../../aureus/memory/person_work.py) binds each adopted reply and original revision once in [migration 0035](../../migrations/versions/0035_fact_supports.py). `ready_receipts` groups at most three unstarted originals for one conversation and person. `reserve_receipts` freezes that selection and its context. Additional messages cannot join a running attempt. `drop_receipts` retires invalid targets without discarding valid neighbors. These jobs use the same attempt and checkpoint writer as summaries and never advance ordinary coverage.
+
+The [authored source revision](../../aureus/memory/summary_protocol.py) includes the observed time, account, text, quote target, recipient and original attachment identifiers. A changed display name or a new recognition note cannot turn an old assertion into a fresh observation. [FactSupport](../../aureus/memory/history.py) is a detail projection. Keep it out of list results and the strict text archive.
+
 The [work routes](../../aureus/web/memory_work_api.py) expose an authorized page at `GET /api/resources/memory/work` and a revision-bound `POST /api/resources/memory/work/{key}/resume`. The [flow route](../../aureus/web/memory_transfer_api.py) includes aggregate counts only for `include_work=true`. Keep the event query and work page independent. `Heartbeat.memory_work_status` runs through the Core bridge. The server checks the active session, origin and scope before granting one new attempt. The response confirms admission only.
 
 [Migration 0034](../../migrations/versions/0034_summary_work.py) records the Inbox high-water mark, including cleaned IDs, and the last committed Timeline ID separately. It runs even when memory production is disabled. [Shared definitions](../../aureus/common/summary_work_schema.py) cover both migrated databases and standalone tests. A later scope starts with the original cutover and its own legacy cursor. A progress partition describes processing order only. It confers no access to an original and places no session restriction on shared recall.

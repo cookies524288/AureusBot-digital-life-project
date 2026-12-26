@@ -204,7 +204,10 @@ def _compact(conn: Connection, item: WorkItem, accepted: int) -> None:
 
 
 def _digest(data: object) -> str:
-    return sha256(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    material = json.dumps(
+        data, ensure_ascii=False, separators=(",", ":"), default=datetime.isoformat
+    )
+    return sha256(material.encode()).hexdigest()
 
 
 def refs_for(window: SummaryWindow) -> tuple[SourceRef, ...]:
@@ -447,6 +450,7 @@ def _input_revision(window: SummaryWindow, refs: tuple[SourceRef, ...]) -> str:
         (
             "summary-v1",
             refs,
+            window.targets,
             window.quiet_tail,
             window.previous_summaries,
             [asdict(fact) for fact in window.previous_facts],
@@ -602,6 +606,18 @@ def settle_work(
     if not pending and current.purpose == "summary":
         _resolve_prefix(conn, current.partition)
         _compact(conn, current, len(outcome.committed_ids))
+    elif not pending and current.purpose == "person":
+        conn.execute(
+            """UPDATE memory_person_receipts SET completed_at=?,
+               accepted_count=CASE WHEN rowid=(SELECT min(rowid) FROM memory_person_receipts
+                 WHERE work_key=?) THEN ? END WHERE work_key=?""",
+            (now.timestamp(), key, len(outcome.committed_ids) + current.accepted_count, key),
+        )
+        conn.execute(
+            """DELETE FROM memory_summary_work WHERE family=? AND route=? AND visibility=?
+               AND lane=? AND purpose='person' AND state='committed' AND work_key<>?""",
+            (*current.partition.parameters, key),
+        )
     return WorkReceipt(outcome.committed_ids, outstanding, deadline, revision + 1)
 
 
@@ -657,6 +673,12 @@ def work_page(
         + access,
         (visible,),
     ).fetchone()
+    person_totals = conn.execute(
+        "SELECT count(accepted_count),coalesce(sum(accepted_count),0) FROM memory_person_receipts"
+        + access
+        + " AND completed_at IS NOT NULL",
+        (visible,),
+    ).fetchone()
     counts = conn.execute(
         """SELECT count(*) FILTER (WHERE ? IS NULL OR state=?), coalesce(sum(pending_count),0),
            min(next_check) FILTER (WHERE state='pending'),
@@ -677,7 +699,7 @@ def work_page(
         counts[1],
         datetime.fromtimestamp(counts[2], UTC) if counts[2] is not None else None,
         datetime.fromtimestamp(counts[3], UTC) if counts[3] is not None else None,
-        progress_totals[0],
-        progress_totals[1],
+        progress_totals[0] + person_totals[0],
+        progress_totals[1] + person_totals[1],
         counts[4],
     )
