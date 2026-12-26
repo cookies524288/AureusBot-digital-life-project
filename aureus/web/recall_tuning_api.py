@@ -13,9 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.common import ConfigError, RuntimeConfig
 from aureus.common.async_cleanup import wait_for_cleanup
+from aureus.heartbeat.memory_query import MemoryQueryRejectedError
 from aureus.memory import MemoryIndex, MemorySource, SummaryScope
 from aureus.memory.summary_store import SummaryVisibilityChangedError
 from aureus.web import recall_contracts as contracts
+from aureus.web.recall_preview import PreviewAccess, PreviewQuery, preview_recall
 
 from .config_files import ConfigService
 
@@ -118,6 +120,8 @@ def register_recall_tuning_routes(
     service: ConfigService | None,
     can_show_summary: Callable[[SummaryScope], bool],
     on_change: Callable[[str], None] | None = None,
+    *,
+    preview_access: PreviewAccess,
 ) -> None:
     """复用检修登录及派生事实授权；确认只通过现有配置写入服务。
 
@@ -134,6 +138,36 @@ def register_recall_tuning_routes(
     def require_origin(request: Request) -> None:
         if not same_origin(request):
             raise HTTPException(403, "请在当前网页上操作。", headers=_NO_STORE)
+
+    @app.post(path + "/preview", response_model=contracts.RecallPreview)
+    async def preview(
+        query: PreviewQuery,
+        request: Request,
+        response: Response,
+        token: Annotated[str, Depends(require_inspection_access)],
+    ) -> contracts.RecallPreview:
+        require_origin(request)
+        index, config = ready()
+        try:
+            result = await asyncio.to_thread(
+                preview_recall,
+                index,
+                config.runtime,
+                query,
+                can_show_summary,
+                preview_access,
+                token,
+            )
+        except MemoryQueryRejectedError as error:
+            raise HTTPException(422, str(error), headers=_NO_STORE) from error
+        except SummaryVisibilityChangedError as error:
+            raise HTTPException(409, "资料或授权已变化，请重新预览。", headers=_NO_STORE) from error
+        except (sqlite3.Error, OSError) as error:
+            raise HTTPException(503, "暂时无法预览本地召回。", headers=_NO_STORE) from error
+        if not await asyncio.to_thread(active_session, token):
+            raise HTTPException(401, "请先登录。", headers=_NO_STORE)
+        response.headers.update(_NO_STORE)
+        return result
 
     @app.get(path + "/samples", response_model=contracts.RecallSamplesResponse)
     async def browse_samples(

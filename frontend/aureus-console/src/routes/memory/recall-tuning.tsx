@@ -8,6 +8,7 @@ import { configError, configKey } from '../config/config-data'
 import { AuditPager } from './audit-pager'
 import { MemoryPageHeader } from './memory-page'
 import { TEXT_MEMORY_PATH } from './paths'
+import { RecallPreview } from './recall-preview'
 import { applyTuning, browseTuningFacts, buildTuningSample, compareTuning, type TuningComparison, type TuningDraft, type TuningFact } from './recall-tuning-data'
 
 type Outcome = { phase: 'idle' | 'comparing' | 'applying' }
@@ -163,6 +164,8 @@ export function RecallTuning({ back }: { back: () => void }) {
     <section className="console-memory-panel console-audit" aria-labelledby="tuning-title">
       <h2 ref={title} tabIndex={-1} id="tuning-title">检索调优</h2>
     <div><Button type="button" onClick={back} disabled={applying}>返回记忆检修</Button></div>
+    <RecallPreview />
+    <h3>显式查询条数比较</h3>
     <p>仅比较显式查询未指定条数时的默认值；不影响自然召回或指定条数的查询。只用当前获准的会话派生事实，不读聊天原文、不调用模型。</p>
     <fieldset disabled={applying} className="console-audit">
       <legend>查询样本（最多 5 个）</legend>

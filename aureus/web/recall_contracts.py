@@ -7,6 +7,45 @@ from typing_extensions import TypedDict
 type Rating = Literal["useful", "not_useful"]
 
 
+class PreviewCoverage(TypedDict):
+    """Index state without global source counts outside the management scope."""
+
+    revision: str
+    complete: bool
+
+
+class PreviewBranches(TypedDict):
+    """Null means the branch did not run, zero means it ran without matching."""
+
+    text: int | None
+    graph: int | None
+    vector: None
+
+
+class PreviewCandidate(TypedDict):
+    """One authorized source, after merging repeated branch appearances."""
+
+    id: str
+    text_rank: int | None
+    graph_rank: int | None
+    rank: int | None
+    reason: Literal["selected", "count_limit", "character_limit", "zero_weight"]
+
+
+class RecallPreview(TypedDict):
+    """Local ranking and projected fit, independent of actual dispatches."""
+
+    terms: list[str]
+    state: Literal["ready", "disabled", "no_terms", "no_match"]
+    branches: PreviewBranches
+    coverage: PreviewCoverage
+    selected: list[PreviewCandidate]
+    rejected: list[PreviewCandidate]
+    count_limit: int
+    character_limit: int
+    projected_chars: int
+
+
 class RecallRatingResponse(TypedDict):
     """The current rating, or null after withdrawal."""
 

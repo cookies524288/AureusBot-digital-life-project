@@ -99,6 +99,7 @@ from .profile_sources import ProfileSources
 from .prompt_api import register_prompt_routes
 from .pseudo_cli_api import register_pseudo_cli_routes
 from .recall_feedback_api import register_recall_feedback_routes
+from .recall_preview import PreviewAccess
 from .recall_tuning_api import register_recall_tuning_routes
 from .request_timing import RequestTimingMiddleware
 from .resource_api import ResourceOperations, ResourceStores, register_resource_routes
@@ -616,6 +617,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         config_files,
         can_show_summary,
         publish_console,
+        preview_access=PreviewAccess(resource_people, memory_graph_display, memory_graph_grants),
     )
     register_profile_lifecycle_routes(
         app,

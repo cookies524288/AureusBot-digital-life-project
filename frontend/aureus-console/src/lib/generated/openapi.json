@@ -1094,6 +1094,10 @@
         "title": "CircuitBreakerSettings",
         "type": "object"
       },
+      "CivilDate": {
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "type": "string"
+      },
       "ClusterGrantAcknowledgement": {
         "additionalProperties": false,
         "description": "An empty JSON object acknowledges the update.",
@@ -11395,6 +11399,11 @@
         "title": "PersonMarkResponse",
         "type": "object"
       },
+      "PersonReference": {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
       "PersonThreadResponse": {
         "description": "Identifier of the new topic thread.",
         "properties": {
@@ -11919,6 +11928,171 @@
           "chunks"
         ],
         "title": "PreparedLearningText",
+        "type": "object"
+      },
+      "PreviewBranches": {
+        "description": "Null means the branch did not run, zero means it ran without matching.",
+        "properties": {
+          "graph": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "vector": {
+            "title": "Vector",
+            "type": "null"
+          }
+        },
+        "required": [
+          "text",
+          "graph",
+          "vector"
+        ],
+        "title": "PreviewBranches",
+        "type": "object"
+      },
+      "PreviewCandidate": {
+        "description": "One authorized source, after merging repeated branch appearances.",
+        "properties": {
+          "graph_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Rank"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "reason": {
+            "enum": [
+              "selected",
+              "count_limit",
+              "character_limit",
+              "zero_weight"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "text_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Rank"
+          }
+        },
+        "required": [
+          "id",
+          "text_rank",
+          "graph_rank",
+          "rank",
+          "reason"
+        ],
+        "title": "PreviewCandidate",
+        "type": "object"
+      },
+      "PreviewCoverage": {
+        "description": "Index state without global source counts outside the management scope.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "complete"
+        ],
+        "title": "PreviewCoverage",
+        "type": "object"
+      },
+      "PreviewQuery": {
+        "additionalProperties": false,
+        "description": "A standalone authored line. No untrusted account or session mapping.",
+        "properties": {
+          "before_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PreviewQuery",
         "type": "object"
       },
       "PricePeriod": {
@@ -13969,6 +14143,73 @@
           "rank"
         ],
         "title": "RecallMatch",
+        "type": "object"
+      },
+      "RecallPreview": {
+        "description": "Local ranking and projected fit, independent of actual dispatches.",
+        "properties": {
+          "branches": {
+            "$ref": "#/components/schemas/PreviewBranches"
+          },
+          "character_limit": {
+            "title": "Character Limit",
+            "type": "integer"
+          },
+          "count_limit": {
+            "title": "Count Limit",
+            "type": "integer"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/PreviewCoverage"
+          },
+          "projected_chars": {
+            "title": "Projected Chars",
+            "type": "integer"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewCandidate"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "selected": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewCandidate"
+            },
+            "title": "Selected",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "disabled",
+              "no_terms",
+              "no_match"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terms",
+          "state",
+          "branches",
+          "coverage",
+          "selected",
+          "rejected",
+          "count_limit",
+          "character_limit",
+          "projected_chars"
+        ],
+        "title": "RecallPreview",
         "type": "object"
       },
       "RecallRatingResponse": {
@@ -25853,6 +26094,44 @@
           }
         },
         "summary": "Compare Candidates"
+      }
+    },
+    "/api/resources/memory/recall-tuning/preview": {
+      "post": {
+        "operationId": "preview_api_resources_memory_recall_tuning_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecallPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview"
       }
     },
     "/api/resources/memory/recall-tuning/samples": {

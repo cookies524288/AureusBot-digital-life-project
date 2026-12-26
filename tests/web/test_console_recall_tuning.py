@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,8 @@ from fastapi.testclient import TestClient
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, MemoryConfig, RuntimeConfig, WebConfig
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.memory import HistoricalMemory, MemorySource, parse_delta
+from aureus.memory import HistoricalMemory, MemoryGraphSource, MemorySource, parse_delta
+from aureus.people import PeopleDirectory
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
 from aureus.web.app_context import WebServiceDeps, WebStoreDeps
@@ -21,6 +23,7 @@ from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 from tests.web.app_builder import build_web_app
 from tests.web.test_console_browser import built_console as built_console
+from tests.web.test_memory_graph_api import EDGE, LEFT, RIGHT
 from tests.web.test_timeline_api import FAST_HASHER, GOOD, FakeHeartbeat
 
 ENDPOINT = "/api/resources/memory/recall-tuning"
@@ -33,6 +36,8 @@ class TuningService:
     allowed: set[ConversationKey]
     first: str
     second: str
+    people: PeopleDirectory
+    graph_sources: list[MemorySource]
 
 
 @pytest.fixture
@@ -80,6 +85,9 @@ def tuning(tmp_path: Path, rig: Rig) -> Iterator[TuningService]:
     timeline = TimelineDatabase(rig.path, rig.clock)
     sessions.open()
     timeline.open()
+    people = PeopleDirectory(rig.path, rig.clock)
+    people.open()
+    graph_sources: list[MemorySource] = []
     passwords = PasswordStore(paths.web_password_file, FAST_HASHER)
     passwords.set_password(GOOD)
     try:
@@ -92,14 +100,17 @@ def tuning(tmp_path: Path, rig: Rig) -> Iterator[TuningService]:
                 timeline_db=timeline,
                 inbox_store=rig.inbox,
                 resource_memory=rig.index,
+                people_directory=people,
             ),
             services=WebServiceDeps(
                 allows_inbox_conversation=allowed.__contains__,
                 config_service=config,
+                memory_graph_grants=lambda _token: tuple(graph_sources),
             ),
         )
-        yield TuningService(app, config, allowed, sources[0], sources[1])
+        yield TuningService(app, config, allowed, sources[0], sources[1], people, graph_sources)
     finally:
+        people.close()
         sessions.close()
         timeline.close()
 
@@ -126,3 +137,142 @@ def test_recall_tuning_catalog_counts_only_current_authorized_summary_facts(
         empty = client.get(endpoint, params={"q": "无权"})
         assert empty.json() == {"items": [], "total": 0}
         assert not tuning.config.paths.runtime_config_file.exists()
+
+
+_PREVIEW = ENDPOINT + "/preview"
+_ORIGIN = {"origin": "http://testserver"}
+
+
+def test_preview_is_read_only_and_returns_only_current_management_ids(
+    tuning: TuningService, rig: Rig
+) -> None:
+    body = {"text": "晴桂巷"}
+    with TestClient(tuning.app, client=("127.0.0.1", 50000)) as client:
+        assert client.post(_PREVIEW, json=body).status_code == 401
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        assert client.post(_PREVIEW, json=body).status_code == 403
+        with rig.index.read_connection() as reader:
+            before = reader.execute("PRAGMA data_version").fetchone()[0]
+            response = client.post(_PREVIEW, json=body, headers=_ORIGIN)
+            assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+            assert reader.execute("PRAGMA data_version").fetchone()[0] == before
+        result = response.json()
+        assert result["state"] == "ready" and result["terms"]
+        assert result["branches"]["text"] >= 3 and result["branches"]["vector"] is None
+        assert 0 < result["projected_chars"] <= result["character_limit"] == 900
+        assert result["coverage"]["revision"]
+        assert all(item["reason"] == "selected" for item in result["selected"])
+        assert not any(
+            term in response.text for term in ("阿青", "迁入", "无权", "撤回", "原始对话")
+        )
+        before_ids = [item["id"] for item in result["selected"] + result["rejected"]]
+        first, second = [
+            sha256(key.encode()).hexdigest()[:12] for key in (tuning.first, tuning.second)
+        ]
+        assert first in before_ids and second in before_ids
+        assert len(before_ids) == len(set(before_ids))
+        # Runtime can still see the source. Management permission is independently revoked.
+        rig.index.summary_scope_allowed = lambda _scope: True
+        tuning.allowed.remove(ConversationKey("qq", "100", "group", "301"))
+        changed = client.post(_PREVIEW, json=body, headers=_ORIGIN).json()
+        after_ids = [item["id"] for item in changed["selected"] + changed["rejected"]]
+        assert first not in after_ids and second in after_ids
+        assert changed["branches"]["text"] < result["branches"]["text"]
+
+
+def test_preview_validates_identity_and_local_date_bounds(tuning: TuningService, rig: Rig) -> None:
+    owner = tuning.people.meet("qq", "test-1", "合成持有人")
+    for account in ("unknown-1", "unknown-2"):
+        tuning.people.meet("qq", account, "同名人")
+    entries = [
+        HistoricalMemory(
+            MemorySource("imported", "memory", "fact_claims", (number,)),
+            "海棠树" + label,
+            person_key=key,
+            recorded_at=stamp,
+        )
+        for number, (label, key, stamp) in enumerate(
+            (
+                ("持有人", f"aureus:{owner.id}", rig.clock.now()),
+                ("无时间", f"aureus:{owner.id}", None),
+                ("无归属", None, rig.clock.now()),
+            ),
+            10,
+        )
+    ]
+    rig.index.publish(entries)
+    body = {
+        "text": "海棠树",
+        "person": "合成持有人",
+        "from_date": (rig.clock.now() - timedelta(days=1)).date().isoformat(),
+        "before_date": (rig.clock.now() + timedelta(days=2)).date().isoformat(),
+    }
+    with TestClient(tuning.app, client=("127.0.0.1", 50000), headers=_ORIGIN) as client:
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        for invalid in (
+            {"person": "无人"},
+            {"person": "同名人"},
+            {"person": "候选记录 1"},
+            {"text": "   "},
+            {"text": "树" * 1001},
+            {"channel": "qq"},
+            {"before_date": body["from_date"]},
+            {"from_date": "2027-02-29"},
+        ):
+            assert client.post(_PREVIEW, json=body | invalid).status_code == 422
+        result = client.post(_PREVIEW, json=body).json()
+        [entry] = result["selected"]
+        assert entry["id"] == sha256(entries[0].source.encode().encode()).hexdigest()[:12]
+        assert entry["rank"] == entry["text_rank"] == 1 and not result["rejected"]
+        empty = client.post(_PREVIEW, json={"text": "哈哈"}).json()
+        assert empty["state"] == "no_terms" and empty["branches"]["text"] is None
+
+
+def test_preview_requires_independent_graph_permissions(tuning: TuningService, rig: Rig) -> None:
+    rig.index.publish(
+        [HistoricalMemory(source, "合成授权原件") for source in (EDGE, LEFT, RIGHT)],
+        snapshot=(LEFT.instance, "本地检索"),
+        graph_sources=[
+            MemoryGraphSource(LEFT, "entity", "active", name="星辰"),
+            MemoryGraphSource(RIGHT, "entity", "active", name="落叶"),
+            MemoryGraphSource(
+                EDGE,
+                "relation",
+                "active",
+                predicate="连接",
+                subject_source=LEFT,
+                object_source=RIGHT,
+            ),
+        ],
+    )
+    body = {"text": "星辰"}
+    with TestClient(tuning.app, client=("127.0.0.1", 50000), headers=_ORIGIN) as client:
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        tuning.graph_sources.extend([LEFT, RIGHT])
+        hidden = client.post(_PREVIEW, json=body).json()
+        assert hidden["branches"]["graph"] == 0
+        tuning.graph_sources.append(EDGE)
+        visible = client.post(_PREVIEW, json=body).json()
+        assert visible["branches"]["graph"] == 1
+        [selected] = visible["selected"]
+        assert selected["id"] == sha256(EDGE.encode().encode()).hexdigest()[:12]
+        assert selected["graph_rank"] == 1
+        tuning.graph_sources.remove(RIGHT)
+        assert client.post(_PREVIEW, json=body).json()["branches"]["graph"] == 0
+
+
+def test_preview_projects_count_and_character_rejections(tuning: TuningService) -> None:
+    tuning.config._runtime = RuntimeConfig(
+        memory=MemoryConfig(
+            heuristic_max_results=1, max_recall_chars=100, graph_recall_enabled=False
+        )
+    )
+    with TestClient(tuning.app, client=("127.0.0.1", 50000), headers=_ORIGIN) as client:
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        projection = client.post(_PREVIEW, json={"text": "晴桂巷"}).json()
+        assert projection["branches"]["graph"] is None
+        assert not projection["selected"] and projection["projected_chars"] == 0
+        assert {item["reason"] for item in projection["rejected"]} == {
+            "count_limit",
+            "character_limit",
+        }

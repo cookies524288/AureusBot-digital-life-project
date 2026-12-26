@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 205 paths and 238 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 206 paths and 239 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -287,6 +287,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/resources/memory/permanent-removal` | `permanently_remove_memory_api_resources_memory_permanent_removal_post` | — | `application/json` `PermanentRemoval` | 200 `application/json` `MemoryChangeCount` |
 | `POST /api/resources/memory/recall-tuning/apply` | `apply_candidate_api_resources_memory_recall_tuning_apply_post` | — | `application/json` `TuningApply` | 200 `application/json` `RecallApplyResponse` |
 | `POST /api/resources/memory/recall-tuning/compare` | `compare_candidates_api_resources_memory_recall_tuning_compare_post` | — | `application/json` `TuningSample` | 200 `application/json` `RecallCompareResponse` |
+| `POST /api/resources/memory/recall-tuning/preview` | `preview_api_resources_memory_recall_tuning_preview_post` | — | `application/json` `PreviewQuery` | 200 `application/json` `RecallPreview` |
 | `GET /api/resources/memory/recall-tuning/samples` | `browse_samples_api_resources_memory_recall_tuning_samples_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `RecallSamplesResponse` |
 | `GET /api/resources/memory/transfer` | `export_memory_api_resources_memory_transfer_get` | — | — | 200 `application/x-ndjson` `binary` |
 | `POST /api/resources/memory/transfer` | `import_memory_api_resources_memory_transfer_post` | — | — | 200 `application/json` `ArchiveImportResponse` |

@@ -194,6 +194,7 @@ export interface components {
       "enabled": boolean;
       "failure_threshold": number;
     };
+    "CivilDate": string;
     "ClusterGrantAcknowledgement": Record<string, never>;
     "ClusterGrantDisabled": {
       "enabled": false;
@@ -1835,6 +1836,7 @@ export interface components {
       "changed": boolean;
       "reason": string;
     };
+    "PersonReference": string;
     "PersonThreadResponse": {
       "id": number;
     };
@@ -1925,6 +1927,28 @@ export interface components {
     };
     "PreparedLearningText": {
       "chunks": Array<string>;
+    };
+    "PreviewBranches": {
+      "graph": (number) | (null);
+      "text": (number) | (null);
+      "vector": null;
+    };
+    "PreviewCandidate": {
+      "graph_rank": (number) | (null);
+      "id": string;
+      "rank": (number) | (null);
+      "reason": "selected" | "count_limit" | "character_limit" | "zero_weight";
+      "text_rank": (number) | (null);
+    };
+    "PreviewCoverage": {
+      "complete": boolean;
+      "revision": string;
+    };
+    "PreviewQuery": {
+      "before_date"?: (components["schemas"]["CivilDate"]) | (null);
+      "from_date"?: (components["schemas"]["CivilDate"]) | (null);
+      "person"?: (components["schemas"]["PersonReference"]) | (null);
+      "text": string;
     };
     "PricePeriod": {
       "end": string;
@@ -2268,6 +2292,17 @@ export interface components {
     "RecallMatch": {
       "key": string;
       "rank": number;
+    };
+    "RecallPreview": {
+      "branches": components["schemas"]["PreviewBranches"];
+      "character_limit": number;
+      "count_limit": number;
+      "coverage": components["schemas"]["PreviewCoverage"];
+      "projected_chars": number;
+      "rejected": Array<components["schemas"]["PreviewCandidate"]>;
+      "selected": Array<components["schemas"]["PreviewCandidate"]>;
+      "state": "ready" | "disabled" | "no_terms" | "no_match";
+      "terms": Array<string>;
     };
     "RecallRatingResponse": {
       "rating": (components["schemas"]["Rating"]) | (null);
@@ -4141,6 +4176,12 @@ export interface ApiEndpoints {
     body: components["schemas"]["TuningSample"];
     bodyContent: "application/json";
     response: components["schemas"]["RecallCompareResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/recall-tuning/preview": {
+    body: components["schemas"]["PreviewQuery"];
+    bodyContent: "application/json";
+    response: components["schemas"]["RecallPreview"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/recall-tuning/samples": {
