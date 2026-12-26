@@ -1,0 +1,95 @@
+"""Preserve native cutovers and authoritative history when installing D516."""
+
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from aureus.common import AureusPaths, ManualClock
+from aureus.common.sqlite import open_connection
+from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
+from aureus.core.migration_schema import create_schema, validate_schema
+from aureus.core.migrations import (
+    MigrationError,
+    _upgrade_database,
+    current_version,
+    prepare_database,
+)
+from aureus.memory.summary_work import Partition, cutover, progress
+
+NOW = datetime(2026, 12, 20, tzinfo=UTC)
+PREVIOUS = "0033_memo_revisions"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_cutover_ranges(tmp_path: Path, existing: bool) -> None:
+    paths = AureusPaths(tmp_path / "synthetic")
+    paths.data_dir.mkdir(parents=True)
+    scope = ("synthetic", "group")
+    if existing:
+        _upgrade_database(paths.database_file, PREVIOUS)
+        with closing(open_connection(paths.database_file)) as db, db:
+            db.execute("INSERT INTO memory_summary_cursors VALUES (?, ?, 3)", scope)
+            db.execute("INSERT INTO inbox_message_sequence VALUES (1, 91)")
+            db.execute(
+                """INSERT INTO timeline(id,timestamp,actor_type,event_type,visibility)
+                   VALUES (20, ?, 'user', 'message', 'user_only')""",
+                (NOW.isoformat(),),
+            )
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.fresh == (not existing)
+    if existing:
+        assert result.from_version == PREVIOUS and result.backup_path
+        with closing(open_connection(result.backup_path, read_only=True)) as before:
+            assert (
+                before.execute("SELECT high_water FROM inbox_message_sequence").fetchone()[0] == 91
+            )
+            assert not before.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='memory_summary_work'"
+            ).fetchall()
+    with closing(open_connection(paths.database_file)) as db, db:
+        assert cutover(db, "inbox") == (91 if existing else 0)
+        assert cutover(db, "timeline") == (20 if existing else 0)
+        assert not db.execute("SELECT * FROM memory_summary_progress").fetchall()
+        assert not db.execute("SELECT * FROM memory_summary_work").fetchall()
+        for key in SUMMARY_WORK_OBJECTS:
+            assert db.execute("SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key).fetchone()
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        db.execute(
+            """INSERT INTO timeline(timestamp,actor_type,event_type,visibility)
+               VALUES (?, 'user', 'message', 'user_only')""",
+            (NOW.isoformat(),),
+        )
+        db.execute("UPDATE inbox_message_sequence SET high_water=97")
+    assert prepare_database(paths, ManualClock(NOW)).backup_path is None
+    with closing(open_connection(paths.database_file, read_only=True)) as db:
+        assert progress(db, Partition("inbox", scope)).scan == (91 if existing else 0)
+        assert progress(db, Partition("inbox", scope, "historical")).scan == (3 if existing else 0)
+        assert progress(db, Partition("timeline", ("late", "user_only"))).scan == (
+            20 if existing else 0
+        )
+
+
+def test_bad_work_definition_restores_previous_database(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "synthetic")
+    paths.data_dir.mkdir(parents=True)
+    _upgrade_database(paths.database_file, PREVIOUS)
+    with closing(open_connection(paths.database_file)) as db, db:
+        db.execute("CREATE TABLE memory_summary_work (synthetic INTEGER)")
+        db.execute("INSERT INTO memory_summary_work VALUES (71)")
+    with pytest.raises(MigrationError) as failure:
+        prepare_database(paths, ManualClock(NOW))
+    assert "Unexpected table definition" in str(failure.value.__cause__)
+    assert current_version(paths) == PREVIOUS
+    with closing(open_connection(paths.database_file)) as db:
+        assert db.execute("SELECT * FROM memory_summary_work").fetchone()[0] == 71
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='memory_summary_cutover'"
+        ).fetchall()
+    with closing(open_connection(tmp_path / "unversioned.db")) as db:
+        create_schema(db)
+        db.execute("CREATE TABLE memory_summary_work (synthetic INTEGER)")
+        with pytest.raises(ValueError, match="memory_summary_work"):
+            validate_schema(db)

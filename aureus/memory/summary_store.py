@@ -8,6 +8,7 @@ from itertools import groupby
 from sqlite3 import Connection, Cursor, Row
 from typing import Literal
 
+from aureus.common.summary_work_schema import open_summary_work
 from aureus.memory.correction import correction_available, record_correction
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.memory.summary_exclusions import excluded_facts, paragraph_text
@@ -24,6 +25,7 @@ from aureus.memory.summary_protocol import (
     shared_subject,
     validate_delta,
 )
+from aureus.memory.summary_work import WorkOutcome, require_window, settle_work, summary_cursor
 
 _REFERENCE_LIMIT = 16
 type WindowCheck = Callable[[Connection, SummaryWindow], bool]
@@ -70,13 +72,8 @@ def open_summaries(connection: Connection) -> None:
             ON memory_summary_facts (delta_id, id);
     """)
 
-
-def summary_cursor(connection: Connection, scope: SummaryScope) -> int:
-    """读取完整来源范围的专用游标，不使用时间线或旧整理的游标。"""
-    row = connection.execute(
-        "SELECT sequence FROM memory_summary_cursors WHERE route=? AND visibility=?", scope
-    ).fetchone()
-    return row["sequence"] if row is not None else 0
+    with connection:
+        open_summary_work(connection)
 
 
 def _locations(row: Row) -> list[tuple[int, str, list[str]]]:
@@ -596,7 +593,7 @@ def _write_delta(
     timestamp: datetime,
     audit: bool,
     person_for_claim: PersonForClaim | None,
-) -> None:
+) -> tuple[int, ...]:
     material = {item.message_id: item for item in window.messages}
     delta_id = connection.execute(
         """INSERT INTO memory_summary_deltas (route, visibility, summary, entities, relations,
@@ -609,6 +606,7 @@ def _write_delta(
             timestamp.isoformat(),
         ),
     ).fetchone()["id"]
+    identifiers: list[int] = []
     changed_people: set[int] = set()
     for fact in delta.facts:
         locations = [
@@ -640,6 +638,7 @@ def _write_delta(
                 json.dumps(locations, ensure_ascii=False),
             ),
         ).fetchone()["id"]
+        identifiers.append(identifier)
         person = (
             person_for_claim(connection, window.scope, fact.claim_owner)
             if audit and person_for_claim is not None and fact.claim_owner
@@ -662,6 +661,7 @@ def _write_delta(
     ):
         for owner in changed_people:
             mark_profile_fact(connection, owner, timestamp)
+    return tuple(identifiers)
 
 
 def _repeated_facts(
@@ -743,10 +743,12 @@ def save_summary(
     """Return a count only after atomically validating sources and advancing the cursor."""
     if (
         not window.messages
-        or summary_cursor(connection, window.scope) != window.start
+        or (window.work is None and summary_cursor(connection, window.scope) != window.start)
         or not check_window(connection, window)
     ):
         return None
+    if window.work is not None:
+        require_window(connection, window.work, window)
     summary, previous_facts = previous_summary(connection, window.scope, check_evidence)
     if (summary, previous_facts) != (window.previous_summaries, window.previous_facts):
         return None
@@ -771,8 +773,9 @@ def save_summary(
         if filtered is None:
             return None
         delta = filtered
+    identifiers = ()
     if delta.facts:
-        _write_delta(
+        identifiers = _write_delta(
             connection,
             window,
             delta,
@@ -780,11 +783,20 @@ def save_summary(
             audit_corrections and correction_available(connection),
             person_for_claim,
         )
-    connection.execute(
-        """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
-        ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",
-        (*window.scope, window.messages[-1].sequence),
-    )
+    if window.work is None:
+        connection.execute(
+            """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
+            ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",
+            (*window.scope, window.messages[-1].sequence),
+        )
+    else:
+        settle_work(
+            connection,
+            window.work.key,
+            window.work.revision,
+            WorkOutcome(committed_ids=identifiers),
+            timestamp,
+        )
     return len(delta.facts)
 
 

@@ -4,11 +4,14 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from aureus.memory.message_boundary import has_knowledge_text
+
+if TYPE_CHECKING:
+    from aureus.memory.summary_work import WorkItem
 
 MAX_MESSAGE_CHARS = 1600
 _MAX_FACTS = 16
@@ -90,6 +93,7 @@ class SummaryWindow:
     previous_summaries: tuple[str, ...] = ()
     previous_facts: tuple[PreviousFact, ...] = ()
     quiet_tail: bool = False
+    work: "WorkItem | None" = None
 
 
 class _Strict(BaseModel):

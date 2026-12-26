@@ -12,6 +12,7 @@ from aureus.memory.resource_changes import resource_transaction
 from aureus.memory.resources import confirmed_resource
 from aureus.memory.summary_exclusions import message_key
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck
+from aureus.memory.summary_work import discard_checkpoints
 
 type RemovalTarget = tuple[str, int, str]
 
@@ -71,7 +72,7 @@ def _delete_history(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         conn.execute("DELETE FROM memory_graph_sources WHERE source_key=?", (key,))
 
 
-def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> None:
     entry = row["entry_id"]
     fact = row["kind"] == "summary"
     delta = (
@@ -84,6 +85,8 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
             "SELECT route,visibility FROM memory_summary_deltas WHERE id=?", (delta,)
         ).fetchone()
     )
+    # Candidates can depend on any previous fact supplied for this scope.
+    discard_checkpoints(conn, lambda other: other != scope, now, "excluded")
     evidence = {
         item["id"]: json.loads(item["evidence"])[0][1]
         for item in conn.execute(
@@ -147,7 +150,7 @@ def permanently_remove(
         for row in rows:
             kind, entry = row["kind"], row["entry_id"]
             if kind in ("summary", "summary_delta"):
-                _delete_summary(conn, row)
+                _delete_summary(conn, row, now)
                 continue
             key = row["source_key"] or f"timeline:{entry}"
             conn.execute(

@@ -11,6 +11,7 @@ import pytest
 from alembic import command
 
 from aureus.common import AureusPaths, ManualClock
+from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
 from aureus.core.migration_schema import POST_BASELINE_OBJECTS, _normalize_sql
 from aureus.core.migrations import _alembic_config, prepare_database
 from aureus.memory import HistoricalMemory, MemoryHit, MemoryIndex, MemorySource
@@ -38,8 +39,8 @@ def test_migration_0004_upgrade_and_downgrade(
     command.upgrade(config, _HYBRID_REVISION)
     with closing(sqlite3.connect(database)) as connection, connection:
         for key, expected_sql in POST_BASELINE_OBJECTS.items():
-            if key == ("table", "memory_exclusions"):
-                # D457 was introduced in migration 0029.
+            if key == ("table", "memory_exclusions") or key in SUMMARY_WORK_OBJECTS:
+                # D457 arrived in 0029 and D516 in 0034.
                 assert (
                     connection.execute(
                         "SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key

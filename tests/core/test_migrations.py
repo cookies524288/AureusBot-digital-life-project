@@ -2478,7 +2478,7 @@ def test_memo_revision_upgrade_preserves_existing_rows(
     clock = ManualClock(NOW)
     assert prepare_database(paths, clock).from_version == previous
     assert prepare_database(paths, clock).backup_path is None
-    assert current_version(paths) == "0033_memo_revisions"
+    assert current_version(paths) == target_version()
     fresh = AureusPaths(tmp_path / "fresh")
     assert prepare_database(fresh, clock).fresh
     for key in (("table", "memos"), ("index", "idx_memos_updated")):

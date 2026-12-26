@@ -13,6 +13,7 @@ from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEM
 from aureus.common.memory_exclusions_schema import EXCLUSIONS_SCHEMA
 from aureus.common.owner_grants_schema import OWNER_GRANTS_SCHEMA
 from aureus.common.qq_moderation import MODERATION_SCHEMA
+from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
 from aureus.core.memos_schema import MEMOS_UPDATED_INDEX, VERSIONED_MEMOS_TABLE
 from aureus.core.open_loops_schema import INTERNAL_THOUGHT_OBJECTS
 
@@ -31,6 +32,7 @@ LEGACY_FOCUS_TABLES = {
 }
 
 POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
+    **SUMMARY_WORK_OBJECTS,
     **HEARD_OBJECTS,
     ("table", "feedback_responses"): FEEDBACK_RESPONSE_SCHEMA,
     ("table", "memory_exclusions"): EXCLUSIONS_SCHEMA,

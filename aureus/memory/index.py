@@ -53,9 +53,18 @@ from aureus.memory.message_boundary import (
 from aureus.memory.sparse import keyword_conditions, relevance_expression
 from aureus.memory.summary_protocol import SummaryScope
 from aureus.memory.summary_store import (
+    ScopeCheck,
     search_authorized_summaries,
     search_summaries,
     search_summary_paragraphs,
+)
+from aureus.memory.summary_work import (
+    StaleWorkError,
+    WorkItem,
+    WorkPage,
+    get_work,
+    resume_work,
+    work_page,
 )
 
 
@@ -152,6 +161,37 @@ def _reinforcement_kind(key: str) -> str:
 
 class MemoryIndex(MemorySummaryIndex):
     """用已授权的索引、会话和摘要证据计算召回结果。"""
+
+    # Core's single thought slot and the console share this instance. A live
+    # dispatch can outlast its retry delay, but never survives a process exit.
+    active_summary_work: str | None = None
+
+    def list_summary_work(
+        self, *, offset: int, limit: int, state: str | None, allows: ScopeCheck
+    ) -> WorkPage:
+        """Return a consistent page and counts without changing the retry schedule."""
+        with self.read_connection() as conn:
+            conn.execute("BEGIN")
+            return work_page(conn, offset=offset, limit=limit, state=state, allows=allows)
+
+    async def resume_summary_work(
+        self, key: str, revision: int, *, reviewed: bool, allows: ScopeCheck
+    ) -> WorkItem:
+        """Recheck authorization and grant one reviewed retry inside the single writer."""
+
+        def write(conn: sqlite3.Connection) -> WorkItem:
+            work = get_work(conn, key)
+            if not allows(work.partition.scope):
+                raise KeyError(key)
+            if work.revision != revision or self.active_summary_work == key:
+                raise StaleWorkError("Summary work changed or is running")
+            return resume_work(conn, work, self._clock.now(), reviewed=reviewed)
+
+        if self._write_queue is not None:
+            return await asyncio.wrap_future(
+                self._submit_write("memory.resume_summary_work", WritePriority.USER, write)
+            )
+        return await asyncio.to_thread(self.run_queued_write, "memory.resume_summary_work", write)
 
     def recall_reinforcement_change(
         self,
