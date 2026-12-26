@@ -2,7 +2,7 @@
 
 Starting with roadmap step 2.8, the project separates design, implementation, and review. The design phase sets scope and acceptance criteria; implementation follows the task document and performs a self-check; review checks design constraints and code quality. See [D75 and D77](../10-decisions.md) for the process and [D112](../10-decisions.md) for current responsibilities: the main session handles design and acceptance and delegates implementation under the [collaboration guidelines](../../AGENTS.md). Interpret older model references in this document and task documents accordingly.
 
-Use one document per roadmap step, such as `2.8.md`. For Phase 3 governance, group the numbered R items in `round9.md` through `round15.md` and retain per-item evidence under the relevant round. Task documents record the design rationale, implementation scope, and acceptance evidence, and list the references needed for implementation. Earlier supplemental work without a step number is preserved in [Supplemental Tasks and Historical Acceptance](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md), using the original filename as the section anchor; numbered tasks can store acceptance evidence in `evidence/`.
+Use one document per roadmap step, such as `2.8.md`. For Phase 3 governance, group the numbered R items in `round9.md` through `round16.md` and retain per-item evidence under the relevant round. Task documents record the design rationale, implementation scope, and acceptance evidence, and list the references needed for implementation. Earlier supplemental work without a step number is preserved in [Supplemental Tasks and Historical Acceptance](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md), using the original filename as the section anchor; numbered tasks can store acceptance evidence in `evidence/`.
 
 Accepted tasks and their supporting records move to the local `docs/archive/` directory. Preserve their original text and link to the last tracked versions in Git. See the [task register](https://github.com/cookies524288/AureusBot-digital-life-project/tree/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks) and [round reports](https://github.com/cookies524288/AureusBot-digital-life-project/tree/a53e46304ee53abc285b810de2c890eb61a21662/docs) through 3.274.
 
@@ -12,7 +12,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 
 ## Phase 3 governance
 
-[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–15 continue after R113. Each round contains the work items, evidence required for each increment and its D77 review. Under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23), record choices affecting product behavior with their consequences and continue independent work. Revisit dependent checks after the maintainer decides.
+[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–16 continue after R113. Each round contains the work items, evidence required for each increment and its D77 review. Under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23), record choices affecting product behavior with their consequences and continue independent work. Revisit dependent checks after the maintainer decides.
 
 | Round | Tasks | Priority | Deliverable and dependency |
 |---|---|---|---|
@@ -23,8 +23,9 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 | [13 · Documentation](round13.md) | R133–R137 | P2 | Verify current claims against runtime, tests and the contracts delivered by Rounds 9–12. |
 | [14 · Windows acceptance](round14.md) | R138–R143 | P1 | Run 12 joint scenarios, installed-package checks and sustained-load validation on one reviewed candidate from Rounds 9–13. |
 | [15 · Product decisions and verification](round15.md) | R144–R150 | P1 | Implemented D506–D511. [Focused verification and short diagnostics](round15.md#integrated-checks) cover memo safety, host health, Overview and QQ evidence. |
+| [16 · SQLite write latency](round16.md) | R151–R158 | P0–P2 | Planned under [D512](../10-decisions.md#d512--plan-short-checks-for-write-latency-2026-12-25). Compare both writer paths, isolate delays and verify eligible optimizations with [short checks only](round16.md#r158--short-performance-acceptance-only). |
 
-P1 covers reliability and final acceptance. P2 covers structural and documentation work needed for that acceptance. Start with R114. Use numeric order for integration. Capture baseline measurements before the relevant refactor. Update affected handbook entries with each change and use R137 for the final cross-check.
+P0 covers write latency and correctness in Round 16. P1 covers reliability and final acceptance. P2 covers structural work, documentation and conditional experiments. Integrate in numeric order. Capture baseline measurements before each relevant refactor and update affected handbook entries with each change. For Round 16 start with R151 and use R158 for integrated review.
 
 ## Verification and evidence
 
@@ -37,7 +38,7 @@ For each ID record the parent and reviewed commit, trigger, expected and observe
 | HTTP and handbook | Follow the [generation order](../handbook/README.md#maintenance). Verify `scripts/export_openapi.py --check` and `scripts/export_handbook.py --check` with `uv run --no-sync python`. |
 | Console | In `frontend/aureus-console` run the relevant Vitest cases and `npm run check`. Follow the [release procedure](../11-dev-guide.md) for changed assets and verify `uv run --no-sync python scripts/build_console.py --check`. |
 | Documentation | Run `uv run --no-sync python scripts/check_docs_hygiene.py`, resolve links and anchors, and check staged whitespace. |
-| Joint acceptance | Use `scripts/check.py --daily` after structural closure. Reserve the isolated `--all --release` run and strict evidence for [Round 14](round14.md). |
+| Joint acceptance | [Round 16](round16.md#tests) uses focused cases and short performance checks only. Earlier structural checks used `scripts/check.py --daily`. The isolated `--all --release` evidence belongs to [Round 14](round14.md). |
 
 R122 and R125 resolved the three original D312 findings. [R131](round12.md#r131--binding-report) records the current thresholds, empty allowances and separate review of bound functions. Record policy changes in the [decision log](../10-decisions.md) and update the affected task before implementation. Core validation E1–E7 retains its [separate scheduling decision](../08-roadmap.md#finalization--core-validation).
 

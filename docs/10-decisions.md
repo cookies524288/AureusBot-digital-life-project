@@ -11,6 +11,7 @@
 | Memo revision, overflow and reviewed reductions | D506–D508 | [Round 15](tasks/round15.md#interfaces) |
 | Scheduler readiness and live warnings | D509–D510 | [Runtime and console](tasks/round15.md#behavioral-details-and-edge-cases) |
 | Supported QQ bridge builds | D511 | [Support evidence](tasks/round15.md#r149--evidence-for-qq-support) |
+| Round 16 write latency and short checks | [D512](#d512--plan-short-checks-for-write-latency-2026-12-25) | [Round 16](tasks/round16.md#goal-and-acceptance) |
 | Phase 3 performance follow-up | [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25) | [Round 14](tasks/round14.md#r142--second-day-run) |
 | Public imports and class bindings | [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23) | [Developer guide](11-dev-guide.md#22-dependencies-flow-in-one-direction) |
 | Phase 3 governance | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23), [D503](#d503--proceed-with-independent-governance-work-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
@@ -153,7 +154,7 @@
 
 ## Active Decisions (D501 onward)
 
-The latest decision is [D511](#d511--qualify-individual-onebot-bridges-2026-12-25). The next number is D512. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+The latest decision is [D512](#d512--plan-short-checks-for-write-latency-2026-12-25). The next number is D513. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
 
 ### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
 
@@ -207,3 +208,7 @@ Retry starts could hide an outage before the first successful Overview sample. [
 ### D511 · Qualify individual OneBot bridges (2026-12-25)
 
 Extend D3 for the existing OneBot v11 forward WebSocket path. Publish compatibility by exact bridge build and deployment evidence under [R149](tasks/round15.md#r149--evidence-for-qq-support). Protocol tests alone cannot establish real login, reconnection or delivery on a specific build. Preserve D93 and D340, account verification and routing. The support list is documentary.
+
+### D512 · Plan short checks for write latency (2026-12-25)
+
+The maintainer requested a [Round 16 plan](tasks/round16.md) before changing code and limited acceptance to short checks. [R150](tasks/round15.md#million-message-results) exceeded the 250 ms hold limit on a standalone Inbox write. The running application also uses a persistent writer with a different timing scope. Compare both paths, measure caller delay and identify the work blocking the writer before choosing an optimization. Preserve the original thresholds, [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25) and the historical failures. Compute isolation and checkpoint changes require supporting evidence. Production checkpoint policy remains unchanged under D405.
