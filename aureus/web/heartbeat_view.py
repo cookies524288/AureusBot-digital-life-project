@@ -21,7 +21,7 @@ class HeartbeatView(Protocol):
         """当前状态的文字说明。"""
         ...
 
-    def memory_work_status(self) -> tuple[str, bool]:
+    def memory_work_status(self, purpose: str = "summary") -> tuple[str, bool]:
         """Return current admission gates and permission to request one reviewed attempt."""
         ...
 

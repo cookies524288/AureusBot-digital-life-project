@@ -14,6 +14,8 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
 from aureus.heartbeat.perception import MessageRoute, Perception, TrustLevel
 from aureus.memory import MemoryIndex
+from aureus.memory.person_work import enqueue_receipt, ready_receipts, reserve_receipts
+from aureus.memory.summary_protocol import SummaryMessage, SummaryWindow
 from aureus.memory.summary_work import (
     Partition,
     SourceRef,
@@ -156,3 +158,33 @@ def test_stale_and_duplicate_requests(work: WorkRig) -> None:
     assert client.post(url, json=body, headers=ORIGIN).status_code == 409
     current = work.state()
     assert current.reviewed == 1 and current.attempts == 1 and current.attempt_limit == 2
+
+
+def test_attempt_gates_use_the_reviewed_work_purpose(
+    work: WorkRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = SummaryMessage(15, "private-id", "private-user", "合成用户", "合成原件", True)
+    part = Partition("timeline", WEB_PRIVATE_SCOPE)
+    with work.memory.write_tx("test.memory_work") as conn:
+        assert enqueue_receipt(conn, part, "synthetic-reply", message, 11, NOW)
+        batch = ready_receipts(conn, NOW, lambda _: True)
+        assert batch is not None
+        window = SummaryWindow(part.scope, 14, (message,), targets=(15,), receipts=batch)
+        row = reserve_receipts(conn, batch, window, NOW)
+        charged = record_dispatch(conn, row, NOW, 1)
+        settle_work(conn, row.key, charged.revision, WorkOutcome(reason="format"), NOW)
+
+    def status(purpose: str) -> tuple[str, bool]:
+        return ("缺少回复后提取模型", False) if purpose == "person" else ("等待空闲", True)
+
+    client = work.client
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    monkeypatch.setattr(work.rig.heartbeat, "memory_work_status", status)
+    response = client.get(WORK + "?state=paused")
+    assert "private-" not in response.text and "synthetic-reply" not in response.text
+    assert response.json()["person_status"] == "缺少回复后提取模型"
+    items = {item["purpose"]: item for item in response.json()["rows"]}
+    assert items["summary"]["can_resume"] and not items["person"]["can_resume"]
+    body = {"revision": items["person"]["revision"], "reviewed": True}
+    denied = client.post(f"{WORK}/{row.key}/resume", json=body, headers=ORIGIN)
+    assert denied.status_code == 409 and "缺少回复后提取模型" in denied.text

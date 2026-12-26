@@ -177,6 +177,8 @@ Panel slots must match mounted locations: `plugins` renders for each plugin on t
 
 ### Memory and learning
 
+[TextEditor](../../frontend/aureus-console/src/routes/memory/text-editor.tsx) requests `SummaryFactDetail` only for the open fact. It distinguishes enabled, recallable and superseded status and lists the authorized observation groups with separate observation and processing times. Unknown times stay unknown. Only active groups include source pointers. The list and export formats do not include this detail. [MemoryWork](../../frontend/aureus-console/src/routes/memory/work.tsx) displays `person_status` when this page contains confirmed-reply jobs. The server checks the corresponding producer before allowing a reviewed attempt.
+
 On [Memory flow](../../frontend/aureus-console/src/routes/memory/flow.tsx), opening [会话整理进度](../../frontend/aureus-console/src/routes/memory/work.tsx) mounts a separate request and pager. Event filters and pagination stay in place. Only registered work contributes to pending and paused counts. Cumulative totals survive compaction. A pending request has no count yet. Read the live scheduling reason alongside the window's latest status.
 
 Only `can_resume` rows offer a review. The dialog identifies the conversation, range, attempt count and possible model use. Confirmation posts the displayed revision and a strict Boolean acknowledgement once. Refetch after a conflict or unknown outcome. Never repeat the mutation on a transport failure.

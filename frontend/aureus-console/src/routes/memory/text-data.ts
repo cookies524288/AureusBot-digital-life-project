@@ -1,5 +1,6 @@
 import { apiData, jsonPost } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
+import { typedGet, type EndpointResponse } from '../../lib/typed-api'
 
 const root = '/api/resources/memory'
 const maintenance = `${root}/maintenance`
@@ -10,6 +11,7 @@ export const historyPageSize = 20
 export const categories = { paragraphs: '段落', episodes: '情景记忆', fact_claims: '事实' } as const
 export type Category = keyof typeof categories
 type SourceKeyPart = string | number | Record<string, string>
+type FactDetail = EndpointResponse<'GET /api/resources/memory/facts/detail'>
 
 export interface MemorySource { instance: string; role: string; table: string; key: SourceKeyPart[] }
 interface Evidence { kind: string; reference?: string; source?: MemorySource | null; status?: string | null }
@@ -25,8 +27,9 @@ export interface TextMemory extends MemoryState {
   person_key?: string | null
   recorded_at?: string | null
   source?: MemorySource | null
-  status?: string
+  status?: FactDetail['status']
   evidence?: Evidence[]
+  supports?: FactDetail['supports']
   is_recallable: boolean
   lived_episode?: boolean
 }
@@ -91,7 +94,7 @@ export function readableText(text: string | null | undefined, category: Category
 }
 
 export function readSummary(source: MemorySource, signal: AbortSignal) {
-  return apiData<Partial<TextMemory>>(`${root}/facts/detail?${new URLSearchParams({ source: sourceKey(source) })}`, { signal })
+  return typedGet('/api/resources/memory/facts/detail', { query: { source: sourceKey(source) }, signal })
 }
 
 function ordinaryTarget(item: TextMemory) { return { kind: item.kind, entry_id: item.entry_id } }

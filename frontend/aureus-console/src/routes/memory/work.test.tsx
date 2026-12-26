@@ -4,6 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '../../lib/query'
 import { auditPageSize } from './audit-data'
+import { profileTime } from './profile-data'
+import { sourceKey, textMemoryKey, type TextMemory } from './text-data'
+import { TextEditor } from './text-editor'
 import { MemoryWork, readWork, resumeWork, WorkList } from './work'
 
 type WorkPage = Awaited<ReturnType<typeof readWork>>
@@ -14,7 +17,7 @@ const row: WorkPage['rows'][number] = {
 }
 const page: WorkPage = {
   total: 14, pending_count: 3, paused_count: 1, accepted_count: 8, completed_count: 2,
-  oldest_eligible_at: null, last_success_at: null, rows: [row], status: '今日可选预算已用完',
+  oldest_eligible_at: null, last_success_at: null, rows: [row], status: '今日可选预算已用完', person_status: null,
 }
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -39,6 +42,9 @@ it('显示经授权的范围、失败位置、真实状态和页数，仅可维�
     '待处理 3 项', '写入 8 项事实', '今日可选预算已用完', '整理任务分页']) expect(html).toContain(text)
   expect(html).not.toContain(row.key)
   expect(render({ ...page, rows: [{ ...row, can_resume: false }] })).not.toContain('核对并继续')
+  const person = render({ ...page, rows: [{ ...row, purpose: 'person' }], person_status: '等待空闲' })
+  expect(person).toContain('回复后提取 · 等待空闲')
+  expect(person).toContain('QQ 群聊 · 合成会话 · 回复后提取')
 })
 
 it('分页携带筛选条件，续跑必须绑定版本并核对回执', async () => {
@@ -63,4 +69,28 @@ it('过期和网络失败均不自动重发', async () => {
   await expect(resumeWork(row, signal)).rejects.toThrow('任务已更新')
   await expect(resumeWork(row, signal)).rejects.toThrow('连不上')
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('事实详情区分观察、整理和可用状态，只显示有效组的消息定位', () => {
+  const client = new QueryClient()
+  const source = { instance: 'aureus', role: 'memory', table: 'summary_facts', key: [9] }
+  const item: TextMemory = {
+    kind: 'summary', entry_id: 9, labels: ['fact_claims'], source, text: '合成事实',
+    status: 'active', is_recallable: false, is_enabled: false, is_removed: false,
+  }
+  const observed = '2026-01-01T00:00:00Z', processed = '2026-01-03T01:00:00Z'
+  const evidence = { kind: 'platform_message', reference: '消息编号', source: null, status: null }
+  const supports: TextMemory['supports'] = [
+    { origin: 'person', observed_at: observed, recorded_at: processed, status: 'active', evidence: [evidence] },
+    { origin: 'summary', observed_at: null, recorded_at: processed, status: 'missing',
+      evidence: [{ ...evidence, reference: '过期定位' }] },
+  ]
+  client.setQueryData([...textMemoryKey, 'fact', sourceKey(source)], { ...item, supports, evidence: [evidence] })
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}>
+    <TextEditor action="detail" item={item} changed={vi.fn()} close={vi.fn()} remove={vi.fn()} />
+  </QueryClientProvider>)
+  for (const label of ['已停用', '未参与召回', '当前有效 1 / 2', '回复后提取', '会话整理', '来源已失效', '观察时间',
+    '整理时间', profileTime(observed), profileTime(processed), '未知', '编辑', '纠错历史', '永久移除']) expect(html).toContain(label)
+  expect(html).not.toContain('过期定位')
+  expect(html.match(/消息编号/g)).toHaveLength(1)
 })

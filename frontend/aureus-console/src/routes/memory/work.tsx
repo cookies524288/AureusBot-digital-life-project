@@ -37,7 +37,8 @@ export async function resumeWork(row: WorkRow, signal: AbortSignal) {
 }
 
 function scope(row: WorkRow) {
-  return `${row.scope} · ${row.lane === 'new' ? '新增消息' : '历史消息'} · 序号 ${row.start + 1}–${row.end}`
+  const lane = row.purpose === 'person' ? '回复后提取' : row.lane === 'new' ? '新增消息' : '历史消息'
+  return `${row.scope} · ${lane} · 序号 ${row.start + 1}–${row.end}`
 }
 
 export function MemoryWork() {
@@ -112,7 +113,8 @@ export function WorkList() {
     {result.isPending && <p role="status">正在读取已登记任务，数量暂未确定。</p>}
     {result.error && <p role="alert">{result.error.message}</p>}
     {data && <>
-      <p role="status">{data.status}<br />
+      <p role="status">会话整理 · {data.status}<br />
+        {data.person_status && <>回复后提取 · {data.person_status}<br /></>}
         已登记任务中待处理 {data.pending_count} 项，暂停 {data.paused_count} 个任务。累计完成 {data.completed_count} 个窗口，写入 {data.accepted_count} 项事实。
         <small>最早可处理时间 {profileTime(data.oldest_eligible_at)} · 上次完成 {profileTime(data.last_success_at)}</small>
       </p>

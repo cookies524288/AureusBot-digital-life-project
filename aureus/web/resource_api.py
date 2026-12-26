@@ -702,7 +702,7 @@ def register_resource_routes(
             "next_offset": offset + limit if offset + limit < total else None,
         }
 
-    @app.get("/api/resources/memory/facts/detail", response_model=contracts.HistoricalResource)
+    @app.get("/api/resources/memory/facts/detail", response_model=contracts.SummaryFactDetail)
     async def browse_summary_fact(
         _token: Annotated[str, Depends(require_ready)],
         response: Response,

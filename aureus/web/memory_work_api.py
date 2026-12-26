@@ -13,7 +13,15 @@ from typing_extensions import TypedDict
 from aureus.common import Clock
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.memory import MemoryIndex, SummaryScope
-from aureus.memory.summary_work import Lane, Stage, StaleWorkError, State, WorkItem, WorkPage
+from aureus.memory.summary_work import (
+    Lane,
+    Stage,
+    StaleWorkError,
+    State,
+    WorkItem,
+    WorkPage,
+    get_work,
+)
 
 from .memory_transfer_contracts import MemoryProduction
 
@@ -61,6 +69,7 @@ class MemoryWorkResponse(MemoryProduction):
     total: int
     rows: list[MemoryWorkRow]
     status: str
+    person_status: str | None
 
 
 def production_counts(page: WorkPage) -> MemoryProduction:
@@ -111,7 +120,7 @@ def register_memory_work_routes(
     active_session: Callable[[str], bool],
     memory: MemoryIndex | None,
     allows: Callable[[SummaryScope], bool],
-    work_status: Callable[[], Awaitable[tuple[str, bool]]],
+    work_status: Callable[[str], Awaitable[tuple[str, bool]]],
     inbox: InboxStore | None,
     clock: Clock,
     on_change: Callable[[str], None],
@@ -148,7 +157,12 @@ def register_memory_work_routes(
             )
         except sqlite3.Error as error:
             raise HTTPException(503, "暂时无法读取记忆整理进度。") from error
-        status, enabled = await work_status()
+        status, enabled = await work_status("summary")
+        person_status, person_enabled = (
+            await work_status("person")
+            if any(item.purpose == "person" for item in page.rows)
+            else (None, False)
+        )
         if not await asyncio.to_thread(active_session, token):
             raise HTTPException(401, "登录已失效，请重新登录。")
         if not all(allows(item.partition.scope) for item in page.rows):
@@ -158,14 +172,20 @@ def register_memory_work_routes(
             _row(
                 item,
                 names,
-                enabled
+                (person_enabled if item.purpose == "person" else enabled)
                 and item.state == "paused"
                 and item.key != memory.active_summary_work
                 and not (item.reason == "dispatched" and item.next_check and item.next_check > now),
             )
             for item in page.rows
         ]
-        return {**production_counts(page), "total": page.total, "rows": rows, "status": status}
+        return {
+            **production_counts(page),
+            "total": page.total,
+            "rows": rows,
+            "status": status,
+            "person_status": person_status,
+        }
 
     @app.post(WORK + "/{key}/resume", response_model=MemoryWorkReceipt)
     async def resume_summary_work(
@@ -182,16 +202,23 @@ def register_memory_work_routes(
             raise HTTPException(422, "需要先核对任务范围和尝试次数。")
         if memory is None:
             raise HTTPException(409, "长期记忆功能当前关闭。")
-        status, enabled = await work_status()
-        if not enabled:
-            raise HTTPException(409, status)
 
         def authorized(scope: SummaryScope) -> bool:
             if not active_session(token):
                 raise HTTPException(401, "登录已失效，请重新登录。")
             return allows(scope)
 
+        def reviewed_purpose(index: MemoryIndex) -> str:
+            with index.read_connection() as conn:
+                target = get_work(conn, key)
+                if not allows(target.partition.scope):
+                    raise KeyError(key)
+                return target.purpose
+
         try:
+            status, enabled = await work_status(await asyncio.to_thread(reviewed_purpose, memory))
+            if not enabled:
+                raise HTTPException(409, status)
             item = await memory.resume_summary_work(
                 key, review.revision, reviewed=review.reviewed, allows=authorized
             )

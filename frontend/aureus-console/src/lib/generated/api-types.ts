@@ -621,6 +621,7 @@ export interface components {
       "kind": components["schemas"]["LanguageKind"];
       "text": string;
     };
+    "FactOrigin": "person" | "summary" | "historical" | "legacy";
     "FactsRequest": {
       "alias_names"?: Array<string>;
       "birthday": string;
@@ -1590,6 +1591,7 @@ export interface components {
       "oldest_eligible_at": (string) | (null);
       "paused_count": number;
       "pending_count": number;
+      "person_status": (string) | (null);
       "rows": Array<components["schemas"]["MemoryWorkRow"]>;
       "status": string;
       "total": number;
@@ -2567,6 +2569,32 @@ export interface components {
     "SubagentsSnapshot": {
       "active_count": number;
       "recent": Array<components["schemas"]["SubagentStatusItem"]>;
+    };
+    "SummaryFactDetail": {
+      "actor_label": string;
+      "entry_id": (number) | (null);
+      "evidence": Array<components["schemas"]["ResourceEvidence"]>;
+      "is_enabled": boolean;
+      "is_recallable": boolean;
+      "is_removed": boolean;
+      "original_text": (string) | (null);
+      "person_key": (string) | (null);
+      "received_at": (string) | (null);
+      "recorded_at": (string) | (null);
+      "source": components["schemas"]["MemorySource"];
+      "status": components["schemas"]["MemoryStatus"];
+      "supports": Array<components["schemas"]["SupportGroup"]>;
+      "text": string;
+      "time_precision": (string) | (null);
+      "valid_from": (string) | (null);
+      "valid_to": (string) | (null);
+    };
+    "SupportGroup": {
+      "evidence": Array<components["schemas"]["ResourceEvidence"]>;
+      "observed_at": (string) | (null);
+      "origin": components["schemas"]["FactOrigin"];
+      "recorded_at": string;
+      "status": components["schemas"]["MemoryStatus"];
     };
     "Text": string;
     "TextOperation": {
@@ -4011,7 +4039,7 @@ export interface ApiEndpoints {
     query: {
       "source": string;
     };
-    response: components["schemas"]["HistoricalResource"];
+    response: components["schemas"]["SummaryFactDetail"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/flow": {

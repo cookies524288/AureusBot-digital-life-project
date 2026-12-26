@@ -6,7 +6,7 @@ from typing import Literal, NotRequired
 from typing_extensions import TypedDict
 
 from aureus.memory import MemorySource
-from aureus.memory.history import MemoryStatus
+from aureus.memory.history import FactOrigin, MemoryStatus
 from aureus.memory.language_matching import ExpressionReviewStatus, JargonStatus, LanguageAuthor
 from aureus.people import HistoricalRecord
 
@@ -186,6 +186,22 @@ class HistoricalResource(ResourceText):
     received_at: datetime | None
     entry_id: int | None
     is_removed: bool
+
+
+class SupportGroup(TypedDict):
+    """One authorized observation, separately timestamped from its processing."""
+
+    origin: FactOrigin
+    observed_at: datetime | None
+    recorded_at: datetime
+    status: MemoryStatus
+    evidence: list[ResourceEvidence]
+
+
+class SummaryFactDetail(HistoricalResource):
+    """Keep support groups on the revalidated detail request only."""
+
+    supports: list[SupportGroup]
 
 
 class LegacyLiveResource(ResourceText):

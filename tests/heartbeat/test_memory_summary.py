@@ -440,9 +440,15 @@ def test_authorized_cross_scope_recall_keeps_platform_text_private(rig: Rig) -> 
     with TestClient(app) as client:
         [fact] = client.get(endpoint, params={"category": "fact_claims"}).json()["items"]
         assert fact["source"]["table"] == "summary_facts"
+        assert "supports" not in fact
         response = client.get(detail, params=location)
         assert response.json()["text"] == hits[0].text
         assert response.json()["evidence"][0]["reference"] == "m1"
+        [group] = response.json()["supports"]
+        assert group["evidence"] == response.json()["evidence"]
+        assert (group["origin"], group["status"]) == ("summary", "active")
+        assert datetime.fromisoformat(group["observed_at"]) == window.messages[0].observed_at
+        assert datetime.fromisoformat(group["recorded_at"]) == rig.clock.now()
         assert "我住在晴桂巷。" not in response.text
         for invalid in (
             '["aureus","memory","summary_facts",[999999999999999999999]]',

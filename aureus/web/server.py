@@ -527,10 +527,11 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         on_change=publish_resource,
     )
 
-    async def memory_work_status() -> tuple[str, bool]:
+    async def memory_work_status(purpose: str) -> tuple[str, bool]:
         if heartbeat is None:
             return "未连接记忆整理服务", False
-        return await bridge.run(heartbeat.memory_work_status, name="memory.work_status")
+        status = heartbeat.memory_work_status
+        return await bridge.run(lambda: status(purpose), name="memory.work_status")
 
     register_memory_work_routes(
         app,

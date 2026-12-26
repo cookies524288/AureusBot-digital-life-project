@@ -16,6 +16,11 @@ export type TextEditorTarget = { id: string; action: 'detail' | 'correct' | 'res
 type EditorMode = TextEditorTarget['action'] | 'history'
 type Run = <Value>(operation: (signal: AbortSignal) => Promise<Value>, apply: (result: Value) => void) => void
 type Change = (message?: string) => void
+const origins = { person: '回复后提取', summary: '会话整理', historical: '历史整理', legacy: '旧版记录' }
+const validity = {
+  active: '当前有效', inactive: '已失效', conflicted: '存在争议', superseded: '已更正',
+  retracted: '已撤回', deleted: '已移除', missing: '来源已失效',
+}
 
 function Fields({ fields }: { fields: Array<[string, string | null | undefined]> }) {
   return <dl className="console-text-fields">{fields.filter(([, value]) => value != null).map(([label, value]) => <div key={label}>
@@ -23,11 +28,25 @@ function Fields({ fields }: { fields: Array<[string, string | null | undefined]>
   </div>)}</dl>
 }
 
+function SupportGroups({ groups }: { groups: NonNullable<TextMemory['supports']> }) {
+  return <section aria-label="事实依据">
+    <strong>证据组 · 当前有效 {groups.filter(group => group.status === 'active').length} / {groups.length}</strong>
+    {groups.map((group, index) => <Fields key={index} fields={[
+      [`第 ${index + 1} 组`, `${origins[group.origin]} · ${validity[group.status]}`],
+      ['观察时间', group.observed_at ? profileTime(group.observed_at) : '未知'],
+      ['整理时间', profileTime(group.recorded_at)],
+      ['关联证据', group.status === 'active' ? group.evidence.map(entry =>
+        `${entry.kind === 'platform_image' ? '图片组件' : '消息'} · ${entry.reference}`
+      ).join('\n') : null],
+    ]} />)}
+  </section>
+}
+
 function Details({ item }: { item: TextMemory }) {
   const category = item.labels[0]
   const hash = category === 'fact_claims' ? factHash(item.actor_label?.trim()) : null
   const original = readableText(item.original_text, category)
-  const evidence = item.evidence?.map(entry => [
+  const evidence = item.supports?.length ? null : item.evidence?.map(entry => [
     entry.kind, entry.source ? sourceLabel(entry.source) : entry.reference, entry.status,
   ].filter(Boolean).join(' · ')).join('\n')
   return <>
@@ -37,7 +56,7 @@ function Details({ item }: { item: TextMemory }) {
       {item.is_removed && <Badge tone="warn">旧版停用</Badge>}
       <Badge>{item.is_enabled ? '已启用' : '已停用'}</Badge>
       <Badge tone={item.is_recallable ? 'ok' : 'neutral'}>{item.is_recallable ? '参与召回' : '未参与召回'}</Badge>
-      {item.status === 'superseded' && <Badge>已更正</Badge>}
+      {item.status && (category === 'fact_claims' || item.status === 'superseded') && <Badge>{validity[item.status]}</Badge>}
     </Inline>
     <Fields fields={[
       ['关联对象', hash ? null : item.actor_label || null], [item.lived_episode ? '事件时间' : '记录时间', profileTime(item.recorded_at)],
@@ -46,6 +65,7 @@ function Details({ item }: { item: TextMemory }) {
       ['关联证据', evidence || null],
       ['关系状态', item.source?.table === 'relations' ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
     ]} />
+    {!!item.supports?.length && <SupportGroups groups={item.supports} />}
     {original && <Disclosure summary="查看原件">
       <p className="console-text-full">{original}</p>
     </Disclosure>}
@@ -117,7 +137,7 @@ export function TextEditor({ action, item, close, changed, openGraph, remove }: 
   const summary = useQuery({ queryKey: [...textMemoryKey, 'fact', summarySource && sourceKey(summarySource)],
     queryFn: ({ signal }) => readSummary(summarySource!, signal), enabled: !!summarySource, staleTime: 0, gcTime: 0 })
   const detailed = blocked || summary.error ? undefined
-    : summarySource ? summary.data && { ...item, ...summary.data } : item
+    : summarySource ? summary.data && { ...item, ...summary.data, entry_id: item.entry_id } : item
   const original = readableText(detailed?.text, item.labels[0])
   const value = draft ?? original
   useEffect(() => {
@@ -153,7 +173,7 @@ export function TextEditor({ action, item, close, changed, openGraph, remove }: 
       if (!request.signal.aborted) setBusy(false)
     })
   }
-  const type = item.kind === 'summary' ? '会话总结事实' : memoryLabel(item)
+  const type = item.kind === 'summary' ? '会话事实' : memoryLabel(item)
   const label = { correct: '编辑记忆', restore: '恢复记忆', history: '纠错历史', detail: `${type}详情` }[mode]
   const nested = action === 'detail' && mode !== 'detail'
   function choose(next: EditorMode) { setError(''); setMode(next) }

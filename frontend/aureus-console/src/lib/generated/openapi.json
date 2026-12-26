@@ -3764,6 +3764,15 @@
         "title": "ExtractText",
         "type": "object"
       },
+      "FactOrigin": {
+        "enum": [
+          "person",
+          "summary",
+          "historical",
+          "legacy"
+        ],
+        "type": "string"
+      },
       "FactsRequest": {
         "additionalProperties": false,
         "description": "身份事实。",
@@ -9816,6 +9825,17 @@
             "title": "Pending Count",
             "type": "integer"
           },
+          "person_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Status"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/MemoryWorkRow"
@@ -9841,7 +9861,8 @@
           "last_success_at",
           "total",
           "rows",
-          "status"
+          "status",
+          "person_status"
         ],
         "title": "MemoryWorkResponse",
         "type": "object"
@@ -15779,6 +15800,208 @@
           "recent"
         ],
         "title": "SubagentsSnapshot",
+        "type": "object"
+      },
+      "SummaryFactDetail": {
+        "description": "Keep support groups on the revalidated detail request only.",
+        "properties": {
+          "actor_label": {
+            "title": "Actor Label",
+            "type": "string"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "is_recallable": {
+            "title": "Is Recallable",
+            "type": "boolean"
+          },
+          "is_removed": {
+            "title": "Is Removed",
+            "type": "boolean"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "person_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Key"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "supports": {
+            "items": {
+              "$ref": "#/components/schemas/SupportGroup"
+            },
+            "title": "Supports",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_precision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Precision"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "text",
+          "actor_label",
+          "recorded_at",
+          "is_enabled",
+          "is_recallable",
+          "original_text",
+          "source",
+          "person_key",
+          "time_precision",
+          "status",
+          "valid_from",
+          "valid_to",
+          "evidence",
+          "received_at",
+          "entry_id",
+          "is_removed",
+          "supports"
+        ],
+        "title": "SummaryFactDetail",
+        "type": "object"
+      },
+      "SupportGroup": {
+        "description": "One authorized observation, separately timestamped from its processing.",
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/FactOrigin"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          }
+        },
+        "required": [
+          "origin",
+          "observed_at",
+          "recorded_at",
+          "status",
+          "evidence"
+        ],
+        "title": "SupportGroup",
         "type": "object"
       },
       "Text": {
@@ -24870,7 +25093,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HistoricalResource"
+                  "$ref": "#/components/schemas/SummaryFactDetail"
                 }
               }
             },
