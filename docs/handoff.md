@@ -6,7 +6,7 @@ The maintainer accepted reply segmentation at `0e4873114`. [3.276](tasks/3.276.m
 
 ## Next work
 
-1. [M6](tasks/3.276.md#m6-review) through `ecd061f09` adds targeted automatic facts and per-request inspection. QQ replay passed 334 cases. One concurrent T9 draft exceeded the writer threshold. Continue with [M7](tasks/3.276.md#m7). Use the [43-file inventory](tasks/evidence/3.276-maibot.md) for source and license attribution.
+1. [M7](tasks/3.276.md#m7-review) through `4a9cebc0e` adds dated reports and profile evidence checks. Final T7 integration passed 387 checks. The earlier concurrent T9 draft exceeded the writer threshold. Continue with [M8](tasks/3.276.md#m8). Use the [43-file inventory](tasks/evidence/3.276-maibot.md) for source and license attribution.
 2. Follow the [M1–M8 sequence](tasks/3.276.md#substeps). Delegate implementation under D112. Review and integrate runnable increments serially. The maintainer authorized default acceptance and pushes to main through the local GitHub proxy on port 7897. Use targeted checks only, including the applicable QQ matrix for delivery changes.
 3. Record T1–T9 receipts in [Acceptance Review](tasks/3.276.md#acceptance-review) and revise affected handbook entries with the corresponding implementation. Keep planned settings separate from the current runtime reference. Update the roadmap and this handoff as work lands.
 
