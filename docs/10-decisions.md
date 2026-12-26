@@ -8,6 +8,8 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Long-term image evidence and acquisition | D524, D525 | [3.278](tasks/3.278.md) · [Source inventory](tasks/evidence/3.278-maibot.md) |
+| Image recall, dispatch, history and removal | D526–D528 | [Retrieval](tasks/3.278.md#c5--retrieval-and-ranking) · [Management](tasks/3.278.md#c7--lifetime-and-ownership) |
 | Confirmed QQ media, shared rendering and source identity | D520, D521 | [3.277](tasks/3.277.md) · [Port map](tasks/evidence/3.277-maibot.md) |
 | Cross-chat recognition and text model wait | D522, D523 | [Worker and dispatch](tasks/3.277.md#interfaces) |
 | Planner restarts and message debounce | D519 | [Priority and batching](handbook/behavior.md#incoming-messages-and-delivery) |
@@ -262,3 +264,23 @@ Partially supersedes D185, D366, D399 and D480 only where changing chats cancels
 ### D523 · Bound text-only recognition waiting per turn (2026-12-26)
 
 Partially supersedes the no-wait clauses of D185, D399, D480, D484 and D485 for actual text attempts only. [3.277 B3](tasks/3.277.md#b3--actual-model-attempt-and-time-budget) allows one wait for current unresolved media already being recognized independently. Default two seconds, zero disables waiting. Refresh the evidence before fitting and dispatch. Visual attempts, serial scheduling and Planner restarts never wait. Preserve D351 admission, D519 debounce, model order, existing deadlines and D517 fitted evidence. Waiting initiates no inference.
+
+### D524 · Connect image occurrences to long-term memory (2026-12-26)
+
+The maintainer approved [3.278](tasks/3.278.md) as the third image batch after 3.277. A file may recur with different speakers and meanings. Adopt the asset, occurrence, observation and link structure from [MaiBot 1.4.8 and embedded A_Memorix 2.0.0](tasks/evidence/3.278-maibot.md). Port compatible functions, queries and tests before writing replacements. Use existing Aureus ownership, archives, indexes, V2 supports, clocks, gateway and writer. Each occurrence keeps its own typed original binding and time. A confirmed send establishes an action. Only verified human evidence can establish a human assertion. This design introduces no runtime migration.
+
+### D525 · Reconcile late image evidence locally first (2026-12-26)
+
+A description can arrive on either side of publication. Use [bounded durable work](tasks/3.278.md#c3--durable-acquisition-and-compensation) with source-specific authority, revision checks, idempotent completion, per-window grouping and D516 scheduling. Prefer existing direct or verified exact observations. Keep legacy ambiguity local and similarity transient under D521. Local compensation is on by default. Additional paid reanalysis is off by default. D444–D445 keep acquired knowledge eligible independently of stopping its producer.
+
+### D526 · Retrieve image history in both directions (2026-12-26)
+
+Use [exact, compatible visual, text and reverse lookups](tasks/3.278.md#c5--retrieval-and-ranking). Exclude the current turn. Exact and text retrieval work without a visual embedding model. A related picture can suggest context only. Initial visual thresholds distinguish explicit, corroborated and high similarity. Preserve the existing B1 caption policy. Include confirmed self media and eligible forwards. Routine sticker repeats do not trigger unsolicited associations by default. Preserve D432 shared knowledge and D428 private media restrictions. Neither search nor the read-only tool grants access to an original or a send action.
+
+### D527 · Fit image recall into the shared conversation budget (2026-12-26)
+
+[Image recall and tools](tasks/3.278.md#c6--automatic-recall-tools-and-final-requests) run within existing time and context budgets. Extend D517's fitted-subset rule to automatic image references with a separate Replyer switch. Preserve the original fact gate, attribution, uncertainty, current source checks through adoption and once-per-turn reinforcement. A preview cannot prove delivery. Do not upload historical bytes, add model waits or repeat D519 debounce or D523 waiting. Compare both fitted requests against frozen positive and negative fixtures.
+
+### D528 · Separate image history and removal from original ownership (2026-12-26)
+
+[History processing](tasks/3.278.md#c8--history-packages-and-migration) requires a scoped image preview and independent confirmation for local reconstruction, vector work or reinterpretation. Upgrades, text job consent and producer toggles cannot start it. Validate imports and retain independent installation ownership. Cache eviction can leave a valid encounter without readable bytes. Preserve withdrawal, explicit clearing and D490. Extend D457's reversible and confirmed removal pattern only to [selected image-memory material](tasks/3.278.md#c7--lifetime-and-ownership). Keep original files, append-only history, other owners and independent facts under their own controls. No live processing or deletion is authorized by design approval.

@@ -1,12 +1,16 @@
-# Phase 3 · QQ image and sticker context
+# Phase 3 · QQ media and long-term image memory
 
 ## Next implementation
 
-[3.277](tasks/3.277.md) is ready for implementation under [D520–D523](10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). Runtime remains at `5dc8afa64`. The next decision is D524. No media code, migration, generated contracts, tests or console changes have landed for this step.
+[3.277](tasks/3.277.md) is in progress under [D520–D523](10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). A1 landed at `86b4bf4bc` with migration 0040. Follow the [review register](tasks/3.277.md#acceptance-review) for later increments. The next decision is D529.
 
-1. Verify the [MaiBot 1.4.8 inventory](tasks/evidence/3.277-maibot.md) and reproduce A1 with synthetic QQ receipts. Follow D112 and review A1–A2 before starting B1–B4. Track T1–T8 in the task. Add source notices and THIRD_PARTY.md entries when porting.
+1. Use the [MaiBot 1.4.8 inventory](tasks/evidence/3.277-maibot.md) and the [A1 replay](tasks/evidence/3.277-replay.md#a1) for the remaining 3.277 work. Follow D112 and review A1–A2 before starting B1–B4. Track T1–T8 in the task. Add source notices and THIRD_PARTY.md entries when porting.
 2. Preserve actual sent identity, original visibility, the independent sticker scene, both tag groups, GIF motion and model order. Do not propagate ambiguous legacy captions. Preserve foreground priority, D519 and the single turn deadline. Never guess old deliveries or run a private backfill.
-3. Use focused offline checks, QQ integration, handbook and console checks for the affected increments. Long-term image memory requires a separate future design.
+3. Use focused offline checks, QQ integration, handbook and console checks for the affected increments. Keep historical processing disabled on upgrade.
+
+## Approved follow-up
+
+[3.278](tasks/3.278.md) covers long-term image memory under [D524–D528](10-decisions.md#d524--connect-image-occurrences-to-long-term-memory-2026-12-26). Design only. Verify [P1–P13](tasks/evidence/3.278-maibot.md), then freeze the C1 comparison after 3.277 passes integrated offline review. Follow C2–C9 in order. Confirm the next free schema revision at that point. Preserve D432 shared knowledge, D428 media restrictions, D517 fitted handoff and confirmed A1 identity. No model call, original download, history run or removal follows from approval. Use T1–T12 for implementation evidence.
 
 ## Current baseline
 
