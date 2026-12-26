@@ -114,6 +114,8 @@ class PlannerNavigation:
     @current.setter
     def current(self, value: PlatformConversationEntry | None) -> None:
         self._cancel_pending_reply()
+        if self._current and (value is None or value.key != self._current.key):
+            self.host._cancel_background_images(self._current.key, navigation=True)
         self._current = value
         if value is not None:
             self._window_generation += 1
@@ -528,6 +530,7 @@ class PlannerNavigation:
                     inbox,
                     "Planner 切换会话，结束当前停留。",
                     preserve_queued=True,
+                    navigation=True,
                 )
         self.current = None
         self.pages.reset()

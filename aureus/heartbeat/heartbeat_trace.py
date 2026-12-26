@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
 from aureus.common.sqlite import WriteGateTimeoutError
@@ -37,54 +36,69 @@ from aureus.heartbeat.round_trace import BackgroundImageTrace
 from aureus.hormones import (
     HormoneEffects,
 )
+from aureus.organs import ModelPreference
 from aureus.timeline import (
     ActorType,
     VisibilityScope,
 )
 
 if TYPE_CHECKING:
+    from aureus.heartbeat.image_recognition import RecognitionTicket
     from aureus.heartbeat.main_loop import Heartbeat
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ImageObserver:
+    """Only the foreground observer follows navigation. Worker grants are independent."""
+
+    key: ConversationKey
+    ticket: RecognitionTicket | None = None
+
+    def detach(self) -> None:
+        """Release the foreground listener without invalidating an authorized write."""
+        if self.ticket is not None:
+            self.ticket.detach()
+
+
+def _allows_background_images(self: Heartbeat, key: ConversationKey) -> bool:
+    history = self._conversation.platform_history
+    return (
+        history is not None
+        and key.platform in self._sinks
+        and history.permits(key)
+        and self._session_enabled(key)
+        and not self._stop_requested
+        and not self._maintenance_paused
+        and not self._halt_status.halted
+    )
 
 
 async def _read_background_image(
     self: Heartbeat, source: Perception, attachment: MediaReference
 ) -> tuple[bytes, str] | None:
     read = self._conversation.inbox_media.read
-    history = self._conversation.platform_history
-    if (
-        read is None
-        or history is None
-        or not history.permits(ConversationKey.from_perception(source))
-    ):
+    if read is None or not self._allows_background_images(ConversationKey.from_perception(source)):
         return None
     return await read(source, attachment)
 
 
 async def _describe_background_image(
-    self: Heartbeat, source: Perception, attachment: MediaReference, data: bytes, mime: str
+    self: Heartbeat,
+    _source: Perception,
+    _attachment: MediaReference,
+    data: bytes,
+    mime: str,
+    preference: ModelPreference,
+    current: Callable[[], Awaitable[bool]],
 ) -> str:
-    async def current() -> bool:
-        history = self._conversation.platform_history
-        store = self._conversation.inbox_store
-        if source.route is None or history is None or store is None:
-            return False
-        key = ConversationKey.from_perception(source)
-        row = await asyncio.to_thread(store.find_platform_message, key, source.route.message_id)
-        return (
-            history.permits(key)
-            and row is not None
-            and row.direction == "incoming"
-            and row.perception.sender_id == source.sender_id
-            and row.perception.visibility is source.visibility
-            and attachment in row.perception.attachments
-        )
-
+    # A valid joiner can still submit the same input after the original subscriber leaves.
     return await describe_ordinary_image(
         self._call_organ,
         data,
         mime,
+        preference,
         image_max_side=self._conversation.vision.image_max_side,
         image_compression_threshold_mb=self._conversation.vision.image_compression_threshold_mb,
         current=current,
@@ -99,10 +113,43 @@ async def _index_background_image(
         await index(source, attachment, data)
 
 
-def _cancel_background_images(self: Heartbeat) -> None:
+def _cancel_background_images(
+    self: Heartbeat,
+    key: ConversationKey | None = None,
+    *,
+    navigation: bool = False,
+) -> None:
+    """Invalidate any unsubmitted callback before handling the cause of interruption."""
+    observer = self._background_image_observer
+    if observer and (key is None or observer.key == key):
+        self._background_image_observer = None
+        observer.detach()
+    worker = self._background_image_worker
+    if worker is None or (navigation and self._conversation.vision.continue_recognition_on_switch):
+        return
+    if key is None:
+        self._background_images.clear()
+        worker.cancel()
+    else:
+        _drop_live_images(self, lambda route: route == key)
+        worker.cancel_scope(key)
+
+
+def _drop_live_images(self: Heartbeat, revoked: Callable[[ConversationKey], bool]) -> None:
+    # Hide work at revocation. Its final trace still waits for any in-flight provider receipt.
+    for identity, trace in tuple(self._background_images.items()):
+        if revoked(trace.conversation):
+            del self._background_images[identity]
+
+
+def _revoke_background_images(self: Heartbeat, allows: Callable[[ConversationKey], bool]) -> None:
+    observer = self._background_image_observer
+    if observer and not allows(observer.key):
+        self._background_image_observer = None
+        observer.detach()
     if self._background_image_worker is not None:
-        self._background_image_worker.cancel()
-    self._background_image_scope = None
+        _drop_live_images(self, lambda key: not allows(key))
+        self._background_image_worker.cancel_disallowed(allows)
 
 
 async def _wait_for_background_images(self: Heartbeat) -> None:
@@ -116,26 +163,40 @@ def _schedule_background_images(
     """Start after media lookup, or after reply thinking when only one permit exists."""
     worker = self._background_image_worker
     key = job.residence.conversation if job.residence is not None else job.history_route
-    scope = (key, job.history_visibility) if key is not None else None
-    if self._background_image_scope != scope:
-        self._cancel_background_images()
-    history = self._conversation.platform_history
+    previous = self._background_image_observer
+    if previous:
+        if previous.key != key:
+            self._cancel_background_images(previous.key, navigation=True)
+        else:
+            previous.detach()
+            self._background_image_observer = None
     media = self._conversation.inbox_media
-    if worker is None or key is None or history is None or media.read is None:
+    if (
+        worker is None
+        or key is None
+        or media.read is None
+        or not self._allows_background_images(key)
+    ):
         return None
     describe = self._conversation.vision.background_descriptions and "vlm" in self._available_organs
     index = media.index_image is not None and "image_embedding" in self._available_organs
     if not (describe or index or job.deferred_images is not None):
         return None
-    self._background_image_scope = scope
+    observer = ImageObserver(key)
+    self._background_image_observer = observer
+    current = self._navigation.window_check()
 
     def start() -> None:
-        # 取消或换会话会替换 scope，就算随后回到同一会话也不会启动旧轮次。
-        if self._background_image_scope is not scope or not history.permits(key):
+        if (
+            self._background_image_observer is not observer
+            or observer.ticket is not None
+            or not current()
+            or not self._allows_background_images(key)
+            or not (describe or index or job.deferred_images)
+        ):
             return
-        if not (describe or index or job.deferred_images):
-            return
-        worker.start(
+        deferred = job.deferred_images
+        ticket = worker.start(
             key,
             job.history_visibility,
             round_id,
@@ -143,8 +204,14 @@ def _schedule_background_images(
             job.messages if describe or index else (),
             job.media_sources,
             vlm_enabled=describe,
-            deferred=tuple(job.deferred_images or ()),
+            deferred=tuple(deferred or ()),
+            declined_count=deferred.declined_count if deferred else 0,
         )
+        if deferred is not None:
+            deferred.clear()
+        observer.ticket = ticket
+        if job.round_trace is not None and (not ticket.done.is_set() or ticket.outcomes):
+            job.round_trace.image_submission_sequence = ticket.sequence
 
     return start
 
@@ -158,6 +225,8 @@ def _round_metadata(thought: _Thought) -> dict[str, Any]:
         metadata["in_reply_to_inbox_ids"] = list(trace.inbox_record_ids)
     if trace is not None:
         metadata["round_id"] = trace.id
+        if trace.image_submission_sequence:
+            metadata["image_submission_sequence"] = trace.image_submission_sequence
         if trace.forced_by_must_reply:
             metadata["forced_by_must_reply"] = True
         if (timing := trace.timing) is not None:
@@ -188,6 +257,11 @@ def live_round_snapshot(
     timing = trace.timing
     return {
         "id": trace.id,
+        **(
+            {"image_submission_sequence": trace.image_submission_sequence}
+            if trace.image_submission_sequence
+            else {}
+        ),
         "started_at": trace.started_at.isoformat() if trace.started_at else None,
         "conversation": asdict(route) if route is not None else None,
         "calls": timing.calls_snapshot(),
@@ -201,22 +275,19 @@ def live_round_snapshot(
 
 def _record_background_images(self: Heartbeat, image_trace: BackgroundImageTrace) -> None:
     """同步交接安全快照；只有终态沿用启动轮次独立追加（D185）。"""
-    if image_trace.image_count == 0 or self._phase is _Phase.STOPPED:
-        return
-    route = image_trace.conversation
-    previous = self._background_images
-    # The worker publishes starts synchronously. Timeline and inbox IDs cannot order them.
-    if (
-        image_trace.status == "running"
-        or previous is None
-        or (
-            image_trace.origin_round_id == previous.origin_round_id
-            and route == previous.conversation
-            and previous.status == "running"
-        )
+    if self._phase is _Phase.STOPPED or (
+        not image_trace.image_count and image_trace.reason_code != "capacity"
     ):
-        self._background_images = image_trace
-    if image_trace.status != "running":
+        return
+    identity = (
+        image_trace.conversation,
+        image_trace.origin_round_id,
+        image_trace.submission_sequence,
+    )
+    if image_trace.status == "running":
+        self._background_images[identity] = image_trace
+    else:
+        self._background_images.pop(identity, None)
         self._defer_record(lambda: _append_background_image_trace(self, image_trace))
 
 
@@ -247,14 +318,14 @@ def live_background_image_snapshot(
     self: Heartbeat, conversation: ConversationKey | None = None
 ) -> dict[str, Any] | None:
     """只返回当前运行中且会话匹配的后台描述状态。"""
-    trace = self._background_images
-    if (
-        trace is None
-        or trace.status != "running"
-        or (conversation is not None and trace.conversation != conversation)
-    ):
-        return None
-    return trace.snapshot()
+    # A late update to an older worker must never become another window's activity.
+    active = (
+        trace
+        for trace in reversed(self._background_images.values())
+        if conversation is None or trace.conversation == conversation
+    )
+    trace = max(active, key=lambda item: item.submission_sequence, default=None)
+    return trace.snapshot() if trace else None
 
 
 def _record_interrupted_round(

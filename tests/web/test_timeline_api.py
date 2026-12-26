@@ -5,7 +5,7 @@ import json
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -827,7 +827,10 @@ def test_conversation_filter_rejects_malformed_values(rig: Rig, value: str) -> N
     assert isinstance(response.json()["detail"], str)
 
 
-def test_background_images_history_keeps_original_round_and_scope(tmp_path: Path) -> None:
+@pytest.mark.parametrize("with_counts", [False, True])
+def test_background_images_history_keeps_original_round_and_scope(
+    tmp_path: Path, with_counts: bool
+) -> None:
     group = ConversationKey("qq", "bot", "temporary", "contact", "allowed")
     other = ConversationKey("qq", "bot", "temporary", "contact", "revoked")
     rig = Rig(tmp_path, allows=lambda key: key == group)
@@ -842,8 +845,18 @@ def test_background_images_history_keeps_original_round_and_scope(tmp_path: Path
         }
         original = rig.timeline.append("message", "合成来信", ActorType.USER, metadata=scope)
         later = rig.timeline.append("message", "下一轮", ActorType.USER, metadata=scope)
+        expected = BackgroundImageTrace(group, original.id, VisibilityScope.GROUP, 2, "failed", 90)
+        if with_counts:
+            expected = replace(
+                expected,
+                submission_sequence=23,
+                joined_count=1,
+                cache_hit_count=1,
+                reason_code="capacity",
+                reason="识图队列已满",
+            )
         for route in (group, other):
-            trace = BackgroundImageTrace(route, original.id, VisibilityScope.GROUP, 2, "failed", 90)
+            trace = replace(expected, conversation=route)
             rig.timeline.append(
                 EVENT_BACKGROUND_IMAGES,
                 "后台图片描述（并行）",
@@ -852,7 +865,12 @@ def test_background_images_history_keeps_original_round_and_scope(tmp_path: Path
                     **scope,
                     "temporary_group_id": route.temporary_group_id,
                     "round_id": original.id,
-                    "background_images": trace.snapshot(),
+                    "background_images": {
+                        **trace.snapshot(),
+                        "conversation": {**asdict(route), "internal": "private"},
+                        "source_inbox_id": 17,
+                        "digest": "private",
+                    },
                 },
             )
 
@@ -864,7 +882,7 @@ def test_background_images_history_keeps_original_round_and_scope(tmp_path: Path
                     row for row in records if row["event_type"] == EVENT_BACKGROUND_IMAGES
                 ]
                 assert terminal["round_id"] == original.id
-                assert terminal["metadata"]["background_images"]["status"] == "failed"
+                assert terminal["metadata"]["background_images"] == expected.snapshot()
                 assert terminal["metadata"]["temporary_group_id"] == "allowed"
                 assert all(
                     "background_images" not in row["metadata"]

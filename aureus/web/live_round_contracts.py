@@ -50,6 +50,11 @@ class LiveRoundBackground(TypedDict):
     status: Literal["running"]
     duration_ms: int | None
     reason: str
+    submission_sequence: NotRequired[int]
+    joined_count: NotRequired[int]
+    inference_count: NotRequired[int]
+    cache_hit_count: NotRequired[int]
+    reason_code: NotRequired[Literal["capacity"]]
 
 
 class LiveRoundTimings(TypedDict, total=False):
@@ -82,6 +87,7 @@ class LiveRoundSnapshot(TypedDict):
     stage_timings: LiveRoundTimings
     total_first_token_ms: int | None
     total_end_to_end_ms: NotRequired[int | None]
+    image_submission_sequence: NotRequired[int]
     background_only: NotRequired[Literal[True]]
     background_images: NotRequired[LiveRoundBackground]
 

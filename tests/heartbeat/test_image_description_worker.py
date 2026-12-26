@@ -17,7 +17,7 @@ from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia
 from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
-from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.perception import MediaReference, MessageRoute, Perception, TrustLevel
 from aureus.heartbeat.round_trace import CURRENT_TRACE, BackgroundImageTrace
 from aureus.memory import EmojiStore, EmojiTags
@@ -174,7 +174,14 @@ async def test_round_id_does_not_order_inbox_images_after_timeline_notices(
         release.set()
         await worker.wait()
     assert reads == ["first", "second", "third"]
-    assert [trace.round_id for trace in traces if trace.status == "completed"] == [90, 2, 2]
+    # D522 gives current submissions priority over a historical read that has
+    # not entered the model yet. Round IDs belong to two unrelated namespaces.
+    completed = [
+        (trace.round_id, trace.submission_sequence)
+        for trace in traces
+        if trace.status == "completed"
+    ]
+    assert completed == ([(2, 2), (2, 3), (90, 1)] if busy else [(90, 1), (2, 2), (2, 3)])
 
 
 @pytest.mark.asyncio
@@ -583,6 +590,7 @@ async def test_stale_task_cannot_publish_over_new_conversation_trace(tmp_path: P
     worker = ImageDescriptionWorker(store, read, describe=describe, on_update=traces.append)
     worker.start(KEY, VisibilityScope.GROUP, 4, (), [_record(first_id)], [_source("first")])
     await started.wait()
+    worker.cancel_scope(KEY, VisibilityScope.GROUP)
     worker.start(
         second_key,
         VisibilityScope.GROUP,
@@ -681,3 +689,51 @@ async def test_direct_observation_cannot_attach_to_different_archived_bytes(tmp_
     assert worker.trace and worker.trace.status == "failed"
     snapshot = store.get_visible_image(KEY, row.id, 0)
     assert snapshot and snapshot[2] is None
+
+
+def _submit(worker: ImageDescriptionWorker, row: InboxMessage) -> None:
+    worker.start(
+        row.conversation,
+        row.perception.visibility,
+        1,
+        (),
+        [inbox_message_to_record(row)],
+        [row.perception],
+    )
+
+
+@pytest.mark.asyncio
+async def test_shared_work_survives_navigation(tmp_path: Path) -> None:
+    store = InboxStore(tmp_path / "inbox.db", ManualClock(NOW))
+    other = ConversationKey("qq", "bot", "group", "other")
+    first = store.add(_source("one"))
+    second = store.add(_source("two", conversation=other))
+    assert first and second
+    shared = image_bytes("green")
+    started, release = asyncio.Event(), asyncio.Event()
+    calls: list[str] = []
+
+    async def read(_source: Perception, _item: MediaReference) -> tuple[bytes, str]:
+        return shared, "image/png"
+
+    async def describe(_source: Perception, item: MediaReference, _data: bytes, _mime: str) -> str:
+        calls.append(item.file_id)
+        started.set()
+        await release.wait()
+        return "构建成功"
+
+    worker = ImageDescriptionWorker(store, read, describe=describe)
+    _submit(worker, first)
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        _submit(worker, second)
+        _submit(worker, first)
+    finally:
+        release.set()
+        await asyncio.wait_for(worker.wait(), 2)
+    notes = []
+    for row in (first, second):
+        saved = store.get_visible_image(row.conversation, row.id, 0)
+        assert saved is not None
+        notes.append(saved[2] is not None and saved[2].value == "构建成功")
+    assert (len(calls), notes) == (1, [True, True])

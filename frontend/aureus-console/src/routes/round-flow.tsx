@@ -1,19 +1,11 @@
 import type { ReactNode } from 'react';
 
 import { deliverySummaries } from './delivery-summary';
-import type { LiveRound } from './live-round-data';
+import { roundBackground, type BackgroundTrace, type LiveRound } from './live-round-data';
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
 import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
 import './console-pages.css';
 import './round-flow.css';
-
-// Older timeline entries can also hold finished or partial background traces.
-type BackgroundTrace = {
-  status: string;
-  image_count: number;
-  duration_ms?: number | null;
-  reason?: string;
-};
 
 export function latestRound(records: TimelineRecord[], live: LiveRound | null) {
   const incoming = records.filter(record => record.event_type === 'message' && record.actor !== 'me');
@@ -114,12 +106,19 @@ function CallRow({ call, tool = false }: { call: Record<string, unknown>; tool?:
 }
 
 function BackgroundImages({ trace }: { trace: BackgroundTrace | undefined }) {
-  if (!trace?.image_count) return null;
+  if (!trace || (!trace.image_count && trace.reason_code !== 'capacity')) return null;
   const statuses: Record<string, string> = { running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' };
-  return <section className="console-flow-background"><h3>后台图片描述（并行）</h3>
+  const counts = [
+    typeof trace.inference_count === 'number' && `实际推理 ${trace.inference_count} 次`,
+    typeof trace.joined_count === 'number' && `共享任务 ${trace.joined_count} 张`,
+    typeof trace.cache_hit_count === 'number' && `缓存命中 ${trace.cache_hit_count} 张`,
+  ].filter(Boolean);
+  return <section className="console-flow-background"><h3>{counts.length ? '后台图片描述' : '后台图片描述（并行）'}
+    {trace.round_id !== undefined && ` · 轮次 #${trace.round_id}`}</h3>
     <p>{trace.image_count} 张 · {statuses[trace.status] ?? '状态未知'}
       {typeof trace.duration_ms === 'number' && ` · ${durationText(trace.duration_ms)}`}</p>
-    {trace.reason && <p>{trace.reason}</p>}
+    {counts.length > 0 && <p>{counts.join(' · ')}</p>}
+    {trace.reason ? <p>{trace.reason}</p> : trace.reason_code === 'capacity' && <p>识图队列已满。</p>}
   </section>;
 }
 
@@ -208,9 +207,8 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const active = awaiting ? flowStages.length - 1 : terminal || incomplete ? -1 : ongoing >= 0 ? ongoing : liveDetail ? nextStage : -1;
   const total = liveDetail?.total_first_token_ms ?? measured?.total_first_token_ms;
   const endToEnd = liveDetail?.total_end_to_end_ms ?? measured?.total_end_to_end_ms;
-  const completedBackground = [...round.events].reverse().find(record => record.event_type === 'background_images')?.metadata.background_images;
-  const backgroundTrace = completedBackground && typeof completedBackground === 'object'
-    ? completedBackground as BackgroundTrace : background;
+  const backgroundTrace = roundBackground(round.events, live?.id === round.id ? live : null,
+    round.messages.find(message => message.id === round.id));
   const deliveryState = awaiting ? 'running' : incomplete ? 'unknown'
     : summaries.some(item => item.status === 'partial') ? 'partial'
     : summaries.some(item => item.status === 'failed') ? 'failed'
@@ -244,5 +242,6 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
       : !terminal && (liveDetail || !round.events.length) ? '进行中' : '—'}
       {typeof endToEnd === 'number' && ` · 端到端 ${durationText(endToEnd)}`}</p>
     <BackgroundImages trace={backgroundTrace} />
+    {live?.background_only && live.id !== round.id && <BackgroundImages trace={background} />}
   </>;
 }

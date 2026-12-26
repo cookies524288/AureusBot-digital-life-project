@@ -1383,12 +1383,17 @@ export interface components {
       "text": string;
     };
     "LiveRoundBackground": {
+      "cache_hit_count"?: number;
       "conversation": components["schemas"]["InboxConversationKeyResponse"];
       "duration_ms": (number) | (null);
       "image_count": number;
+      "inference_count"?: number;
+      "joined_count"?: number;
       "reason": string;
+      "reason_code"?: "capacity";
       "round_id": number;
       "status": "running";
+      "submission_sequence"?: number;
       "visibility": components["schemas"]["VisibilityScope"];
     };
     "LiveRoundCall": {
@@ -1409,6 +1414,7 @@ export interface components {
       "calls": Array<components["schemas"]["LiveRoundCall"]>;
       "conversation": (components["schemas"]["InboxConversationKeyResponse"]) | (null);
       "id": number;
+      "image_submission_sequence"?: number;
       "stage_timings": components["schemas"]["LiveRoundTimings"];
       "started_at": (string) | (null);
       "suggestion": (components["schemas"]["LiveRoundSuggestion"]) | (null);

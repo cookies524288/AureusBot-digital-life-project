@@ -316,3 +316,53 @@ async def test_round_metadata_carries_retrieval_subphases(
     assert delivered.metadata["stage_timings"]["memory_recall_ms"] == 125
     assert delivered.metadata["stage_timings"]["expression_recall_ms"] == 250
     assert delivered.metadata["total_first_token_ms"] == 375
+
+
+@pytest.mark.asyncio
+async def test_background_trace_scopes_submissions_with_colliding_round_ids(
+    factory: Factory,
+) -> None:
+    harness = factory.make()
+    heart = harness.heartbeat
+    heart.wake_up()
+    first = ConversationKey("qq", "fixture", "group", "one")
+    other = replace(first, recipient_id="two")
+    original = BackgroundImageTrace(
+        first, 7, VisibilityScope.GROUP, 1, "running", submission_sequence=11, inference_count=1
+    )
+    joined = replace(
+        original, conversation=other, submission_sequence=12, inference_count=0, joined_count=1
+    )
+    latest = replace(original, submission_sequence=13, inference_count=0, cache_hit_count=1)
+    heart._record_background_images(original)
+    heart._record_background_images(latest)
+    heart._record_background_images(joined)
+    heart._record_background_images(replace(original, duration_ms=24))
+    assert heart.live_background_image_snapshot() == latest.snapshot()
+    assert heart.live_background_image_snapshot(first) == latest.snapshot()
+    assert heart.live_background_image_snapshot(other) == joined.snapshot()
+    heart._record_background_images(replace(original, status="cancelled"))
+    assert heart.live_background_image_snapshot(first) == latest.snapshot()
+    heart._record_background_images(replace(latest, status="completed"))
+    assert heart.live_background_image_snapshot(first) is None
+    assert heart.live_background_image_snapshot(other) == joined.snapshot()
+    heart._record_background_images(replace(joined, status="completed"))
+    capacity = replace(
+        original,
+        status="failed",
+        reason_code="capacity",
+        image_count=0,
+        inference_count=0,
+        submission_sequence=14,
+    )
+    heart._record_background_images(capacity)
+    await heart.flush_channel_records()
+    assert heart.live_background_image_snapshot() is None
+    traces = [
+        event.metadata["background_images"] for event in harness.records(EVENT_BACKGROUND_IMAGES)
+    ]
+    assert [trace["submission_sequence"] for trace in traces] == [11, 13, 12, 14]
+    assert [trace["inference_count"] for trace in traces] == [1, 0, 0, 0]
+    assert [trace["joined_count"] for trace in traces] == [0, 0, 1, 0]
+    assert [trace["cache_hit_count"] for trace in traces] == [0, 1, 0, 0]
+    assert traces[-1]["reason_code"] == "capacity"

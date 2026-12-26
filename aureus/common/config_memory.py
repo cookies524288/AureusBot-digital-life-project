@@ -85,6 +85,16 @@ class VisionConfig(BaseModel):
             order=57,
         ),
     ] = True
+    continue_recognition_on_switch: Annotated[
+        StrictBool,
+        meta_field(
+            "切换会话后继续识图",
+            "切换会话后，允许已接收的识图任务继续完成。关闭后会取消原会话的任务。"
+            "仍需通过权限检查，串行调用时优先处理前台请求。",
+            "vision",
+            order=58,
+        ),
+    ] = True
 
 
 class IndexingConfig(BaseModel):

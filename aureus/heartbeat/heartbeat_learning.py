@@ -426,6 +426,8 @@ def handle_session_settings_changed(self: Heartbeat, scope: str, settings: Sessi
     """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
     self._navigation.motives.invalidate()
     if not settings.enabled:
+        # A subsequent re-enable may already be in the store's post-commit cache.
+        self._revoke_background_images(lambda key: key.language_scope_key() != scope)
         self._conversation.heuristic_prefetch.cancel_disallowed(self._session_enabled)
     if (
         not settings.enabled

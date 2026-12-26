@@ -1,6 +1,5 @@
 """用合成附件和假器官验证收件箱图片说明的生成与保存。"""
 
-from collections import deque
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -17,6 +16,7 @@ from aureus.channels.onebot import decode_message
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.common.sqlite import open_connection
 from aureus.heartbeat.context import _dialogue_line, prompt_speakers
+from aureus.heartbeat.deferred_image import CatalogMutations, DeferredImages
 from aureus.heartbeat.emoji_match import EmojiImageMatcher, EmojiMatch
 from aureus.heartbeat.inbox_media import (
     DeferredImage,
@@ -336,7 +336,7 @@ async def test_disabled_image_file_does_not_displace_sticker_or_skip_document() 
             MediaReference("file", "document", name="text.txt"),
         ),
     )
-    pending: deque[DeferredImage] = deque(maxlen=vision.background_description_limit)
+    pending = DeferredImages(vision.background_description_limit)
     reads: list[str] = []
     picture = BytesIO()
     Image.new("RGB", (4, 4), "blue").save(picture, format="PNG")
@@ -799,3 +799,68 @@ def test_save_image_note_reports_mismatch_and_bad_note_json_is_missing(tmp_path:
         )
     malformed = store.get_visible_image(ConversationKey("qq", "1", "group", "2"), message.id, 0)
     assert malformed is not None and malformed[2] is None
+
+
+@pytest.mark.asyncio
+async def test_shared_sticker_rechecks_each_registration_and_never_evicts_existing_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog = EmojiStore(tmp_path / "emoji.db", tmp_path / "media", ManualClock(NOW))
+    catalog.open()
+    original = _source(emoji=True)
+    data = BytesIO()
+    Image.new("RGB", (4, 4), "purple").save(data, "PNG")
+    calls = 0
+    registrations = 0
+    register = catalog.register_recognition
+
+    def count_registration(digest: str, tags: EmojiTags, *, description: str = "") -> bool:
+        nonlocal registrations
+        registrations += 1
+        return register(digest, tags, description=description)
+
+    monkeypatch.setattr(catalog, "register_recognition", count_registration)
+
+    async def recognize(request: OrganRequest) -> OrganResponse:
+        nonlocal calls
+        calls += 1
+        return OrganResponse(
+            "vlm", '{"description":"猫抬手","emotion_tags":["开心"],"content_tags":["挥手"]}'
+        )
+
+    async def read(_source: Perception, _attachment: MediaReference) -> tuple[bytes, str]:
+        return data.getvalue(), "image/png"
+
+    marked: set[str] = set()
+    media = InboxMedia(recognize, catalog, robot_sender=lambda _, sender: sender in marked)
+    media.read = read
+    media.available = frozenset({"vlm"})
+    batch = DeferredImages(3)
+    for index, sender in enumerate(("bot", "first", "second", "overflow"), 1):
+        source = replace(original, sender_id=sender)
+        await media.enrich([_record(index)], [source], ModelPreference.PREFERRED, deferred=batch)
+    assert batch.declined_count == 1 and [item.identifier for item in batch] == [1, 2, 3]
+    assert all(item.source_digest == sha256(data.getvalue()).hexdigest() for item in batch)
+    bot, first, second = batch
+    result = await bot.infer()
+    assert result and calls == 1 and not registrations
+    marked.add("bot")
+
+    async def allowed() -> bool:
+        return True
+
+    mutations: CatalogMutations = {}
+    assert await bot.apply(result, allowed, mutations) == InboxImageNote("vlm", "猫抬手")
+    assert not registrations
+    one = await first.apply(result, allowed, mutations)
+    two = await second.apply(result, allowed, mutations)
+    assert (
+        one
+        == two
+        == InboxImageNote("emoji_catalog", sha256(data.getvalue()).hexdigest(), exact_emoji=True)
+    )
+    [entry] = catalog.browse("", 0, 1)
+    assert entry.description == "猫抬手" and entry.grouped_tags == EmojiTags(
+        emotion=("开心",), content=("挥手",)
+    )
+    assert registrations == 1

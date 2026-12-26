@@ -107,3 +107,18 @@ test('相似提示单独显示能力、已保存偏好和当前运行状态', ()
   expect(memoryDescription(hints, [field], {}, { [hints]: true }, available)).toMatch(/已关闭.*当前运行.*可查找相似图片/)
   expect(memoryDescription(hints, [field], {}, {}, available)).not.toContain('当前运行')
 })
+
+test('切换后继续识图保留偏好，串行调用根据当前并发限制说明前台优先', () => {
+  const key = 'vision.continue_recognition_on_switch'
+  const permits = 'safety.max_concurrent_organ_calls'
+  const field = { key, tab: 'vision', field: 'continue_recognition_on_switch', original: true } as ConfigField
+  expect(scenarioFor(field)).toEqual({ destination: 'pictures', group: '查看和描述图片', advanced: false })
+  const enabled = values({ [key]: true, [vision]: false, [captions]: false, [permits]: 2 })
+  const available = runtime({ applied_organs: ['vlm'] })
+  expect(memoryStatus(key, enabled, available)).toContain('仍可完成')
+  expect(memoryStatus(key, enabled, runtime({ applied_organs: [] }))).toMatch(/缺少视觉模型.*保留/)
+  expect(memoryStatus(key, enabled)).toContain('无法确认')
+  const fields = [field, { key: permits, original: 2 } as ConfigField]
+  expect(memoryDescription(key, fields, {}, { [permits]: 1 }, available)).toMatch(/仍可完成.*当前运行.*串行调用优先处理前台请求/)
+  expect(memoryDescription(key, fields, { [key]: false }, {}, available)).toMatch(/取消原会话.*当前运行.*仍可完成/)
+})

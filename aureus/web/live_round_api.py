@@ -1,9 +1,10 @@
 """Project the current foreground and background round for an authorized conversation."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 
 from aureus.heartbeat.inbox_store import ConversationKey
 
@@ -17,6 +18,7 @@ def register_live_round_route(
     *,
     heartbeat: HeartbeatView,
     require_ready: Callable[..., Awaitable[str]],
+    is_active: Callable[[str], bool],
     allows_conversation: Callable[[ConversationKey], bool] | None,
     bridge: Bridge,
 ) -> None:
@@ -24,20 +26,35 @@ def register_live_round_route(
 
     @app.get("/api/live-round", response_model=LiveRoundResponse)
     async def live_round(
-        _token: Annotated[str, Depends(require_ready)], conversation: str | None = None
+        token: Annotated[str, Depends(require_ready)],
+        response: Response,
+        conversation: str | None = None,
     ) -> dict[str, Any]:
+        no_store = {"Cache-Control": "no-store"}
+        response.headers.update(no_store)
         key = conversation_filter(conversation) if conversation is not None else None
-        if key is not None and (allows_conversation is None or not allows_conversation(key)):
-            raise HTTPException(404, detail="会话不可用。")
-        snapshot = await bridge.run(
-            lambda: heartbeat.live_round_snapshot(key), name="heartbeat.live_round"
+
+        def check_scope() -> None:
+            if key is not None and (allows_conversation is None or not allows_conversation(key)):
+                raise HTTPException(404, detail="会话不可用。", headers=no_store)
+
+        check_scope()
+        # Capture both projections on the same core turn, before navigation can interleave.
+        snapshot, background = await bridge.run(
+            lambda: (
+                heartbeat.live_round_snapshot(key),
+                heartbeat.live_background_image_snapshot(key),
+            ),
+            name="heartbeat.live_round",
         )
-        background = await bridge.run(
-            lambda: heartbeat.live_background_image_snapshot(key), name="heartbeat.live_background"
-        )
+        if not await asyncio.to_thread(is_active, token):
+            raise HTTPException(401, detail="请先登录。", headers=no_store)
+        check_scope()
         background_key = snapshot_conversation(background)
         if (
-            background_key is None
+            background is None
+            or background.get("status") != "running"
+            or background_key is None
             or (key is not None and key != background_key)
             or allows_conversation is None
             or not allows_conversation(background_key)
@@ -55,6 +72,8 @@ def register_live_round_route(
                 "total_first_token_ms": None,
                 "background_only": True,
             }
+            if "submission_sequence" in background:
+                snapshot["image_submission_sequence"] = background["submission_sequence"]
         if snapshot is not None:
             snapshot_key = snapshot_conversation(snapshot)
             if (key is not None and key != snapshot_key) or (
@@ -70,6 +89,8 @@ def register_live_round_route(
                 background is not None
                 and snapshot_key == background_key
                 and snapshot.get("id") == background.get("round_id")
+                and snapshot.get("image_submission_sequence")
+                == background.get("submission_sequence")
             ):
                 snapshot = {**snapshot, "background_images": background}
         return {"active": snapshot is not None, "round": snapshot}

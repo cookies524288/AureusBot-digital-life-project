@@ -20,6 +20,7 @@ def test_vision_defaults_and_independent_controls() -> None:
         "background_descriptions": True,
         "background_description_limit": 8,
         "similar_caption_hints": True,
+        "continue_recognition_on_switch": True,
     }
     example = (Path(__file__).parents[2] / "config/aureus.example.toml").read_text("utf-8")
     section = example.split("[vision]\n", 1)[1].split("\n[", 1)[0]
@@ -31,13 +32,14 @@ def test_vision_defaults_and_independent_controls() -> None:
     parsed = tomllib.loads(example.replace('# log_level = "INFO"', 'log_level = "DEBUG"'))
     assert RuntimeConfig.model_validate(parsed).log_level == "DEBUG"
     assert VisionConfig(enabled=False, max_images_per_request=0).background_descriptions
-    legacy = defaults.model_dump(exclude={"similar_caption_hints"})
+    switches = {"similar_caption_hints", "continue_recognition_on_switch"}
+    legacy = defaults.model_dump(exclude=switches)
     assert VisionConfig.model_validate(legacy) == defaults
-    assert VisionConfig(enabled=False, background_descriptions=False).similar_caption_hints
-    assert (
-        VisionConfig(similar_caption_hints=False).model_dump(exclude={"similar_caption_hints"})
-        == legacy
-    )
+    disabled = VisionConfig(enabled=False, background_descriptions=False)
+    for switch in switches:
+        assert disabled.model_dump()[switch] is True
+        other = VisionConfig.model_validate({switch: False})
+        assert other.model_dump() == {**defaults.model_dump(), switch: False}
     for threshold in (0, 0.25, 8):
         assert (
             VisionConfig(image_compression_threshold_mb=threshold).image_compression_threshold_mb
@@ -67,6 +69,11 @@ def test_vision_defaults_and_independent_controls() -> None:
         ("similar_caption_hints", "true"),
         ("similar_caption_hints", "false"),
         ("similar_caption_hints", None),
+        ("continue_recognition_on_switch", 0),
+        ("continue_recognition_on_switch", 1),
+        ("continue_recognition_on_switch", "true"),
+        ("continue_recognition_on_switch", "false"),
+        ("continue_recognition_on_switch", None),
     ],
 )
 def test_reject_invalid_vision_config(key: str, value: object) -> None:

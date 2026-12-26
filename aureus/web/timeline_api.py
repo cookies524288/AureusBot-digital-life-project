@@ -25,8 +25,10 @@ from aureus.timeline import (
     VisibilityScope,
 )
 
+from .api_contracts import InboxConversationKeyResponse
 from .core_bridge import Bridge, SameLoopBridge
 from .heartbeat_view import HeartbeatView, conversation_filter, snapshot_conversation
+from .live_round_contracts import LiveRoundBackground
 from .recall_feedback_api import feedback_available
 from .timeline_contracts import TimelineOriginal, TimelinePage
 
@@ -203,6 +205,21 @@ def _timeline_item(
         for key, value in record.metadata.items()
         if key not in {"round_id", "recall_feedback_refs"}
     }
+    if record.event_type == EVENT_BACKGROUND_IMAGES:
+        # Historical records can also contain terminal states and omit newer counters.
+        trace = metadata.get("background_images")
+        if isinstance(trace, dict):
+            public = {
+                key: trace[key] for key in LiveRoundBackground.__annotations__ if key in trace
+            }
+            route = public.get("conversation")
+            if isinstance(route, dict):
+                public["conversation"] = {
+                    key: route[key]
+                    for key in InboxConversationKeyResponse.model_fields
+                    if key in route
+                }
+            metadata["background_images"] = public
     item: dict[str, Any] = {
         "id": record.id,
         "time": record.timestamp.isoformat(),

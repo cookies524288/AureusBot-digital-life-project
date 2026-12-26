@@ -31,7 +31,7 @@ from aureus.heartbeat import (
     OutgoingMessage,
     Perception,
     TrustLevel,
-    inbox_media,
+    deferred_image,
 )
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES, EVENT_REPLY_DELIVERED, EVENT_SHUT_DOWN
 from aureus.heartbeat.inbox_images import InboxImageIndex
@@ -40,7 +40,7 @@ from aureus.heartbeat.main_loop import SHUTDOWN_REQUESTED
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
 from aureus.memory import EmojiStore, EmojiTags
-from aureus.organs import CallPurpose, OrganBus, OrganRequest, OrganResponse
+from aureus.organs import CallAttempt, CallPurpose, OrganBus, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, Ledger, PermissionChecker, SafetyGateway
 from aureus.timeline import (
     ActorType,
@@ -284,6 +284,7 @@ async def test_background_work_is_independent_of_text_delivery(
                 started.set()
                 assert request.purpose == CallPurpose.OPTIONAL
                 await release.wait()
+                attempts = [CallAttempt("vision", "synthetic", 4, 2)]
                 if attachment.is_emoji:
                     assert request.context["task"] == "emoji_grouped_tags"
                     return OrganResponse(
@@ -295,8 +296,9 @@ async def test_background_work_is_independent_of_text_delivery(
                                 "content_tags": response_tags.content,
                             }
                         ),
+                        attempts=attempts,
                     )
-                return OrganResponse("vlm", description)
+                return OrganResponse("vlm", description, attempts=attempts)
             if request.organ_id == "image_embedding":
                 self.requests.append(request)
                 assert request.embedding_inputs == (payload,)
@@ -466,6 +468,9 @@ async def test_background_work_is_independent_of_text_delivery(
                     "completed",
                 )
                 assert summary["duration_ms"] >= 0
+                assert metadata["image_submission_sequence"] == summary["submission_sequence"] > 0
+                assert summary["inference_count"] == 1
+                assert summary["joined_count"] == summary["cache_hit_count"] == 0
                 assert (
                     timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))[0].metadata
                     == metadata
@@ -523,7 +528,7 @@ async def test_background_resize_rechecks_original_before_call(
         inbox_store=store,
     )
     key = ConversationKey("qq", "bot", "group", "room")
-    prepare = inbox_media.prepare_vision_image
+    prepare = deferred_image.prepare_vision_image
     threads = []
 
     def resize(data: bytes, mime: str, side: int, *, threshold_mb: float) -> tuple[bytes, str]:
@@ -533,7 +538,7 @@ async def test_background_resize_rechecks_original_before_call(
             store.mark_recalled(key, "original")
         return result
 
-    monkeypatch.setattr(inbox_media, "prepare_vision_image", resize)
+    monkeypatch.setattr(deferred_image, "prepare_vision_image", resize)
     data = image_bytes("blue")
 
     async def read(source: Perception, item: MediaReference) -> tuple[bytes, str]:

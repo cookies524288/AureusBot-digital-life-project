@@ -1,6 +1,5 @@
 """心跳选中会话后，在后台补充图片说明和语音转写。
 
-普通图片说明用 MaiBot 1.3.15 的简体中文模板（GPL-3.0），来源见 THIRD_PARTY.md。
 Evidence adapted from MaiBot 1.4.8, src/maisaka/memory/image_injector.py (GPL-3.0).
 """
 
@@ -8,25 +7,33 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Collection, MutableSequence, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from hashlib import sha256
 from typing import Protocol
 
 from aureus.common import VisionConfig
 from aureus.memory import MAX_EMOJI_RECOGNITION_TAGS, EmojiStore
 from aureus.memory.emoji_recognition_store import short_sticker_labels
-from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
+from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
 from .caption_hints import refresh_hints, with_hints
 from .chat_history import record_route
-from .emoji_match import EmojiMatch
-from .emoji_recognition import (
-    build_emoji_analysis_request,
-    parse_emoji_recognition,
-    prepare_emoji_image,
+from .deferred_image import (
+    DeferredImage as DeferredImage,
 )
+from .deferred_image import (
+    OrganCall,
+    _needs_emoji_scene,
+)
+from .deferred_image import (
+    build_image_description_request as build_image_description_request,
+)
+from .deferred_image import (
+    describe_ordinary_image as describe_ordinary_image,
+)
+from .emoji_match import EmojiMatch
 from .inbox_queries import (
     EMOJI_PLACEHOLDER,
     attachment_placeholders,
@@ -47,18 +54,12 @@ from .media_context import (
 from .media_description import clean_description, media_marker
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
-from .vision_image import DEFAULT_IMAGE_SIDE, DEFAULT_IMAGE_THRESHOLD_MB, prepare_vision_image
 
 logger = logging.getLogger(__name__)
 
-_IMAGE_DESCRIPTION = (
-    "请用中文详细描述这张图片的内容。如果有文字，请把文字描述概括出来，请留意其主题、直观感受，"
-    "输出为一段平文本，最多100字，请注意不要分点，就输出一段文本"
-)
 AttachmentReader = Callable[[Perception, MediaReference], Awaitable[tuple[bytes, str] | None]]
 type StickerReads = dict[tuple[int, int], tuple[bytes, str] | None]
 ImageIndexer = Callable[[Perception, MediaReference, bytes], Awaitable[None]]
-OrganCall = Callable[[OrganRequest], Awaitable[OrganResponse]]
 
 
 def with_image_placeholders(
@@ -100,58 +101,6 @@ class EmojiMatcher(Protocol):
         ...
 
 
-def build_image_description_request(
-    preference: ModelPreference = ModelPreference.PREFERRED,
-    *,
-    data: bytes | None = None,
-    mime: str | None = None,
-) -> OrganRequest:
-    """组装普通图片描述请求；预览不提供媒体字节和类型。"""
-    return OrganRequest(
-        "vlm",
-        _IMAGE_DESCRIPTION,
-        purpose=CallPurpose.OPTIONAL,
-        model_preference=preference,
-        media_bytes=data,
-        media_type=mime,
-    )
-
-
-async def describe_ordinary_image(
-    call: OrganCall,
-    data: bytes,
-    mime: str,
-    preference: ModelPreference = ModelPreference.PREFERRED,
-    *,
-    image_max_side: int = DEFAULT_IMAGE_SIDE,
-    image_compression_threshold_mb: float = DEFAULT_IMAGE_THRESHOLD_MB,
-    current: Callable[[], Awaitable[bool]] | None = None,
-) -> str:
-    """Bound static VLM inputs independently of direct Planner vision (D366)."""
-    if mime == "image/gif":
-        _, payload, payload_mime = await asyncio.to_thread(prepare_emoji_image, data, mime)
-        request = OrganRequest(
-            "vlm",
-            "这是普通动图，拼图从左到右按时间顺序。描述前后动作或画面变化，不猜测未呈现的情节。",
-            purpose=CallPurpose.OPTIONAL,
-            model_preference=preference,
-            media_bytes=payload,
-            media_type=payload_mime,
-        )
-    else:
-        payload, payload_mime = await asyncio.to_thread(
-            prepare_vision_image,
-            data,
-            mime,
-            image_max_side,
-            threshold_mb=image_compression_threshold_mb,
-        )
-        request = build_image_description_request(preference, data=payload, mime=payload_mime)
-    if current is not None and not await current():
-        return ""
-    return (await call(request)).suggestion
-
-
 def exact_emoji_match(catalog: EmojiStore, digest: str, *, exact: bool = True) -> EmojiMatch | None:
     """Resolve incoming meaning by digest independently of permission to send."""
     try:
@@ -163,106 +112,6 @@ def exact_emoji_match(catalog: EmojiStore, digest: str, *, exact: bool = True) -
         return None
     description, tags = match
     return EmojiMatch(digest, description, (*tags.emotion, *tags.content), 1.0, "exact", None)
-
-
-def _needs_emoji_scene(catalog: EmojiStore, digest: str) -> bool:
-    """Optional enrichment must leave a usable exact match intact on a read error."""
-    try:
-        return catalog.needs_scene(digest)
-    except (sqlite3.Error, ValueError):
-        logger.warning("表情画面补充资格读取失败", exc_info=True)
-        return False
-
-
-@dataclass(frozen=True)
-class DeferredImage:
-    """An incoming sticker or image file already read for the current turn (D399)."""
-
-    identifier: int | None
-    source: Perception
-    position: int
-    data: bytes
-    mime: str
-    preference: ModelPreference
-    call: OrganCall
-    registration: tuple[EmojiStore, str] | None = None
-    robot_sender: Callable[[str, str], bool] | None = None
-    image_max_side: int = DEFAULT_IMAGE_SIDE
-    image_compression_threshold_mb: float = DEFAULT_IMAGE_THRESHOLD_MB
-    scene_target: tuple[EmojiStore, str] | None = None
-
-    @property
-    def existing_note(self) -> InboxImageNote | None:
-        """Only scene enrichment runs with a previously saved, exact catalog reference."""
-        if self.scene_target is None:
-            return None
-        return InboxImageNote("emoji_catalog", self.scene_target[1], exact_emoji=True)
-
-    async def recognize(
-        self, current: Callable[[], Awaitable[bool]] | None = None
-    ) -> InboxImageNote | None:
-        """Run only in the image worker, rechecking the original before saving results."""
-        if not self.source.attachments[self.position].is_emoji:
-            text = await describe_ordinary_image(
-                self.call,
-                self.data,
-                self.mime,
-                self.preference,
-                image_max_side=self.image_max_side,
-                image_compression_threshold_mb=self.image_compression_threshold_mb,
-                current=current,
-            )
-            if not text.strip():
-                return None
-            return InboxImageNote(
-                "vlm_direct" if self.source.attachments[self.position].kind == "image" else "vlm",
-                text.strip(),
-            )
-        try:
-            image_type, payload, payload_mime = await asyncio.to_thread(
-                prepare_emoji_image, self.data, self.mime
-            )
-        except ValueError:
-            logger.warning("QQ 表情不能安全识别，保留原件")
-            return None
-        request = build_emoji_analysis_request(
-            image_type, self.preference, data=payload, mime=payload_mime
-        )
-        if self.scene_target and (
-            current is None
-            or not await asyncio.to_thread(_needs_emoji_scene, *self.scene_target)
-            or not await current()
-        ):
-            return None
-        try:
-            result = parse_emoji_recognition((await self.call(request)).suggestion.strip())
-        except (CallRejectedError, OrganCallError):
-            logger.debug("收件箱附件识别暂不可用（%s）", request.organ_id)
-            return None
-        if result is None:
-            return None
-        if current is not None and not await current():
-            return None
-        if self.scene_target:
-            store, digest = self.scene_target
-            if result.description and await asyncio.to_thread(
-                store.fill_missing_scene, digest, result.description
-            ):
-                return self.existing_note
-            return None
-        if self.registration is None or (
-            self.robot_sender and self.robot_sender(self.source.channel, self.source.sender_id)
-        ):
-            tags = result.tags
-            return InboxImageNote(
-                "vlm", result.description or "，".join((*tags.emotion, *tags.content))
-            )
-        store, digest = self.registration
-        if await asyncio.to_thread(
-            store.register_recognition, digest, result.tags, description=result.description
-        ):
-            return InboxImageNote("emoji_catalog", digest, exact_emoji=True)
-        return None
 
 
 class InboxMedia:
@@ -681,9 +530,17 @@ class InboxMedia:
                     )
             elif is_emoji:
                 match = None
-                digest = sha256(data).hexdigest()
+                digest = (await asyncio.to_thread(sha256, data)).hexdigest()
                 item = DeferredImage(
-                    identifier, source, position, data, mime, preference, self._call
+                    identifier,
+                    source,
+                    position,
+                    data,
+                    mime,
+                    preference,
+                    self._call,
+                    source_digest=digest,
+                    sticker_catalog=catalog,
                 )
                 if catalog is not None and matching_enabled:
                     match = await asyncio.to_thread(exact_emoji_match, catalog, digest)
@@ -697,7 +554,6 @@ class InboxMedia:
                     assert matcher is not None
                     matcher.update_spaces(self.image_spaces)
                     match = await matcher.match(data, mime, preference)
-                robot = self._robot_sender and self._robot_sender(source.channel, source.sender_id)
                 if match is not None:
                     exact = match.digest == digest
                     saved = await self._save_image_note(
@@ -705,6 +561,9 @@ class InboxMedia:
                         source,
                         position,
                         InboxImageNote("emoji_catalog", match.digest, exact_emoji=exact),
+                    )
+                    robot = self._robot_sender and self._robot_sender(
+                        source.channel, source.sender_id
                     )
                     if saved and exact and collect is not None and not robot:
                         try:
@@ -738,7 +597,7 @@ class InboxMedia:
                     )
                     rendered_positions.append(position)
                     continue
-                if robot:
+                if self._robot_sender and self._robot_sender(source.channel, source.sender_id):
                     collect = None
                 if description := await self._prepare_emoji(collect, item, deferred):
                     notes.append(f"{EMOJI_PLACEHOLDER}{description}")
@@ -758,6 +617,7 @@ class InboxMedia:
                             mime,
                             preference,
                             self._call,
+                            source_digest=(await asyncio.to_thread(sha256, data)).hexdigest(),
                             image_max_side=self._vision.image_max_side,
                             image_compression_threshold_mb=self._vision.image_compression_threshold_mb,
                         )
@@ -811,7 +671,12 @@ class InboxMedia:
             return False
         try:
             saved = await asyncio.to_thread(
-                self._inbox_store.save_image_note, identifier, source, position, note
+                self._inbox_store.save_image_note,
+                identifier,
+                source,
+                position,
+                note,
+                allows=self.media.allows if self.media else None,
             )
             if not saved:
                 logger.warning("收件箱附件说明未写入（原件校验未命中）")

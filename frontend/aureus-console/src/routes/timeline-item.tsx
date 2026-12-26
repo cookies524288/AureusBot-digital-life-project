@@ -37,7 +37,9 @@ const detailLabels: Record<string, string> = {
   expression_recall_ms: '表达召回（其中）', memory_recall_ms: '记忆召回（其中）',
   gateway_wait_ms: '网关许可与安全检查（其中）', bookkeeping_ms: '网关账本与审计收尾（其中）',
   organ_calls: '器官调用', planner_tools: '规划工具', call_details: '调用详情', stage_timings: '本轮阶段计时', segment: '片段',
-  current_task: '当前任务', energy_level: '精力', active_hormones: '情绪变化', background_images: '并行描述', rating: '评价',
+  current_task: '当前任务', energy_level: '精力', active_hormones: '情绪变化', background_images: '后台图片描述', rating: '评价',
+  image_count: '图片数', joined_count: '共享任务图片数', cache_hit_count: '缓存命中图片数', inference_count: '实际推理次数',
+  submission_sequence: '识图提交顺序', image_submission_sequence: '识图提交顺序', reason_code: '原因类别',
   label: '名称', organ: '器官', model: '模型', action: '行动', status: '状态', duration_ms: '耗时',
   tool: '工具', scope: '场景',
 };
@@ -72,6 +74,7 @@ function DetailValue({ value, field }: { value: unknown; field?: string }) {
   if (typeof value === 'number' && field?.endsWith('_ms')) return durationText(value);
   if (typeof value === 'number' && field === 'energy_level') return `${Math.round(value * 100)}%`;
   if (field === 'channel') return channelNames[String(value)] ?? String(value);
+  if (field === 'reason_code' && value === 'capacity') return '识图队列已满';
   if (field === 'status') return callStatus(String(value));
   if (field === 'action') return plannerAction(String(value));
   return String(value);

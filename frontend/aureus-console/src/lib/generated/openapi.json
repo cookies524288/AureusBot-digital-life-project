@@ -8594,6 +8594,10 @@
       "LiveRoundBackground": {
         "description": "A running image description matched by conversation and originating round.",
         "properties": {
+          "cache_hit_count": {
+            "title": "Cache Hit Count",
+            "type": "integer"
+          },
           "conversation": {
             "$ref": "#/components/schemas/InboxConversationKeyResponse"
           },
@@ -8612,8 +8616,21 @@
             "title": "Image Count",
             "type": "integer"
           },
+          "inference_count": {
+            "title": "Inference Count",
+            "type": "integer"
+          },
+          "joined_count": {
+            "title": "Joined Count",
+            "type": "integer"
+          },
           "reason": {
             "title": "Reason",
+            "type": "string"
+          },
+          "reason_code": {
+            "const": "capacity",
+            "title": "Reason Code",
             "type": "string"
           },
           "round_id": {
@@ -8624,6 +8641,10 @@
             "const": "running",
             "title": "Status",
             "type": "string"
+          },
+          "submission_sequence": {
+            "title": "Submission Sequence",
+            "type": "integer"
           },
           "visibility": {
             "$ref": "#/components/schemas/VisibilityScope"
@@ -8741,6 +8762,10 @@
           },
           "id": {
             "title": "Id",
+            "type": "integer"
+          },
+          "image_submission_sequence": {
+            "title": "Image Submission Sequence",
             "type": "integer"
           },
           "stage_timings": {

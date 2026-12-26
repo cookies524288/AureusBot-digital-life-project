@@ -39,6 +39,7 @@ def _delivery_metadata(reply: TimelineRecord) -> dict[str, Any]:
     fields: dict[str, Any] = {"channel": reply.metadata.get("channel", ""), "reply_id": reply.id}
     for key in (
         "round_id",
+        "image_submission_sequence",
         "organ_calls",
         "planner_tools",
         "total_first_token_ms",

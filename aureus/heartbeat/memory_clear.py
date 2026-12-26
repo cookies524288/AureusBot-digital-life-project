@@ -58,6 +58,7 @@ async def clear_working_memory(
             )
         return (ids, checkpoint), events
 
+    host._cancel_background_images(social_scope(source))
     host._focus_memory.invalidate_pending()
     _cancel_focus_tasks(host)
     ids, checkpoint = await host._timeline.audited_change(change)
@@ -81,8 +82,6 @@ def _retire_drafts(host: Heartbeat, source: Perception, ids: frozenset[int]) -> 
     )
     host._conversation.heuristic_prefetch.cancel_route(key)
     host._sticker_followups.cancel(key)
-    if host._background_image_scope and host._background_image_scope[0] == key:
-        host._cancel_background_images()
     thought = host._thought
     initiative = thought.initiative if thought else None
     if thought is not None and (

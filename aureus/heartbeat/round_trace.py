@@ -43,10 +43,10 @@ class SuggestionSnapshot:
 
 @dataclass(frozen=True)
 class BackgroundImageTrace:
-    """当前会话后台图片描述的一次独立、可关联轨迹。
+    """Scope and submission identity for a background observation.
 
-    ``round_id`` 是启动后台任务的原始轮次编号；它和 ``conversation``
-    一起构成归属键，避免旧会话或旧轮次的晚到更新覆盖新轨迹。
+    The original round number can collide across incoming message sources.
+    Sequence zero preserves legacy payloads predating D522.
     """
 
     conversation: ConversationKey
@@ -56,6 +56,11 @@ class BackgroundImageTrace:
     status: BackgroundImageStatus
     duration_ms: int | None = None
     reason: str = ""
+    submission_sequence: int = 0
+    joined_count: int = 0
+    inference_count: int = 0
+    cache_hit_count: int = 0
+    reason_code: Literal["", "capacity"] = ""
 
     @property
     def origin_round_id(self) -> int:
@@ -81,9 +86,22 @@ class BackgroundImageTrace:
         if not isinstance(self.reason, str):
             raise TypeError("reason must be a string")
 
+        counters = (
+            self.submission_sequence,
+            self.joined_count,
+            self.inference_count,
+            self.cache_hit_count,
+        )
+        if any(type(count) is not int or count < 0 for count in counters):
+            raise ValueError("background sequence and counters must be non-negative integers")
+        if self.reason_code not in ("", "capacity"):
+            raise ValueError("unsupported background reason code")
+        if not self.submission_sequence and (any(counters) or self.reason_code):
+            raise ValueError("new recognition counters require a submission sequence")
+
     def snapshot(self) -> dict[str, object]:
         """返回不含图片内容、可交给网页或持久化层的安全快照。"""
-        return {
+        result: dict[str, object] = {
             "conversation": {
                 "platform": self.conversation.platform,
                 "account_id": self.conversation.account_id,
@@ -98,6 +116,16 @@ class BackgroundImageTrace:
             "duration_ms": self.duration_ms,
             "reason": self.reason,
         }
+        if self.submission_sequence:
+            result.update(
+                submission_sequence=self.submission_sequence,
+                joined_count=self.joined_count,
+                inference_count=self.inference_count,
+                cache_hit_count=self.cache_hit_count,
+            )
+        if self.reason_code:
+            result["reason_code"] = self.reason_code
+        return result
 
 
 _LABELS = {

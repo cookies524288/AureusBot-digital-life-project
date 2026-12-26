@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import json
-from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
@@ -16,6 +15,7 @@ from aureus.heartbeat import exploration_runner
 from aureus.heartbeat.chat_history import record_route
 from aureus.heartbeat.chat_plugins import PendingChat
 from aureus.heartbeat.conversation_identity import _person_id_of
+from aureus.heartbeat.deferred_image import DeferredImages
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.emoji_followups import StartSelection
 from aureus.heartbeat.events import (
@@ -33,7 +33,6 @@ from aureus.heartbeat.inbox_attention import (
     InboxSelection,
     MentionPull,
 )
-from aureus.heartbeat.inbox_media import DeferredImage
 from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
@@ -402,7 +401,7 @@ class _ReplyJob:
     scoped_thought_context: bool = False
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
-    deferred_images: deque[DeferredImage] | None = None
+    deferred_images: DeferredImages | None = None
     images_ready: Callable[[], None] | None = None
     image_history: Sequence[TimelineRecord] = ()
     vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
@@ -589,6 +588,7 @@ class _RoundTrace:
     lobby_offer: LobbyMotive | None = field(default=None, repr=False)
     lobby_window: int | None = None
     lobby_motive: LobbyMotive | None = field(default=None, repr=False)
+    image_submission_sequence: int | None = None
 
     @property
     def is_timed_recheck(self) -> bool:

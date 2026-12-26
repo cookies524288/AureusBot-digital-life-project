@@ -67,6 +67,7 @@ const settingHints: Record<string, string> = {
   'vision.enabled': '支持看图的规划器和回复器可以接收普通图片和缺少画面说明的表情包。上限为零时不附图。后台图片说明和索引分别控制。',
   'vision.history_scan_limit': '直传选图与后台说明共用的回看条数。选图也包括缺少画面说明的表情包，不改变文字上下文。',
   'vision.similar_caption_hints': '两张截图可能只差一个数字。相似图片的说明只作未确认的提示，不能代替原图识别。关闭后仍可复用相同原图的说明，不影响表情包匹配。',
+  'vision.continue_recognition_on_switch': '开启后，切换会话时已接收的识图任务可以继续，仍需通过权限检查。关闭后会取消原会话的任务。串行调用时始终优先处理前台请求。',
   'persona_growth.enabled': '独立于日记开关，需要成长证据。人设页可逐层锁定自主修改，你仍可手动编辑。',
 
   'style_guard.rules': '按顺序匹配并替换回复内容。停用单条规则可以保留原文，替换为空会移除匹配内容。',

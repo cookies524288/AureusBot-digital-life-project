@@ -88,8 +88,9 @@ def update_available_organs(
     self._index_lifecycle.reset_cooldown()
     self._text_spaces = text_spaces
     self._image_spaces = image_spaces
-    if (self._available_organs ^ available) & {"vlm", "image_embedding"}:
-        self._cancel_background_images()
+    # The reload hook runs even when a model changes behind the same organ names.
+    self._image_provider_generation += 1
+    self._cancel_background_images()
     self._available_organs = available
     self._context_allowances.clear()
     if context_allowances:
@@ -270,6 +271,7 @@ def attach_channel(
 def detach_channel(self: Heartbeat, name: str) -> None:
     """卸载已断开的通道及其回执和引用能力。"""
     self._sinks.pop(name, None)
+    self._revoke_background_images(lambda route: route.platform != name)
     self._conversation.heuristic_prefetch.cancel_disallowed(lambda route: route.platform != name)
     self._receipt_channels.discard(name)
     self._quote_routes.pop(name, None)
@@ -341,8 +343,7 @@ def set_inbox_route_filter(
     self._conversation.heuristic_prefetch.cancel_disallowed(
         lambda route: route.kind == "local" or allows(route)
     )
-    if self._background_image_scope and not allows(self._background_image_scope[0]):
-        self._cancel_background_images()
+    self._revoke_background_images(allows)
     if chat := self._conversation.chat_plugins:
         chat.allows = allows
     if self._platform_inbox is not None:

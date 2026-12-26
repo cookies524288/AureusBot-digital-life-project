@@ -1002,14 +1002,15 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         await receive("ongoing-message")
         await advance_to_planner()
         await receive("next-batch-first")
-        await receive("next-batch-second")
-        # D116：活跃会话规划期间的新消息取消当前规划并合入同一批，旧回复不投递。
-        await heart.wait_for_thought()
+        await asyncio.wait_for(heart.wait_for_thought(), timeout=1)
         assert cancellations == [2]
         assert "next-batch-first" not in plans[-1].prompt
+        # D519: the next beat merges both arrivals and restarts without advancing time.
+        await receive("next-batch-second")
+        await asyncio.wait_for(started.wait(), timeout=1)
+        started.clear()
+        assert len(plans) == 3
         assert store.list_unread(selected) == []
-        await finish_plan()
-        await advance_to_planner()
         assert all(
             text in plans[-1].prompt
             for text in ("ongoing-message", "next-batch-first", "next-batch-second")

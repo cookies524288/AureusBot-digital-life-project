@@ -85,6 +85,7 @@ def halt(self: Heartbeat, reason: str = "") -> bool:
     """
     engaged = self._emergency_stop.engage(reason)
     if engaged:
+        self._cancel_background_images()
         _cancel_focus_tasks(self)
         self._navigation.rest()
         discard_subagent_callbacks(self)
@@ -182,12 +183,12 @@ async def _watch_emergency_stop(self: Heartbeat) -> None:
     self._halt_status = status
     self._update_live_pause()
     if status.halted:
+        self._cancel_background_images()
         self._index_lifecycle.cancel()
         await _stop_focus_tasks(self)
         self._navigation.rest()
         await cancel_subagents(self, "急停")
         self._conversation.heuristic_prefetch.cancel_all()
-        self._cancel_background_images()
         self._cancel_language_maintenance()
         self._cancel_emoji_label()
         self._sticker_followups.clear()

@@ -96,6 +96,12 @@ export function memoryStatus(key: string, read: Read, models?: ModelsView) {
       if (!read(key)) return '已关闭普通图片的相似提示。'
       if (!organs) return '无法确认图片嵌入模型是否可用。'
       return organs.includes('image_embedding') ? '可查找相似图片，结果会标注为未确认。调用图片嵌入模型可能产生费用。' : '缺少图片嵌入模型，暂时无法提供相似提示。'
+    case 'vision.continue_recognition_on_switch':
+      if (!read(key)) return '切换会话后取消原会话的识图任务。'
+      if (!organs) return '暂时无法确认视觉模型是否可用。'
+      if (!organs.includes('vlm')) return '缺少视觉模型，保留继续识图的设置。'
+      if (read('safety.max_concurrent_organ_calls') === 1) return '串行调用优先处理前台请求，思考结束后才能识图，保留继续识图的设置。'
+      return '切换会话后仍可完成已接收的识图任务，调用视觉模型可能产生费用。'
   }
 }
 

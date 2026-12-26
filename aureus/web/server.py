@@ -700,6 +700,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             app,
             heartbeat=heartbeat,
             require_ready=require_ready,
+            is_active=sessions.is_active,
             allows_conversation=allows_inbox_conversation,
             bridge=bridge,
         )

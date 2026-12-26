@@ -28,6 +28,7 @@ from aureus.heartbeat.conversation import (
 from aureus.heartbeat.conversation_context import ConversationRoundMaterial
 from aureus.heartbeat.conversation_deps import ConversationDeps
 from aureus.heartbeat.conversation_round import RoundViewport
+from aureus.heartbeat.deferred_image import DeferredImages
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
@@ -336,6 +337,7 @@ async def _maybe_start_thought(
     if inbox is not None and key is not None and not inbox.allows(key):
         self._conversation.heuristic_prefetch.cancel_route(key)
         self._clear_planner_restarts(key)
+        self._cancel_background_images(key)
         self._unanswered.remove(queued)
         return
     if residence is not None and (inbox is None or not inbox.permits(residence)):
@@ -353,7 +355,7 @@ async def _maybe_start_thought(
         if self._residence_waiting_for_delivery():
             # 旧驻留还有分段在打字：先让它发完，下一拍再切换，别丢掉正在投递的回复。
             return
-        self._interrupt_inbox(inbox, "会话已切换，原批次未投递。")
+        self._interrupt_inbox(inbox, "会话已切换，原批次未投递。", navigation=True)
     if (
         key is not None
         or self._working_memory is not None
@@ -438,7 +440,7 @@ async def _maybe_start_thought(
         job = replace(job, planner_run=run)
     if job.media_sources and "vlm" in self._available_organs:
         limit = self._conversation.vision.background_description_limit
-        job = replace(job, deferred_images=deque(maxlen=limit))
+        job = replace(job, deferred_images=DeferredImages(limit))
     start_images = self._schedule_background_images(job, trace.id)
     if not self._serial_organ_calls:
         job = replace(job, images_ready=start_images)

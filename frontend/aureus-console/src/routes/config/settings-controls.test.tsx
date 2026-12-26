@@ -104,9 +104,13 @@ test('A disabled invalid draft is recoverable and cannot block the parent write'
   expect(child.original).toBe(7)
 })
 
-test('相似提示可独立保存和撤销，直传为零和后台说明关闭时仍可编辑', () => {
-  const key = 'vision.similar_caption_hints'
-  const field = { ...setting(key, true), title: '参考相似图片说明', schema: { type: 'boolean' }, defaultValue: true }
+const imageSwitches = [
+  ['vision.similar_caption_hints', '参考相似图片说明', '缺少图片嵌入模型', '只作未确认的提示'],
+  ['vision.continue_recognition_on_switch', '切换会话后继续识图', '缺少视觉模型', '串行调用时始终优先处理前台请求'],
+]
+
+test.each(imageSwitches)('%s 可独立保存和撤销，直传为零和后台说明关闭时仍可编辑', (key, title) => {
+  const field = { ...setting(key, true), title, schema: { type: 'boolean' }, defaultValue: true }
   const data = { config: { vision: { enabled: false, max_images_per_request: 0, background_descriptions: false } },
     schema: {}, exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
   const draft = editDraft(emptyDraft(), [[field, false]])
@@ -121,21 +125,20 @@ test('相似提示可独立保存和撤销，直传为零和后台说明关闭�
   expect(removeFields(draft, [key]).values).toEqual({})
 })
 
-test('相似提示在缺少模型时显示待重启的差异，保留开关和恢复默认值操作', () => {
-  const key = 'vision.similar_caption_hints'
-  const field: ConfigField = { ...setting(key, false), tab: 'vision', title: '参考相似图片说明',
+test.each(imageSwitches)('%s 缺少模型时显示待重启的差异，保留开关和恢复默认值操作', (key, title, reason, hint) => {
+  const field: ConfigField = { ...setting(key, false), tab: 'vision', title,
     effect: 'restart', schema: { type: 'boolean' }, defaultValue: true }
   function SavedControl() {
-    const data = { config: { vision: { similar_caption_hints: false } }, pending_runtime: { [key]: true },
+    const data = { config: { vision: { [field.field]: false } }, pending_runtime: { [key]: true },
       schema: {}, exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
     return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
       updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
       previewCleanup: vi.fn(), locate: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
   }
   const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
-  expect(html).toContain('恢复参考相似图片说明默认值')
-  expect(html).toContain('缺少图片嵌入模型')
-  expect(html).toContain('只作未确认的提示')
+  expect(html).toContain(`恢复${title}默认值`)
+  expect(html).toContain(reason)
+  expect(html).toContain(hint)
   expect(html).toMatch(/待重启，查看差异.*当前运行值为 开启.*已保存值为 关闭/)
   expect(html).not.toMatch(/disabled=|checked=/)
 })

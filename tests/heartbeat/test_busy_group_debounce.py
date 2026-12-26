@@ -23,6 +23,7 @@ from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload
 from aureus.heartbeat.inbox_attention import InboxResidence
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.main_loop import _debounce_shape
+from aureus.heartbeat.media_context import MediaWitness
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.identity import Identity
@@ -1140,9 +1141,17 @@ async def test_off_mode_still_interrupts_with_quick_reaction(
         query: HistoryQuery,
         *,
         inbox_ids: set[int] | None = None,
+        media_witnesses: set[MediaWitness] | None = None,
     ) -> str:
         queries.append(query.keyword)
-        return read(history, key, visibility, query, inbox_ids=inbox_ids)
+        return read(
+            history,
+            key,
+            visibility,
+            query,
+            inbox_ids=inbox_ids,
+            media_witnesses=media_witnesses,
+        )
 
     monkeypatch.setattr(PlatformHistory, "read", observe_read)
 

@@ -41,7 +41,10 @@ export function scenarioFor(field: ConfigField): Placement {
     if (/^qq_emoji_(collection|maintenance|registration|review|visual|replacement|inbound|image_similarity)/.test(name)) return place('pictures', '收集、识别与登记', !/(collection_enabled|registration_limit|review_auto_register|visual_enabled)$/.test(name))
     return place('pictures', '发送频率与补图', !/^(qq_emoji_(cooldown_seconds|selection_enabled|followup_enabled|followup_cooldown_seconds))$/.test(name))
   }
-  if (tab === 'vision' || name.startsWith('emoji_selection_')) return place('pictures', '查看和描述图片', !['enabled', 'background_descriptions', 'similar_caption_hints'].includes(name))
+  if (tab === 'vision' || name.startsWith('emoji_selection_')) {
+    const switches = ['enabled', 'background_descriptions', 'similar_caption_hints', 'continue_recognition_on_switch']
+    return place('pictures', '查看和描述图片', !switches.includes(name))
+  }
   if (tab === 'safety') {
     if (['monthly_token_limit', 'max_concurrent_organ_calls'].includes(name)) return place('models', '全站用量与并发', name === 'max_concurrent_organ_calls')
     if (name === 'model_test_calls_per_minute') return place('models', '模型测试频率', true)

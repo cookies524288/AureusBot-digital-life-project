@@ -208,7 +208,12 @@ def _preempt_inbox(self: Heartbeat) -> None:
 
 
 def _interrupt_inbox(
-    self: Heartbeat, inbox: InboxAttention, reason: str, *, preserve_queued: bool = False
+    self: Heartbeat,
+    inbox: InboxAttention,
+    reason: str,
+    *,
+    preserve_queued: bool = False,
+    navigation: bool = False,
 ) -> None:
     # 这里不清 _planner_restarts：抢占、切换、急停打断都不该重置重开上限，
     # 只有正常完成一轮才清零（D138）。失去阅读权限时由调用方单独清。
@@ -216,8 +221,7 @@ def _interrupt_inbox(
     if residence is None:
         return
     self._conversation.heuristic_prefetch.cancel_route(residence.conversation)
-    if self._background_image_scope and self._background_image_scope[0] == residence.conversation:
-        self._cancel_background_images()
+    self._cancel_background_images(residence.conversation, navigation=navigation)
     inbox.interrupt()
     self._invalidate_judgments(residence=residence)
     if preserve_queued:

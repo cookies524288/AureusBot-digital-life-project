@@ -21,7 +21,7 @@ from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStor
 from aureus.heartbeat.perception import MessageKind, MessageRoute, OutgoingMessage
 from aureus.identity import Identity
 from aureus.memory.emoji import EmojiStore, EmojiTags
-from aureus.organs import ModelPreference, OrganRequest, OrganResponse
+from aureus.organs import CallAttempt, ModelPreference, OrganRequest, OrganResponse
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_busy_group_debounce import _IDENTITY
@@ -54,7 +54,9 @@ class LateBackgroundOrgans(Organs):
                 except asyncio.CancelledError:
                     self.old_cancelled.set()
                     await self.release_old.wait()
-                return OrganResponse("vlm", "旧会话迟到图注")
+                return OrganResponse(
+                    "vlm", "旧会话迟到图注", attempts=[CallAttempt("vlm", "fake", 7, 2)]
+                )
             assert request.media_bytes == self.pictures["new-picture"]
             self.new_started.set()
             return OrganResponse("vlm", "新会话图注")
@@ -465,7 +467,9 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.organ_id == "vlm":
                 calls.append(request.media_bytes)
-                return OrganResponse("vlm", f"合成图注{len(calls)}")
+                return OrganResponse(
+                    "vlm", f"合成图注{len(calls)}", attempts=[CallAttempt("vlm", "fake", 8, 3)]
+                )
             if request.organ_id == "image_embedding":
                 embeddings.append(request.embedding_inputs)
                 return OrganResponse(
@@ -558,8 +562,16 @@ async def test_direct_vision_background_reuses_only_permitted_exact_captions(
         expected_calls = 1 if case in {"exact", "indexed"} else 2
         assert len(calls) == expected_calls
         assert len(embeddings) == (1 if case == "indexed" else 0)
-        assert (
-            len(timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))) == expected_calls
+        events = timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
+        traces = [event.metadata["background_images"] for event in events]
+        assert len(traces) == 2
+        assert all(t["status"] == "completed" and t["image_count"] == 1 for t in traces)
+        assert sum(t["inference_count"] for t in traces) == expected_calls
+        assert sum(t["cache_hit_count"] for t in traces) == 2 - expected_calls
+        assert all(t["joined_count"] == 0 for t in traces)
+        recent = next(t for t in traces if t["round_id"] == message.id)
+        assert (recent["inference_count"], recent["cache_hit_count"]) == (
+            (0, 1) if expected_calls == 1 else (1, 0)
         )
         snapshot = store.get_visible_image(message.conversation, message.id, 0)
         assert snapshot and snapshot[2] == InboxImageNote(
@@ -804,10 +816,12 @@ async def test_only_visual_calls_wait_for_pictures(tmp_path: Path, mode: str) ->
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("switch", [True, False], ids=["switch-conversation", "shutdown"])
+@pytest.mark.parametrize("mode", ["continue", "cancel-on-switch", "shutdown"])
 async def test_heartbeat_discard_late_background_image_description(
-    tmp_path: Path, switch: bool
+    tmp_path: Path, mode: str
 ) -> None:
+    switch = mode != "shutdown"
+    drain = mode == "continue"
     clock = ManualClock(datetime(2026, 11, 28, tzinfo=UTC))
     database = tmp_path / "synthetic.db"
     timeline = TimelineDatabase(database, clock)
@@ -822,7 +836,9 @@ async def test_heartbeat_discard_late_background_image_description(
         organs=organs,
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(message_debounce_mode="off", split_reply_enabled=False),
-        vision=VisionConfig(enabled=False),
+        vision=VisionConfig(
+            enabled=False, continue_recognition_on_switch=mode != "cancel-on-switch"
+        ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
         inbox_store=store,
@@ -867,13 +883,16 @@ async def test_heartbeat_discard_late_background_image_description(
             if switch:
                 new = receive("new")
                 await heart.beat()
-                await organs.new_started.wait()
                 await heart.wait_for_thought()
                 await heart.beat()
             else:
                 shutdown = asyncio.create_task(heart.shut_down())
-            await organs.old_cancelled.wait()
-            assert heart.live_background_image_snapshot(old.conversation) is None
+            if drain:
+                assert not organs.old_cancelled.is_set()
+                assert heart.live_background_image_snapshot(old.conversation)
+            else:
+                await organs.old_cancelled.wait()
+                assert heart.live_background_image_snapshot(old.conversation) is None
             if shutdown is not None:
                 assert not shutdown.done()
             organs.release_old.set()
@@ -884,15 +903,19 @@ async def test_heartbeat_discard_late_background_image_description(
                 await heart.flush_channel_records()
 
             saved = store.get_visible_image(old.conversation, old.id, 0)
-            assert saved is not None and saved[2] is None
+            expected = InboxImageNote("vlm_direct", "旧会话迟到图注") if drain else None
+            assert saved is not None and saved[2] == expected
             events = timeline.query(TimelineQuery(event_type=EVENT_BACKGROUND_IMAGES))
             assert len(events) == (2 if switch else 1)
             traces = {
                 event.metadata["round_id"]: event.metadata["background_images"] for event in events
             }
-            assert traces[old.id]["status"] == "cancelled"
+            assert traces[old.id]["status"] == ("completed" if drain else "cancelled")
+            assert traces[old.id]["inference_count"] == 1
             if new is not None:
+                assert organs.new_started.is_set()
                 assert traces[new.id]["status"] == "completed"
+                assert traces[new.id]["submission_sequence"] > traces[old.id]["submission_sequence"]
                 saved = store.get_visible_image(new.conversation, new.id, 0)
                 assert saved is not None and saved[2] == InboxImageNote("vlm_direct", "新会话图注")
     finally:

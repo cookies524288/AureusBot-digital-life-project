@@ -1,5 +1,6 @@
 """后台图片描述轨迹的归属与安全快照。"""
 
+from dataclasses import replace
 from typing import cast
 
 import pytest
@@ -99,3 +100,18 @@ def test_cancelled_trace_preserves_origin_and_reason() -> None:
 
     assert trace.snapshot()["round_id"] == trace.origin_round_id == 9
     assert trace.reason == "会话已切换"
+
+
+def test_background_counts_require_a_sequence_and_reject_invalid_values() -> None:
+    existing = _trace(_conversation(), 10)
+    with pytest.raises(ValueError):
+        replace(existing, joined_count=1)
+    running = replace(existing, submission_sequence=4)
+    with pytest.raises(ValueError):
+        replace(running, submission_sequence=-1)
+    with pytest.raises(ValueError):
+        replace(running, joined_count=True)
+    with pytest.raises(ValueError):
+        replace(running, cache_hit_count=-1)
+    with pytest.raises(ValueError):
+        replace(running, inference_count=-1)

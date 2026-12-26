@@ -96,6 +96,7 @@ from aureus.heartbeat.heuristic_recall import impression_allowed
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.idle_coordinator import IdleCoordinator
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.image_recognition import RECOGNITION_ATTEMPTS
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
@@ -115,12 +116,11 @@ from aureus.heartbeat.reply_outbox import ReplyOutbox
 from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
 from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
 from aureus.identity import Identity, IdentityLayer
-from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs import OrganCallCancelled, OrganCallError, OrganRequest, OrganResponse
 from aureus.organs.context_window import ContextAllowance
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
 from aureus.safety import ACTION_CALL_ORGAN, HaltStatus
-from aureus.timeline import VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
 
 logger = logging.getLogger(__name__)
@@ -300,12 +300,17 @@ class Heartbeat:
         self._conversation.chat_history.findings = findings
         vision_config = self._conversation.vision
         self._serial_organ_calls = deps.core.serial_organ_calls
+        self._image_provider_generation = 0
+        self._background_image_observer: heartbeat_trace.ImageObserver | None = None
         self._background_image_worker = (
             ImageDescriptionWorker(
                 inbox_store,
                 self._read_background_image,
-                describe=self._describe_background_image,
-                allows=self._conversation.context._route_allowed,
+                describe=None,
+                describe_current=self._describe_background_image,
+                vision=vision_config,
+                generation=lambda: self._image_provider_generation,
+                allows=self._allows_background_images,
                 index_image=self._index_background_image,
                 on_update=self._record_background_images,
                 max_images=vision_config.background_description_limit,
@@ -314,7 +319,6 @@ class Heartbeat:
             if inbox_store is not None
             else None
         )
-        self._background_image_scope: tuple[ConversationKey, VisibilityScope] | None = None
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
         self._conversation.impression_allowed = lambda: (
@@ -443,7 +447,7 @@ class Heartbeat:
         self._pending: deque[tuple[Perception, InboxMessage | None]] = deque()
         self._beat_lock = asyncio.Lock()
         self._deferred_records: deque[Callable[[], Awaitable[None]]] = deque()
-        self._background_images: BackgroundImageTrace | None = None
+        self._background_images: dict[tuple[ConversationKey, int, int], BackgroundImageTrace] = {}
         self._bound_arrivals = 0
         self._priority_inbox_pending = False
         self._unanswered: Inbox[_Heard] = Inbox()  # 记进时间线了、还没开始回复；用户先回（1.8）
@@ -508,6 +512,17 @@ class Heartbeat:
             return await self._conversation.recall.call_with_recall(
                 request, call, set(), None, prepare_context=self._navigation.dispatch.prepare
             )
+        if request.organ_id == "vlm" and (report := RECOGNITION_ATTEMPTS.get()):
+            attempts = 0
+            try:
+                response = await call(request)
+                attempts = len(response.attempts)
+                return response
+            except (OrganCallError, OrganCallCancelled) as error:
+                attempts = len(error.attempts)
+                raise
+            finally:
+                report(attempts)
         return await call(request)
 
     @property
@@ -532,6 +547,8 @@ class Heartbeat:
 
     set_inbox_attachment_reader = heartbeat_channels.set_inbox_attachment_reader
     set_inbox_image_indexer = heartbeat_channels.set_inbox_image_indexer
+    _allows_background_images = heartbeat_trace._allows_background_images
+    _revoke_background_images = heartbeat_trace._revoke_background_images
     _read_background_image = heartbeat_trace._read_background_image
     _describe_background_image = heartbeat_trace._describe_background_image
     _index_background_image = heartbeat_trace._index_background_image
