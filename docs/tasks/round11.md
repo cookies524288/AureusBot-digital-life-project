@@ -1,6 +1,6 @@
 # Phase 3 · Round 11 · Web boundaries and console contracts
 
-Status: Contract and Windows reviews passed · Q4 pending · P2 · R124–R128
+Status: Contract and Windows reviews passed · Q4 resolved in D510 · P2 · R124–R128
 
 Design: [D502](../10-decisions.md), D312, D317, D369, D381, D495, D499–D501. Integrate the [Round 9](round9.md) memo responses and [Round 10](round10.md) snapshot accessors.
 
@@ -88,6 +88,8 @@ A generated snapshot can reproduce the wrong annotation perfectly. A generic dic
 Changing endpoint URLs, adding a new transport, redesigning the console, constraining third-party payloads to observed examples or changing permission rules.
 
 ## Open Design Questions
+
+The maintainer settled the product choices in [Round 15](round15.md#goal-and-acceptance). The following options and observations describe the original review.
 
 **Q4 · Overview before the first successful live read.** With no cached result the next fetch clears the current error. This resets the counter in `overview.tsx`. In the [threshold replay](../../tests/web/test_live_round_browser.py), start with three slow 500 responses, holding the third instead of the fourth, and observe for five seconds. The warning can stay hidden. After a successful sample three failures display the warning. Keeping the current behavior limits transient startup alerts and can hide a persistent outage. Counting settled requests across in-flight retries would expose the third cold-start failure and increase startup alerts. The maintainer owns this choice under D503.
 

@@ -8,6 +8,9 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Memo revision, overflow and reviewed reductions | D506–D508 | [Round 15](tasks/round15.md#interfaces) |
+| Scheduler readiness and live warnings | D509–D510 | [Runtime and console](tasks/round15.md#behavioral-details-and-edge-cases) |
+| Supported QQ bridge builds | D511 | [Support evidence](tasks/round15.md#r149--evidence-for-qq-support) |
 | Phase 3 performance follow-up | [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25) | [Round 14](tasks/round14.md#r142--second-day-run) |
 | Public imports and class bindings | [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23) | [Developer guide](11-dev-guide.md#22-dependencies-flow-in-one-direction) |
 | Phase 3 governance | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23), [D503](#d503--proceed-with-independent-governance-work-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
@@ -150,11 +153,11 @@
 
 ## Active Decisions (D501 onward)
 
-The latest decision is [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25). The next number is D506. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+The latest decision is [D511](#d511--qualify-individual-onebot-bridges-2026-12-25). The next number is D512. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
 
 ### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
 
-Partially supersedes D343, D375, and D395. Split the two overlapping concepts previously stored in `open_loops`:
+D506–D508 refine item 2 below. Partially supersedes D343, D375, and D395. Split the two overlapping concepts previously stored in `open_loops`:
 
 1. **Thoughts (`念头`, formerly "正在惦记的事")**: short-term, auto-generated only from exploration findings, nightly reflection, and idle associative thoughts. Idle associative thoughts call `record_thought` to create ordinary decaying thoughts with lower initial passion (`0.55` vs `0.70`) so they participate in idle impulse competition without flooding outreach. Associative pairs marked `internal_only` still record their free monologue but do not create a thought. Remove the manual `manage_open_loops` tool from both the main Planner and subagents.
 2. **Memos (`备忘录`, formerly "待办事项")**: long-term, manually maintained work-in-progress items stored in a dedicated `memos` table (`MemoStore`). Idle associative thoughts never write memos. Remove the 3-day retention limit; when exceeding `heartbeat.memos_max_items` (default `20`, range `1–100`), evict the least recently updated rows (`updated_at ASC, id ASC`). Keep memos globally shared across lobby and conversations under D432 with a non-disclosure prompt reminder. Expose `manage_memos` (`list`, `add`, `update`, `delete`) as a core tool on the main Planner (lobby and conversations) and on subagents; reject prompt-injection phrases on bot writes.
@@ -180,3 +183,27 @@ Keep the eleven import contracts and D312 limits. Expose statically traceable cl
 ### D505 · Limit Phase 3 to the current day run (2026-12-25)
 
 The maintainer chose the ongoing [day2 run](tasks/round14.md#r142--second-day-run) as the final 24-hour attempt for Phase 3. Both attempts already exposed writes above 250 ms, and repeating the full workload costs another day. Finish the current attempt and review its original evidence against D382 and D388. If interrupted, retain the incomplete result and stop there. Use short, focused checks for subsequent fixes. Report their duration separately and preserve the original performance verdict.
+
+### D506 · Require memo revisions immediately (2026-12-25)
+
+An old tab could silently replace or delete a newer edit. For [R144](tasks/round15.md#r144--a-revision-belongs-to-one-memo), require the observed integer revision from every writer, including tools. Increment on each edit even at the same clock tick. Reject stale operations, keep the draft and show the latest saved text before another explicit decision. Old clients must refresh.
+
+### D507 · Preserve existing memo overflow (2026-12-25)
+
+Opening Overview after a limit reduction could permanently erase entries. Refine D501 for [R145](tasks/round15.md#r145--capacity-at-startup-and-on-ordinary-operations). Reads and startup retain every row. While already over capacity, pause additions and allow edits and explicit deletes. At exactly the limit a new memo still replaces the least recently updated entry with ties broken by lowest ID.
+
+### D508 · Review a lower memo limit before applying it (2026-12-25)
+
+Show the exact removals for edits and resets, including an empty set. Revalidate the saved, effective and target limits, count and ordered IDs and revisions on confirmation. Cancel preserves both settings and records. Use explicit review for existing overflow as well. If file replacement succeeds but deletion fails, keep the saved limit, preserve all rows under D507 and report incomplete cleanup. [R146](tasks/round15.md#r146--review-cancellation-and-interruption) protects the user from deleting a different set after concurrent edits.
+
+### D509 · Accept an intentionally disabled scheduler (2026-12-25)
+
+A host may deliberately omit background work. [R147](tasks/round15.md#r147--scheduler-readiness-through-the-host) accepts explicit disabled status on an otherwise healthy host and records it. Verify enabled startup independently. Missing or failed components and strict-mode restarts still fail.
+
+### D510 · Count completed live failures (2026-12-25)
+
+Retry starts could hide an outage before the first successful Overview sample. [R148](tasks/round15.md#r148--overview-live-round-warning) displays the last error after three consecutive failed requests for the current trace, including timeouts. Keep it through retries and clear it on recovery or trace termination. Access revocation takes effect immediately.
+
+### D511 · Qualify individual OneBot bridges (2026-12-25)
+
+Extend D3 for the existing OneBot v11 forward WebSocket path. Publish compatibility by exact bridge build and deployment evidence under [R149](tasks/round15.md#r149--evidence-for-qq-support). Protocol tests alone cannot establish real login, reconnection or delivery on a specific build. Preserve D93 and D340, account verification and routing. The support list is documentary.

@@ -1,6 +1,6 @@
 # Phase 3 · Round 9 · Worker readiness, recoverable data and concurrent memo edits
 
-Status: R114–R116 reviewed · R117–R118 behavior pending maintainer decisions · P1
+Status: R114–R116 reviewed · Q1–Q3 resolved in D506–D509 · P1
 
 Design: [D502 and D501](../10-decisions.md), D28, D31, D280, D381, D392, D432. See the [round register](README.md#phase-3-governance).
 
@@ -108,6 +108,8 @@ A valid ZIP checksum covers included members only. A first media read can change
 Redesigning the archive format, adding a backup service, changing the thought model or persona content, migrating real homes and using live providers.
 
 ## Open Design Questions
+
+The maintainer settled the product choices in [Round 15](round15.md#goal-and-acceptance). The following options and observations describe the original review.
 
 The maintainer reserved these choices under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23).
 

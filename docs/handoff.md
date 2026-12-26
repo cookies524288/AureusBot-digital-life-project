@@ -4,7 +4,7 @@
 
 The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. [Milestone labels](08-roadmap.md#phase-3--memory-and-relationships-final-review) describe their original review dates. The [task register](tasks/README.md) links to the accepted versions in Git. The archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`. The maintainer authorized publication to main.
 
-[D502–D505](10-decisions.md#active-decisions-d501-onward) govern this work. The offline review concluded with [two reproducible memo data-loss cases, performance failures and missing exit evidence](tasks/round14.md#r143--acceptance-and-decisions). Defer commercial distribution. The maintainer owns release approval and Phase 3 closure. The next decision is D506.
+[D502–D505](10-decisions.md#active-decisions-d501-onward) govern this work. The offline review concluded with [two reproducible memo data-loss cases, performance failures and missing exit evidence](tasks/round14.md#r143--acceptance-and-decisions). Defer commercial distribution. The maintainer owns release approval and Phase 3 closure. The maintainer selected [D506–D511](10-decisions.md#active-decisions-d501-onward). The next decision is D512.
 
 | Work | Evidence |
 |---|---|
@@ -27,11 +27,10 @@ Both `day2.json` and `day2-strict.json` have null exit codes. Keep these receipt
 
 Under [D505](10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25), use short, targeted checks only. Preserve the failed performance result. For follow-up, capture each child process return code directly. Trace connection setup, transaction work, commit, disk and thread scheduling. Include [minute 302](tasks/round14.md#r142--request-latency-across-endpoints), where read latency peaked at P99 while write holds met the limit. The causes remain open.
 
-## Maintainer decisions
+## Round 15
 
-- [Q2 · Memo conflicts](tasks/round9.md#r117--conflicting-edits). An old browser tab can replace or delete a newer edit made in another tab or by a tool. Proposed protection pending approval: compare versions on each edit or delete, keep the draft on conflict and show the latest text before asking for a new confirmation.
-- [Q3 · Memo capacity](tasks/round9.md#r118--capacity-reduction). Lowering the limit from three to two and opening Overview permanently removed one memo. Raising the limit again left two. A proposed alternative would preview the affected entries and ask for confirmation before applying the lower limit. The maintainer will choose the trigger.
-- The [five open product choices](tasks/round14.md#product-choices-for-the-maintainer) also cover scheduler readiness, Overview warnings and QQ support. After Q2 and Q3, repeat the Web, tool and console checks in [Round 9](tasks/round9.md#self-check) and J06.
+- [R144–R150](tasks/round15.md) starts on `f42a15603`. Require revisions, retain existing overflow and review removals before applying a reduced limit. Repeat J06 after integration.
+- Verify deliberate scheduler omission and enabled startup separately. Count settled live errors per trace. Publish support only for bridge releases with deployment evidence.
 - Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
 
 ## Pitfalls

@@ -1,6 +1,6 @@
 # Phase 3 · Round 13 · Documentation and runtime agreement
 
-Status: Reviewed · QQ support policy pending · P2 · R133–R137
+Status: Reviewed · QQ policy resolved in D511 · P2 · R133–R137
 
 Design: [D502](../10-decisions.md), D28, D31, D86–D87, D311, D409, D432 and D499–D501. Reconcile the contracts delivered by [Round 9](round9.md), [Round 11](round11.md) and [Round 12](round12.md).
 
@@ -100,6 +100,8 @@ Generated documentation can faithfully reproduce incomplete declarations. A hist
 Rewriting historical facts, reopening accepted tasks, changing runtime policy to match outdated prose, modifying user data or implementing planned features.
 
 ## Open Design Questions
+
+The maintainer settled the product choices in [Round 15](round15.md#goal-and-acceptance). The following options and observations describe the original review.
 
 For any contradiction between a current decision and observed behavior, record both sources, the affected users and whether the decision or implementation must change. Defer policy choices to the maintainer.
 

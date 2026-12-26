@@ -1,6 +1,6 @@
 # Phase 3 · Round 14 · Integrated Windows acceptance
 
-Status: Offline review finished · J06 and R142 failed · Release decision pending · P1 · R138–R143
+Status: Offline review finished · J06 and R142 failed · Product choices resolved in D506–D511 · Release decision pending · P1 · R138–R143
 
 Design: [D502](../10-decisions.md), D77, D89, D103–D104, D174, D381–D392, D403–D405. Candidate inputs come from [Rounds 9–13](README.md#phase-3-governance).
 
@@ -116,6 +116,8 @@ A synthetic supervisor cannot establish deployment health. A report can be struc
 Deployment, launching or restarting the maintainer's application, real QQ or provider traffic, changing CI policy, adopting a checkpoint strategy, beginning Phase 4 or scheduling E1–E7 automatically.
 
 ## Open Design Questions
+
+The maintainer settled the product choices in [Round 15](round15.md#goal-and-acceptance). The following options and observations describe the original review.
 
 Which isolated deployment, if any, will supply live worker evidence? Which distribution method is being evaluated? Record the maintainer's release decision and the separate [D89 scheduling choice](../08-roadmap.md#finalization--core-validation) for E1–E7.
 

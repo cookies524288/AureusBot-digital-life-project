@@ -2,7 +2,7 @@
 
 Starting with roadmap step 2.8, the project separates design, implementation, and review. The design phase sets scope and acceptance criteria; implementation follows the task document and performs a self-check; review checks design constraints and code quality. See [D75 and D77](../10-decisions.md) for the process and [D112](../10-decisions.md) for current responsibilities: the main session handles design and acceptance and delegates implementation under the [collaboration guidelines](../../AGENTS.md). Interpret older model references in this document and task documents accordingly.
 
-Use one document per roadmap step, such as `2.8.md`. For Phase 3 governance, group the numbered R items in `round9.md` through `round14.md` and retain per-item evidence under the relevant round. Task documents record the design rationale, implementation scope, and acceptance evidence, and list the references needed for implementation. Earlier supplemental work without a step number is preserved in [Supplemental Tasks and Historical Acceptance](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md), using the original filename as the section anchor; numbered tasks can store acceptance evidence in `evidence/`.
+Use one document per roadmap step, such as `2.8.md`. For Phase 3 governance, group the numbered R items in `round9.md` through `round15.md` and retain per-item evidence under the relevant round. Task documents record the design rationale, implementation scope, and acceptance evidence, and list the references needed for implementation. Earlier supplemental work without a step number is preserved in [Supplemental Tasks and Historical Acceptance](https://github.com/cookies524288/AureusBot-digital-life-project/blob/1b49d0ec00c0e6c8d7427b98f519649a42d54f53/docs/tasks/supplemental.md), using the original filename as the section anchor; numbered tasks can store acceptance evidence in `evidence/`.
 
 Accepted tasks and their supporting records move to the local `docs/archive/` directory. Preserve their original text and link to the last tracked versions in Git. See the [task register](https://github.com/cookies524288/AureusBot-digital-life-project/tree/a53e46304ee53abc285b810de2c890eb61a21662/docs/tasks) and [round reports](https://github.com/cookies524288/AureusBot-digital-life-project/tree/a53e46304ee53abc285b810de2c890eb61a21662/docs) through 3.274.
 
@@ -12,7 +12,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 
 ## Phase 3 governance
 
-[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–14 continue after R113. Each round contains the work items, evidence required for each increment and its D77 review. Under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23), record choices affecting product behavior with their consequences and continue independent work. Revisit dependent checks after the maintainer decides.
+[D502](../10-decisions.md#d502--plan-phase-3-governance-before-implementation-2026-12-23) records the planning scope after the [accepted Phase 3 baseline](../08-roadmap.md#phase-3--memory-and-relationships-final-review). Rounds 9–15 continue after R113. Each round contains the work items, evidence required for each increment and its D77 review. Under [D503](../10-decisions.md#d503--proceed-with-independent-governance-work-2026-12-23), record choices affecting product behavior with their consequences and continue independent work. Revisit dependent checks after the maintainer decides.
 
 | Round | Tasks | Priority | Deliverable and dependency |
 |---|---|---|---|
@@ -22,6 +22,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 | [12 · Engineering conventions](round12.md) | R129–R132 | P2 | Resolve public import policy, review ownership and verify D312 after R122 and R125. |
 | [13 · Documentation](round13.md) | R133–R137 | P2 | Verify current claims against runtime, tests and the contracts delivered by Rounds 9–12. |
 | [14 · Windows acceptance](round14.md) | R138–R143 | P1 | Run 12 joint scenarios, installed-package checks and sustained-load validation on one reviewed candidate from Rounds 9–13. |
+| [15 · Product decisions and verification](round15.md) | R144–R150 | P1 | Protect memo edits and capacity, align host and Overview warnings, document verified QQ support and repeat focused checks under D505. |
 
 P1 covers reliability and final acceptance. P2 covers structural and documentation work needed for that acceptance. Start with R114. Use numeric order for integration. Capture baseline measurements before the relevant refactor. Update affected handbook entries with each change and use R137 for the final cross-check.
 
