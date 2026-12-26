@@ -224,6 +224,9 @@ def test_write_transaction_timeout_is_explicit_and_reads_do_not_take_gate(
         assert "test.waiter" in str(raised.value) and str(db_path.resolve()) in str(raised.value)
         (timeout,) = write_timings
         assert timeout.result == "gate_timeout" and timeout.held_seconds == 0
+        assert timeout.caller_result == "gate_timeout"
+        assert timeout.gate_held_seconds is timeout.monotonic_gate_acquired is None
+        assert timeout.monotonic_gate_released is None
         assert timeout.writer_cpu_seconds is None
         assert timeout.queued is (queue_wait is not None) and timeout.phases is None
     finally:
@@ -276,7 +279,7 @@ def test_write_timing_phases_match_log_and_hold_scope(
     database = tmp_path / "timing.db"
     with sqlite_support.write_connection(database, operation="test.setup"):
         pass
-    ticks = iter([0.0, 6.0, 6.0, 7.0, 9.0, 12.0, 16.0, 21.0])
+    ticks = iter([0.0, 0.0, 6.0, 6.0, 7.0, 9.0, 12.0, 16.0, 21.0, 22.0, 23.0])
     wall = 0.0
     cpu_reads: list[float] = []
 
@@ -299,6 +302,11 @@ def test_write_timing_phases_match_log_and_hold_scope(
     assert not setup.queued and setup.phases is None
     assert write.queued is (queue_wait is not None)
     assert write.waited_seconds == 6 and write.held_seconds == held
+    assert write.gate_held_seconds == 16 and write.caller_seconds == 23
+    assert write.monotonic_gate_acquired == 6 and write.monotonic_gate_released == 22
+    assert write.monotonic_submitted == 0 and write.monotonic_completed == 23
+    assert setup.sample_id is not None and setup.sample_id != write.sample_id
+    assert setup.gate_held_seconds is not None and setup.gate_held_seconds >= setup.held_seconds
     assert cpu_reads == ([6, 21] if queue_wait is None else [9, 16])
     assert write.writer_cpu_seconds == held / 2
     assert write.phases == sqlite_support.WritePhases(1, 2, 3, 4, 5)
@@ -353,7 +361,7 @@ def test_write_timing_failed_begin_has_no_body_or_transaction_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_timings: list[sqlite_support.WriteTiming]
 ) -> None:
     database = tmp_path / "timing.db"
-    ticks = iter([0.0, 0.0, 0.0, 1.0, 3.0, 6.0])
+    ticks = iter([0.0, 0.0, 0.0, 0.0, 1.0, 3.0, 6.0, 7.0, 8.0])
     monkeypatch.setattr(sqlite_support, "monotonic", lambda: next(ticks))
     with (
         write_lock_held_elsewhere(database),
@@ -365,6 +373,7 @@ def test_write_timing_failed_begin_has_no_body_or_transaction_exit(
         pytest.fail("BEGIN 失败不应进入事务体")
     (write,) = write_timings
     assert write.queued and write.held_seconds == 0 and write.result == "error"
+    assert write.gate_held_seconds == 7 and write.caller_seconds == 8
     assert write.writer_cpu_seconds is None
     assert write.phases == sqlite_support.WritePhases(1, 2, None, None, 3)
 
@@ -372,7 +381,7 @@ def test_write_timing_failed_begin_has_no_body_or_transaction_exit(
 def test_write_timing_failed_connection_only_counts_connection_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_timings: list[sqlite_support.WriteTiming]
 ) -> None:
-    ticks = iter([0.0, 0.0, 0.0, 2.0])
+    ticks = iter([0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0])
     monkeypatch.setattr(sqlite_support, "monotonic", lambda: next(ticks))
     with (
         pytest.raises(sqlite3.OperationalError),
@@ -383,7 +392,85 @@ def test_write_timing_failed_connection_only_counts_connection_attempt(
         pytest.fail("打开失败不应进入事务体")
     (write,) = write_timings
     assert write.held_seconds == 2 and write.result == "error"
+    assert write.gate_held_seconds == 2 and write.caller_seconds == 2
     assert write.phases == sqlite_support.WritePhases(connection_seconds=2)
+
+
+def test_gate_occupancy_survives_writer_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_timings: list[sqlite_support.WriteTiming]
+) -> None:
+    """A borrowed connection omits open and close but still publishes under the gate."""
+    database = tmp_path / "scopes.db"
+    now = 0.0
+    monkeypatch.setattr(sqlite_support, "monotonic", lambda: now)
+
+    def publish(committed: bool) -> None:
+        nonlocal now
+        assert committed
+        now += 3
+        with pytest.raises(RuntimeError, match="不可嵌套"):
+            sqlite_support.ensure_not_in_write_transaction(database, "test.nested")
+
+    def observe(_timing: sqlite_support.WriteTiming) -> None:
+        nonlocal now
+        sqlite_support.ensure_not_in_write_transaction(database, "test.observer")
+        now += 10
+
+    sqlite_support.add_write_timing_observer(observe)
+    try:
+        with closing(sqlite_support.open_connection(database)) as borrowed:
+            for connection in (None, borrowed):
+                with sqlite_support.write_transaction(
+                    database,
+                    operation="test.migrate",
+                    connection=connection,
+                    queue_waited_seconds=None if connection is None else 0.0,
+                    transaction_ended=publish,
+                ):
+                    now += 1
+    finally:
+        sqlite_support.remove_write_timing_observer(observe)
+    direct, queued = write_timings
+    assert direct.held_seconds == 4 and queued.held_seconds == 1
+    assert direct.gate_held_seconds == queued.gate_held_seconds == 4
+    assert direct.caller_seconds == queued.caller_seconds == 4
+    assert queued.phases == sqlite_support.WritePhases(0, 0, 1, 0, 0)
+
+
+def test_publication_failure_keeps_commit_and_original_rollback_error(
+    tmp_path: Path,
+    write_timings: list[sqlite_support.WriteTiming],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    database = tmp_path / "publication.db"
+    failure = ValueError("private publication failure")
+
+    def publish(committed: bool) -> None:
+        raise failure
+
+    with (
+        pytest.raises(ValueError) as raised,
+        sqlite_support.write_transaction(
+            database, operation="test.commit", transaction_ended=publish
+        ) as connection,
+    ):
+        connection.execute("CREATE TABLE saved (value INTEGER)")
+    assert raised.value is failure
+    with (
+        pytest.raises(RuntimeError, match="own failure"),
+        sqlite_support.write_transaction(
+            database, operation="test.rollback", transaction_ended=publish
+        ) as connection,
+    ):
+        connection.execute("INSERT INTO saved VALUES (1)")
+        raise RuntimeError("own failure")
+    with closing(sqlite_support.open_connection(database, read_only=True)) as reader:
+        assert reader.execute("SELECT * FROM saved").fetchall() == []
+    assert [(sample.result, sample.caller_result) for sample in write_timings] == [
+        ("committed", "callback_error"),
+        ("error", "error"),
+    ]
+    assert "private publication failure" not in caplog.text
 
 
 @pytest.fixture

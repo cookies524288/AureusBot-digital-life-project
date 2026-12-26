@@ -8,8 +8,9 @@ import time
 from _thread import LockType
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, nullcontext, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
+from itertools import count
 from pathlib import Path
 from threading import Condition, Lock, current_thread
 from time import monotonic
@@ -38,6 +39,7 @@ _shared_read_pools: dict[str, list["ReadOnlyConnectionPool"]] = {}
 _shared_read_pools_lock = Lock()
 _active_write_paths = threading.local()
 _write_timing_observers: list[Callable[["WriteTiming"], None]] = []
+_write_sample_ids = count(1)
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,18 @@ class WriteTiming:
     monotonic_started: float | None = None
     monotonic_ended: float | None = None
     writer_cpu_seconds: float | None = None
+    sample_id: int | None = None
+    gate_held_seconds: float | None = None
+    setup_seconds: float | None = None
+    connection_mode: str | None = None
+    caller_seconds: float | None = None
+    priority: int | None = None
+    caller_result: str | None = None
+    monotonic_submitted: float | None = None
+    monotonic_completed: float | None = None
+    monotonic_gate_acquired: float | None = None
+    monotonic_gate_released: float | None = None
+    writer_thread_id: int | None = None
 
 
 def _writer_cpu_time() -> float | None:
@@ -92,10 +106,28 @@ def remove_write_timing_observer(observer: Callable[[WriteTiming], None]) -> Non
         _write_timing_observers.remove(observer)
 
 
-def _notify_write_timing(timing: WriteTiming) -> None:
-    """把耗时交给观察者；正式日志格式不受影响。"""
+def _notify_write_timing(timing: WriteTiming, submitted: float, completed: float) -> None:
+    """Publish one result-ready sample. A probe failure cannot replace a write error."""
+    if not _write_timing_observers:
+        return
+    timing = replace(
+        timing,
+        sample_id=next(_write_sample_ids),
+        caller_seconds=completed - submitted,
+        caller_result=timing.caller_result or timing.result,
+        monotonic_submitted=submitted,
+        monotonic_completed=completed,
+        writer_thread_id=threading.get_native_id() if timing.result != "cancelled" else None,
+    )
     for observer in tuple(_write_timing_observers):
-        observer(timing)
+        try:
+            observer(timing)
+        except BaseException as error:
+            if timing.caller_result == "committed":
+                raise
+            logger.error(
+                "SQLite observer failed during %s (%s)", timing.caller_result, type(error).__name__
+            )
 
 
 class WriteGateTimeoutError(TimeoutError):
@@ -114,7 +146,7 @@ class WriteGateTimeoutError(TimeoutError):
 def ensure_not_in_write_transaction(database: Path, operation: str) -> None:
     """拒绝在同一线程、同一数据库内再次开始或等待写事务。"""
     active_paths: set[str] = getattr(_active_write_paths, "paths", set())
-    if os.path.normcase(str(database.resolve())) in active_paths:
+    if active_paths and os.path.normcase(str(database.resolve())) in active_paths:
         raise RuntimeError(f"SQLite 写事务不可嵌套：操作={operation}，数据库={database}")
 
 
@@ -136,12 +168,14 @@ def write_transaction(
     queue_waited_seconds: float | None = None,
     connection: sqlite3.Connection | None = None,
     transaction_ended: Callable[[bool], None] | None = None,
+    _capture_timing: Callable[[WriteTiming], None] | None = None,
 ) -> Iterator[sqlite3.Connection]:
     """Serialize an atomic write by database path. Use create=False to require an existing file.
 
     The optional non-blocking callback publishes SQLite's commit result under the write
     gate, before closing the connection and running timing observers can fail.
     """
+    submitted = monotonic()
     database = db_path.resolve()
     key = os.path.normcase(str(database))
     active_paths: set[str] = getattr(_active_write_paths, "paths", set())
@@ -160,28 +194,32 @@ def write_transaction(
             database,
             waited * 1000,
         )
-        _notify_write_timing(
-            WriteTiming(
-                operation,
-                database,
-                waited,
-                0.0,
-                "gate_timeout",
-                queue_waited_seconds or 0.0,
-                queued=queue_waited_seconds is not None,
-                monotonic_started=wait_started,
-                monotonic_ended=wait_started + waited,
-            )
+        timing = WriteTiming(
+            operation,
+            database,
+            waited,
+            0.0,
+            "gate_timeout",
+            queue_waited_seconds or 0.0,
+            queued=queue_waited_seconds is not None,
+            monotonic_started=wait_started,
+            monotonic_ended=wait_started + waited,
         )
+        if _capture_timing is None:
+            _notify_write_timing(timing, submitted, monotonic())
+        else:
+            _capture_timing(timing)
         raise error
 
-    waited = monotonic() - wait_started
+    acquired = monotonic()
+    waited = acquired - wait_started
     active_paths.add(key)
     _active_write_paths.paths = active_paths
     gate_acquired_at = monotonic()
     connected_at = began_at = body_ended_at = transaction_ended_at = None
     cpu_started = writer_cpu_seconds = None
     outcome = "error"
+    caller_result = "error"
     owns_connection = connection is None
     try:
         if queue_waited_seconds is None:
@@ -206,13 +244,22 @@ def write_transaction(
                     finally:
                         body_ended_at = monotonic()
                 committed = True
+                outcome = "committed"
             finally:
                 transaction_ended_at = monotonic()
                 if queue_waited_seconds is not None:
                     writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
                 if transaction_ended is not None:
-                    transaction_ended(committed)
-        outcome = "committed"
+                    try:
+                        transaction_ended(committed)
+                    except BaseException as error:
+                        if committed:
+                            caller_result = "callback_error"
+                            raise
+                        logger.error(
+                            "SQLite publication failed during rollback (%s)", type(error).__name__
+                        )
+        caller_result = "committed"
     finally:
         finished = monotonic()
         if not owns_connection and transaction_ended_at is not None:
@@ -231,7 +278,10 @@ def write_transaction(
                 writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
         finally:
             active_paths.remove(key)
-            gate.release()
+            try:
+                released = monotonic()
+            finally:
+                gate.release()
         phases = _write_phases(
             gate_acquired_at, connected_at, began_at, body_ended_at, transaction_ended_at, finished
         )
@@ -249,6 +299,11 @@ def write_transaction(
                 transaction_ended_at if queue_waited_seconds is not None else finished
             ),
             writer_cpu_seconds=writer_cpu_seconds,
+            caller_result=caller_result,
+            gate_held_seconds=released - acquired,
+            monotonic_gate_acquired=acquired,
+            monotonic_gate_released=released,
+            connection_mode="direct" if owns_connection else None,
         )
         level = None
         if queue_waited_seconds is not None:
@@ -279,7 +334,10 @@ def write_transaction(
                 (phases.close_seconds or 0.0) * 1000,
                 outcome,
             )
-        _notify_write_timing(timing)
+        if _capture_timing is None:
+            _notify_write_timing(timing, submitted, monotonic())
+        else:
+            _capture_timing(timing)
 
 
 def _write_phases(
@@ -310,6 +368,7 @@ def _write_phases(
 @contextmanager
 def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Connection]:
     """为数据库初始化等写操作持有门闩，不隐式开启事务。"""
+    submitted = time.monotonic()
     database = db_path.resolve()
     key = os.path.normcase(str(database))
     active_paths: set[str] = getattr(_active_write_paths, "paths", set())
@@ -329,10 +388,15 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
             database,
             waited * 1000,
         )
-        _notify_write_timing(WriteTiming(operation, database, waited, 0.0, "gate_timeout"))
+        _notify_write_timing(
+            WriteTiming(operation, database, waited, 0.0, "gate_timeout"),
+            submitted,
+            time.monotonic(),
+        )
         raise error
 
-    waited = time.monotonic() - wait_started
+    acquired = time.monotonic()
+    waited = acquired - wait_started
     active_paths.add(key)
     _active_write_paths.paths = active_paths
     started = time.monotonic()
@@ -351,12 +415,16 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
                     connection.rollback()
                 raise
     finally:
-        held = time.monotonic() - started
+        ended = time.monotonic()
+        held = ended - started
         try:
             writer_cpu_seconds = _writer_cpu_elapsed(cpu_started)
         finally:
             active_paths.remove(key)
-            gate.release()
+            try:
+                released = time.monotonic()
+            finally:
+                gate.release()
         elapsed = max(waited, held)
         if elapsed >= SLOW_WRITE_WARNING_SECONDS:
             log = logger.error if elapsed >= SLOW_WRITE_ERROR_SECONDS else logger.warning
@@ -372,8 +440,21 @@ def write_connection(db_path: Path, *, operation: str) -> Iterator[sqlite3.Conne
             )
         _notify_write_timing(
             WriteTiming(
-                operation, database, waited, held, outcome, writer_cpu_seconds=writer_cpu_seconds
-            )
+                operation,
+                database,
+                waited,
+                held,
+                outcome,
+                writer_cpu_seconds=writer_cpu_seconds,
+                monotonic_started=started,
+                monotonic_ended=ended,
+                gate_held_seconds=released - acquired,
+                monotonic_gate_acquired=acquired,
+                monotonic_gate_released=released,
+                connection_mode="direct",
+            ),
+            submitted,
+            time.monotonic(),
         )
 
 
