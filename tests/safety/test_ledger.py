@@ -1,18 +1,24 @@
 """账本的测试：只追加、按月统计、读写失败的边界（D39，06 号文档 12.2、12.4 节）。"""
 
+import asyncio
 import logging
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from urllib.parse import quote
 
 import pytest
 
 from aureus.common import BudgetCalendar, ManualClock
+from aureus.common.sqlite import write_transaction
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.organs import CallAttempt
 from aureus.safety import Ledger
+from aureus.safety import ledger as ledger_module
 from aureus.timeline import ActorType, TimelineDatabase
 
 START = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -288,18 +294,63 @@ async def test_ledger_write_gives_up_after_two_retries(
 
 
 @pytest.mark.asyncio
+async def test_writer_timeout_does_not_leak_to_next_operation(
+    ledger: Ledger, db_path: Path, clock: ManualClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D126. Fail twice after inserting the batch but before committing it."""
+    timeouts: list[int] = []
+    delays: list[float] = []
+
+    @contextmanager
+    def collide(path: Path, *, operation: str, busy_timeout: float) -> Iterator[sqlite3.Connection]:
+        with write_transaction(path, operation=operation, busy_timeout=busy_timeout) as writer:
+            timeouts.append(writer.execute("PRAGMA busy_timeout").fetchone()[0])
+            yield writer
+            assert writer.execute("SELECT COUNT(*) FROM ledger").fetchone()[0] == 2
+            if len(timeouts) < 3:
+                raise sqlite3.OperationalError("database is locked")
+
+    async def wait(seconds: float) -> None:
+        delays.append(seconds)
+        assert ledger.entries() == []
+        clock.advance(timedelta(seconds=seconds))
+
+    def timeout(connection: sqlite3.Connection) -> int:
+        return connection.execute("PRAGMA busy_timeout").fetchone()[0]
+
+    monkeypatch.setattr(ledger_module, "write_transaction", collide)
+    monkeypatch.setattr(
+        ledger_module, "asyncio", SimpleNamespace(to_thread=asyncio.to_thread, sleep=wait)
+    )
+    with closing(DatabaseWriteQueue(db_path)) as queue:
+        assert queue.submit("test.before", WritePriority.USER, timeout).result(timeout=5) == 1000
+        await ledger.record_with_retry("planner", [make_attempt(10, 5), make_attempt(20, 7)])
+        assert queue.submit("test.after", WritePriority.USER, timeout).result(timeout=5) == 1000
+    with write_transaction(db_path, operation="test.direct") as writer:
+        assert timeout(writer) == 1000
+    assert timeouts == [5000, 5000, 5000] and delays == [0.5, 0.5]
+    assert [(row.timestamp, row.budget_tokens) for row in ledger.entries()] == [
+        (START, 15),
+        (START, 27),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message", ["disk I/O error", "database or disk is full", "readonly database"]
+)
 async def test_non_lock_errors_do_not_retry(
-    ledger: Ledger, monkeypatch: pytest.MonkeyPatch
+    ledger: Ledger, monkeypatch: pytest.MonkeyPatch, message: str
 ) -> None:
     calls = 0
 
     def broken_write(rows: Any) -> None:
         nonlocal calls
         calls += 1
-        raise sqlite3.OperationalError("disk I/O error")
+        raise sqlite3.OperationalError(message)
 
     monkeypatch.setattr(ledger, "_write_rows", broken_write)
-    with pytest.raises(sqlite3.OperationalError, match="disk I/O"):
+    with pytest.raises(sqlite3.OperationalError, match=message):
         await ledger.record_with_retry("replyer", [make_attempt()])
     assert calls == 1
 
