@@ -13,6 +13,7 @@ from aureus.heartbeat.heartbeat_navigation import LOBBY_TASK
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.perception import Perception
 from aureus.heartbeat.social_observer import social_scope
+from aureus.memory.summary_work import discard_sources
 from aureus.timeline import ActorType
 from aureus.timeline.database import PrivateEvent
 
@@ -33,6 +34,13 @@ async def clear_working_memory(
         connection: sqlite3.Connection,
     ) -> tuple[tuple[frozenset[int], PrivateEvent], list[PrivateEvent]]:
         ids = clear_chat_window(connection, source, before_id=before_id, limit=limit)
+        discard_sources(
+            connection,
+            "timeline" if source.route is None else "inbox",
+            ids,
+            host._clock.now(),
+            "cleared",
+        )
         store.clear_active(connection)
         checkpoint = WorkingMemory.clear_checkpoint(
             connection,

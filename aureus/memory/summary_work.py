@@ -7,7 +7,7 @@ replace message counts and scoped snapshots replace the host's external IDs.
 """
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
 from dataclasses import field as data_field
 from datetime import UTC, datetime, timedelta
@@ -377,21 +377,19 @@ def record_dispatch(conn: Connection, work: WorkItem, now: datetime, limit: int)
     return get_work(conn, work.key)
 
 
+_RESET_CHECKPOINT = """UPDATE memory_summary_work
+    SET checkpoint=NULL, stage='pending', revision=revision+1, reason=?,
+        field='', updated_at=?,
+        state=CASE WHEN stage_attempts>=attempt_limit THEN 'paused' ELSE 'pending' END,
+        next_check=CASE WHEN stage_attempts>=attempt_limit THEN NULL ELSE ? END"""
+
+
 def invalidate_checkpoint(conn: Connection, work: WorkItem, now: datetime, reason: str) -> WorkItem:
     """Discard incompatible material and retain the original attempt limit."""
-    current = _require(conn, work.key, work.revision)
-    paused = current.stage_attempts >= (current.attempt_limit or 1)
+    _require(conn, work.key, work.revision)
     conn.execute(
-        """UPDATE memory_summary_work SET checkpoint=NULL, stage='pending',
-           state=?, reason=?, field='', updated_at=?, next_check=?, revision=revision+1
-           WHERE work_key=?""",
-        (
-            "paused" if paused else "pending",
-            reason,
-            now.timestamp(),
-            None if paused else now.timestamp(),
-            work.key,
-        ),
+        _RESET_CHECKPOINT + " WHERE work_key=?",
+        (reason, now.timestamp(), now.timestamp(), work.key),
     )
     return get_work(conn, work.key)
 
@@ -400,13 +398,39 @@ def discard_checkpoints(
     conn: Connection, allows: Callable[[SummaryScope], bool], now: datetime, reason: str
 ) -> int:
     """Drop only transient bodies whose input permission has been lost."""
-    rows = conn.execute("SELECT * FROM memory_summary_work WHERE checkpoint IS NOT NULL").fetchall()
-    count = 0
-    for row in rows:
-        if not allows((row["route"], row["visibility"])):
-            invalidate_checkpoint(conn, _item(row), now, reason)
-            count += 1
-    return count
+    scopes = conn.execute(
+        "SELECT DISTINCT route,visibility FROM memory_summary_work WHERE checkpoint IS NOT NULL"
+    )
+    stamp = now.timestamp()
+    denied = [(reason, stamp, stamp, r, v) for r, v in scopes if not allows((r, v))]
+    return conn.executemany(
+        _RESET_CHECKPOINT + " WHERE checkpoint IS NOT NULL AND route=? AND visibility=?", denied
+    ).rowcount
+
+
+def discard_sources(
+    conn: Connection, family: Family, ids: Iterable[int], now: datetime, reason: str
+) -> int:
+    """Forget unpublished material in the transaction that withdrew its originals.
+
+    A standalone Inbox may live outside the memory database. Never create a store
+    here or interpret numbers from one sequence space as IDs in the other.
+    """
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='memory_summary_work' AND type='table'"
+    ).fetchone():
+        return 0
+    sequences = list(ids)
+    if not sequences:
+        return 0
+    stamp = now.timestamp()
+    return conn.execute(
+        _RESET_CHECKPOINT
+        + """ WHERE checkpoint IS NOT NULL AND family=? AND EXISTS (
+                  SELECT 1 FROM json_each(memory_summary_work.refs) ref
+                  WHERE ref.value->>0 IN (SELECT value FROM json_each(?)))""",
+        (reason, stamp, stamp, family, json.dumps(sequences)),
+    ).rowcount
 
 
 @dataclass(frozen=True)

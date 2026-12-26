@@ -15,6 +15,7 @@ from aureus.common import Clock, SqliteStoreBase
 from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
+from aureus.memory.summary_work import discard_sources
 
 from .inbox_attention_queries import InboxAttentionQueries
 from .inbox_queries import (
@@ -251,10 +252,14 @@ class InboxStore(SqliteStoreBase, InboxQueries):
                 "INSERT OR IGNORE INTO inbox_history_exclusions VALUES (?, 'recalled', ?)",
                 (scope, platform_message_id),
             )
-            database.execute(
+            rows = database.execute(
                 f"""UPDATE inbox_messages SET direction = 'recalled' WHERE conversation_id IN
-                    (SELECT id FROM inbox_conversations WHERE {_KEY}) AND message_id = ?""",
+                    (SELECT id FROM inbox_conversations WHERE {_KEY}) AND message_id = ?
+                    RETURNING id""",
                 (*conversation.parameters(), platform_message_id),
+            )
+            discard_sources(
+                database, "inbox", [row[0] for row in rows], self._clock.now(), "withdrawn"
             )
             revision = self.exclusions.read(database)
         self.exclusions.committed(revision)

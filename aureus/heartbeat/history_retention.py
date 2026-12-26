@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from aureus.common import Clock
 from aureus.common.sqlite import open_connection, write_transaction
+from aureus.memory.summary_work import discard_sources
 from aureus.timeline import VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -311,6 +312,13 @@ class HistoryRetention:
             "INSERT OR IGNORE INTO inbox_history_exclusions VALUES (?, ?, ?)", exclusions
         )
         InboxImageIndex.retention_vectors(connection, candidates.inbox_ids(), remove=True)
+        discard_sources(
+            connection,
+            "inbox",
+            (row[0] for row in candidates.originals),
+            self._clock.now(),
+            "excluded",
+        )
         connection.execute(
             "DELETE FROM inbox_messages WHERE id IN (SELECT value FROM json_each(?))",
             (candidates.inbox_ids(),),
