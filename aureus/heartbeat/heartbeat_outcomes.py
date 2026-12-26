@@ -134,7 +134,7 @@ async def _settle_interruption(
         rest_navigation()
         self._record_interrupted_round(thought, "新消息中断了本次规划，未投递。")
         if not self._halt_status.halted:
-            self._requeue_reply(thought)
+            self._requeue_reply(thought, planner_restart=True)
         return True
     if thought.task.cancelled():
         rest_navigation()

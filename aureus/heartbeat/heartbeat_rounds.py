@@ -320,6 +320,7 @@ async def _maybe_start_thought(
             batch = [item for item in batch if item.handle not in stale]
     if not batch or (not (handed_off or navigation_opened) and self._debounce_remaining(batch) > 0):
         return
+    restarting = _is_planner_restart(batch)
     if len(batch) > 1 and inbox is not None and _platform_key(batch[-1]) is not None:
         # Rebuild before any page, caption, attachment or candidate is selected.
         batch = await self._conversation.context.available_candidates(batch)
@@ -376,7 +377,7 @@ async def _maybe_start_thought(
     debouncer = self._debouncers.get(key) if key is not None else None
     timing = RoundTiming(
         min(heard.queued_at for heard in batch),
-        debouncer.measured_deadline if debouncer is not None else None,
+        debouncer.measured_deadline if debouncer is not None and not restarting else None,
         channel_wait_ms=round(max(heard.received_wait_seconds for heard in batch) * 1000),
     )
     sources = reply_sources(heard.record for heard in batch)
@@ -531,10 +532,15 @@ async def seconds_until_next_beat(self: Heartbeat) -> float:
     )
 
 
+def _is_planner_restart(batch: Sequence[_Heard]) -> bool:
+    # D519: an interrupted turn owns the waiver. The counter can survive an emergency stop.
+    return any(heard.planner_restart for heard in batch)
+
+
 def _debounce_remaining(self: Heartbeat, batch: Sequence[_Heard]) -> float:
     """这一批还要等多久才开始规划；关闭防抖、没有状态或已到期时是 0（D142）。"""
     key = _platform_key(batch[-1]) if batch else None
-    if self._config.message_debounce_mode == "off" or key is None:
+    if self._config.message_debounce_mode == "off" or key is None or _is_planner_restart(batch):
         return 0.0
     debouncer = self._debouncers.get(key)
     if debouncer is None or debouncer.deadline is None:

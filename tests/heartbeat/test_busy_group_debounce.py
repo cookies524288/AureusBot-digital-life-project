@@ -887,8 +887,9 @@ def test_group_and_private_share_the_same_debounce_mode(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path) -> None:
-    """D142：打断上限用尽后本轮不再打断，正常完成并投递。"""
+@pytest.mark.parametrize("limit", [1, 2])
+async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path, limit: int) -> None:
+    """Each restart skips debounce. A message beyond the limit starts a fresh batch."""
     clock = ManualClock(datetime(2026, 11, 26, 10, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -922,7 +923,7 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path) -
         identity=Identity.model_validate(_IDENTITY),
         config=HeartbeatConfig(
             split_reply_enabled=False,
-            planner_steering_max_interrupts=1,
+            planner_steering_max_interrupts=limit,
         ),
         permissions=PermissionChecker(stop),
         emergency_stop=stop,
@@ -952,6 +953,14 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path) -
         cancelled.clear()
         await heart.wait_for_thought()
         await heart.beat()
+        # The replacement must start without advancing the manual clock.
+        assert heart.is_thinking
+        await asyncio.wait_for(started.wait(), timeout=1)
+        started.clear()
+        assert heart._thought is not None
+        trace = heart._thought.round_trace
+        assert trace is not None and trace.timing is not None
+        assert trace.timing.metadata()["debounce_ms"] == 0
 
     try:
         await receive("第一条")
@@ -961,28 +970,42 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path) -
         await asyncio.wait_for(started.wait(), timeout=1)
         started.clear()
 
-        await receive("打断一")
-        await finish_interrupt()
-        clock.advance(timedelta(seconds=7))
-        await heart.beat()
-        await asyncio.wait_for(started.wait(), timeout=1)
-        started.clear()
-        assert len(plans) == 2
-        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 2
-        assert "打断一" in plans[-1].prompt
+        for number in range(1, limit + 1):
+            await receive(f"打断{number}")
+            await finish_interrupt()
+            assert len(plans) == number + 1
+            assert len(plans[-1].context["in_reply_to_inbox_ids"]) == number + 1
+            assert f"打断{number}" in plans[-1].prompt
 
-        await receive("打断二")
-        await asyncio.sleep(0.05)
+        await receive("下一轮")
+        await asyncio.sleep(0)
         assert not cancelled.is_set()
         assert heart.is_thinking
-        assert "打断二" not in plans[-1].prompt
+        assert "下一轮" not in plans[-1].prompt
 
         release.set()
         await heart.wait_for_thought()
         await heart.beat()
+        release.clear()
         assert sent and sent[-1].route is not None
         assert sent[-1].route.recipient_id == "busy"
+
+        # The over-limit arrival still opens an ordinary active window.
+        clock.advance(timedelta(seconds=6))
+        await heart.beat()
+        assert not heart.is_thinking
+        clock.advance(timedelta(seconds=1))
+        await heart.beat()
+        await asyncio.wait_for(started.wait(), timeout=1)
+        started.clear()
+        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 1
+        assert "下一轮" in plans[-1].prompt
+        await receive("再次打断")
+        await finish_interrupt()
+        assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 2
+        assert "再次打断" in plans[-1].prompt
     finally:
+        release.set()
         await heart.shut_down()
         timeline.close()
 
@@ -1278,6 +1301,8 @@ async def test_emergency_stop_cancel_keeps_the_restart_budget(tmp_path: Path) ->
         heart.on_inbox_message(message)
         await heart.beat()
         heart._planner_restarts[key] = 2
+        # A retained count does not turn a fresh batch into a restart.
+        assert heart._debounce_remaining(heart._peek_reply_batch(key)) == 4.0
         clock.advance(timedelta(seconds=4))
         await heart.beat()
         await asyncio.wait_for(started.wait(), timeout=2)

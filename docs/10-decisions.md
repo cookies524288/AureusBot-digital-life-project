@@ -8,6 +8,7 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Planner restarts and message debounce | D519 | [Priority and batching](handbook/behavior.md#incoming-messages-and-delivery) |
 | Long-term memory V2, source inventory and comparisons | D515, D518 | [3.276](tasks/3.276.md) · [Reference](tasks/evidence/3.276-maibot.md) |
 | Independent fact formation, durable work and scheduling | D516 | [M2](tasks/3.276.md#m2) · [M3](tasks/3.276.md#m3) · [M4](tasks/3.276.md#m4) |
 | Natural association and fitted Replyer facts | D517 | [M5](tasks/3.276.md#m5) · [M6](tasks/3.276.md#m6) |
@@ -239,3 +240,7 @@ A brief answer can disappear before a full summary is ready. An invalid window c
 ### D518 · Preserve provenance through upgrades and compare observable outcomes (2026-12-25)
 
 [M7–M8](tasks/3.276.md#m7) distinguish dated conversational reports, current personal facts and confirmed actions. Preserve manual work, linked identities, withdrawal rules and permanent exclusions during incremental projection and recovery. Existing backlog can be large and processing it can incur costs. Require a scoped preview and explicit confirmation before historical work. Freeze synthetic comparisons before implementation and measure formation, retrieval, actual dispatch, repeated questions and costs separately. Unmeasured live outcomes remain open. Preserve D405, D505 and D514. Design approval does not authorize live calls or processing personal history.
+
+### D519 · Debounce once per incoming turn (2026-12-26)
+
+An arrival that interrupted the Planner could add a full active wait on every retry. Supersedes D142 only for the wait before a restart. After cancellation settles, merge eligible arrivals with the interrupted batch and resume at the first eligible heartbeat. Apply the same rule to scheduling and debounce timing. Keep the existing per-conversation interruption limit and all permission, freshness, priority and fatigue checks. A message that arrives after the limit stays queued for the next turn with ordinary debounce. A retained interrupt count alone cannot waive that wait.

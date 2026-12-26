@@ -2,9 +2,11 @@
 
 ## Current baseline
 
-[3.276](tasks/3.276.md) implements [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25) through `ddb31ed64`. M1–M8 have completed [offline review](tasks/3.276.md#acceptance-review). The shipped console at `01fff0a78` passed the independent rebuild and browser checks. The next decision is D519.
+[3.276](tasks/3.276.md) implements [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25) through `ddb31ed64`. M1–M8 have completed [offline review](tasks/3.276.md#acceptance-review). The shipped console at `01fff0a78` passed the independent rebuild and browser checks. The next decision is D520.
 
 The [frozen comparison](tasks/evidence/3.276-replay.md#candidate-comparison) has 40 questions and 12 controls. M1 retrieved 26/40 with no automatic facts selected for the Replyer. With stored evidence or original inputs, direct or ready prefetch, both final requests now carry the expected source at rank one for 40/40. No control failed. Group and private fixtures each reopen the runtime twice, correct the answer and process an older statement late. Run the old diagnostic only at `19e019fcf`. Run T9 alone with `PYTHONHASHSEED=0` on the candidate.
+
+[D519](10-decisions.md#d519--debounce-once-per-incoming-turn-2026-12-26) keeps the initial message debounce and skips it on Planner restarts. Check that a burst can interrupt up to the configured limit and the next independent turn still waits.
 
 ## Pending acceptance
 

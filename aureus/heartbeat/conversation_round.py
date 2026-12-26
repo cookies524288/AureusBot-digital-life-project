@@ -315,6 +315,7 @@ class _Heard:
 
     # A requeue retains this admission order even across independent source sequences.
     arrival: int = field(default_factory=count().__next__)
+    planner_restart: bool = False
 
     @cached_property
     def handle(self) -> int:

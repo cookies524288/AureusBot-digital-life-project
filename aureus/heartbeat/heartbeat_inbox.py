@@ -347,10 +347,13 @@ def _restart_planner(self: Heartbeat) -> bool:
     return True
 
 
-def _requeue_reply(self: Heartbeat, thought: _Thought) -> None:
+def _requeue_reply(self: Heartbeat, thought: _Thought, *, planner_restart: bool = False) -> None:
     for heard in thought.replying_to:
-        if thought.preserve_inbox_batch:
-            heard = replace(heard, residence=None)
+        heard = replace(
+            heard,
+            residence=None if thought.preserve_inbox_batch else heard.residence,
+            planner_restart=planner_restart,
+        )
         person = (
             self._people.find(heard.perception.channel, heard.perception.sender_id)
             if self._people is not None
