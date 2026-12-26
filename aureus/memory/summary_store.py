@@ -8,6 +8,7 @@ from itertools import groupby
 from sqlite3 import Connection, Cursor, Row
 from typing import Literal
 
+from aureus.common.conversation_episode_schema import open_conversation_episodes
 from aureus.common.fact_support_schema import open_fact_supports
 from aureus.common.fact_version_schema import open_fact_versions
 from aureus.common.summary_work_schema import open_summary_work
@@ -119,6 +120,7 @@ def open_summaries(connection: Connection) -> None:
         open_summary_work(connection)
         open_fact_supports(connection)
         open_fact_versions(connection)
+        open_conversation_episodes(connection)
 
 
 def _current(

@@ -2,6 +2,7 @@
 
 # Preserve SQL as captured by the schema inventory.
 # ruff: noqa: E501
+from aureus.common.conversation_episode_schema import EPISODE_OBJECTS
 from aureus.common.fact_support_schema import FACT_SUPPORT_OBJECTS
 from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
 from aureus.common.feedback_response_schema import FEEDBACK_RESPONSE_SCHEMA
@@ -38,6 +39,7 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **SUMMARY_WORK_OBJECTS,
     **FACT_SUPPORT_OBJECTS,
     **FACT_VERSION_OBJECTS,
+    **EPISODE_OBJECTS,
     **TOKEN_OBJECTS,
     **TOKEN_SHADOWS,
     **HEARD_OBJECTS,

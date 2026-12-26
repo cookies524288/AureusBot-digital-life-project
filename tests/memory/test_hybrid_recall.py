@@ -11,6 +11,7 @@ import pytest
 from alembic import command
 
 from aureus.common import AureusPaths, ManualClock
+from aureus.common.conversation_episode_schema import EPISODE_OBJECTS
 from aureus.common.fact_support_schema import FACT_SUPPORT_OBJECTS
 from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
 from aureus.common.memory_token_schema import TOKEN_OBJECTS, TOKEN_SHADOWS
@@ -47,10 +48,11 @@ def test_migration_0004_upgrade_and_downgrade(
                 or key in SUMMARY_WORK_OBJECTS
                 or key in FACT_SUPPORT_OBJECTS
                 or key in FACT_VERSION_OBJECTS
+                or key in EPISODE_OBJECTS
                 or key in TOKEN_OBJECTS
                 or key in TOKEN_SHADOWS
             ):
-                # D457 arrived in 0029 with D516 in 0034–0036 and D517 in 0037.
+                # D457 arrived in 0029 with D516 in 0034–0036 and D517–D518 in 0037–0038.
                 assert (
                     connection.execute(
                         "SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key

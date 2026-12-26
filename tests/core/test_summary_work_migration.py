@@ -5,14 +5,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from alembic import command
 
 from aureus.common import AureusPaths, ManualClock
+from aureus.common.conversation_episode_schema import EPISODE_OBJECTS
 from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
 from aureus.common.sqlite import open_connection
 from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
 from aureus.core.migration_schema import create_schema, validate_schema
 from aureus.core.migrations import (
     MigrationError,
+    _alembic_config,
     _upgrade_database,
     current_version,
     prepare_database,
@@ -54,7 +57,7 @@ def test_cutover_ranges(tmp_path: Path, existing: bool) -> None:
         assert cutover(db, "timeline") == (20 if existing else 0)
         assert not db.execute("SELECT * FROM memory_summary_progress").fetchall()
         assert not db.execute("SELECT * FROM memory_summary_work").fetchall()
-        for key in SUMMARY_WORK_OBJECTS | FACT_VERSION_OBJECTS:
+        for key in SUMMARY_WORK_OBJECTS | FACT_VERSION_OBJECTS | EPISODE_OBJECTS:
             assert db.execute("SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key).fetchone()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -120,3 +123,50 @@ def test_legacy_evidence_survives_fact_version_upgrade(tmp_path: Path) -> None:
             if kind == "table":
                 assert not db.execute(f"SELECT * FROM {name}").fetchall()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_conversation_upgrade_does_not_schedule_legacy_evidence(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "episodes")
+    paths.data_dir.mkdir(parents=True)
+    _upgrade_database(paths.database_file, "0037_memory_tokens")
+    with closing(open_connection(paths.database_file)) as db, db:
+        db.execute(
+            """INSERT INTO memory_summary_deltas
+               VALUES(10,'legacy','group','synthetic','[]','[]',?)""",
+            (NOW.isoformat(),),
+        )
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.from_version == "0037_memory_tokens" and result.backup_path
+    with closing(open_connection(paths.database_file)) as db:
+        assert (
+            db.execute("SELECT summary FROM memory_summary_deltas WHERE id=10").fetchone()[0]
+            == "synthetic"
+        )
+        for kind, name in EPISODE_OBJECTS:
+            if kind == "table":
+                assert not db.execute(f"SELECT 1 FROM {name}").fetchall()
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_pending_episode_input_rejects_downgrade_before_any_drop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "pending.db"
+    monkeypatch.setenv("AUREUS_DB_PATH", str(database))
+    config = _alembic_config()
+    command.upgrade(config, "0038_conversation_episodes")
+    with closing(open_connection(database)) as db, db:
+        db.execute("""INSERT INTO memory_episode_inputs
+            (route,visibility,kind,entry_id,observation,observed_at,next_check)
+            VALUES('synthetic','group','summary',1,'pending',1,1)""")
+    with pytest.raises(ValueError, match="会话事件"):
+        command.downgrade(config, "0037_memory_tokens")
+    with closing(open_connection(database)) as db:
+        for key in EPISODE_OBJECTS:
+            assert db.execute("SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key).fetchone()
+        assert (
+            db.execute("SELECT observation FROM memory_episode_inputs").fetchone()[0] == "pending"
+        )
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == (
+            "0038_conversation_episodes"
+        )
