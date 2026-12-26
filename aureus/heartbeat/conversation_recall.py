@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, tzinfo
 
@@ -191,17 +191,20 @@ class ConversationRecall:
         self,
         request: OrganRequest,
         call: OrganCall,
-        natural: set[str],
+        natural: Collection[str],
         remembered: set[str] | None,
         *,
         status: RecallStatus | None = None,
         clipped: set[str] | None = None,
         prepare_context: PrepareContext | None = None,
         on_dispatch: Callable[[], None] | None = None,
+        explicit: tuple[str, ...] | None = None,
     ) -> OrganResponse:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
-        visible = visible_memory_keys(request)
-        shown = natural.union(visible).difference(remembered) if remembered is not None else set()
+        visible = visible_memory_keys(request) if explicit is None else explicit
+        order = (*visible, *natural) if explicit is not None else (*natural, *visible)
+        sources = tuple(dict.fromkeys(order))
+        shown = set(sources).difference(remembered) if remembered is not None else set()
         if prepare_context is not None:
             request = replace(request)
         publish = prepare_context(request) if prepare_context else None
@@ -225,9 +228,12 @@ class ConversationRecall:
                 request.observe_dispatch = None
             if sent and on_dispatch is not None:
                 on_dispatch()
+            task = request.context.get("task")
+            if sent and status is not None and task in ("plan", "reply"):
+                status.issued(task, sources, tuple(natural), visible)
             if sent and publish is not None:
                 publish(outcome)
-            if status is not None:
+            if status is not None and task != "reply":
                 status.phase = "" if sent else "规划请求未发出"
                 status.query_visible = len(visible) if sent else 0
                 status.query_pending = False

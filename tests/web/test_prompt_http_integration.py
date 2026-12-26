@@ -1135,6 +1135,9 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
             assert group_history in reply[3]["content"] and question in reply[4]["content"]
             assert diary_text in reply[1]["content"]
             assert "只供参考，不要原样念出来。" in reply[1]["content"]
+            assert "自然用上已确认的细节，不重复追问。" in reply[1]["content"]
+            assert "若信息不确定或有变化，可以澄清。" in reply[1]["content"]
+            assert "不要透露其他会话的私密内容。" in reply[1]["content"]
             assert all(private_text not in message["content"] for message in reply)
             sent = env.records("message")[-1]
             assert sent.content == "记得，之前聊的是观测计划。"
@@ -1386,6 +1389,9 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         )
         reply_plain_system = preview_by_organ["replyer"]["reply"]["messages"][0]["content"]
         reply_plain = preview_by_organ["replyer"]["reply"]["messages"][-1]["content"]
+        projected_reply = preview_by_organ["replyer"]["reply_context"]["messages"][1]["content"]
+        assert "已发给规划器并经核验的相关事实" in projected_reply
+        assert "自然用上已确认的细节，不重复追问。" in projected_reply
         reply_rich_messages = preview_by_organ["replyer"]["reply_references"]["messages"]
         reply_rich_system = reply_rich_messages[0]["content"]
         reply_rich = reply_rich_messages[-1]["content"]
@@ -1758,6 +1764,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert "已编辑人物资料：动态人物资料样例" in edited["reply_references"]
         assert "已编辑按需召回标题" in edited["reply_references"]
         assert "已编辑启发式标题" in edited["plan_references"]
+        assert "自然用上已确认的细节，不重复追问。" not in edited["plan_references"]
         assert "已编辑学习提示" in edited["language_learning"]
         assert not rig.client.delete("/api/prompts/people_context").json()["customized"]
         restored = await compare()

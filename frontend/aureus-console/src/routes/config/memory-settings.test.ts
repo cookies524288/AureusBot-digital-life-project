@@ -15,7 +15,7 @@ const captions = 'vision.background_descriptions'
 const values = (record: Record<string, unknown>) => (key: string) => record[key]
 const runtime = (models: Partial<ModelsView>) => models as ModelsView
 
-test.each(['heuristic_topic_enabled', 'heuristic_impression_window', 'heuristic_impression_min_interval_seconds'])('话题与印象参数 %s 归入长期记忆召回', name => {
+test.each(['heuristic_topic_enabled', 'replyer_automatic_facts_enabled', 'heuristic_impression_window', 'heuristic_impression_min_interval_seconds'])('话题、回复与印象参数 %s 归入长期记忆召回', name => {
   const field = { key: 'memory.' + name, tab: 'memory', field: name } as ConfigField
   expect(scenarioFor(field)).toEqual({ destination: 'memory', group: '长期记忆召回', advanced: true })
 })

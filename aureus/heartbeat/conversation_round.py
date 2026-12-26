@@ -139,6 +139,7 @@ class _RoundRecall:
     social_hint: tuple[str, SocialEdge] | None = field(default=None, repr=False)
     reply_profile: _ReplyProfile | None = field(default=None, repr=False)
     automatic: _Recall | None = None
+    planner_facts: tuple[MemoryHit, ...] = field(default=(), repr=False)
     heuristic: HeuristicRecallResult | None = None
     seen: list[MemoryHit] = field(default_factory=list)
     jargon: list[LanguageEntry] = field(default_factory=list, repr=False)

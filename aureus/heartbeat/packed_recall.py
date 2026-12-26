@@ -42,6 +42,14 @@ class PackedRecall:
         self.draft.seen = self.checked.seen
         self.draft.jargon = self.checked.jargon
         self.draft.retained = self.checked.retained
+        # A review or a tool loop can hide a previously issued body. Remember
+        # that version, never the untrimmed candidates or a delegated preview.
+        known = {hit.recall_key for hit in self.draft.planner_facts}
+        self.draft.planner_facts += tuple(
+            hit
+            for hit in self.hits
+            if hit.is_fact and hit.recall_key and hit.recall_key not in known and not hit.clipped
+        )
         status.selected = len(self.hits)
         status.referenced = self.referenced
         status.facts = sum(hit.is_fact for hit in self.hits)
@@ -77,7 +85,8 @@ class PlannerMaterial:
             if kept(self.natural):
                 referenced = len(self.hits) - len(hits)
         else:
-            hits = self.hits if kept(self.natural) else ()
+            # Plain strings have no proof of a complete, source-bound fact.
+            hits = tuple(hit for hit in self.hits if not hit.is_fact) if kept(self.natural) else ()
         checked.track(hits)
         if kept(self.jargon):
             checked.jargon.extend(

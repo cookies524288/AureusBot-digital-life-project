@@ -1,13 +1,30 @@
 """Aggregate recall outcomes for the current foreground turn (D401)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from hashlib import sha256
+from typing import Literal
 
 from aureus.heartbeat.tool_result_store import MemoryToolText
 
 
+def source_id(key: str) -> str:
+    """Use the same digest as the prompt label, without account or source details."""
+    return sha256(key.encode()).hexdigest()[:12]
+
+
+@dataclass(frozen=True)
+class RecallDispatch:
+    """Complete source spans submitted in a single fitted main request."""
+
+    task: Literal["plan", "reply"]
+    sources: tuple[str, ...]
+    natural: tuple[str, ...]
+    explicit: tuple[str, ...]
+
+
 @dataclass
 class RecallStatus:
-    """Keep only counts and fixed reason labels, never query or source text."""
+    """Keep counts, reason labels and opaque per-dispatch IDs for this foreground turn."""
 
     phase: str = "等待对话"
     automatic: str = "本轮未触发自动召回"
@@ -27,6 +44,28 @@ class RecallStatus:
     query_failed: bool = False
     query_pending: bool = False
     previewed: bool = False
+    dispatches: list[RecallDispatch] = field(default_factory=list)
+
+    def issued(
+        self,
+        task: Literal["plan", "reply"],
+        sources: tuple[str, ...],
+        natural: tuple[str, ...],
+        explicit: tuple[str, ...],
+    ) -> None:
+        """Called only after transport admission. No feedback, message text or source keys."""
+        # A superseded Planner snapshot must not gain evidence from a later request
+        # that may no longer be visible. Replies attach to the last admitted Planner.
+        if task == "plan":
+            self.dispatches = list(self.dispatches)
+        self.dispatches.append(
+            RecallDispatch(
+                task,
+                tuple(map(source_id, sources)),
+                tuple(map(source_id, natural)),
+                tuple(map(source_id, explicit)),
+            )
+        )
 
     def record_query(
         self, candidates: int, eligible: int, selected: int, content: str, preview_chars: int

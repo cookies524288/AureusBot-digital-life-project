@@ -239,7 +239,7 @@ async def test_earlier_brief_still_used(env: MemoryEnv, when: str) -> None:
     first, second, reply = env.organs.requests
     assert _BRIEF in dialogue_text(first)
     assert _BRIEF not in dialogue_text(second) and _BRIEF not in dialogue_text(reply)
-    assert _FACT in dialogue_text(second) and _FACT not in dialogue_text(reply)
+    assert _FACT in dialogue_text(second) and _FACT in dialogue_text(reply)
     assert rig._conversation.recall.status.profiles == 0
     if when == "before":
         _profile(env, "已改动的简报")

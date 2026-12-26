@@ -672,6 +672,7 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.record_lived_episodes` | `boolean` | `true` | — | Editable / Restart | Record lived episodes in long-term memory Record new directed Qzone comments, confirmed interactions, completed commitments and exploration findings for later retrieval by topic or date. Turning it off preserves existing records and ordinary finding indexing. Takes effect after restart. Depends on `memory.enabled`. |
 | `memory.reinforcement_enabled` | `boolean` | `true` | — | Editable / Restart | Long-Term Memory Decay and Reinforcement A long-term memory counts as recalled when it actually enters Planner's input, even if there is no reply this round. Recollection resets its timer and slows decay. |
 | `memory.reinforcement_max_half_life_days` | `number` | `180.0` | minimum=30.0, maximum=730.0 | Editable / Restart | Maximum Half-Life After Reinforcement (Days) Each recollection adds half the base duration to the half-life, up to this configured number of days. Depends on `memory.reinforcement_enabled`. |
+| `memory.replyer_automatic_facts_enabled` | `boolean` | `true` | — | Editable / Restart | 回复时参考自动召回的事实 允许回复器使用本轮已发给规划器、与回复对象和话题相关的完整事实。关闭后仍可使用主动查询的结果。 Depends on `memory.recall_enabled`. |
 | `memory.rerank_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.rrf_graph_weight` | `number` | `0.15` | minimum=0, maximum=1 | Hidden / Restart | — |
 | `memory.rrf_k` | `integer` | `60` | minimum=1, maximum=200 | Hidden / Restart | — |

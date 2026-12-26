@@ -75,6 +75,7 @@ from aureus.heartbeat.recall import (
     merge_recall_results,
     reply_recall,
 )
+from aureus.heartbeat.reply_facts import applicable
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import prepare_reply
 from aureus.heartbeat.reply_sources import reply_sources
@@ -661,13 +662,27 @@ class ConversationDelivery:
             verified = await self._recall._verified_memory(job.summary_scope, candidates)
             if verified or not candidates:
                 explicit = (words, verified)
-        recall_text, keywords, hits = reply_recall(
+        automatic = recall.automatic
+        if (
+            recall.planner_facts
+            and self._memory_config.replyer_automatic_facts_enabled
+            and self._recall._can_recall()
+        ):
+            automatic = await asyncio.to_thread(
+                applicable,
+                job,
+                recall,
+                self._recall._people,
+                self._memory_config.heuristic_max_results,
+            )
+        material = reply_recall(
             explicit,
-            recall.automatic,
+            automatic,
             self._timezone,
             explicit_chars=self._memory_config.max_recall_chars,
             natural_chars=self._recall.natural_recall_chars,
         )
+        recall_text, keywords, hits = material.text, material.words, material.hits
         used_expressions: list[str] = []
         messages = reply_page(job, plan, self._timezone)
         people_context = ""
@@ -756,13 +771,27 @@ class ConversationDelivery:
                 request = await self._context._with_vision(job, request)
                 budget = self._reply_budget(job.working_context)
                 budget.natural = tuple(hits)
+                budget.optional_recall = material.automatic
                 request = budget.fit(request, None)
                 hits = visible_prompt_hits(
                     (request.prompt, *(text for _, text in request.preceding_messages)), hits
                 )
                 recall.track(hits)
                 await self._recall._require_current_recall(job, recall)
-                response = await self._call(request)
+                response = await self._recall.call_with_recall(
+                    request,
+                    self._call,
+                    tuple(
+                        key
+                        for hit in hits
+                        if hit not in material.explicit and (key := hit.recall_key)
+                    ),
+                    None,  # Only the main Planner awards reinforcement (D517).
+                    status=self._recall.status,
+                    explicit=tuple(
+                        key for hit in hits if hit in material.explicit and (key := hit.recall_key)
+                    ),
+                )
             except _SummaryRecallChangedError:
                 raise
             except CallRejectedError as rejection:

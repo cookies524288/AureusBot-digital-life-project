@@ -2,12 +2,12 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from aureus.common import RuntimeConfig
+from aureus.heartbeat.conversation_recall_status import source_id
 from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload, format_heuristic_recall
 from aureus.heartbeat.memory_query import (
     CivilDate,
@@ -62,11 +62,6 @@ class PreviewAccess:
         return 0, tuple(
             sorted(source.encode() for source in self.grants(token))
         ) if self.grants else ()
-
-
-def source_id(key: str) -> str:
-    """Use the same digest as the prompt label, without account or source details."""
-    return sha256(key.encode()).hexdigest()[:12]
 
 
 def _ranks(hits: list[MemoryHit]) -> dict[str, int]:

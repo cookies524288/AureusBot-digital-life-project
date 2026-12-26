@@ -184,6 +184,7 @@ def test_memory_diary_defaults_and_example(
         ("memory", "consolidation_attempt_limit", "4"),
         ("memory", "person_fact_writeback_enabled", "1"),
         ("memory", "heuristic_topic_enabled", "1"),
+        ("memory", "replyer_automatic_facts_enabled", "1"),
         ("memory", "unknown", "1"),
         ("diary", "enabled", "1"),
         ("diary", "write_after_hour", "-1"),
@@ -295,6 +296,7 @@ def test_heuristic_recall_defaults_and_disabled_overrides(tmp_path: Path) -> Non
     defaults = load_runtime_config(paths).memory
     assert defaults.heuristic_recall_enabled
     assert defaults.heuristic_topic_enabled
+    assert defaults.replyer_automatic_facts_enabled
     assert defaults.heuristic_impression_window == 20
     assert defaults.heuristic_impression_min_interval_seconds == 30
     assert defaults.heuristic_profile_max_results == 2

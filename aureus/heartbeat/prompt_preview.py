@@ -91,7 +91,8 @@ _CONDITIONAL = {
         "开启来信情绪判断且精力允许时，规划器在行动建议中一并返回判断。"
         "按需附加黑话、表达意图、日程、兴趣及召回。再审时附回复器的理由。"
     ),
-    "reply": "有命中时附记忆、人际与习得表达。规划后附回复意图和再审协议，标记每次更新。",
+    "reply": "自动召回的事实只取本轮已发给规划器且与对象和话题相关的完整条目。"
+    "规划后附回复意图和再审协议，标记每次更新。",
     "language_learning": "收到合格的新样本后，在回复任务空闲时学习。",
     "expression_quality": "开启独立质检后，每批最多单独检查 10 个表达；只附一组情境与说法。",
     "memory_consolidation": (
@@ -406,7 +407,13 @@ def build_prompt_scenes(
                 working=ReplyWorkingContext(memory=memory, state=rich),
                 intent=ReplyIntent(length=_LENGTH),
                 references=ReplyReferences(
-                    recall=automatic, jargon=jargon, expressions=expression, people_context=people
+                    recall=recall_reference(
+                        "〔已发给规划器并经核验的相关事实：时间、说话人和来源〕",
+                        heuristic=True,
+                    ),
+                    jargon=jargon,
+                    expressions=expression,
+                    people_context=people,
                 ),
             ),
         )

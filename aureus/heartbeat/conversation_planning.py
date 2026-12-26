@@ -489,7 +489,7 @@ class ConversationPlanning:
             response = await self._recall.call_with_recall(
                 request,
                 self._call,
-                {key for hit in packed.hits if (key := hit.recall_key)},
+                tuple(key for hit in packed.hits if (key := hit.recall_key)),
                 remembered,
                 status=status,
                 clipped=explicit.clipped,

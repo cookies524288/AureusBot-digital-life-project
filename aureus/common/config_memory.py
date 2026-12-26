@@ -171,6 +171,17 @@ class MemoryConfig(BaseModel):
             depends_on="memory.heuristic_recall_enabled",
         ),
     ] = True
+    replyer_automatic_facts_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复时参考自动召回的事实",
+            "允许回复器使用本轮已发给规划器、与回复对象和话题相关的完整事实。"
+            "关闭后仍可使用主动查询的结果。",
+            "memory",
+            order=224,
+            depends_on="memory.recall_enabled",
+        ),
+    ] = True
     heuristic_impression_window: Annotated[
         int,
         meta_field(

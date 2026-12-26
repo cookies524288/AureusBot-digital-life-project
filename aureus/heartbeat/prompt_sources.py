@@ -55,14 +55,18 @@ def dialogue_records(text: str) -> Iterator[TimelineRecord]:
 
 def visible_prompt_hits(texts: Sequence[str], hits: Sequence[MemoryHit]) -> tuple[MemoryHit, ...]:
     """Count original recall bodies only, excluding references from feedback and exposure."""
-    keys = {
-        span.key
+    bodies = {
+        body
         for text in texts
         for part in _sections(text)
         if isinstance(part, MemoryToolText)
-        for span in part.spans
+        for body in _complete_bodies(part)
     }
-    return tuple(hit for hit in hits if not hit.recall_key or hit.recall_key in keys)
+    return tuple(
+        hit
+        for hit in hits
+        if not hit.recall_key or (hit.recall_key, " ".join(hit.text.split())) in bodies
+    )
 
 
 @dataclass(frozen=True, slots=True)

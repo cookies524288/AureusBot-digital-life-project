@@ -9,13 +9,14 @@ https://github.com/Mai-with-u/MaiBot/blob/edf42446f123149c57fc79765dd5a8b004b852
 import logging
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import tzinfo
-from hashlib import sha256
 
 from aureus.agenda import Finding, FindingStore
 from aureus.common import MemoryConfig
 from aureus.common.prompt_text import PromptTemplate, join_prompt
 from aureus.heartbeat import events
+from aureus.heartbeat.conversation_recall_status import source_id
 from aureus.heartbeat.tool_result_store import MemorySpan, MemoryToolText
 from aureus.memory import MemoryEntry, MemoryHit, MemoryIndex
 from aureus.memory.index_store import IndexSources, interest_event_text
@@ -25,15 +26,19 @@ from aureus.timeline import ActorType, TimelineRecord
 logger = logging.getLogger(__name__)
 # D80 第 4 条：MaiBot 结果块上限；超过时只丢整条。
 MAX_RECALL_CHARS = 900
+_MEMORY_GUIDANCE = (
+    "只供参考，不要原样念出来。自然用上已确认的细节，不重复追问。"
+    "若信息不确定或有变化，可以澄清。不要透露其他会话的私密内容。"
+)
 REPLYER_MEMORY_REFERENCE_MARKER = PromptTemplate(
     "replyer_memory_reference",
     "按需记忆召回标题",
-    "【长期记忆检索结果·内部参考】只供参考，不要原样念出来。",
+    "【长期记忆检索结果·内部参考】" + _MEMORY_GUIDANCE,
 )
 HEURISTIC_MEMORY_REFERENCE_MARKER = PromptTemplate(
     "heuristic_memory_reference",
     "启发式记忆召回标题",
-    "【启发式记忆·内部参考】只供参考，不要原样念出来。",
+    "【启发式记忆·内部参考】" + _MEMORY_GUIDANCE,
 )
 _RECALL_CUES = re.compile(r"还记得|记得|我说过|你说过|之前|上次|以前|最近")
 _QUERY_WORD = re.compile(r"[^\W_]{2,20}")
@@ -143,10 +148,12 @@ def format_recall_hits(
             stamp += f"（{hit.time_precision}）"
         provenance = ""
         if hit.source is not None:
-            digest = sha256(hit.source.encode().encode()).hexdigest()[:12]
+            digest = source_id(hit.source.encode())
             linked = sum(item.source is not None and item.status is None for item in hit.evidence)
             provenance = f" [来源 {hit.source.table}/{digest}，可追溯证据 {linked} 条]"
         actor = " ".join(hit.actor_label.split())[:48] or "说话人未记录"
+        if hit.is_fact and hit.source is not None:
+            actor = f"{actor} · {'共享记述' if hit.is_shared_fact else '来源记述'}"
         if hit.candidate_speaker:
             handles = "、".join(map(str, hit.candidate_speaker[1]))
             actor = f"候选记录 {handles} 的发言者 · {actor}"
@@ -206,6 +213,17 @@ def merge_recall_results(
     return tuple(keywords), tuple(hits)
 
 
+@dataclass(frozen=True)
+class ReplyMaterial:
+    """Carry source identities separately from localized and editable headers."""
+
+    text: str
+    words: tuple[str, ...]
+    hits: Sequence[MemoryHit]
+    explicit: Sequence[MemoryHit]
+    automatic: str = ""
+
+
 def reply_recall(
     query: tuple[tuple[str, ...], Sequence[MemoryHit]] | None,
     automatic: tuple[tuple[str, ...], Sequence[MemoryHit]] | None,
@@ -213,7 +231,7 @@ def reply_recall(
     *,
     explicit_chars: int,
     natural_chars: int,
-) -> tuple[str, tuple[str, ...], Sequence[MemoryHit]]:
+) -> ReplyMaterial:
     """Fit each allowance, keeping explicit selections first and natural memories distinct."""
     text = ""
     words: tuple[str, ...] = ()
@@ -226,20 +244,22 @@ def reply_recall(
         if explicit and not shown:
             text = "空间不足，未放入完整条目。"
     if automatic is None:
-        return text, words, shown
+        return ReplyMaterial(text, words, shown, shown)
 
     keywords, memories = automatic
     used = {hit.recall_key for hit in shown if hit.recall_key}
     remaining = [hit for hit in memories if hit.recall_key not in used]
     if not remaining:
-        return text, words, shown
+        return ReplyMaterial(text, words, shown, shown)
     natural, selected = format_recall_hits(
         keywords, remaining, timezone, heuristic=True, max_chars=natural_chars, track_body=True
     )
     if not selected:
-        return text, words, shown
+        return ReplyMaterial(text, words, shown, shown)
     text = join_prompt([text, natural]) if shown else natural
-    return text, tuple(dict.fromkeys((*words, *keywords))), (*shown, *selected)
+    return ReplyMaterial(
+        text, tuple(dict.fromkeys((*words, *keywords))), (*shown, *selected), shown, natural
+    )
 
 
 def recall_reference(body: str, *, heuristic: bool = False) -> str:

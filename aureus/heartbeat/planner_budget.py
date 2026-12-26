@@ -77,6 +77,7 @@ class PlannerBudget:
         self._reduced_screen: str | None = None
         self._handles: dict[tuple[int, str], str] = {}
         self.brief = ""
+        self.optional_recall = ""
         self.natural: tuple[MemoryHit, ...] = ()
         self.queries: QueryBudget | None = None
 
@@ -325,6 +326,12 @@ class PlannerBudget:
 
         if self.estimate(candidate := distinct(request)) <= target:
             return candidate
+
+        if self.optional_recall:
+            # Drop optional Replyer material ahead of the protected page and focus.
+            request = self._revise(request, {id(self.optional_recall): ""})
+            if self.estimate(candidate := distinct(request)) <= target:
+                return candidate
 
         if store and request.tool_history:
             request = self._compact_history(request, store, previews=False)

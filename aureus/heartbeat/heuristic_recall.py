@@ -149,7 +149,7 @@ def format_heuristic_recall(
     timezone: tzinfo | None,
     max_chars: int,
 ) -> tuple[str, Sequence[MemoryHit], Sequence[MemoryHit]]:
-    """Fit complete entries while keeping facts out of the Replier's automatic block."""
+    """Share one budget. Only issued, target-relevant facts can pass on to a reply."""
     profiles, _ = format_brief_profiles(payload.profiles, max_chars)
     remaining = max_chars - len(profiles) - (2 if profiles else 0)
     facts = ""

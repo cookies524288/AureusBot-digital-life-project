@@ -682,6 +682,7 @@ config_version = 1
 # recall_enabled = true
 # heuristic_recall_enabled = true  # 规划前自动检索，与防抖并行
 # heuristic_topic_enabled = true  # 普通来信也可按话题联想，关闭后保留明确提示和查询工具
+# replyer_automatic_facts_enabled = true  # 回复器仅参考本轮已发给规划器的相关完整事实
 # graph_recall_enabled = true  # 将已发布迁移图中的有向关系作为内部回复材料
 # recall_feedback_enabled = true    # 人工评价已投递回复的召回依据，按有用/无用调整排序
 # Memories and facts share this automatic recall limit (1–20). Brief profiles count separately.

@@ -730,6 +730,8 @@ class ConversationContext:
         rebuilt = await job.target_builder(target, job.messages)
         return replace(
             rebuilt,
+            target_candidates=(target,),
+            recall_key=target.recall_key(),
             thoughts_prompt=job.thoughts_prompt,
             memos_prompt=job.memos_prompt,
             scoped_thought_context=job.scoped_thought_context,

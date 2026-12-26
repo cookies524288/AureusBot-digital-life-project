@@ -870,7 +870,9 @@ async def test_mixed_speaker_facts(env: MemoryEnv, mode: str) -> None:
         assert not env.sent
     else:
         _, reply = env.organs.requests
-        assert all(fact not in dialogue_text(reply) for fact in facts.values())
+        for name, fact in facts.items():
+            eligible = name == speakers[0] and mode not in {"disabled", "tight", "shared"}
+            assert (fact in dialogue_text(reply)) is eligible
 
 
 @pytest.mark.asyncio
