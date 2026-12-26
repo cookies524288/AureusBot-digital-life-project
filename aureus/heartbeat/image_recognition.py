@@ -10,7 +10,7 @@ from weakref import WeakSet
 from aureus.organs import ModelPreference
 from aureus.timeline import VisibilityScope
 
-from .deferred_image import CatalogMutations, DeferredImage
+from .deferred_image import CatalogMutations, Current, DeferredImage
 from .emoji_recognition import EmojiRecognition
 from .inbox_captions import CaptionMatch, caption_scope
 from .inbox_store import ConversationKey, InboxImageNote
@@ -24,6 +24,7 @@ type Position = tuple[int, int]
 RECOGNITION_ADMISSION: ContextVar[Callable[[], None] | None] = ContextVar(
     "recognition_admission", default=None
 )
+RECOGNITION_CURRENT: ContextVar[Current | None] = ContextVar("recognition_current", default=None)
 RECOGNITION_ATTEMPTS: ContextVar[Callable[[int], None] | None] = ContextVar(
     "recognition_attempts", default=None
 )
@@ -174,6 +175,7 @@ class Submission:
     outstanding: int = 0
     sealed: bool = False
     cancelled: bool = False
+    withdrawn: bool = False
     awaiting_receipt: bool = False
     declined: int = 0
     attempts: int = 0

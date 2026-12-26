@@ -1,4 +1,9 @@
-"""对话和语音器官调用编排。"""
+"""Conversation and speech model dispatch.
+
+Route-local refresh adapted from MaiBot 1.4.8 (GPL-3.0),
+src/chat/replyer/maisaka_generator_base.py. Aureus refits both roles after
+circuit admission, with one prompt snapshot and a shared turn deadline.
+"""
 
 import asyncio
 import base64
@@ -6,6 +11,8 @@ import json
 import sys
 import wave
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from hashlib import blake2s
 from io import BytesIO
 from secrets import token_bytes
@@ -46,6 +53,7 @@ from aureus.organs.http_transport import (
 )
 from aureus.organs.interface import (
     CallAttempt,
+    MediaPreparationError,
     OrganCallCancelled,
     OrganCallError,
     OrganRequest,
@@ -147,6 +155,19 @@ def _probe_audio() -> BytesIO:
         recording.writeframes(bytes(2 * sample_rate))
     audio.seek(0)
     return audio
+
+
+@dataclass(frozen=True)
+class _RenderedRequest:
+    """Provider arguments and billing inputs built from the same fitted sections."""
+
+    kwargs: dict[str, Any]
+    messages: list[dict[str, str]]
+    static_system: str
+    tool_names: set[str]
+    tools_tag: str
+    extra_bytes: int
+    images_sent: int
 
 
 class LLMOrgan:
@@ -263,9 +284,9 @@ class LLMOrgan:
             not media or media_type not in ("image/jpeg", "image/png", "image/gif", "image/webp")
         ):
             raise OrganCallError(self.organ_id, ["没有可识别的图片"])
-        messages, static_system, system_suffix = render_messages(
-            request, self._prompts.snapshot() if self._prompts else {}
-        )
+        # Retry and fallback always start from this turn, never from a prior fit.
+        request = replace(request, context=request.context.copy())
+        overrides = self._prompts.snapshot() if self._prompts else {}
         failures: list[str] = []
         attempts: list[CallAttempt] = []
         skipped = 0
@@ -273,12 +294,7 @@ class LLMOrgan:
             attempts_before_route = len(attempts)
             try:
                 text, tool_calls, attempt, images_sent = await self._call(
-                    route,
-                    messages,
-                    attempts,
-                    request,
-                    static_system=static_system,
-                    system_suffix=system_suffix,
+                    route, overrides, attempts, request
                 )
             except asyncio.CancelledError:
                 if attempts:
@@ -336,40 +352,17 @@ class LLMOrgan:
             known=False,
         )
 
-    async def _call(
+    def _render_attempt(
         self,
         route: ModelRoute,
-        messages: list[dict[str, str]],
-        attempts: list[CallAttempt],
+        params: dict[str, Any],
         request: OrganRequest,
-        *,
-        static_system: str,
-        system_suffix: str,
-    ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt, int]:
-        """对一条路线按服务商配置重试，熔断只看最终结果（D379）。
-
-        重试由这里自己做，不交给 litellm（num_retries 固定为 0）：litellm 内部重试了
-        几次看不到，账本只能按最多次估算；自己重试，每一次真正发出去的请求都有一条
-        独立的记录（审查 H4）。
-
-        Args:
-            route: 这次走的模型路线。
-            messages: 发出去的消息。
-            attempts: 失败的请求记在这里；成功的那次由返回值带出。
-            request: 本轮的附件、工具和流式设置。
-            static_system: Static system prefix eligible for caching (D434).
-            system_suffix: Speaker-specific or volatile system suffix (D434).
-
-        Returns:
-            回复文字、已解析的工具调用，以及成功的那次请求。
-
-        Raises:
-            _RouteFailureError: 这条路线没能用（重试用完、不值得重试，或密钥缺失）。
-        """
-        provider = route.provider
+        overrides: Mapping[str, Template],
+        stream: bool,
+    ) -> _RenderedRequest:
+        messages, static_system, system_suffix = render_messages(request, overrides)
         media = request.media_bytes
         media_type = request.media_type
-        params = _provider_arguments(provider, self._key_resolver)
         messages_for_call: list[dict[str, Any]] = messages
         tools: list[dict[str, Any]] | None = None
         tool_names: set[str] = set()
@@ -379,7 +372,11 @@ class LLMOrgan:
         kwargs: dict[str, Any]
         if self.organ_id == "voice":
             assert media is not None
-            kwargs = {**params, "model": "openai/" + route.model.identifier}
+            kwargs = {
+                **params,
+                "model": "openai/" + route.model.identifier,
+                "file": _SpeechFile(media),
+            }
         else:
             if self.organ_id == "vlm":
                 assert media is not None and media_type is not None
@@ -431,36 +428,97 @@ class LLMOrgan:
                 route,
                 params,
                 messages_for_call,
-                stream=request.stream,
+                stream=stream,
                 tools=tools,
                 temperature=route.temperature,
                 max_tokens=route.max_tokens,
                 reasoning_effort=route.reasoning_effort,
                 prompt_cache_key=f"aureus:{self.organ_id}",
             )
+        return _RenderedRequest(
+            kwargs, messages, static_system, tool_names, tools_tag, extra_bytes, images_sent
+        )
+
+    async def _call(
+        self,
+        route: ModelRoute,
+        overrides: Mapping[str, Template],
+        attempts: list[CallAttempt],
+        request: OrganRequest,
+    ) -> tuple[str, tuple[ToolCall, ...] | None, CallAttempt, int]:
+        """对一条路线按服务商配置重试，熔断只看最终结果（D379）。
+
+        重试由这里自己做，不交给 litellm（num_retries 固定为 0）：litellm 内部重试了
+        几次看不到，账本只能按最多次估算；自己重试，每一次真正发出去的请求都有一条
+        独立的记录（审查 H4）。
+
+        Args:
+            route: 这次走的模型路线。
+            overrides: The prompt snapshot shared by every attempt.
+            attempts: 失败的请求记在这里；成功的那次由返回值带出。
+            request: 本轮的附件、工具和流式设置。
+
+        Returns:
+            回复文字、已解析的工具调用，以及成功的那次请求。
+
+        Raises:
+            _RouteFailureError: 这条路线没能用（重试用完、不值得重试，或密钥缺失）。
+        """
+        provider = route.provider
+        stream = request.stream and self.organ_id != "voice"
+        prepare = request.prepare_media if self.organ_id in {"planner", "replyer"} else None
+        vlm_current = request.vlm_current if self.organ_id == "vlm" else None
+        observer = request.observe_media_attempt if prepare else None
         retries = 0
         empty_reason: str | None = None
         with self._circuit_breaker.attempt(self.organ_id, route) as permit:
+            params = _provider_arguments(provider, self._key_resolver)
             while True:
-                if self.organ_id == "voice":
-                    assert media is not None
-                    kwargs["file"] = _SpeechFile(media)
-                elif request.observe_dispatch is not None:
-                    request.observe_dispatch(
-                        kwargs["messages"], kwargs.get("tools"), request.vision_images[:images_sent]
-                    )
+                scope = (
+                    observer(route.model.name, route.model.vision)
+                    if observer
+                    else nullcontext(None)
+                )
                 try:
-                    result = await self._complete_request(
-                        route,
-                        kwargs,
-                        messages,
-                        attempts,
-                        extra_bytes,
-                        tool_names,
-                        request.free_thought,
-                        static_system=static_system,
-                        tools_tag=tools_tag,
-                    )
+                    with scope as dispatched:
+                        try:
+                            # A source may disappear while queued, during backoff or
+                            # on a previous route. Cancellation keeps prior usage.
+                            if vlm_current and not await vlm_current():
+                                raise asyncio.CancelledError
+                            update = await prepare(visual=route.model.vision) if prepare else None
+                            fitted = update.apply(request) if update else request
+                            rendered = self._render_attempt(
+                                route, params, fitted, overrides, stream
+                            )
+                            images_sent = rendered.images_sent
+                            if self.organ_id != "voice" and request.observe_dispatch:
+                                request.observe_dispatch(
+                                    rendered.kwargs["messages"],
+                                    rendered.kwargs.get("tools"),
+                                    fitted.vision_images[:images_sent],
+                                )
+                            if update and update.on_dispatch:
+                                update.on_dispatch(images_sent)
+                            if dispatched:
+                                dispatched(images_sent)
+                        except _RouteFailureError:
+                            raise
+                        except Exception as error:
+                            if prepare or vlm_current:
+                                raise MediaPreparationError(error, attempts) from error
+                            raise
+                        result = await self._complete_request(
+                            route,
+                            rendered.kwargs,
+                            rendered.messages,
+                            attempts,
+                            rendered.extra_bytes,
+                            rendered.tool_names,
+                            request.free_thought,
+                            static_system=rendered.static_system,
+                            tools_tag=rendered.tools_tag,
+                        )
                 except _RouteFailureError as failure:
                     if permit.probing:
                         permit.succeeded = False
@@ -472,8 +530,8 @@ class LLMOrgan:
                                 raise _RouteFailureError(empty_reason) from None
                             raise
                         empty_reason = failure.reason
-                        if kwargs.pop("stream", False):
-                            kwargs.pop("stream_options", None)
+                        if stream:
+                            stream = False
                             continue
                     if not failure.retryable or retries >= provider.max_retry:
                         permit.succeeded = False

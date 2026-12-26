@@ -48,6 +48,7 @@ from aureus.heartbeat.inbox_attention import (
 from aureus.heartbeat.inbox_projection import effective_message_time, record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey, InboxConversation
 from aureus.heartbeat.maintainer_commands import local_maintainer
+from aureus.heartbeat.media_wait import MediaWaitBudget
 from aureus.heartbeat.memo_runtime import format_memos_prompt
 from aureus.heartbeat.perception import (
     MessageKind,
@@ -424,8 +425,19 @@ async def _maybe_start_thought(
         )
         if not current():
             return
+    wait = continuation.media_wait if continuation else None
+    wait = wait or next((heard.media_wait for heard in batch if heard.media_wait), None)
+    if wait is None:
+        wait = MediaWaitBudget(
+            self._conversation.vision.text_image_wait_seconds,
+            serial=self._serial_organ_calls,
+            vlm="vlm" in self._available_organs,
+        )
+    wait.restarted |= restarting
+    batch = [replace(heard, media_wait=wait) for heard in batch]
     job = replace(
         job,
+        media_wait=wait,
         round_trace=trace,
         navigation_opened=navigation_opened,
         planner_continuation=continuation,
@@ -444,7 +456,11 @@ async def _maybe_start_thought(
     start_images = self._schedule_background_images(job, trace.id)
     if not self._serial_organ_calls:
         job = replace(job, images_ready=start_images)
-        start_images = None
+
+    def after_thinking() -> None:
+        assert start_images is not None
+        start_images()
+
     thought_slot.start(
         self,
         self._conversation._think(job, self._register_judgment),
@@ -454,7 +470,9 @@ async def _maybe_start_thought(
         planner_run=run,
         round_trace=trace,
         navigation_opened=navigation_opened,
-        start_background_images=start_images,
+        start_background_images=after_thinking
+        if self._serial_organ_calls and start_images
+        else None,
     )
 
 

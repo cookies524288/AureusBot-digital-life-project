@@ -279,6 +279,7 @@ Declared by [VisionConfig](../../aureus/common/config_memory.py).
 | `vision.image_max_side` | `integer` | `512` | minimum=256, maximum=2048 | Editable / Restart | Maximum Side After Compression (Pixels) Compress ordinary static images to this side limit without changing the aspect ratio or enlarging them. Use the original if compression does not reduce file size. Sticker thumbnails have a maximum long side of 256 pixels. Stored originals stay intact. |
 | `vision.max_images_per_request` | `integer` | `3` | minimum=0, maximum=10 | Editable / Restart | Maximum Images per Request Each Planner or Replyer request shares this limit between ordinary images and stickers without a scene description. Zero disables image input. |
 | `vision.similar_caption_hints` | `boolean` | `true` | — | Editable / Restart | 参考相似图片说明 相似图片的细节可能不同，说明只作未确认的提示。关闭后仍可识别原图、复用相同图片的说明和匹配表情包。 |
+| `vision.text_image_wait_seconds` | `number` | `2.0` | minimum=0, maximum=5 | Editable / Restart | 纯文本识图等待上限（秒） 纯文本规划和回复每轮共用一次等待，只等已在识别的本轮图片。填零或串行调用时不等待，发送前仍会读取已有说明。 |
 
 ## body
 

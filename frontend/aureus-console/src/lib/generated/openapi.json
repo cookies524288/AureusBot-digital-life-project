@@ -954,6 +954,18 @@
         ],
         "type": "string"
       },
+      "CaptionOrigin": {
+        "enum": [
+          "direct",
+          "exact",
+          "legacy",
+          "catalog",
+          "labels",
+          "similar",
+          "handoff"
+        ],
+        "type": "string"
+      },
       "CatalogSettings": {
         "additionalProperties": false,
         "description": "维护者分别选择词库启用与联网同步。",
@@ -8591,6 +8603,59 @@
         "title": "LiveCatalogResource",
         "type": "object"
       },
+      "LiveMediaAttempt": {
+        "description": "Provider latency and input provenance exist only after dispatch.",
+        "properties": {
+          "caption_origins": {
+            "items": {
+              "$ref": "#/components/schemas/CaptionOrigin"
+            },
+            "title": "Caption Origins",
+            "type": "array"
+          },
+          "dispatched": {
+            "title": "Dispatched",
+            "type": "boolean"
+          },
+          "images_sent": {
+            "title": "Images Sent",
+            "type": "integer"
+          },
+          "media_wait_ms": {
+            "title": "Media Wait Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider_ms": {
+            "title": "Provider Ms",
+            "type": "integer"
+          },
+          "skip_reason": {
+            "$ref": "#/components/schemas/MediaSkipReason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          },
+          "visual": {
+            "title": "Visual",
+            "type": "boolean"
+          },
+          "wait_outcome": {
+            "$ref": "#/components/schemas/MediaWaitOutcome"
+          }
+        },
+        "required": [
+          "model",
+          "visual",
+          "dispatched",
+          "status"
+        ],
+        "title": "LiveMediaAttempt",
+        "type": "object"
+      },
       "LiveRoundBackground": {
         "description": "A running image description matched by conversation and originating round.",
         "properties": {
@@ -8679,6 +8744,13 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "media_attempts": {
+            "items": {
+              "$ref": "#/components/schemas/LiveMediaAttempt"
+            },
+            "title": "Media Attempts",
+            "type": "array"
           },
           "model": {
             "title": "Model",
@@ -8913,6 +8985,10 @@
           },
           "last_delivery_ms": {
             "title": "Last Delivery Ms",
+            "type": "integer"
+          },
+          "media_wait_ms": {
+            "title": "Media Wait Ms",
             "type": "integer"
           },
           "memory_recall_ms": {
@@ -9278,6 +9354,33 @@
           "legacy",
           "labels",
           "none"
+        ],
+        "type": "string"
+      },
+      "MediaSkipReason": {
+        "enum": [
+          "visual",
+          "disabled",
+          "serial",
+          "unavailable",
+          "unrelated",
+          "resolved",
+          "not_admitted",
+          "used",
+          "restart",
+          "deadline",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "MediaWaitOutcome": {
+        "enum": [
+          "waiting",
+          "ready",
+          "timed_out",
+          "skipped",
+          "invalidated",
+          "cancelled"
         ],
         "type": "string"
       },

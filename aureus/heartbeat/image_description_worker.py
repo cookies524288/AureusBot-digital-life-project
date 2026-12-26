@@ -22,6 +22,7 @@ from .deferred_image import Current, DeferredImage
 from .image_recognition import (
     RECOGNITION_ADMISSION,
     RECOGNITION_ATTEMPTS,
+    RECOGNITION_CURRENT,
     Candidate,
     Flight,
     Grant,
@@ -350,7 +351,9 @@ class ImageDescriptionWorker:
     def _terminal(self, batch: Submission) -> None:
         if batch.processed or batch.declined or batch.reason:
             status = "failed" if batch.reason or batch.declined else "completed"
-            self._publish(batch.trace("cancelled" if batch.cancelled else status))
+            self._publish(
+                batch.trace("cancelled" if batch.cancelled or batch.withdrawn else status)
+            )
 
     def _finish(self, item: Candidate, outcome: str, reason: str = "") -> None:
         if item not in self._live:
@@ -583,13 +586,21 @@ class ImageDescriptionWorker:
         self._publish(batch.trace("running"))
 
     async def _permitted(self, flight: Flight) -> bool:
-        for item in tuple(flight.subscribers):
+        # A new subscriber can arrive during the asynchronous source check.
+        # Drop only stale occurrences and keep unrelated work in their batches alive.
+        while flight.subscribers:
+            item = flight.subscribers[0]
             if (
                 await self._current(item)
                 and (not item.deferred or await item.deferred.eligible())
                 and self._active(item)
             ):
                 return True
+            if flight.subscribers and flight.subscribers[0] is item:
+                flight.subscribers.pop(0)
+                item.batch.withdrawn = True
+                self._finish(item, "invalidated")
+        flight.accepting = False
         return False
 
     async def _infer(self, flight: Flight) -> Recognition:
@@ -605,6 +616,7 @@ class ImageDescriptionWorker:
             attempts(1)
         self._record(item, "infer")
         token = RECOGNITION_ADMISSION.set(flight.admit)
+        check = RECOGNITION_CURRENT.set(current)
         counter = RECOGNITION_ATTEMPTS.set(attempts)
         try:
             if item.deferred:
@@ -625,6 +637,7 @@ class ImageDescriptionWorker:
             return Recognition(None, reason=type(error).__name__)
         finally:
             RECOGNITION_ADMISSION.reset(token)
+            RECOGNITION_CURRENT.reset(check)
             RECOGNITION_ATTEMPTS.reset(counter)
             item.batch.awaiting_receipt = False
             if item.batch.ticket.done.is_set():

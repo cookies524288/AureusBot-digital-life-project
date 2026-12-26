@@ -22,7 +22,7 @@ config_version = 1
 # image_compression_threshold_mb = 1.5
 # 触发压缩后的目标最长边（像素）。表情包缩略图另限 256 像素，小图不放大。
 # image_max_side = 512
-# 后台识图独立于直连，不因关闭直连恢复同步等待。
+# 后台识图独立于模型直接看图。
 # background_descriptions = true
 # 每轮后台识别的普通图片上限。
 # background_description_limit = 8
@@ -32,6 +32,9 @@ config_version = 1
 # 切换会话后继续处理已接收的识图任务，仍需通过权限检查。
 # 关闭后取消原会话的任务。串行调用时始终优先处理前台请求。
 # continue_recognition_on_switch = true
+# 纯文本规划与回复每轮共用一次等待，只等已经开始识别的本轮图片，取值 0 到 5 秒。
+# 设为 0 或串行调用时不等待，发送前仍会读取已有说明。
+# text_image_wait_seconds = 2.0
 
 # 安全网关（设计见 docs/06-safety.md 第 12 节）。下面的值都是默认值，需要改再取消注释。
 # 注意：true / false 不能写成引号或数字，数字不能加引号。

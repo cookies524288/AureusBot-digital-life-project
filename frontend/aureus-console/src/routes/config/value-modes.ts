@@ -13,6 +13,7 @@ export const modes: Record<string, Modes> = {
   'web.inbound_queue_limit': { labels: { 0: '不限队列长度' }, minimum: 10 },
   'web.loop_stall_log_seconds': { labels: { 0: '关闭日志' }, minimum: 0.1 },
   'vision.max_images_per_request': { labels: { 0: '不附图' } },
+  'vision.text_image_wait_seconds': { labels: { 0: '不等待' } },
   'qzone.max_browses_per_day': { labels: { '-1': '不限次数', 0: '禁止浏览' } },
   'qzone.max_comments_per_day': { labels: { 0: '禁止评论' } },
   'qzone.max_likes_per_day': { labels: { 0: '禁止点赞' } },

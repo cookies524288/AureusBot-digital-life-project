@@ -104,6 +104,37 @@ test('A disabled invalid draft is recoverable and cannot block the parent write'
   expect(child.original).toBe(7)
 })
 
+test('纯文本等待可在无视觉模型或关闭直接看图时编辑，校验小数范围并展示重启差异', () => {
+  const key = 'vision.text_image_wait_seconds'
+  const title = '纯文本识图等待上限（秒）'
+  const field: ConfigField = { ...setting(key, 0.25), tab: 'vision', title,
+    effect: 'restart', schema: { type: 'number', minimum: 0, maximum: 5 }, defaultValue: 2 }
+  const data = { config: { vision: { enabled: false, background_descriptions: false, [field.field]: 0.25 } },
+    pending_runtime: { [key]: 2 }, schema: {}, exists: true, readonly: [], no_default: [],
+    password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
+  for (const value of ['0', '0.01', '5']) expect(parseConfigValue(field, value)).toEqual({ value: Number(value) })
+  for (const value of ['-0.01', '5.01', 'NaN', 'Infinity', 'true']) expect(parseConfigValue(field, value)).toHaveProperty('error')
+  expect(numericHint(field, '0')).toContain('不等待')
+  const draft = editDraft(emptyDraft(), [[field, '0']])
+  expect(configDependencyReason(field, data, draft.raw)).toBeUndefined()
+  expect(automaticKeys([field], draft, data)).toEqual([key])
+  expect(draft.values[key]).toBe(0)
+  expect(removeFields(draft, [key]).values).toEqual({})
+  function SavedControl() {
+    return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
+      updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
+      previewCleanup: vi.fn(), locate: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
+  }
+  const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
+  expect(html).toContain(`恢复${title}默认值`)
+  expect(html).toContain('缺少视觉模型')
+  expect(html).toContain('每轮共用一次等待')
+  expect(html).toMatch(/待重启，查看差异.*当前运行值为 2.*已保存值为 0.25/)
+  expect(html).toContain('type="number"')
+  expect(html).toContain('step="any"')
+  expect(html).not.toContain('disabled=')
+})
+
 const imageSwitches = [
   ['vision.similar_caption_hints', '参考相似图片说明', '缺少图片嵌入模型', '只作未确认的提示'],
   ['vision.continue_recognition_on_switch', '切换会话后继续识图', '缺少视觉模型', '串行调用时始终优先处理前台请求'],

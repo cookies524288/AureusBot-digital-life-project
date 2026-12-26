@@ -56,6 +56,10 @@ def test_live_round_preserves_heartbeat_snapshots(
         path = "/api/live-round"
         params = {"conversation": json.dumps(asdict(route))}
         call = timing.begin_call("planner", "规划")
+        attempt = round_timing.MediaAttemptTiming("合成路线", False)
+        if sequence:
+            call.media_attempts.append(attempt)
+            attempt.begin_wait()
         tool = timing.begin_tool("query_memory")
         timing.skip_tool("reply", "未执行")
         timing.reject_before_call("judge", "判断", "合成限制")
@@ -64,8 +68,21 @@ def test_live_round_preserves_heartbeat_snapshots(
         assert early is not None and early["suggestion"] is None
         assert early["calls"][1]["duration_ms"] is None
         assert early["tools"][0]["duration_ms"] == 250
+        if sequence:
+            [waiting] = early["calls"][0]["media_attempts"]
+            assert waiting["wait_outcome"] == "waiting" and waiting["media_wait_ms"] == 250
+            assert not waiting["dispatched"] and "images_sent" not in waiting
+        else:
+            assert "media_wait_ms" not in early["stage_timings"]
+            assert "media_attempts" not in early["calls"][0]
         assert rig.client.get(path).json() == {"active": True, "round": early}
 
+        if sequence:
+            attempt.record_wait("ready", 250, "")
+            attempt.record_origins(["direct", "exact"])
+            attempt.dispatch(0)
+            now += 0.125
+            attempt.finish("completed")
         timing.finish_call(call, model="合成模型")
         timing.finish_tool(tool, status="failed", reason="合成故障")
         for stage in get_args(round_timing.Phase.__value__):
@@ -88,6 +105,9 @@ def test_live_round_preserves_heartbeat_snapshots(
         heartbeat._record_background_images(background)
         current = heartbeat.live_round_snapshot(route)
         assert current is not None and current["total_end_to_end_ms"] is not None
+        if sequence:
+            assert current["stage_timings"]["media_wait_ms"] == 250
+            assert current["calls"][0]["media_attempts"][0]["provider_ms"] == 125
         expected = {**current, "background_images": background.snapshot()}
         for query in ({}, params):
             response = rig.client.get(path, params=query)

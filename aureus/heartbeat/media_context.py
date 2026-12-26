@@ -108,6 +108,7 @@ class MediaWitness:
     labels: bytes = field(default=b"", repr=False)
     hint: CaptionMatch | None = field(default=None, repr=False, hash=False)
     target_digest: str | None = field(default=None, repr=False)
+    origin: str = field(default="", compare=False)
 
     def matches(self, current: MediaWitness) -> bool:
         """Allow pending forward expansion without accepting source edits."""
@@ -219,7 +220,7 @@ def _described(part: MediaPart, text: str, origin: MediaOrigin, revision: object
         text=text,
         origin=origin,
         availability="ready",
-        witness=replace(part.witness, revision=stamp),
+        witness=replace(part.witness, revision=stamp, origin="similar" if part.similar else origin),
     )
 
 

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { deliverySummaries } from './delivery-summary';
 import { roundBackground, type BackgroundTrace, type LiveRound } from './live-round-data';
 import type { ReplyMonologue, TimelineRecord } from './timeline-data';
-import { callStatus, durationText, objectEntries, plannerAction } from './timeline-item';
+import { callStatus, durationText, MediaAttempts, objectEntries, plannerAction } from './timeline-item';
 import './console-pages.css';
 import './round-flow.css';
 
@@ -102,6 +102,7 @@ function CallRow({ call, tool = false }: { call: Record<string, unknown>; tool?:
     <p className="console-flow-call-timer">{timer}
       {(running || waiting) && <span className="console-flow-cursor" aria-hidden="true">▋</span>}
     </p>
+    <MediaAttempts value={call.media_attempts} modelName={callModelName} />
   </div>;
 }
 
@@ -207,6 +208,8 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
   const active = awaiting ? flowStages.length - 1 : terminal || incomplete ? -1 : ongoing >= 0 ? ongoing : liveDetail ? nextStage : -1;
   const total = liveDetail?.total_first_token_ms ?? measured?.total_first_token_ms;
   const endToEnd = liveDetail?.total_end_to_end_ms ?? measured?.total_end_to_end_ms;
+  const stages = liveDetail ? liveDetail.stage_timings : measured?.stage_timings;
+  const wait = stages && typeof stages === 'object' && 'media_wait_ms' in stages ? stages.media_wait_ms : undefined;
   const backgroundTrace = roundBackground(round.events, live?.id === round.id ? live : null,
     round.messages.find(message => message.id === round.id));
   const deliveryState = awaiting ? 'running' : incomplete ? 'unknown'
@@ -241,6 +244,7 @@ export function RoundFlow({ records, live, idle, replyMonologues }: {
     <p className="console-flow-total">本轮总用时 · {awaiting ? '进行中' : incomplete ? '回执不全' : typeof total === 'number' ? durationText(total)
       : !terminal && (liveDetail || !round.events.length) ? '进行中' : '—'}
       {typeof endToEnd === 'number' && ` · 端到端 ${durationText(endToEnd)}`}</p>
+    {typeof wait === 'number' && <p className="console-page-muted">其中识图等待 {wait} 毫秒</p>}
     <BackgroundImages trace={backgroundTrace} />
     {live?.background_only && live.id !== round.id && <BackgroundImages trace={background} />}
   </>;

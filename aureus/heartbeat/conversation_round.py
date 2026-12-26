@@ -27,6 +27,7 @@ from aureus.heartbeat.heuristic_recall import (
     PrefetchKey,
 )
 from aureus.heartbeat.history_retention import CleanupPreview
+from aureus.heartbeat.image_recognition import RecognitionTicket
 from aureus.heartbeat.inbox_attention import (
     MENTION_PULL_LIMIT,
     InboxResidence,
@@ -38,6 +39,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
 from aureus.heartbeat.lobby_motives import LobbyMotive
 from aureus.heartbeat.media_context import MediaWitness, media_witnesses
+from aureus.heartbeat.media_wait import MediaWaitBudget
 from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.nightly_reflection import NightlyReflection
@@ -300,6 +302,7 @@ def _carry_recall(
         history_ids=history_ids,
         local_ids=local_ids,
         media=media,
+        media_wait=job.media_wait if job else (previous.media_wait if previous else None),
         working_revision=job.original_revision()
         if job
         else (previous.working_revision if previous else None),
@@ -331,6 +334,7 @@ class _Heard:
     # A requeue retains this admission order even across independent source sequences.
     arrival: int = field(default_factory=count().__next__)
     planner_restart: bool = False
+    media_wait: MediaWaitBudget | None = field(default=None, repr=False, compare=False)
 
     @cached_property
     def handle(self) -> int:
@@ -402,7 +406,9 @@ class _ReplyJob:
     inbox_attention: bool = False
     media_sources: tuple[Perception, ...] = ()
     deferred_images: DeferredImages | None = None
-    images_ready: Callable[[], None] | None = None
+    images_ready: Callable[[], RecognitionTicket | None] | None = None
+    image_ticket: RecognitionTicket | None = None
+    media_wait: MediaWaitBudget = field(default_factory=MediaWaitBudget, repr=False, compare=False)
     image_history: Sequence[TimelineRecord] = ()
     vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
     planner_run: "_PlannerRun | None" = None

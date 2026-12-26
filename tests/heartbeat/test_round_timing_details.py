@@ -1,9 +1,25 @@
 """3.76 调用详情数据结构的离线测试。"""
 
+import asyncio
+import json
 from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
 
 from aureus.heartbeat import round_timing
 from aureus.heartbeat.heartbeat_inbox import _received_wait_seconds
+from aureus.heartbeat.round_trace import (
+    begin_media_wait,
+    observed_organ_call,
+    record_caption_origins,
+    record_media_wait,
+)
+from aureus.organs import KeyResolver, LLMOrgan, MediaUpdate, OrganRequest, VisionImage
+from tests.heartbeat.test_call_labels import current_trace
+from tests.organs.test_vision_messages import _forbid_remote, _result, route
+from tests.safety.test_gateway import Harness
+from tests.safety.test_gateway import harness as harness
 
 
 def test_total_first_token_excludes_queue_wait_without_double_counting_debounce(
@@ -146,4 +162,152 @@ def test_cancelled_call_and_tool_keep_their_status_and_duration(monkeypatch) -> 
     assert timing.calls_snapshot()[0]["duration_ms"] == 300
     assert timing.tools_snapshot() == [
         {"action": "query_memory", "status": "cancelled", "duration_ms": 200, "reason": ""}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_route_attempts_keep_provider_time_separate_from_wait_and_debounce(
+    monkeypatch: pytest.MonkeyPatch,
+    harness: Harness,
+) -> None:
+    now = 10.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    timing = round_timing.RoundTiming(queued_at=8.0, debounce_until=9.0)
+
+    async def prepare(*, visual: bool) -> MediaUpdate:
+        nonlocal now
+        if visual:
+            record_media_wait("skipped", 0, "visual")
+            record_caption_origins(["catalog", "direct", "catalog", "private"])
+        else:
+            begin_media_wait()
+            now += 0.4
+            assert timing.metadata()["media_wait_ms"] == 400
+            now += 0.9
+            record_media_wait("ready", 1300)
+            record_caption_origins(["exact", "legacy"])
+        now += 0.01
+        return MediaUpdate("private")
+
+    observed: list[int] = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        nonlocal now
+        body = json.loads(request.content)
+        if body["model"] == "first":
+            assert isinstance(body["messages"][-1]["content"], str)
+            # A late result must not revise the observed input or wait.
+            record_caption_origins(["direct"])
+            record_media_wait("invalidated", 1700)
+            now += 0.25
+            return httpx.Response(400, json={"error": {"message": "fixture"}})
+        assert body["model"] == "second"
+        assert sum(part["type"] == "image_url" for part in body["messages"][-1]["content"]) == 2
+        now += 0.5
+        return _result()
+
+    harness.bus.register(
+        LLMOrgan(
+            "planner",
+            [route("first", False), route("second", True)],
+            KeyResolver(harness.db_path.parent / "absent", {}),
+            _forbid_remote,
+            transport=httpx.MockTransport(provider),
+            token_counter=lambda _: 7,
+        )
+    )
+    request = OrganRequest(
+        "planner",
+        "private",
+        prepare_media=prepare,
+        observe_dispatch=lambda _messages, _tools, images: observed.append(len(images)),
+        vision_images=tuple(VisionImage(bytes([i]), "image/png", i, "合成") for i in range(2)),
+    )
+    with current_trace(timing), timing.phase("planner_ms"):
+        await observed_organ_call(harness.build(), request)
+    assert observed == [0, 2]
+    assert request.observe_media_attempt is None
+    assert timing.metadata()["media_wait_ms"] == 1300
+    assert timing.metadata()["debounce_ms"] == 1000
+    assert timing.metadata()["planner_ms"] == 2070
+    timing.observe_delivery(1, 1)
+    assert timing.total_first_token_ms() == 2070
+    [call] = timing.calls_snapshot()
+    assert call["duration_ms"] == 2070 and call["model"] == "second"
+    assert call["media_attempts"] == [
+        {
+            "model": "first",
+            "visual": False,
+            "dispatched": True,
+            "status": "failed",
+            "images_sent": 0,
+            "provider_ms": 250,
+            "caption_origins": ["exact", "legacy"],
+            "media_wait_ms": 1300,
+            "wait_outcome": "ready",
+        },
+        {
+            "model": "second",
+            "visual": True,
+            "dispatched": True,
+            "status": "completed",
+            "images_sent": 2,
+            "provider_ms": 500,
+            "caption_origins": ["catalog", "direct"],
+            "media_wait_ms": 0,
+            "wait_outcome": "skipped",
+            "skip_reason": "visual",
+        },
+    ]
+    assert "private" not in str(call)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_media_interruption_before_dispatch_never_claims_input_or_provider_time(
+    monkeypatch: pytest.MonkeyPatch, cancel: bool, harness: Harness
+) -> None:
+    now = 1.0
+    monkeypatch.setattr(round_timing, "monotonic", lambda: now)
+    timing = round_timing.RoundTiming(queued_at=now)
+
+    async def prepare(*, visual: bool) -> MediaUpdate:
+        nonlocal now
+        begin_media_wait()
+        now += 0.4
+        record_caption_origins(["direct"])
+        if cancel:
+            raise asyncio.CancelledError()
+        record_media_wait("invalidated", 400)
+        raise ValueError("private")
+
+    def unexpected(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError
+
+    harness.bus.register(
+        LLMOrgan(
+            "replyer",
+            [route("first", False)],
+            KeyResolver(harness.db_path.parent / "absent", {}),
+            _forbid_remote,
+            transport=httpx.MockTransport(unexpected),
+            token_counter=lambda _: 7,
+        )
+    )
+    request = OrganRequest("replyer", "private", prepare_media=prepare)
+    with current_trace(timing), pytest.raises(asyncio.CancelledError if cancel else ValueError):
+        await observed_organ_call(harness.build(), request)
+    assert not harness.ledger.latest_entries(5)
+    assert timing.metadata()["media_wait_ms"] == 400
+    assert timing.calls[0].status == "cancelled"
+    assert timing.calls[0].reason == ("" if cancel else "输入已作废")
+    assert timing.calls_snapshot()[0]["media_attempts"] == [
+        {
+            "model": "first",
+            "visual": False,
+            "dispatched": False,
+            "status": "cancelled",
+            "media_wait_ms": 400,
+            "wait_outcome": "cancelled" if cancel else "invalidated",
+        }
     ]

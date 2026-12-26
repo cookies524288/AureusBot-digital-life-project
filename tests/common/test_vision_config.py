@@ -21,6 +21,7 @@ def test_vision_defaults_and_independent_controls() -> None:
         "background_description_limit": 8,
         "similar_caption_hints": True,
         "continue_recognition_on_switch": True,
+        "text_image_wait_seconds": 2.0,
     }
     example = (Path(__file__).parents[2] / "config/aureus.example.toml").read_text("utf-8")
     section = example.split("[vision]\n", 1)[1].split("\n[", 1)[0]
@@ -33,13 +34,17 @@ def test_vision_defaults_and_independent_controls() -> None:
     assert RuntimeConfig.model_validate(parsed).log_level == "DEBUG"
     assert VisionConfig(enabled=False, max_images_per_request=0).background_descriptions
     switches = {"similar_caption_hints", "continue_recognition_on_switch"}
-    legacy = defaults.model_dump(exclude=switches)
+    legacy = defaults.model_dump(exclude=switches | {"text_image_wait_seconds"})
     assert VisionConfig.model_validate(legacy) == defaults
     disabled = VisionConfig(enabled=False, background_descriptions=False)
     for switch in switches:
         assert disabled.model_dump()[switch] is True
         other = VisionConfig.model_validate({switch: False})
         assert other.model_dump() == {**defaults.model_dump(), switch: False}
+    for wait in (0, 0.25, 5):
+        config = VisionConfig(enabled=False, text_image_wait_seconds=wait)
+        assert config.text_image_wait_seconds == wait
+        assert config.background_descriptions and config.continue_recognition_on_switch
     for threshold in (0, 0.25, 8):
         assert (
             VisionConfig(image_compression_threshold_mb=threshold).image_compression_threshold_mb
@@ -74,6 +79,15 @@ def test_vision_defaults_and_independent_controls() -> None:
         ("continue_recognition_on_switch", "true"),
         ("continue_recognition_on_switch", "false"),
         ("continue_recognition_on_switch", None),
+        ("text_image_wait_seconds", True),
+        ("text_image_wait_seconds", False),
+        ("text_image_wait_seconds", "2"),
+        ("text_image_wait_seconds", None),
+        ("text_image_wait_seconds", -0.001),
+        ("text_image_wait_seconds", 5.001),
+        ("text_image_wait_seconds", float("nan")),
+        ("text_image_wait_seconds", float("inf")),
+        ("text_image_wait_seconds", float("-inf")),
     ],
 )
 def test_reject_invalid_vision_config(key: str, value: object) -> None:

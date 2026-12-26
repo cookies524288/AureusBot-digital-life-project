@@ -159,7 +159,7 @@ async def _wait_for_background_images(self: Heartbeat) -> None:
 
 def _schedule_background_images(
     self: Heartbeat, job: _ReplyJob, round_id: int
-) -> Callable[[], None] | None:
+) -> Callable[[], RecognitionTicket | None] | None:
     """Start after media lookup, or after reply thinking when only one permit exists."""
     worker = self._background_image_worker
     key = job.residence.conversation if job.residence is not None else job.history_route
@@ -186,7 +186,7 @@ def _schedule_background_images(
     self._background_image_observer = observer
     current = self._navigation.window_check()
 
-    def start() -> None:
+    def start() -> RecognitionTicket | None:
         if (
             self._background_image_observer is not observer
             or observer.ticket is not None
@@ -194,7 +194,7 @@ def _schedule_background_images(
             or not self._allows_background_images(key)
             or not (describe or index or job.deferred_images)
         ):
-            return
+            return None
         deferred = job.deferred_images
         ticket = worker.start(
             key,
@@ -212,6 +212,7 @@ def _schedule_background_images(
         observer.ticket = ticket
         if job.round_trace is not None and (not ticket.done.is_set() or ticket.outcomes):
             job.round_trace.image_submission_sequence = ticket.sequence
+        return ticket
 
     return start
 

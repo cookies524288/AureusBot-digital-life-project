@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import tzinfo
+from typing import TYPE_CHECKING
 
 from aureus.attention.experience import FocusChangedError
 from aureus.heartbeat.heuristic_recall import PersonProfileSummary, PrefetchKey
@@ -13,6 +14,9 @@ from aureus.memory import MemoryHit, SummaryScope
 from aureus.memory.language_matching import LanguageEntry
 from aureus.organs import OrganRequest, ToolExchange
 from aureus.people.social_ledger import TopicThread
+
+if TYPE_CHECKING:
+    from aureus.heartbeat.media_wait import MediaWaitBudget
 
 _SummaryRecallChangedError = FocusChangedError
 
@@ -134,6 +138,9 @@ class PlannerContinuation:
     tool_seconds: float = 0.0
     local_ids: frozenset[int] = field(default=frozenset(), repr=False)
     media: frozenset[MediaWitness] = field(default=frozenset(), repr=False, kw_only=True)
+    media_wait: "MediaWaitBudget | None" = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
     reply_delivered: bool = field(default=False, kw_only=True)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:

@@ -18,6 +18,7 @@ from aureus.core.migrations import _alembic_config
 from aureus.heartbeat import Heartbeat, MediaReference, Perception, TrustLevel
 from aureus.heartbeat.conversation_round import _ReplyJob, _RoundTrace
 from aureus.heartbeat.events import EVENT_BACKGROUND_IMAGES
+from aureus.heartbeat.image_recognition import RecognitionTicket
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
 from aureus.heartbeat.memory_clear import clear_working_memory
@@ -91,7 +92,9 @@ class _Rig:
         assert row
         return row
 
-    def schedule(self, row: InboxMessage) -> tuple[Callable[[], None], _RoundTrace]:
+    def schedule(
+        self, row: InboxMessage
+    ) -> tuple[Callable[[], RecognitionTicket | None], _RoundTrace]:
         self.heart._navigation.current = PlatformConversationEntry(row.conversation, "合成会话")
         strategy = self.heart._current_strategy()
         trace = _RoundTrace(7)

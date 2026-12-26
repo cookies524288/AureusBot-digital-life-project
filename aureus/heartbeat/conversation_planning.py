@@ -32,6 +32,7 @@ from aureus.heartbeat.events import EVENT_TOOL_CALLED
 from aureus.heartbeat.focus_media import focus_witnesses
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.interaction_page import ViewedPage, current_page_request
+from aureus.heartbeat.media_attempt import MediaAttempt, dialogue_media
 from aureus.heartbeat.media_context import MediaWitness
 from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.packed_recall import ExplicitQueries
@@ -58,6 +59,7 @@ from aureus.heartbeat.planning_permissions import resolve_planning_permissions
 from aureus.heartbeat.planning_request import build_planning_request
 from aureus.heartbeat.platform_history import HistoryQuery
 from aureus.heartbeat.pseudo_cli_context import PrepareContext
+from aureus.heartbeat.recall_dispatch import DispatchEvidence
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 from aureus.heartbeat.social_observer import social_scope
 from aureus.heartbeat.subagent import SubagentConfig, SubagentRunner
@@ -489,23 +491,34 @@ class ConversationPlanning:
             queries,
         )
 
-        async def call_planner(request: OrganRequest) -> OrganResponse:
+        async def select_evidence(request: OrganRequest) -> DispatchEvidence:
             packed = assembled.material.select(request.prompt, recall)
+            packed.checked.media.update(dialogue_media(request))
             packed.checked.retained = queries.visible(
                 request, packed.checked.retained, inherited=carry.recall if carry else ()
             )
             await self._recall._require_current_recall(job, packed.checked)
             if not permissions.foreground_authorized():
                 raise _SummaryRecallChangedError("会话已被抢占或失去读取权限")
+            return DispatchEvidence(
+                tuple(key for hit in packed.hits if (key := hit.recall_key)),
+                partial(packed.commit, status, job.round_trace),
+            )
+
+        async def call_planner(request: OrganRequest) -> OrganResponse:
+            initial = await select_evidence(request)
+            budget = assembled.policy.context_budget
+            assert budget is not None
             response = await self._recall.call_with_recall(
                 request,
                 self._call,
-                tuple(key for hit in packed.hits if (key := hit.recall_key)),
+                initial.natural,
                 remembered,
                 status=status,
                 clipped=explicit.clipped,
                 prepare_context=job.viewport_record_context,
-                on_dispatch=partial(packed.commit, status, job.round_trace),
+                on_dispatch=initial.commit,
+                media=MediaAttempt(job, self._context, self._timezone, budget, select_evidence),
             )
             await self._recall._require_current_recall(job, recall)
             return response

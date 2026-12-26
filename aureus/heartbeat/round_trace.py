@@ -1,20 +1,25 @@
 """对话轮次的器官调用观测；没有轮次上下文时完全旁路。"""
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from aureus.heartbeat.inbox_store import ConversationKey
-from aureus.heartbeat.planning import Plan
-from aureus.heartbeat.round_timing import RoundCall, RoundTiming
+from aureus.heartbeat.round_timing import MediaAttemptTiming, RoundCall, RoundTiming
 from aureus.organs import OrganCallError, OrganRequest, OrganResponse
 from aureus.safety import CallRejectedError, SafetyGateway
 from aureus.timeline import VisibilityScope
 
+if TYPE_CHECKING:
+    from aureus.heartbeat.planning import Plan
+
 CURRENT_TRACE: ContextVar[Any | None] = ContextVar("aureus_current_round_trace", default=None)
+_MEDIA_ATTEMPT: ContextVar[MediaAttemptTiming | None] = ContextVar(
+    "aureus_media_attempt", default=None
+)
 
 BackgroundImageStatus = Literal["running", "completed", "failed", "cancelled"]
 
@@ -30,7 +35,7 @@ class SuggestionSnapshot:
     length: str | None
 
     @classmethod
-    def from_plan(cls, plan: Plan) -> "SuggestionSnapshot":
+    def from_plan(cls, plan: "Plan") -> "SuggestionSnapshot":
         """不携带原始器官响应、提示词或动作参数。"""
         return cls(
             plan.should_reply,
@@ -183,6 +188,24 @@ class OrganCaller(Protocol):
         ...
 
 
+def begin_media_wait() -> None:
+    """Expose a live wait only after the turn has claimed its allowance."""
+    if (attempt := _MEDIA_ATTEMPT.get()) is not None and attempt.preparing:
+        attempt.begin_wait()
+
+
+def record_media_wait(outcome: str, wait_ms: int, reason: str = "") -> None:
+    """Use the budget's measured duration, including partial waits on cancellation."""
+    if (attempt := _MEDIA_ATTEMPT.get()) is not None and attempt.preparing:
+        attempt.record_wait(outcome, wait_ms, reason)
+
+
+def record_caption_origins(origins: Iterable[str]) -> None:
+    """Keep only origins in the final fit for this route."""
+    if (attempt := _MEDIA_ATTEMPT.get()) is not None and attempt.preparing:
+        attempt.record_origins(origins)
+
+
 async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> OrganResponse:
     """记录当前 ContextVar 轮次的器官调用，不改变调用结果和异常。"""
     timing: RoundTiming | None = getattr(CURRENT_TRACE.get(), "timing", None)
@@ -190,6 +213,28 @@ async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> Org
         return await caller.call(request)
     label = _label_for(request)
     entry: RoundCall | None = None
+
+    @contextmanager
+    def observe_attempt(model: str, visual: bool) -> Iterator[Callable[[int], None]]:
+        assert entry is not None
+        attempt = MediaAttemptTiming(model, visual)
+        entry.media_attempts.append(attempt)
+        token = _MEDIA_ATTEMPT.set(attempt)
+        try:
+            yield attempt.dispatch
+        except asyncio.CancelledError:
+            attempt.finish("cancelled")
+            raise
+        except BaseException:
+            attempt.finish("failed")
+            raise
+        else:
+            attempt.finish("completed")
+        finally:
+            _MEDIA_ATTEMPT.reset(token)
+
+    if request.prepare_media is not None:
+        request = replace(request, observe_media_attempt=observe_attempt)
 
     @contextmanager
     def measure() -> Iterator[None]:
@@ -206,7 +251,10 @@ async def observed_organ_call(caller: OrganCaller, request: OrganRequest) -> Org
             timing.finish_call(entry, model=_error_model(error), status="failed", reason="调用失败")
             raise
         except BaseException:
-            timing.finish_call(entry, status="failed", reason="调用出错")
+            if entry.media_attempts and entry.media_attempts[-1].invalidated:
+                timing.finish_call(entry, status="cancelled", reason="输入已作废")
+            else:
+                timing.finish_call(entry, status="failed", reason="调用出错")
             raise
         else:
             timing.finish_call(entry)

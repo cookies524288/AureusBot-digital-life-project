@@ -5,6 +5,8 @@ import { apiData } from '../lib/api';
 import { queryKeys } from '../lib/query';
 import { runActiveRequest } from '../lib/wait';
 import { useBotPronoun } from '../lib/auth';
+import type { components } from '../lib/generated/api-types';
+import { mediaOrigins } from './inbox/inbox-data';
 import { accessRevoked, channelNames, displayError, eventName, formatRecordTime } from './timeline-data';
 import type { TimelineRecord } from './timeline-data';
 
@@ -36,6 +38,7 @@ const detailLabels: Record<string, string> = {
   channel_wait_ms: '通道收件等待', total_end_to_end_ms: '通道收件至首次投递',
   expression_recall_ms: '表达召回（其中）', memory_recall_ms: '记忆召回（其中）',
   gateway_wait_ms: '网关许可与安全检查（其中）', bookkeeping_ms: '网关账本与审计收尾（其中）',
+  media_wait_ms: '识图等待（其中）', debounce_ms: '消息防抖', media_attempts: '模型尝试',
   organ_calls: '器官调用', planner_tools: '规划工具', call_details: '调用详情', stage_timings: '本轮阶段计时', segment: '片段',
   current_task: '当前任务', energy_level: '精力', active_hormones: '情绪变化', background_images: '后台图片描述', rating: '评价',
   image_count: '图片数', joined_count: '共享任务图片数', cache_hit_count: '缓存命中图片数', inference_count: '实际推理次数',
@@ -62,12 +65,55 @@ export function objectEntries(value: unknown): Record<string, unknown>[] {
     typeof item === 'object' && item !== null && !Array.isArray(item)) : [];
 }
 
+const waitOutcomes: Record<components['schemas']['MediaWaitOutcome'], string> = {
+  waiting: '等待中', ready: '已就绪', timed_out: '已超时', skipped: '已跳过',
+  invalidated: '已作废', cancelled: '已取消',
+};
+const skipReasons: Record<components['schemas']['MediaSkipReason'], string> = {
+  visual: '视觉模型无需等待', disabled: '等待上限为零', serial: '串行调用优先处理前台请求',
+  unavailable: '缺少视觉模型', unrelated: '输入中没有本轮待识别图片', resolved: '已有可用说明',
+  not_admitted: '暂无可独立完成的识图任务', used: '本轮已等待过', restart: '规划重开不再等待',
+  deadline: '本轮已到截止时间', failed: '识图失败',
+};
+const captionOrigins: Record<components['schemas']['CaptionOrigin'], string> = {
+  ...mediaOrigins, similar: '相似图片提示（未确认）', handoff: '规划器转述',
+};
+
+export function MediaAttempts({ value, modelName }: { value: unknown; modelName?: (name: string) => string }) {
+  const attempts = objectEntries(value) as components['schemas']['LiveMediaAttempt'][];
+  if (!attempts.length) return null;
+  return <>{attempts.map((attempt, index) => {
+    const sent = attempt.dispatched;
+    const count = attempt.images_sent;
+    const captions = sent && attempt.caption_origins?.map(origin => captionOrigins[origin]).filter(Boolean);
+    const input = [
+      attempt.visual ? '视觉模型' : '纯文本模型',
+      !sent && (attempt.status === 'running' ? '准备输入中' : '未发给模型'),
+      sent && typeof count === 'number' && (count ? `图文输入 · 附图 ${count} 张` : '纯文本输入 · 附图 0 张'),
+      captions && (captions.length ? `说明来源 · ${captions.join('、')}` : '无图片说明'),
+    ];
+    const timing = [
+      typeof attempt.media_wait_ms === 'number' && `识图等待 ${attempt.media_wait_ms} 毫秒`,
+      attempt.wait_outcome && waitOutcomes[attempt.wait_outcome],
+      attempt.skip_reason && skipReasons[attempt.skip_reason],
+      sent && typeof attempt.provider_ms === 'number' && `模型请求 ${attempt.provider_ms} 毫秒`,
+    ];
+    return <div key={index} className="console-media-attempt">
+      <p>第 {index + 1} 次 · {modelName ? modelName(attempt.model) : attempt.model} · {callStatus(attempt.status)}</p>
+      <p>{input.filter(Boolean).join(' · ')}</p>
+      {timing.some(Boolean) && <p>{timing.filter(Boolean).join(' · ')}</p>}
+    </div>;
+  })}</>;
+}
+
 function visibleDetails(value: Record<string, unknown>) {
   return Object.entries(value).filter(([key]) => !internalFields.has(key) && !/(^|_)ids?$/i.test(key));
 }
 
 function DetailValue({ value, field }: { value: unknown; field?: string }) {
   if (value === null || value === undefined) return '—';
+  if (field === 'media_attempts') return <MediaAttempts value={value} />;
+  if (field === 'media_wait_ms' && typeof value === 'number') return `${value} 毫秒`;
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, index) => <li key={index}><DetailValue value={item} /></li>)}</ul> : '—';
   if (typeof value === 'object') return <DetailList rows={visibleDetails(value as Record<string, unknown>)} />;

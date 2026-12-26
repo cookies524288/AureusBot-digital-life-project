@@ -96,6 +96,14 @@ export function memoryStatus(key: string, read: Read, models?: ModelsView) {
       if (!read(key)) return '已关闭普通图片的相似提示。'
       if (!organs) return '无法确认图片嵌入模型是否可用。'
       return organs.includes('image_embedding') ? '可查找相似图片，结果会标注为未确认。调用图片嵌入模型可能产生费用。' : '缺少图片嵌入模型，暂时无法提供相似提示。'
+    case 'vision.text_image_wait_seconds': {
+      const seconds = read(key)
+      if (seconds === 0) return '不等待识图，发送前仍会读取已有说明。'
+      if (!organs) return '暂时无法确认视觉模型是否可用。'
+      if (!organs.includes('vlm')) return '缺少视觉模型，暂不等待识图，保留等待上限。'
+      if (read('safety.max_concurrent_organ_calls') === 1) return '串行调用优先处理前台请求，暂不等待识图，保留等待上限。'
+      return `纯文本规划和回复每轮合计最多等待 ${seconds} 秒。`
+    }
     case 'vision.continue_recognition_on_switch':
       if (!read(key)) return '切换会话后取消原会话的识图任务。'
       if (!organs) return '暂时无法确认视觉模型是否可用。'

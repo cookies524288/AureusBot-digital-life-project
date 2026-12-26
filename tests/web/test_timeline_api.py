@@ -827,6 +827,37 @@ def test_conversation_filter_rejects_malformed_values(rig: Rig, value: str) -> N
     assert isinstance(response.json()["detail"], str)
 
 
+def test_media_attempt_history_matches_live_fields_and_hides_internal_sources(rig: Rig) -> None:
+    rig.log_in()
+    public = {
+        "model": "合成路线",
+        "visual": False,
+        "dispatched": True,
+        "status": "completed",
+        "images_sent": 0,
+        "media_wait_ms": 250,
+        "provider_ms": 125,
+        "caption_origins": ["similar", "exact"],
+        "wait_outcome": "timed_out",
+    }
+    raw = {**public, "digest": "private", "prompt": "private", "source_inbox_id": 17}
+    invalid = {**public, "caption_origins": ["private"]}
+    old = {"organ": "replyer", "model": "合成旧模型", "duration_ms": 32}
+    recorded = rig.timeline.append(
+        "message",
+        "合成轮次",
+        ActorType.ME,
+        metadata={
+            "organ_calls": [old, {"organ": "planner", "media_attempts": [raw, invalid]}],
+            "stage_timings": {"debounce_ms": 43, "media_wait_ms": 250},
+        },
+    )
+    page = rig.client.get("/api/timeline").json()["records"]
+    [result] = [item["metadata"] for item in page if item["id"] == recorded.id]
+    assert result["organ_calls"] == [old, {"organ": "planner", "media_attempts": [public]}]
+    assert result["stage_timings"] == {"debounce_ms": 43, "media_wait_ms": 250}
+
+
 @pytest.mark.parametrize("with_counts", [False, True])
 def test_background_images_history_keeps_original_round_and_scope(
     tmp_path: Path, with_counts: bool

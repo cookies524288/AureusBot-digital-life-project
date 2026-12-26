@@ -533,6 +533,43 @@ def test_image_switch_saved_running_and_reviewed_reset(
     assert load_runtime_config(rig.paths).vision.model_dump()[field] is True
 
 
+def test_image_wait_retains_saved_value_until_restart_and_supports_reset(rig: ConfigRig) -> None:
+    endpoint = "/api/config"
+    field = "text_image_wait_seconds"
+    key = f"vision.{field}"
+    before = rig.client.get(endpoint).json()
+    schema = before["schema"]["$defs"]["VisionConfig"]["properties"][field]
+    assert schema["default"] == 2.0 and schema["type"] == "number"
+    assert (schema["minimum"], schema["maximum"]) == (0, 5)
+    meta = schema["x-aureus-meta"]
+    assert meta["tab"] == "vision" and meta["title"] == "纯文本识图等待上限（秒）"
+    assert meta["effect"] == "restart" and not meta.get("depends_on")
+    assert key not in before["readonly"] and key not in before["no_default"]
+    for value in (0, 5, 0.25):
+        result = rig.client.put(endpoint, json={"changes": {"vision": {field: value}}})
+        assert result.status_code == 200 and result.json()["restart_required"]
+        assert result.json()["changed"] == [key]
+        view = rig.client.get(endpoint).json()
+        assert view["config"]["vision"] == {**before["config"]["vision"], field: value}
+        assert view["pending_runtime"] == {key: 2.0}
+        assert rig.service.runtime.vision.text_image_wait_seconds == 2.0
+        cold = ConfigService(rig.paths, load_runtime_config(rig.paths))
+        assert cold.runtime.vision.text_image_wait_seconds == value
+        assert not cold.view_runtime()["pending_runtime"]
+    saved = rig.paths.runtime_config_file.read_bytes()
+    for invalid in ("2", False, True, -0.01, 5.01, None):
+        assert (
+            rig.client.put(endpoint, json={"changes": {"vision": {field: invalid}}}).status_code
+            == 422
+        )
+    assert rig.paths.runtime_config_file.read_bytes() == saved
+    reset = rig.client.post(f"{endpoint}/restore-default", json=rig.reviewed_field(key))
+    assert reset.status_code == 200 and reset.json()["changed"]
+    assert reset.json()["value"] == 2.0 and not reset.json()["restart_required"]
+    assert not rig.client.get(endpoint).json()["pending_runtime"]
+    assert load_runtime_config(rig.paths).vision.text_image_wait_seconds == 2.0
+
+
 def test_vision_settings_schema_save_reload_and_restore(rig: ConfigRig) -> None:
     data = rig.client.get("/api/config").json()
     fields = data["schema"]["$defs"]["VisionConfig"]["properties"]

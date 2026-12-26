@@ -108,6 +108,21 @@ test('相似提示单独显示能力、已保存偏好和当前运行状态', ()
   expect(memoryDescription(hints, [field], {}, {}, available)).not.toContain('当前运行')
 })
 
+test('纯文本等待位于图片高级设置，按已保存与运行中的模型并发数说明效果', () => {
+  const key = 'vision.text_image_wait_seconds'
+  const permits = 'safety.max_concurrent_organ_calls'
+  const field = { key, tab: 'vision', field: 'text_image_wait_seconds', original: 2 } as ConfigField
+  const fields = [field, { key: permits, original: 2 } as ConfigField]
+  const enabled = values({ [key]: 0.25, [vision]: false, [captions]: false, [permits]: 2 })
+  const available = runtime({ applied_organs: ['vlm'] })
+  expect(scenarioFor(field)).toEqual({ destination: 'pictures', group: '查看和描述图片', advanced: true })
+  expect(memoryStatus(key, enabled, available)).toContain('每轮合计最多等待 0.25 秒')
+  expect(memoryStatus(key, enabled, runtime({ applied_organs: [] }))).toMatch(/缺少视觉模型.*暂不等待.*保留/)
+  expect(memoryStatus(key, enabled)).toContain('无法确认')
+  expect(memoryDescription(key, fields, {}, { [permits]: 1 }, available)).toMatch(/2 秒.*当前运行.*串行调用.*暂不等待.*保留/)
+  expect(memoryDescription(key, fields, { [key]: 0 }, {}, available)).toMatch(/不等待识图.*已有说明.*当前运行.*2 秒/)
+})
+
 test('切换后继续识图保留偏好，串行调用根据当前并发限制说明前台优先', () => {
   const key = 'vision.continue_recognition_on_switch'
   const permits = 'safety.max_concurrent_organ_calls'

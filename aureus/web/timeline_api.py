@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException
+from pydantic import OnErrorOmit, TypeAdapter
 
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
@@ -28,7 +29,7 @@ from aureus.timeline import (
 from .api_contracts import InboxConversationKeyResponse
 from .core_bridge import Bridge, SameLoopBridge
 from .heartbeat_view import HeartbeatView, conversation_filter, snapshot_conversation
-from .live_round_contracts import LiveRoundBackground
+from .live_round_contracts import LiveMediaAttempt, LiveRoundBackground
 from .recall_feedback_api import feedback_available
 from .timeline_contracts import TimelineOriginal, TimelinePage
 
@@ -195,6 +196,20 @@ def _reply_monologues(
     return result
 
 
+_PUBLIC_ATTEMPTS = TypeAdapter(list[OnErrorOmit[LiveMediaAttempt]])
+
+
+def _public_call(call: Any) -> Any:
+    """Preserve older call records. Only project complete, known media observations."""
+    if not isinstance(call, dict) or "media_attempts" not in call:
+        return call
+    public = dict(call)
+    attempts = public.pop("media_attempts")
+    if isinstance(attempts, list):
+        public["media_attempts"] = _PUBLIC_ATTEMPTS.validate_python(attempts, strict=True)
+    return public
+
+
 def _timeline_item(
     record: TimelineRecord,
     timeline: TimelineDatabase,
@@ -205,6 +220,8 @@ def _timeline_item(
         for key, value in record.metadata.items()
         if key not in {"round_id", "recall_feedback_refs"}
     }
+    if isinstance(calls := metadata.get("organ_calls"), list):
+        metadata["organ_calls"] = [_public_call(call) for call in calls]
     if record.event_type == EVENT_BACKGROUND_IMAGES:
         # Historical records can also contain terminal states and omit newer counters.
         trace = metadata.get("background_images")

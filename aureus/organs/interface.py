@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
@@ -87,6 +88,50 @@ class VisionImage:
 type DispatchObserver = Callable[
     [list[dict[str, Any]], list[dict[str, Any]] | None, tuple[VisionImage, ...]], None
 ]
+type MediaAttemptObserver = Callable[[str, bool], AbstractContextManager[Callable[[int], None]]]
+
+
+@dataclass(frozen=True)
+class MediaUpdate:
+    """One route's fitted sections. The dispatch closure owns their evidence."""
+
+    prompt: str = field(repr=False)
+    preceding_messages: tuple[tuple[Literal["user", "assistant"], str], ...] | None = field(
+        default=None, kw_only=True, repr=False
+    )
+    system_context: str | None = field(default=None, kw_only=True, repr=False)
+    system_suffix: str | None = field(default=None, kw_only=True, repr=False)
+    vision_images: tuple[VisionImage, ...] | None = field(default=None, kw_only=True, repr=False)
+    tool_history: tuple[ToolExchange, ...] | None = field(default=None, kw_only=True, repr=False)
+    on_dispatch: Callable[[int], None] | None = field(default=None, kw_only=True, repr=False)
+
+    def apply(self, original: OrganRequest) -> OrganRequest:
+        """Keep the role, model policy, tools and streaming settings from the original."""
+        return replace(
+            original,
+            prompt=self.prompt,
+            preceding_messages=original.preceding_messages
+            if self.preceding_messages is None
+            else self.preceding_messages,
+            system_context=original.system_context
+            if self.system_context is None
+            else self.system_context,
+            system_suffix=original.system_suffix
+            if self.system_suffix is None
+            else self.system_suffix,
+            vision_images=original.vision_images
+            if self.vision_images is None
+            else self.vision_images,
+            tool_history=original.tool_history if self.tool_history is None else self.tool_history,
+        )
+
+
+class MediaPreparation(Protocol):
+    """Refresh the current turn's structured evidence for one actual route."""
+
+    async def __call__(self, *, visual: bool) -> MediaUpdate:
+        """Refit the attempt for the selected model's actual input type."""
+        ...
 
 
 RERANKER = "reranker"
@@ -169,6 +214,18 @@ class OrganRequest:
     free_thought: bool = False
     # Optional, scoped to one call. Never pass provider credentials or transport headers.
     observe_dispatch: DispatchObserver | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    prepare_media: MediaPreparation | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    observe_media_attempt: MediaAttemptObserver | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    on_vlm_admitted: Callable[[], None] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+    vlm_current: Callable[[], Awaitable[bool]] | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
 
@@ -265,6 +322,15 @@ class OrganCallError(Exception):
     def wasted_cost(self) -> float | None:
         """失败的请求里已经产生的费用（元）；None 表示算不出来，不是 0（D37）。"""
         return sum_costs(attempt.cost for attempt in self.attempts)
+
+
+class MediaPreparationError(Exception):
+    """Carry prior usage back to the gateway if a local refresh aborts a retry."""
+
+    def __init__(self, cause: Exception, attempts: Sequence[CallAttempt]) -> None:
+        super().__init__(type(cause).__name__)
+        self.cause = cause
+        self.attempts = tuple(attempts)
 
 
 class OrganCallCancelled(asyncio.CancelledError):

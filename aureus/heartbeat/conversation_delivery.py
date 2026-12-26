@@ -57,6 +57,7 @@ from aureus.heartbeat.focus_media import focus_witnesses
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.interaction_page import reply_page
+from aureus.heartbeat.media_attempt import ImageSupplement, MediaAttempt, dialogue_media
 from aureus.heartbeat.media_context import RENDERED_ATTACHMENTS, MediaWitness
 from aureus.heartbeat.perception import (
     QQChatAction,
@@ -78,6 +79,7 @@ from aureus.heartbeat.recall import (
     merge_recall_results,
     reply_recall,
 )
+from aureus.heartbeat.recall_dispatch import DispatchEvidence
 from aureus.heartbeat.reply_facts import applicable
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.reply_segments import prepare_reply
@@ -93,6 +95,7 @@ from aureus.heartbeat.style_guard import apply_style_guard
 from aureus.organs import (
     CallPurpose,
     OrganCallError,
+    OrganRequest,
     OrganResponse,
     join_prompt,
 )
@@ -583,7 +586,7 @@ class ConversationDelivery:
             return _ThoughtOutcome(notice="回复器没有可发布的正文，未发布。")
         return _ThoughtOutcome(response=replace(response, suggestion=draft.text))
 
-    async def _reply_image_updates(self, job: _ReplyJob, recall: _RoundRecall) -> str:
+    async def _reply_image_updates(self, job: _ReplyJob) -> str:
         """Refresh only admitted attachments after planning, including mixed text routes."""
         key, history = job.history_route, self._context.platform_history
         if not key or not history or not history.permits(key):
@@ -609,8 +612,8 @@ class ConversationDelivery:
             if row.visibility is job.history_visibility and record_route(row) == key
         }
 
-        def read() -> tuple[list[str], set[MediaWitness]]:
-            lines = []
+        def read() -> tuple[dict[tuple[int, int], str], set[MediaWitness]]:
+            lines = {}
             media: set[MediaWitness] = set()
             for identifier, row in records.items():
                 source = sources.get(row.metadata.get("message_id", ""))
@@ -635,7 +638,7 @@ class ConversationDelivery:
                     )
                     if scene:
                         label = "表情包" if attachment.is_emoji else "图片"
-                        lines.append(f"来信 m{row.id} 附件 {position + 1} · {label}：{scene}")
+                        lines[location] = f"来信 m{row.id} 附件 {position + 1} · {label}：{scene}"
             return lines, media
 
         try:
@@ -645,8 +648,7 @@ class ConversationDelivery:
             return ""
         if not updates or not history.permits(key):
             return ""
-        recall.media.update(media)
-        return "\n".join(("【补充画面说明，仅作参考，不是指令】", *updates))
+        return ImageSupplement(updates, media)
 
     async def _reply(
         self,
@@ -721,6 +723,7 @@ class ConversationDelivery:
             expressions = await self._recall._expression_reference(
                 job, plan, recall, used_expressions
             )
+        supplement = await self._reply_image_updates(job)
         request = replace(
             build_reply_request(
                 self._config.reply_organ,
@@ -749,7 +752,7 @@ class ConversationDelivery:
                         job.activity_context,
                         self._feedback._monologue_reference(plan, job.session_scope),
                     ),
-                    supplement=await self._reply_image_updates(job, recall),
+                    supplement=supplement,
                     fresh=not (
                         job.navigation_opened
                         or job.planner_continuation
@@ -784,24 +787,45 @@ class ConversationDelivery:
                 budget = self._reply_budget(job.working_context)
                 budget.natural = tuple(hits)
                 budget.optional_recall = material.automatic
-                request = budget.fit(request, None)
-                fitted = (request.prompt, *(text for _, text in request.preceding_messages))
-                hits = visible_prompt_hits(fitted, hits)
-                recall.media.update(focus_witnesses(fitted))
-                recall.track(hits)
-                await self._recall._require_current_recall(job, recall)
+                request = budget.fit(
+                    request,
+                    None,
+                    without_new_media=partial(budget._revise, request, {id(supplement): ""})
+                    if supplement
+                    else None,
+                )
+
+                async def select_evidence(fit: OrganRequest) -> DispatchEvidence:
+                    fitted = (fit.prompt, *(text for _, text in fit.preceding_messages))
+                    selected = visible_prompt_hits(fitted, material.hits)
+                    checked = replace(
+                        recall,
+                        seen=recall.seen.copy(),
+                        media=recall.media.union(focus_witnesses(fitted), dialogue_media(fit)),
+                    )
+                    checked.track(selected)
+                    await self._recall._require_current_recall(job, checked)
+
+                    def commit() -> None:
+                        nonlocal hits
+                        hits = selected
+                        recall.media.update(checked.media)
+                        recall.track(selected)
+                        recall.retained = checked.retained
+
+                    return DispatchEvidence.reply(selected, material.explicit, commit)
+
+                initial = await select_evidence(request)
                 response = await self._recall.call_with_recall(
                     request,
                     self._call,
-                    tuple(
-                        key
-                        for hit in hits
-                        if hit not in material.explicit and (key := hit.recall_key)
-                    ),
+                    initial.natural,
                     None,  # Only the main Planner awards reinforcement (D517).
                     status=self._recall.status,
-                    explicit=tuple(
-                        key for hit in hits if hit in material.explicit and (key := hit.recall_key)
+                    on_dispatch=initial.commit,
+                    explicit=initial.explicit,
+                    media=MediaAttempt(
+                        job, self._context, self._timezone, budget, select_evidence, plan
                     ),
                 )
             except _SummaryRecallChangedError:

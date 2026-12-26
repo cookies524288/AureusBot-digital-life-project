@@ -554,21 +554,21 @@ def build_plan_prompt(
     if (
         target_record_ids or options.session_notes or review.judgment_instruction
     ) and not isinstance(new_messages, str):
-        lines = []
+        prefixes = []
         included = []
         for record in new_messages:
             if target_record_ids and reply_handle(record) not in target_record_ids:
                 continue
-            line = _dialogue_line(record, user_name, timezone)
+            prefix = ""
             if options.session_notes and (reference := note_evidence_ref(record)) is not None:
-                line = f"[来信编号 {reference}] {line}"
+                prefix = f"[来信编号 {reference}] "
             elif review.judgment_instruction and not target_record_ids:
-                line = f"记录序号 {record.id} {line}"
+                prefix = f"记录序号 {record.id} "
             if target_record_ids:
-                line = f"候选记录 {reply_handle(record)} {line}"
-            lines.append(line)
+                prefix = f"候选记录 {reply_handle(record)} {prefix}"
+            prefixes.append(prefix)
             included.append(record)
-        new_messages = DialogueText("\n".join(lines), included)
+        new_messages = DialogueText("", included, prefixes).refresh(included, user_name, timezone)
     if not new_messages:
         raise ValueError("没有可回复的目标消息")
     body = _dialogue_lines(new_messages, user_name, timezone)

@@ -66,7 +66,7 @@ class VisionConfig(BaseModel):
     background_descriptions: Annotated[
         bool,
         meta_field(
-            "后台图片说明", "在当前会话后台生成缺少的普通图片说明，不阻塞规划。", "vision", order=55
+            "后台图片说明", "在后台生成缺少的普通图片说明，独立于模型直接看图。", "vision", order=55
         ),
     ] = True
     background_description_limit: Annotated[
@@ -95,6 +95,16 @@ class VisionConfig(BaseModel):
             order=58,
         ),
     ] = True
+    text_image_wait_seconds: Annotated[
+        float,
+        meta_field(
+            "纯文本识图等待上限（秒）",
+            "纯文本规划和回复每轮共用一次等待，只等已在识别的本轮图片。"
+            "填零或串行调用时不等待，发送前仍会读取已有说明。",
+            "vision",
+            order=59,
+        ),
+    ] = Field(default=2.0, ge=0, le=5, allow_inf_nan=False)
 
 
 class IndexingConfig(BaseModel):

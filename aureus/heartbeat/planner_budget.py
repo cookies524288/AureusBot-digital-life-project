@@ -315,6 +315,8 @@ class PlannerBudget:
         request: OrganRequest,
         store: ToolResultStore | None,
         enable_reader: Callable[[], tuple[ToolDefinition, ...]] | None = None,
+        *,
+        without_new_media: Callable[[], OrganRequest] | None = None,
     ) -> OrganRequest:
         """Budget the fully assembled request without modifying any retained originals."""
         if self._resolve_limits:
@@ -360,6 +362,9 @@ class PlannerBudget:
                     request, store, self.limit, terminal=enable_reader is None
                 )
                 estimate = self.estimate(candidate := distinct(request))
+            if estimate > self.limit and without_new_media is not None:
+                # Newly available captions cannot displace a previously fitted original.
+                return self.fit(without_new_media(), store, enable_reader)
             if estimate > self.limit:
                 logger.warning(
                     "必要上下文超出输入上限，已停止调用。估计 %d，上限 %d。", estimate, self.limit

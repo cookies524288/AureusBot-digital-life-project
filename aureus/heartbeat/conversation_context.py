@@ -744,6 +744,8 @@ class ConversationContext:
             vision_selection=job.vision_selection,
             media_sources=job.media_sources,
             deferred_images=job.deferred_images,
+            media_wait=job.media_wait,
+            image_ticket=job.image_ticket,
             viewport=job.viewport,
             viewport_record_context=job.viewport_record_context,
             history=(

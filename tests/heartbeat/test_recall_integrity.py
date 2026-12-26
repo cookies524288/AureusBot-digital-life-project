@@ -154,7 +154,7 @@ async def test_natural_recall_budget_charges_only_complete_entries(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("budget", "failure"), [(125, False), (900, False), (900, True)])
+@pytest.mark.parametrize(("budget", "failure"), [(142, False), (900, False), (900, True)])
 async def test_brief_profile_shares_only_the_natural_recall_budget(
     env: MemoryEnv, monkeypatch: pytest.MonkeyPatch, budget: int, failure: bool
 ) -> None:
@@ -221,7 +221,7 @@ async def test_brief_profile_shares_only_the_natural_recall_budget(
     assert (profile in plan) is (budget == 900)
     status = rig._conversation.recall.describe_recall()
     assert ("简略画像 1 条" in status) is (budget == 900)
-    assert ("空间不足" in status) is (budget == 125)
+    assert ("空间不足" in status) is (budget == 142)
     assert ("部分查询失败" in status) is failure
     assert "synthetic" not in status
     assert "小青" not in status and "alice" not in status and profile not in status

@@ -19,6 +19,7 @@ from aureus.organs import (
     LOCAL_EXPRESSION_EMBEDDING,
     CallAttempt,
     CallPurpose,
+    MediaPreparationError,
     OrganBus,
     OrganCallCancelled,
     OrganCallError,
@@ -196,7 +197,16 @@ class SafetyGateway:
                 raise
 
             try:
+                if organ_id == "vlm" and request.on_vlm_admitted:
+                    request.on_vlm_admitted()
                 response = await invoke()
+            except MediaPreparationError as aborted:
+                # Local evidence can expire after a paid route failed. Settle only
+                # those requests and let the caller handle its own stale evidence.
+                if aborted.attempts:
+                    with bookkeeping:
+                        await self._record_usage(organ_id, aborted.attempts)
+                raise aborted.cause from None
             except OrganCallCancelled as cancelled:
                 with bookkeeping:
                     await self._record_usage(organ_id, cancelled.attempts)

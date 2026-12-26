@@ -168,6 +168,7 @@ export interface components {
       "installed": boolean;
     };
     "CallStatus": "running" | "completed" | "failed" | "rejected" | "cancelled";
+    "CaptionOrigin": "direct" | "exact" | "legacy" | "catalog" | "labels" | "similar" | "handoff";
     "CatalogSettings": {
       "auto_update": boolean;
       "enabled": boolean;
@@ -1382,6 +1383,18 @@ export interface components {
       "removal_version": string;
       "text": string;
     };
+    "LiveMediaAttempt": {
+      "caption_origins"?: Array<components["schemas"]["CaptionOrigin"]>;
+      "dispatched": boolean;
+      "images_sent"?: number;
+      "media_wait_ms"?: number;
+      "model": string;
+      "provider_ms"?: number;
+      "skip_reason"?: components["schemas"]["MediaSkipReason"];
+      "status": components["schemas"]["CallStatus"];
+      "visual": boolean;
+      "wait_outcome"?: components["schemas"]["MediaWaitOutcome"];
+    };
     "LiveRoundBackground": {
       "cache_hit_count"?: number;
       "conversation": components["schemas"]["InboxConversationKeyResponse"];
@@ -1399,6 +1412,7 @@ export interface components {
     "LiveRoundCall": {
       "duration_ms": (number) | (null);
       "label": string;
+      "media_attempts"?: Array<components["schemas"]["LiveMediaAttempt"]>;
       "model": string;
       "organ": string;
       "reason": string;
@@ -1439,6 +1453,7 @@ export interface components {
       "gateway_wait_ms"?: number;
       "inbox_wait_ms"?: number;
       "last_delivery_ms"?: number;
+      "media_wait_ms"?: number;
       "memory_recall_ms"?: number;
       "planner_ms"?: number;
       "replyer_ms"?: number;
@@ -1503,6 +1518,8 @@ export interface components {
     "MediaAvailability": "ready" | "pending" | "unavailable";
     "MediaCatalogResponse": (components["schemas"]["EmojiCatalogResponse"]) | (components["schemas"]["ImageAssetsResponse"]);
     "MediaOrigin": "catalog" | "direct" | "exact" | "legacy" | "labels" | "none";
+    "MediaSkipReason": "visual" | "disabled" | "serial" | "unavailable" | "unrelated" | "resolved" | "not_admitted" | "used" | "restart" | "deadline" | "failed";
+    "MediaWaitOutcome": "waiting" | "ready" | "timed_out" | "skipped" | "invalidated" | "cancelled";
     "MemeImportResponse": {
       "imported": number;
     };

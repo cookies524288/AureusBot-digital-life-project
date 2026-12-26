@@ -389,6 +389,7 @@ class ConversationFlow:
         else:
             register_judgment = None
         token = CURRENT_TRACE.set(job.round_trace)
+        job.media_wait.bound(self._config.thought_deadline_seconds)
         deadline = asyncio.timeout(self._config.thought_deadline_seconds or None)
         try:
             try:
@@ -525,7 +526,7 @@ class ConversationFlow:
                             ),
                         )
                 if job.images_ready is not None:
-                    job.images_ready()
+                    job = replace(job, image_ticket=job.images_ready())
                 if job.viewport_page is not None:
                     page = sync_viewport_page(job.viewport_page, (*job.history, *job.messages))
                     job = replace(job, viewport_page=page)

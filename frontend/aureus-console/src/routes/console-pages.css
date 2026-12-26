@@ -20,6 +20,8 @@
 .console-record-disclosure summary{cursor:pointer;min-height:36px;display:list-item;align-content:center;color:hsl(var(--muted-foreground))}
 .console-timeline-details dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .console-timeline-details ul{padding-left:var(--layout-header-gap);margin:0}
+.console-media-attempt{margin-top:var(--space-xs);padding-left:var(--space-xs-plus);border-left:2px solid var(--rule);font-variant-numeric:tabular-nums}
+.console-media-attempt p{margin:0;line-height:1.45}
 .console-record-evidence{border-top:1px solid hsl(var(--border));padding:var(--layout-row-pad-x) 0;display:grid;gap:var(--space-xs-plus)}
 .console-record-evidence>span{color:hsl(var(--muted-foreground))}
 .console-page-card summary{min-height:36px;display:list-item;align-content:center;color:hsl(var(--muted-foreground))}

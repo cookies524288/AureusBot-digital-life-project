@@ -13,12 +13,27 @@ class DialogueText(str):
     """Bind only complete rendered originals to the lifetime of this exact prompt leaf."""
 
     records: tuple[TimelineRecord, ...]
+    prefixes: tuple[str, ...]
 
-    def __new__(cls, text: str, records: Sequence[TimelineRecord]) -> Self:
+    def __new__(
+        cls, text: str, records: Sequence[TimelineRecord], prefixes: Sequence[str] = ()
+    ) -> Self:
         """Keep the source IDs and version separate from potentially untrusted prose."""
         value = super().__new__(cls, text)
         value.records = tuple(records)
+        value.prefixes = tuple(prefixes)
         return value
+
+    def refresh(
+        self, records: Sequence[TimelineRecord], user_name: str, timezone: tzinfo | None
+    ) -> "DialogueText":
+        """Keep the producer's target and source labels when a media slot changes."""
+        labels = self.prefixes or ("",) * len(records)
+        text = "\n".join(
+            prefix + _dialogue_line(record, user_name, timezone)
+            for prefix, record in zip(labels, records, strict=True)
+        )
+        return DialogueText(text, records, self.prefixes)
 
 
 class DialoguePage(PromptText):

@@ -4,10 +4,31 @@ from typing import Literal, NotRequired
 
 from typing_extensions import TypedDict
 
-from aureus.heartbeat.round_timing import CallStatus, ToolStatus
+from aureus.heartbeat.round_timing import (
+    CallStatus,
+    CaptionOrigin,
+    MediaSkipReason,
+    MediaWaitOutcome,
+    ToolStatus,
+)
 from aureus.timeline import VisibilityScope
 
 from .api_contracts import InboxConversationKeyResponse
+
+
+class LiveMediaAttempt(TypedDict):
+    """Provider latency and input provenance exist only after dispatch."""
+
+    model: str
+    visual: bool
+    dispatched: bool
+    status: CallStatus
+    images_sent: NotRequired[int]
+    caption_origins: NotRequired[list[CaptionOrigin]]
+    provider_ms: NotRequired[int]
+    media_wait_ms: NotRequired[int]
+    wait_outcome: NotRequired[MediaWaitOutcome]
+    skip_reason: NotRequired[MediaSkipReason]
 
 
 class LiveRoundCall(TypedDict):
@@ -19,6 +40,7 @@ class LiveRoundCall(TypedDict):
     status: CallStatus
     duration_ms: int | None
     reason: str
+    media_attempts: NotRequired[list[LiveMediaAttempt]]
 
 
 class LiveRoundTool(TypedDict):
@@ -62,6 +84,7 @@ class LiveRoundTimings(TypedDict, total=False):
 
     inbox_wait_ms: int
     debounce_ms: int
+    media_wait_ms: int
     channel_wait_ms: int
     context_ms: int
     planner_ms: int

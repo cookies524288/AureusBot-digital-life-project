@@ -125,7 +125,7 @@ class ConversationPage:
 
         def message(row: TimelineRecord, label: str) -> str:
             line = _dialogue_line(row, job.user_name, self.timezone)
-            original = DialogueText(f"{label} {line}", [row])
+            original = DialogueText(f"{label} {line}", [row], [f"{label} "])
             if _data_key(row) in self.incoming and reply_handle(row) > 0:
                 return NEW_MESSAGES.fill(messages=original)
             return original

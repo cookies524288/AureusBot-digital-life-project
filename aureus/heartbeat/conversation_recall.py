@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, tzinfo
+from functools import partial
 
 from aureus.common import Clock, LanguageConfig, MemoryConfig, PeopleConfig
 from aureus.heartbeat import conversation_identity, speaker_recall
@@ -34,16 +35,17 @@ from aureus.heartbeat.heuristic_recall import (
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
+from aureus.heartbeat.media_attempt import MediaAttempt
 from aureus.heartbeat.memory_query import MemoryKind, ResolvedPerson
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planner_continuation import (
     PlannerContinuation,
     RecallEvidence,
-    visible_memory_keys,
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.pseudo_cli_context import DispatchStatus, PrepareContext
 from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords
+from aureus.heartbeat.recall_dispatch import DispatchEvidence, RecallDispatches
 from aureus.heartbeat.recall_topics import RecallTopics, authored_record, current_originals
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.memory import MemoryHit, MemoryIndex
@@ -199,15 +201,15 @@ class ConversationRecall:
         prepare_context: PrepareContext | None = None,
         on_dispatch: Callable[[], None] | None = None,
         explicit: tuple[str, ...] | None = None,
+        media: MediaAttempt | None = None,
     ) -> OrganResponse:
         """按真实规划请求记账，工具预览与分页只计露出正文的来源。"""
-        visible = visible_memory_keys(request) if explicit is None else explicit
-        order = (*visible, *natural) if explicit is not None else (*natural, *visible)
-        sources = tuple(dict.fromkeys(order))
-        shown = set(sources).difference(remembered) if remembered is not None else set()
-        if prepare_context is not None:
+        dispatches = RecallDispatches(status, remembered)
+        if prepare_context is not None or media is not None:
             request = replace(request)
         publish = prepare_context(request) if prepare_context else None
+        if media is not None:
+            request.prepare_media = partial(media.prepare, request, dispatches.send)
         outcome: DispatchStatus = "failed"
         sent = False
         try:
@@ -226,27 +228,25 @@ class ConversationRecall:
         finally:
             if publish is not None:
                 request.observe_dispatch = None
-            if sent and on_dispatch is not None:
-                on_dispatch()
-            task = request.context.get("task")
-            if sent and status is not None and task in ("plan", "reply"):
-                status.issued(task, sources, tuple(natural), visible)
-            if sent and publish is not None:
+            if media is not None:
+                request.prepare_media = None
+            if sent and (media is None or not media.prepared):
+                dispatches.send(request, DispatchEvidence(tuple(natural), on_dispatch, explicit))
+            if dispatches.issued and publish is not None:
                 publish(outcome)
-            if status is not None and task != "reply":
-                status.phase = "" if sent else "规划请求未发出"
-                status.query_visible = len(visible) if sent else 0
+            if status is not None and request.context.get("task") != "reply":
+                status.phase = "" if dispatches.issued else "规划请求未发出"
+                status.query_visible = len(dispatches.visible)
                 status.query_pending = False
-                status.previewed = bool(clipped and clipped.difference(visible))
+                status.previewed = bool(clipped and clipped.difference(dispatches.visible))
             if (
-                sent
-                and shown
+                dispatches.shown
                 and remembered is not None
                 and self._memory is not None
                 and self._memory_config.reinforcement_enabled
             ):
-                await self._memory.reinforce_recall(shown)
-                remembered.update(shown)
+                await self._memory.reinforce_recall(dispatches.shown)
+                remembered.update(dispatches.shown)
 
     def prefetch_recall(self, batch: Sequence[_Heard]) -> None:
         """在入队时启动检索；调用方不等待 SQLite 或嵌入器。"""

@@ -1,10 +1,10 @@
 """D148：一轮回复内的单调时钟测量，不影响任何调度或投递决策。"""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from time import monotonic
-from typing import Literal
+from typing import Literal, get_args
 
 type Phase = Literal[
     "context_ms",
@@ -18,11 +18,120 @@ type Phase = Literal[
 ]
 type CallStatus = Literal["running", "completed", "failed", "rejected", "cancelled"]
 type ToolStatus = Literal["requested", "completed", "failed", "rejected", "not_run", "cancelled"]
+type MediaWaitOutcome = Literal[
+    "waiting", "ready", "timed_out", "skipped", "invalidated", "cancelled"
+]
+type MediaSkipReason = Literal[
+    "visual",
+    "disabled",
+    "serial",
+    "unavailable",
+    "unrelated",
+    "resolved",
+    "not_admitted",
+    "used",
+    "restart",
+    "deadline",
+    "failed",
+]
+type CaptionOrigin = Literal["direct", "exact", "legacy", "catalog", "labels", "similar", "handoff"]
 
 
 def timing_now() -> float:
     """测量实际经过的时间，不随系统时钟跳变或模拟生理时钟加速。"""
     return monotonic()
+
+
+@dataclass
+class MediaAttemptTiming:
+    """A permitted route preparation can end before a provider request is sent."""
+
+    model: str
+    visual: bool
+    status: CallStatus = "running"
+    _wait_started: float | None = None
+    _wait_ms: int | None = None
+    _outcome: str = ""
+    _skip_reason: str = ""
+    _origins: tuple[str, ...] = ()
+    _images_sent: int | None = None
+    _dispatched_at: float | None = None
+    _finished_at: float | None = None
+
+    @property
+    def preparing(self) -> bool:
+        """Child tasks can inherit the observer, but cannot revise a dispatched input."""
+        return self._dispatched_at is None and self._finished_at is None
+
+    @property
+    def invalidated(self) -> bool:
+        """A stale local input is discarded before any provider call."""
+        return self._dispatched_at is None and self._outcome == "invalidated"
+
+    def begin_wait(self) -> None:
+        """Start a live estimate pending the budget's terminal observation."""
+        self._wait_started = timing_now()
+        self._outcome = "waiting"
+
+    def wait_ms(self, now: float | None = None) -> int | None:
+        """Return no duration until the budget has been consulted."""
+        if self._outcome == "waiting" and self._wait_started is not None:
+            end = timing_now() if now is None else now
+            return max(0, round((end - self._wait_started) * 1000))
+        return self._wait_ms
+
+    def record_wait(self, outcome: str, wait_ms: int, reason: str) -> None:
+        """Record a single final wait, including a recheck that invalidated its source."""
+        if outcome not in get_args(MediaWaitOutcome.__value__):
+            raise ValueError("Unsupported media wait outcome")
+        if outcome == "skipped" and reason not in get_args(MediaSkipReason.__value__):
+            raise ValueError("Unsupported media wait skip reason")
+        self._outcome = outcome
+        self._wait_ms = wait_ms
+        self._skip_reason = reason if outcome == "skipped" else ""
+
+    def record_origins(self, origins: Iterable[str]) -> None:
+        """Retain origin categories in stable order, without text or source references."""
+        allowed = get_args(CaptionOrigin.__value__)
+        self._origins = tuple(sorted(set(origins).intersection(allowed)))
+
+    def dispatch(self, images_sent: int) -> None:
+        """Start provider timing only when the request is ready to send."""
+        self._images_sent = images_sent
+        self._dispatched_at = timing_now()
+
+    def finish(self, status: CallStatus) -> None:
+        """Close this attempt before retry backoff or selection of another route."""
+        self._finished_at = timing_now()
+        self.status = "cancelled" if self.invalidated else status
+        if self._outcome == "waiting":
+            self._wait_ms = self.wait_ms(self._finished_at)
+            self._outcome = "cancelled" if status == "cancelled" else ""
+
+    def snapshot(self, now: float | None = None) -> dict[str, object]:
+        """Expose actual counts only for a dispatched request."""
+        result: dict[str, object] = {
+            "model": self.model,
+            "visual": self.visual,
+            "status": self.status,
+            "dispatched": self._dispatched_at is not None,
+        }
+        if self._outcome:
+            result["wait_outcome"] = self._outcome
+        if (elapsed := self.wait_ms(now)) is not None:
+            result["media_wait_ms"] = elapsed
+        if self._skip_reason:
+            result["skip_reason"] = self._skip_reason
+        if self._dispatched_at is not None:
+            end = self._finished_at
+            if end is None:
+                end = timing_now() if now is None else now
+            result.update(
+                images_sent=self._images_sent,
+                caption_origins=list(self._origins),
+                provider_ms=max(0, round((end - self._dispatched_at) * 1000)),
+            )
+        return result
 
 
 @dataclass
@@ -36,13 +145,14 @@ class RoundCall:
     duration_ms: int | None = None
     reason: str = ""
     _started_at: float = field(default=0.0, repr=False)
+    media_attempts: list[MediaAttemptTiming] = field(default_factory=list)
 
     def snapshot(self, now: float | None = None) -> dict[str, object]:
         """返回网页和时间线可用的安全字段，不含请求内容。"""
         duration = self.duration_ms
         if self.status == "running":
             duration = round(((timing_now() if now is None else now) - self._started_at) * 1000)
-        return {
+        result: dict[str, object] = {
             "organ": self.organ,
             "label": self.label,
             "model": self.model,
@@ -50,6 +160,9 @@ class RoundCall:
             "duration_ms": duration,
             "reason": self.reason,
         }
+        if self.media_attempts:
+            result["media_attempts"] = [attempt.snapshot(now) for attempt in self.media_attempts]
+        return result
 
 
 @dataclass
@@ -170,7 +283,16 @@ class RoundTiming:
 
     def metadata(self) -> dict[str, int]:
         """给追加写入的记录留一份毫秒快照。"""
-        return {stage: round(seconds * 1000) for stage, seconds in self._elapsed.items()}
+        result = {stage: round(seconds * 1000) for stage, seconds in self._elapsed.items()}
+        waits = [
+            elapsed
+            for call in self.calls
+            for attempt in call.media_attempts
+            if (elapsed := attempt.wait_ms()) is not None
+        ]
+        if waits:
+            result["media_wait_ms"] = sum(waits)
+        return result
 
     def total_first_token_ms(self) -> int | None:
         """返回扣除入队等待后的首字用时；尚未投递时返回 None。"""

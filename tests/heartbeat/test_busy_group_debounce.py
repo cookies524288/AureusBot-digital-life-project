@@ -20,10 +20,12 @@ from aureus.heartbeat import (
 )
 from aureus.heartbeat.conversation import _Heard
 from aureus.heartbeat.heuristic_recall import HeuristicRecallPayload
+from aureus.heartbeat.image_recognition import RecognitionTicket
 from aureus.heartbeat.inbox_attention import InboxResidence
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.main_loop import _debounce_shape
 from aureus.heartbeat.media_context import MediaWitness
+from aureus.heartbeat.media_wait import MediaWaitBudget
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.platform_history import HistoryQuery, PlatformHistory
 from aureus.identity import Identity
@@ -901,13 +903,34 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path, l
     release = asyncio.Event()
     cancelled = asyncio.Event()
     plans: list[OrganRequest] = []
+    budgets: list[MediaWaitBudget] = []
+    ticket = RecognitionTicket(1)
+    ticket.track((1, 0))
+    ticket.admit((1, 0))
+    elapsed = 0.0
+
+    async def blocked(changed: asyncio.Event, remaining: float) -> bool:
+        nonlocal elapsed
+        assert remaining == 2
+        elapsed = 0.4
+        await changed.wait()
+        return True
 
     class InterruptibleOrgans(Organs):
         async def call(self, request: OrganRequest) -> OrganResponse:
             if request.context.get("task") == "plan":
                 plans.append(request)
+                assert heart._thought is not None
+                budget = heart._thought.replying_to[0].media_wait
+                assert budget is not None
+                budgets.append(budget)
                 started.set()
                 try:
+                    if len(plans) == 1 and limit == 2:
+                        # Interrupt during an admitted wait, or before claiming it for limit=1.
+                        budget.clock = lambda: elapsed
+                        budget.wait_for_change = blocked
+                        await budget.wait(ticket, ((1, 0),), visual=False)
                     await release.wait()
                 except asyncio.CancelledError:
                     cancelled.set()
@@ -932,6 +955,7 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path, l
     )
     sent = []
     heart.attach_channel("qq", sent.append)
+    heart.update_available_organs(frozenset({"vlm", "planner", "replyer"}))
     heart.wake_up()
 
     async def receive(text: str, *, sender: str = "owner") -> None:
@@ -971,9 +995,14 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path, l
         await asyncio.wait_for(started.wait(), timeout=1)
         started.clear()
 
+        first = budgets[-1]
+        assert first.claimed == (limit == 2)
+        assert elapsed == (0.4 if limit == 2 else 0)
         for number in range(1, limit + 1):
             await receive(f"打断{number}")
             await finish_interrupt()
+            assert budgets[-1] is first
+            assert (await first.wait(ticket, ((1, 0),), visual=False)).reason == "restart"
             assert len(plans) == number + 1
             assert len(plans[-1].context["in_reply_to_inbox_ids"]) == number + 1
             assert f"打断{number}" in plans[-1].prompt
@@ -1001,10 +1030,13 @@ async def test_steering_interrupt_limit_completes_and_delivers(tmp_path: Path, l
         started.clear()
         assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 1
         assert "下一轮" in plans[-1].prompt
+        fresh = budgets[-1]
+        assert fresh is not first and not fresh.claimed and not fresh.restarted
         await receive("再次打断")
         await finish_interrupt()
         assert len(plans[-1].context["in_reply_to_inbox_ids"]) == 2
         assert "再次打断" in plans[-1].prompt
+        assert budgets[-1] is fresh and fresh.restarted
     finally:
         release.set()
         await heart.shut_down()

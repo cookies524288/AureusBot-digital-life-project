@@ -96,7 +96,11 @@ from aureus.heartbeat.heuristic_recall import impression_allowed
 from aureus.heartbeat.history_retention import HistoryRetention
 from aureus.heartbeat.idle_coordinator import IdleCoordinator
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
-from aureus.heartbeat.image_recognition import RECOGNITION_ATTEMPTS
+from aureus.heartbeat.image_recognition import (
+    RECOGNITION_ADMISSION,
+    RECOGNITION_ATTEMPTS,
+    RECOGNITION_CURRENT,
+)
 from aureus.heartbeat.inbox_attention import InboxAttention
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
@@ -513,6 +517,11 @@ class Heartbeat:
                 request, call, set(), None, prepare_context=self._navigation.dispatch.prepare
             )
         if request.organ_id == "vlm" and (report := RECOGNITION_ATTEMPTS.get()):
+            request = replace(
+                request,
+                on_vlm_admitted=RECOGNITION_ADMISSION.get(),
+                vlm_current=RECOGNITION_CURRENT.get(),
+            )
             attempts = 0
             try:
                 response = await call(request)
