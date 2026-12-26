@@ -50,6 +50,7 @@ from aureus.memory.fact_versions import (
     visible_links,
 )
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
+from aureus.memory.sparse import ranked_matches
 from aureus.memory.summary_protocol import (
     PreviousFact,
     SummaryDelta,
@@ -81,6 +82,8 @@ class SummaryHit:
     text: str
     evidence: tuple[MemoryEvidence, ...]
     relevance: float
+    sparse_score: float
+    owner_key: str | None
 
 
 def _summary_source(identifier: int) -> MemorySource:
@@ -275,29 +278,34 @@ def search_summary_paragraphs(
     check: EvidenceCheck,
     allows: ScopeCheck,
     *,
+    limit: int,
     since: datetime | None,
     before: datetime | None,
-) -> Iterator[tuple[HistoricalMemory, int]]:
-    """Score the effective paragraph before reading its supporting facts and originals."""
-    terms = [word.casefold() for word in keywords]
-    scores: dict[MemorySource, int] = {}
-    for row in connection.execute(
-        """SELECT delta.id, delta.recorded_at, coalesce(edit.edited_content, delta.summary) AS text
-        FROM memory_summary_deltas delta
+) -> Iterator[tuple[HistoricalMemory, int, float]]:
+    """Read evidence only for an indexed candidate and after checking its interval."""
+    matches = ranked_matches(keywords, "summary_delta")
+    if not matches.prefix:
+        return
+    rows = connection.execute(
+        matches.prefix
+        + """SELECT delta.id,delta.recorded_at,matches.relevance,matches.sparse_score
+        FROM matches CROSS JOIN memory_summary_deltas delta ON delta.id=matches.entry_id
         LEFT JOIN memory_edits edit ON edit.kind='summary_delta' AND edit.entry_id=delta.id
-        WHERE coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
-          AND NOT coalesce(edit.is_bundle_removed, 0)"""
-    ):
-        text = row["text"].casefold()
-        relevance = sum(term in text for term in terms)
-        if not relevance:
-            continue
+        WHERE coalesce(edit.is_enabled,1) AND NOT coalesce(edit.is_removed,0)
+            AND NOT coalesce(edit.is_bundle_removed,0)
+        ORDER BY relevance DESC,delta.recorded_at DESC,sparse_score,delta.id DESC""",
+        matches.parameters,
+    )
+    for row in rows:
         stamp = datetime.fromisoformat(row["recorded_at"])
         if (since and stamp < since) or (before and stamp >= before):
             continue
-        scores[MemorySource("aureus", "memory", "summary_deltas", (row["id"],))] = relevance
-    for _, memory in knowledge_summaries(connection, check, allows, sources=tuple(scores)):
-        yield memory, scores[memory.source]
+        source = MemorySource("aureus", "memory", "summary_deltas", (row["id"],))
+        for _, memory in knowledge_summaries(connection, check, allows, sources=(source,)):
+            yield memory, row["relevance"], row["sparse_score"]
+            limit -= 1
+            if limit <= 0:
+                return
 
 
 def runtime_graph_facts(
@@ -713,59 +721,19 @@ def save_summary(
     return len(delta.facts)
 
 
-def search_summaries(
-    connection: Connection,
-    scope: SummaryScope,
-    keywords: Sequence[str],
-    check: EvidenceCheck,
-    limit: int,
-    *,
-    since: datetime | None,
-    before: datetime | None,
-    person_ids: frozenset[int] | None = None,
-    person_for_claim: PersonForClaim | None = None,
-    include_shared: bool = False,
-) -> list[SummaryHit]:
-    """只召回本范围仍有真实来源的事实，不召回自由叙述或旧值。"""
-    terms = {word.strip().casefold() for word in keywords if word.strip()}
-    if not terms:
-        return []
-
-    def eligible(observation: Observation) -> bool:
-        sender = observation.assertion.sender_id
-        if person_ids is None or (not sender and include_shared):
-            return True
-        return bool(
-            sender
-            and person_for_claim
-            and person_for_claim(connection, scope, sender) in person_ids
-        )
-
-    hits = []
-    for row in _facts(connection, scope):
-        text = row["edited_content"] or row["text"]
-        folded = text.casefold()
-        relevance = sum(word in folded for word in terms)
-        if not relevance or not row["is_enabled"] or row["is_removed"] or row["is_bundle_removed"]:
-            continue
-        timestamp = datetime.fromisoformat(row["recorded_at"])
-        if (since is not None and timestamp < since) or (
-            before is not None and timestamp >= before
-        ):
-            continue
-        group = next(
-            valid_groups(
-                connection, row, check, lambda candidate: candidate == scope, eligible=eligible
-            ),
-            None,
-        )
-        if not group:
-            continue
-        hits.append(
-            SummaryHit(_summary_source(row["id"]), timestamp, text, group.evidence(), relevance)
-        )
-    hits.sort(key=lambda hit: (hit.relevance, hit.recorded_at), reverse=True)
-    return hits[:limit]
+def recall_scope(
+    allows: ScopeCheck | None, target: SummaryScope | ScopeCheck | None
+) -> ScopeCheck | None:
+    """Intersect a console grant with runtime access, or validate the conversation target."""
+    if target is None:
+        return None
+    if callable(target):
+        if allows is None:
+            return None
+        return lambda scope: allows(scope) and target(scope)
+    if allows is None:
+        return lambda scope: scope == target
+    return allows if allows(target) else None
 
 
 def search_authorized_summaries(
@@ -781,27 +749,52 @@ def search_authorized_summaries(
     person_for_claim: PersonForClaim | None = None,
     include_shared: bool = False,
 ) -> list[SummaryHit]:
-    """跨会话读取获准的派生事实，不开放平台原文。"""
-    scopes = authorized_summary_scopes(connection, allow_scope)
-    hits: list[SummaryHit] = []
-    for scope in scopes:
-        if allow_scope(scope):
-            hits.extend(
-                search_summaries(
-                    connection,
-                    scope,
-                    keywords,
-                    check,
-                    limit,
-                    since=since,
-                    before=before,
-                    person_ids=person_ids,
-                    person_for_claim=person_for_claim,
-                    include_shared=include_shared,
-                )
-            )
-    current = authorized_summary_scopes(connection, allow_scope)
-    if scopes != current:
+    """Retrieve candidates once and resolve the original owner before verifying evidence."""
+    matches = ranked_matches(keywords, "summary")
+    if not matches.prefix:
         return []
-    hits.sort(key=lambda hit: (hit.relevance, hit.recorded_at, hit.source.key), reverse=True)
-    return list({item.source: item for item in hits}.values())[:limit]
+    owners: dict[tuple[SummaryScope, str], int | None] = {}
+
+    def eligible(observation: Observation) -> bool:
+        sender = observation.assertion.sender_id
+        key = (observation.scope, sender)
+        if sender and person_for_claim and key not in owners:
+            owners[key] = person_for_claim(connection, observation.scope, sender)
+        if person_ids is None or (not sender and include_shared):
+            return True
+        return owners.get(key) in person_ids
+
+    rows = connection.execute(
+        matches.prefix
+        + f"""SELECT candidate.*,matches.relevance,matches.sparse_score
+        FROM matches CROSS JOIN ({_RESOURCE_ROWS}) candidate ON candidate.id=matches.entry_id
+        WHERE candidate.superseded_by IS NULL AND candidate.is_enabled
+            AND NOT candidate.is_removed AND NOT candidate.is_bundle_removed
+        ORDER BY relevance DESC,recorded_at DESC,sparse_score,candidate.id DESC""",
+        matches.parameters,
+    )
+    hits = []
+    selected: set[SummaryScope] = set()
+    for row in rows:
+        timestamp = datetime.fromisoformat(row["recorded_at"])
+        if (since and timestamp < since) or (before and timestamp >= before):
+            continue
+        group = next(valid_groups(connection, row, check, allow_scope, eligible=eligible), None)
+        if not group:
+            continue
+        selected.add(group.scope)
+        owner = owners.get((group.scope, group.assertion.sender_id), group.assertion.person_id)
+        hits.append(
+            SummaryHit(
+                _summary_source(row["id"]),
+                timestamp,
+                row["edited_content"] or row["text"],
+                group.evidence(),
+                row["relevance"],
+                row["sparse_score"],
+                f"aureus:{owner}" if owner is not None else None,
+            )
+        )
+        if len(hits) >= limit:
+            break
+    return hits if all(allow_scope(scope) for scope in selected) else []

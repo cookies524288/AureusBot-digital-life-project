@@ -72,6 +72,7 @@ from aureus.memory.summary_store import (
     profile_backfill_page,
     profile_refresh_facts,
     profile_source_withdrawn,
+    recall_scope,
     save_summary,
     search_authorized_summaries,
     summary_cursor,
@@ -759,13 +760,14 @@ class MemorySummaryIndex(MemoryIndexStore):
         )
 
     def recheck_summary_hits(
-        self, hits: Sequence[MemoryHit], target: SummaryScope | None
+        self, hits: Sequence[MemoryHit], target: SummaryScope | ScopeCheck | None
     ) -> list[MemoryHit]:
         """规划之后再次核对已选会话事实，不把撤权的材料送给回复器。"""
         if not any(hit.requires_summary_recheck for hit in hits):
             return list(hits)
-        allows, check = self.summary_scope_allowed, self.summary_evidence
-        if allows is None or check is None or target is None or not allows(target):
+        allows = recall_scope(self.summary_scope_allowed, target)
+        check = self.summary_evidence
+        if self.summary_scope_allowed is None or allows is None or check is None:
             return [hit for hit in hits if not hit.requires_summary_recheck]
         with closing(open_connection(self._db_path)) as conn:
             conn.execute("BEGIN")
@@ -778,7 +780,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                 item.source.encode(): (item.text[:MAX_HIT_CHARS], _clipped_fingerprint(item.text))
                 for _, item in knowledge_summaries(conn, check, allows, sources=sources)
             }
-            if not allows(target):
+            if recall_scope(self.summary_scope_allowed, target) is None:
                 current.clear()
             return [
                 hit

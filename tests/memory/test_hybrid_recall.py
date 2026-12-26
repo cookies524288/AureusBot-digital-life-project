@@ -13,6 +13,7 @@ from alembic import command
 from aureus.common import AureusPaths, ManualClock
 from aureus.common.fact_support_schema import FACT_SUPPORT_OBJECTS
 from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
+from aureus.common.memory_token_schema import TOKEN_OBJECTS, TOKEN_SHADOWS
 from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
 from aureus.core.migration_schema import POST_BASELINE_OBJECTS, _normalize_sql
 from aureus.core.migrations import _alembic_config, prepare_database
@@ -46,8 +47,10 @@ def test_migration_0004_upgrade_and_downgrade(
                 or key in SUMMARY_WORK_OBJECTS
                 or key in FACT_SUPPORT_OBJECTS
                 or key in FACT_VERSION_OBJECTS
+                or key in TOKEN_OBJECTS
+                or key in TOKEN_SHADOWS
             ):
-                # D457 arrived in 0029 and D516 in 0034–0036.
+                # D457 arrived in 0029 with D516 in 0034–0036 and D517 in 0037.
                 assert (
                     connection.execute(
                         "SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key

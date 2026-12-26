@@ -32,6 +32,7 @@ from aureus.memory.summary_store import (
     summary_catalog,
     summary_detail,
 )
+from aureus.memory.token_index import refresh_tokens
 
 PICTURE_ARCHIVE = """
     SELECT 'archive', history.id, history.recorded_at, history.content, history.source_key,
@@ -357,6 +358,8 @@ def set_resources_removed(
                    revision = revision + 1""",
             [(kind, entry_id, removed) for kind, entry_id in targets],
         )
+        for kind, entry_id in targets:
+            refresh_tokens(connection, kind, entry_id)
         append_removal_operation(
             connection, removed, now, [row[0] for row in matched if row[0] is not None]
         )

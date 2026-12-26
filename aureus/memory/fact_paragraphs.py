@@ -18,6 +18,7 @@ from aureus.memory.fact_supports import (
 from aureus.memory.history import HistoricalMemory, MemorySource
 from aureus.memory.summary_exclusions import message_key
 from aureus.memory.summary_protocol import SummaryDelta, SummaryScope, SummaryWindow
+from aureus.memory.token_index import refresh_tokens
 
 type Edge = tuple[str, str, str]
 
@@ -72,6 +73,7 @@ def _store_unit(
            VALUES(?,?,?,'[]',?,?) RETURNING id""",
         (*window.scope, text, edges, timestamp.isoformat()),
     ).fetchone()[0]
+    refresh_tokens(conn, "summary_delta", delta)
     conn.executemany(
         "INSERT INTO memory_fact_dependencies VALUES(?,?,?,?,?)",
         [

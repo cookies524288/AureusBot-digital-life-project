@@ -13,6 +13,7 @@ from aureus.common.inbox_message_schema import (
 )
 from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEMA
 from aureus.common.memory_exclusions_schema import EXCLUSIONS_SCHEMA
+from aureus.common.memory_token_schema import TOKEN_OBJECTS, TOKEN_SHADOWS
 from aureus.common.owner_grants_schema import OWNER_GRANTS_SCHEMA
 from aureus.common.qq_moderation import MODERATION_SCHEMA
 from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
@@ -37,6 +38,8 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **SUMMARY_WORK_OBJECTS,
     **FACT_SUPPORT_OBJECTS,
     **FACT_VERSION_OBJECTS,
+    **TOKEN_OBJECTS,
+    **TOKEN_SHADOWS,
     **HEARD_OBJECTS,
     ("table", "feedback_responses"): FEEDBACK_RESPONSE_SCHEMA,
     ("table", "memory_exclusions"): EXCLUSIONS_SCHEMA,

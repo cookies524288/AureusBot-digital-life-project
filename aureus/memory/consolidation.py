@@ -22,6 +22,7 @@ from aureus.memory.message_boundary import (
     is_message_excerpt,
     is_non_memory_event,
 )
+from aureus.memory.token_index import refresh_tokens
 
 type CandidateKind = Literal["experience", "fact", "preference"]
 
@@ -257,13 +258,15 @@ def _merge(
 ) -> None:
     fingerprint = sha256(json.dumps((kind, item.scope, text)).encode()).hexdigest()
     last_seen = item.timestamp if item.timestamp is not None else now
-    conn.execute(
+    row = conn.execute(
         """
         INSERT INTO memory_candidates VALUES (?, ?, ?, ?)
         ON CONFLICT(fingerprint) DO UPDATE SET last_seen = max(last_seen, excluded.last_seen)
+        RETURNING rowid
         """,
         (fingerprint, kind, text, last_seen),
-    )
+    ).fetchone()
+    refresh_tokens(conn, "candidate", row[0])
     conn.execute(
         "INSERT OR IGNORE INTO memory_candidate_evidence VALUES (?, ?)",
         (fingerprint, item.reference),

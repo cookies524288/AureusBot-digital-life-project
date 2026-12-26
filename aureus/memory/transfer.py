@@ -22,6 +22,7 @@ from aureus.memory.history import (
     read_history,
 )
 from aureus.memory.message_boundary import MESSAGE_SOURCE_TABLES, is_message_source
+from aureus.memory.token_index import refresh_tokens
 
 _ARCHIVE_VERSION = 1
 ARCHIVE_HEADER = {"format": "aureus-memory", "version": _ARCHIVE_VERSION}
@@ -201,11 +202,13 @@ def import_archive(db_path: Path, file: BinaryIO) -> tuple[int, int]:
                 skipped += 1
                 continue
             if entry.edited_text is not None or not entry.is_enabled:
-                conn.execute(
+                inserted = conn.execute(
                     """INSERT INTO memory_edits(kind, entry_id, edited_content, is_enabled)
-                       SELECT 'history', id, ?, ? FROM memory_history WHERE source_key = ?""",
+                       SELECT 'history', id, ?, ? FROM memory_history WHERE source_key = ?
+                       RETURNING entry_id""",
                     (entry.edited_text, entry.is_enabled, record.source.encode()),
-                )
+                ).fetchone()
+                refresh_tokens(conn, "history", inserted[0])
             added += 1
     return added, skipped
 

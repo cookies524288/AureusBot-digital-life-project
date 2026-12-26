@@ -18,10 +18,6 @@ from aureus.memory.consolidation import (
     feedback_weight,
     reinforced_retention_weight,
 )
-from aureus.memory.edits import (
-    effective_keyword_conditions,
-    effective_ranked_matches,
-)
 from aureus.memory.history import (
     MemoryEvidence,
     MemorySource,
@@ -50,12 +46,12 @@ from aureus.memory.message_boundary import (
     is_message_excerpt,
     is_non_memory_event,
 )
-from aureus.memory.sparse import keyword_conditions, relevance_expression
+from aureus.memory.sparse import ranked_matches, search_terms
 from aureus.memory.summary_protocol import SummaryScope
 from aureus.memory.summary_store import (
     ScopeCheck,
+    recall_scope,
     search_authorized_summaries,
-    search_summaries,
     search_summary_paragraphs,
 )
 from aureus.memory.summary_work import (
@@ -66,6 +62,7 @@ from aureus.memory.summary_work import (
     resume_work,
     work_page,
 )
+from aureus.memory.token_index import TokenCoverage, token_coverage
 
 
 def _search_extracted(
@@ -76,19 +73,16 @@ def _search_extracted(
     limit: int,
 ) -> list[MemoryHit]:
     """查询旧版已提取的事实正文；时间线只判定来源资格并提供定位。"""
-    aliases, terms = keyword_conditions(keywords, "memory_extracted_fts", "rowid")
+    matches = ranked_matches(keywords, "candidate")
     conn.create_function("is_message_excerpt", 2, is_message_excerpt, deterministic=True)
     rows = conn.execute(
-        "WITH matches AS (SELECT rowid, "
-        + relevance_expression(aliases)
-        + " AS words FROM memory_extracted_fts WHERE "
-        + " OR ".join(aliases)
-        + f"""), eligible AS (
-            SELECT c.content, c.fingerprint, c.last_seen, matches.words,
+        matches.prefix
+        + f""", eligible AS (
+            SELECT c.content,c.fingerprint,c.last_seen,matches.relevance,matches.sparse_score,
                    t.id AS record_id, t.timestamp AS recorded_at,
                    CASE WHEN json_type(t.metadata, '$.person_id') = 'integer'
                         THEN 'aureus:' || json_extract(t.metadata, '$.person_id') END AS person_key
-            FROM matches JOIN memory_candidates c ON c.rowid = matches.rowid
+            FROM matches CROSS JOIN memory_candidates c ON c.rowid = matches.entry_id
             JOIN memory_candidate_evidence e ON e.fingerprint = c.fingerprint
             JOIN timeline t ON t.id = CAST(substr(e.reference, 10) AS INTEGER)
             WHERE e.reference = 'timeline:' || t.id AND t.actor_type = 'user'
@@ -96,13 +90,13 @@ def _search_extracted(
               AND c.kind IN ('fact', 'preference') AND has_knowledge_text(c.content)
               AND NOT is_message_excerpt(c.content, t.content)
         )
-        SELECT eligible.*, words AS relevance
+        SELECT eligible.*
         FROM eligible LEFT JOIN memory_edits edit ON edit.kind = 'live'
              AND edit.entry_id = eligible.record_id
         WHERE edit.edited_content IS NULL AND """
         + " AND ".join(filters)
         + " ORDER BY relevance DESC, recorded_at DESC, record_id DESC, fingerprint",
-        [*terms, *terms, *filter_parameters],
+        [*matches.parameters, *filter_parameters],
     )
     hits: dict[str, MemoryHit] = {}
     for row in rows:
@@ -117,6 +111,8 @@ def _search_extracted(
             source=MemorySource("aureus", "memory", "extracted_facts", (fingerprint,)),
             evidence=(MemoryEvidence("platform_message", f"timeline:{row['record_id']}"),),
             relevance=row["relevance"],
+            sparse_score=row["sparse_score"],
+            owner_key=row["person_key"],
             requires_resource_recheck=True,
             _source_fingerprint=_clipped_fingerprint(row["content"]),
         )
@@ -139,6 +135,7 @@ def _live_hit(row: sqlite3.Row) -> MemoryHit:
         evidence=episode_evidence(row["record_id"], row["event_type"], row["episode_meta"]),
         relevance=row["relevance"],
         sparse_score=row["sparse_score"],
+        owner_key=row["person_key"],
         requires_resource_recheck=True,
         _source_fingerprint=_clipped_fingerprint(text),
         _is_interest_change=bool(row["is_interest_change"]),
@@ -165,6 +162,12 @@ class MemoryIndex(MemorySummaryIndex):
     # Core's single thought slot and the console share this instance. A live
     # dispatch can outlast its retry delay, but never survives a process exit.
     active_summary_work: str | None = None
+
+    def token_coverage(self) -> TokenCoverage:
+        """Inspect the active generation in a read-only transaction."""
+        with self.read_connection() as conn:
+            conn.execute("BEGIN")
+            return token_coverage(conn)
 
     def list_summary_work(
         self, *, offset: int, limit: int, state: str | None, allows: ScopeCheck
@@ -352,32 +355,19 @@ class MemoryIndex(MemorySummaryIndex):
         since: datetime | None = None,
         before: datetime | None = None,
         include_user_extractions: bool = True,
-        summary_scope: SummaryScope | None = None,
+        summary_scope: SummaryScope | ScopeCheck | None = None,
         fact_only: bool | None = None,
         apply_retention: bool = True,
         kind: Literal["lived"] | None = None,
     ) -> list[MemoryHit]:
         """在同一次查询内召回历史与新经历，按稳定人物键和时间过滤。"""
-        clauses, terms = effective_keyword_conditions(
-            keywords, "memory_index", "memory_index.rowid", "memory_index.content"
-        )
-        # A maintainer can change the annotation, but the verified action stays searchable.
-        if clauses:
-            labels = list(dict.fromkeys(word for word in keywords if len(word) >= 2))
-            clauses = [
-                f"({clause} OR (edit.edited_content IS NOT NULL AND {LIVED_SQL} "
-                "AND instr(memory_index.actor_label, ?) > 0))"
-                for clause in clauses
-            ]
-            terms = [
-                v for i, label in enumerate(labels) for v in (*terms[2 * i : 2 * i + 2], label)
-            ]
+        terms = search_terms(keywords)
         if limit <= 0 or (
-            not clauses and (keywords or (person_key is None and since is None and before is None))
+            not terms and (keywords or (person_key is None and since is None and before is None))
         ):
             return []
-        parameters: list[str | int | float] = list(terms)
-        where = ["(" + " OR ".join(clauses) + ")"] if clauses else []
+        parameters: list[str | int | float] = []
+        where: list[str] = []
         where.append("coalesce(edit.is_enabled, 1) = 1 AND NOT coalesce(edit.is_removed, 0)")
         person_keys = (person_key,) if isinstance(person_key, str) else person_key
         summary_keys = person_keys if person_keys is not None else window_person_keys
@@ -417,13 +407,11 @@ class MemoryIndex(MemorySummaryIndex):
         if exclude_ids:
             where.append("record_id NOT IN (" + ",".join("?" for _ in exclude_ids) + ")")
             parameters.extend(exclude_ids)
-        evidence_where = where[1:] if clauses else where
-        evidence_parameters = parameters[len(terms) :]
+        evidence_where = where.copy()
+        evidence_parameters = parameters.copy()
         candidate_limit = limit * 3 if apply_retention else limit
         parameters.append(candidate_limit)
-        rank_prefix, score, rank_parameters = effective_ranked_matches(
-            keywords, "memory_index", "memory_index.rowid"
-        )
+        matches = ranked_matches(terms, "live")
         conn = open_connection(self._db_path)
         try:
             conn.execute("BEGIN")
@@ -440,16 +428,17 @@ class MemoryIndex(MemorySummaryIndex):
                 where.append(LIVED_SQL)
             rows = (
                 conn.execute(
-                    rank_prefix
-                    + "SELECT record_id, recorded_at, actor_label, "
+                    matches.prefix
+                    + "SELECT record_id, recorded_at, actor_label, person_key, "
                     + f"{interest} AS is_interest_change, {live_text} AS content, "
                     + f"CASE WHEN {interest} THEN event.metadata END AS interest_meta, "
                     + "event.event_type, "
                     + f"CASE WHEN {LIVED_SQL} THEN event.metadata END AS episode_meta, "
                     + "edit.edited_content IS NOT NULL AS is_edited, "
-                    + relevance_expression(clauses)
-                    + f" AS relevance, {score} AS sparse_score "
-                    + "FROM memory_index JOIN timeline event ON event.id = memory_index.record_id "
+                    + matches.scores
+                    + " FROM "
+                    + matches.source("memory_index", "memory_index.rowid")
+                    + " JOIN timeline event ON event.id = memory_index.record_id "
                     + "LEFT JOIN memory_edits AS edit "
                     + "ON edit.kind = 'live' AND edit.entry_id = memory_index.rowid "
                     + f"WHERE has_knowledge_text({live_text}) "
@@ -458,17 +447,17 @@ class MemoryIndex(MemorySummaryIndex):
                     + " AND ".join(where)
                     + " ORDER BY relevance DESC, recorded_at DESC, sparse_score, "
                     + "CAST(record_id AS INTEGER) DESC LIMIT ?",
-                    [*rank_parameters, *terms, *parameters],
+                    [*matches.parameters, *parameters],
                 ).fetchall()
                 if has_timeline
                 else []
             )
             hits = [_live_hit(row) for row in rows]
             if kind == "lived":
-                if clauses and apply_retention:
+                if terms and apply_retention:
                     hits = self.rank_recalled(hits)
                 return hits[:limit]
-            if has_timeline and clauses and fact_only is not False and include_user_extractions:
+            if has_timeline and terms and fact_only is not False and include_user_extractions:
                 hits.extend(
                     _search_extracted(
                         conn,
@@ -478,47 +467,27 @@ class MemoryIndex(MemorySummaryIndex):
                         candidate_limit,
                     )
                 )
+            allows = recall_scope(self.summary_scope_allowed, summary_scope)
             if (
-                clauses
+                terms
                 and fact_only is not False
-                and summary_scope is not None
-                and (
-                    person_keys is None
-                    or (person_ids and self.summary_person_for_claim is not None)
-                )
+                and allows is not None
+                and (person_keys is None or (person_ids and self.summary_person_for_claim))
                 and self.summary_evidence is not None
             ):
-                if self.summary_scope_allowed is not None and self.summary_scope_allowed(
-                    summary_scope
-                ):
-                    facts = search_authorized_summaries(
-                        conn,
-                        keywords,
-                        self.summary_evidence,
-                        self.summary_scope_allowed,
-                        candidate_limit,
-                        since=since,
-                        before=before,
-                        person_ids=person_ids,
-                        include_shared=person_keys is None,
-                        person_for_claim=self.summary_person_for_claim,
-                    )
-                    if not self.summary_scope_allowed(summary_scope):
-                        facts = []
-                elif self.summary_scope_allowed is None:
-                    facts = search_summaries(
-                        conn,
-                        summary_scope,
-                        keywords,
-                        self.summary_evidence,
-                        candidate_limit,
-                        since=since,
-                        before=before,
-                        person_ids=person_ids,
-                        include_shared=person_keys is None,
-                        person_for_claim=self.summary_person_for_claim,
-                    )
-                else:
+                facts = search_authorized_summaries(
+                    conn,
+                    terms,
+                    self.summary_evidence,
+                    allows,
+                    candidate_limit,
+                    since=since,
+                    before=before,
+                    person_ids=person_ids,
+                    include_shared=person_keys is None,
+                    person_for_claim=self.summary_person_for_claim,
+                )
+                if recall_scope(self.summary_scope_allowed, summary_scope) is None:
                     facts = []
                 hits.extend(
                     MemoryHit(
@@ -529,41 +498,48 @@ class MemoryIndex(MemorySummaryIndex):
                         item.source,
                         evidence=item.evidence,
                         relevance=item.relevance,
+                        sparse_score=item.sparse_score,
+                        owner_key=item.owner_key,
                         _source_fingerprint=_clipped_fingerprint(item.text),
                     )
                     for item in facts
                 )
             if (
-                clauses
+                terms
                 and fact_only is not True
                 and person_keys is None
-                and summary_scope is not None
+                and allows is not None
                 and self.summary_evidence is not None
             ):
-                allows = self.summary_scope_allowed or (lambda scope: scope == summary_scope)
-                if allows(summary_scope):
-                    matched_facts = {hit.text for hit in hits if hit.is_summary_fact}
-                    paragraphs = []
-                    for memory, relevance in search_summary_paragraphs(
-                        conn, keywords, self.summary_evidence, allows, since=since, before=before
-                    ):
-                        text = memory.text[:MAX_HIT_CHARS]
-                        if text in matched_facts:
-                            continue
-                        paragraphs.append(
-                            MemoryHit(
-                                None,
-                                memory.recorded_at,
-                                memory.actor_label,
-                                text,
-                                memory.source,
-                                evidence=memory.evidence,
-                                relevance=relevance,
-                                _source_fingerprint=_clipped_fingerprint(memory.text),
-                            )
+                matched_facts = {hit.text for hit in hits if hit.is_summary_fact}
+                paragraphs = []
+                for memory, relevance, sparse_score in search_summary_paragraphs(
+                    conn,
+                    terms,
+                    self.summary_evidence,
+                    allows,
+                    limit=candidate_limit,
+                    since=since,
+                    before=before,
+                ):
+                    text = memory.text[:MAX_HIT_CHARS]
+                    if text in matched_facts:
+                        continue
+                    paragraphs.append(
+                        MemoryHit(
+                            None,
+                            memory.recorded_at,
+                            memory.actor_label,
+                            text,
+                            memory.source,
+                            evidence=memory.evidence,
+                            relevance=relevance,
+                            sparse_score=sparse_score,
+                            _source_fingerprint=_clipped_fingerprint(memory.text),
                         )
-                    if allows(summary_scope):
-                        hits.extend(paragraphs)
+                    )
+                if recall_scope(self.summary_scope_allowed, summary_scope) is not None:
+                    hits.extend(paragraphs)
             history = search_history(
                 conn,
                 keywords,

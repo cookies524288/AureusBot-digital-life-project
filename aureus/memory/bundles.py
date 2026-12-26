@@ -24,6 +24,7 @@ from aureus.memory.bundle_vectors import prepare_vectors
 from aureus.memory.graph import put_graph_sources
 from aureus.memory.history import MemorySource, put_history_record
 from aureus.memory.resource_changes import resource_transaction
+from aureus.memory.token_index import refresh_tokens
 
 
 class BundlePeople(Protocol):
@@ -241,7 +242,7 @@ def _apply_projection(
 
 
 def _refresh_removed(connection: sqlite3.Connection, installation_id: str) -> None:
-    connection.execute(
+    revisions = connection.execute(
         """
         INSERT INTO memory_edits(kind, entry_id, is_bundle_removed)
         SELECT 'history', member.entry_id, NOT EXISTS (
@@ -252,9 +253,12 @@ def _refresh_removed(connection: sqlite3.Connection, installation_id: str) -> No
         FROM memory_bundle_members member JOIN memory_bundle_owned owned USING (entry_id)
         WHERE member.installation_id = ?
         ON CONFLICT(kind, entry_id) DO UPDATE SET is_bundle_removed = excluded.is_bundle_removed
+        RETURNING entry_id
     """,
         (installation_id,),
     )
+    for (identifier,) in revisions:
+        refresh_tokens(connection, "history", identifier)
 
 
 def install_bundle(

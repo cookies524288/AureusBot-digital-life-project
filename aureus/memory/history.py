@@ -14,14 +14,14 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 
-from aureus.memory.edits import effective_keyword_conditions, effective_ranked_matches
 from aureus.memory.message_boundary import (
     MESSAGE_SOURCE_TABLES,
     has_knowledge_text,
     is_knowledge_source,
     is_message_source,
 )
-from aureus.memory.sparse import relevance_expression
+from aureus.memory.sparse import ranked_matches
+from aureus.memory.token_index import refresh_tokens
 
 type SourceValue = str | int | float | dict[str, str]
 type FactOrigin = Literal["person", "summary", "historical", "legacy"]
@@ -255,7 +255,7 @@ def put_history_record(conn: sqlite3.Connection, record: HistoricalMemory) -> in
               (excluded.content, excluded.actor_label, excluded.person_key,
                excluded.recorded_at, excluded.time_precision, excluded.status,
                excluded.valid_from, excluded.valid_to, excluded.evidence,
-               excluded.received_at)
+               excluded.received_at) RETURNING id
         """,
         (
             record.source.encode(),
@@ -272,7 +272,10 @@ def put_history_record(conn: sqlite3.Connection, record: HistoricalMemory) -> in
             record.source.encode(),
         ),
     )
-    return result.rowcount
+    if not (written := result.fetchone()):
+        return 0
+    refresh_tokens(conn, "history", written[0])
+    return 1
 
 
 def read_history(conn: sqlite3.Connection, source: MemorySource) -> HistoricalMemory | None:
@@ -419,10 +422,8 @@ def search_history(
     fact_only: bool | None = None,
 ) -> list[tuple[HistoricalMemory, int, float]]:
     """只查当前有效的资料。起始时间包含端点，截止时间排除端点。"""
-    clauses, terms = effective_keyword_conditions(
-        keywords, "memory_history_fts", "memory_history.id", "memory_history.content"
-    )
-    if not clauses and person_keys is None and since is None and before is None:
+    matches = ranked_matches(keywords, "history")
+    if not matches.prefix and person_keys is None and since is None and before is None:
         return []
     conn.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
     # 上游的有效区间为 [valid_from, valid_to)，查询时刻来自 Aureus 时钟。
@@ -441,10 +442,7 @@ def search_history(
     if fact_only is not None:
         fact_source = "json_extract(memory_history.source_key, '$[2]') = 'fact_claims'"
         where.append(fact_source if fact_only else f"NOT ({fact_source})")
-    if clauses:
-        where.append("(" + " OR ".join(clauses) + ")")
-        parameters.extend(terms)
-    elif keywords:
+    if not matches.prefix and keywords:
         return []
     _append_filters(where, parameters, person_keys, since, before)
     if window_person_keys is not None:
@@ -452,19 +450,17 @@ def search_history(
         where.append(f"(person_key IS NULL OR person_key IN ({placeholders}))")
         parameters.extend(window_person_keys)
     parameters.append(limit)
-    rank_prefix, score, rank_parameters = effective_ranked_matches(
-        keywords, "memory_history_fts", "memory_history.id"
-    )
     rows = conn.execute(
-        rank_prefix
+        matches.prefix
         + "SELECT memory_history.*, edit.edited_content, "
-        + relevance_expression(clauses)
-        + f" AS relevance, {score} AS sparse_score "
-        + "FROM memory_history LEFT JOIN memory_edits AS edit "
+        + matches.scores
+        + " FROM "
+        + matches.source("memory_history", "memory_history.id")
+        + " LEFT JOIN memory_edits AS edit "
         + "ON edit.kind = 'history' AND edit.entry_id = memory_history.id WHERE "
         + " AND ".join(where)
         + " ORDER BY relevance DESC, recorded_at DESC, sparse_score, source_key LIMIT ?",
-        [*rank_parameters, *terms, *parameters],
+        [*matches.parameters, *parameters],
     )
     return [
         (

@@ -7,6 +7,8 @@ from datetime import datetime
 from sqlite3 import Connection, Row
 from uuid import uuid4
 
+from aureus.memory.token_index import refresh_tokens
+
 
 @dataclass(frozen=True)
 class CorrectionOperation:
@@ -144,6 +146,8 @@ def rollback_correction(connection: Connection, operation: str, timestamp: datet
         return False
     # 回滚失效的事实仍保留原件，用指向自身的值表示终止分支。
     connection.execute("UPDATE memory_summary_facts SET superseded_by=id WHERE id=?", (newer,))
+    refresh_tokens(connection, "summary", older)
+    refresh_tokens(connection, "summary", newer)
     connection.execute("UPDATE memory_fact_versions SET valid_to=NULL WHERE fact_id=?", (older,))
     connection.execute(
         "UPDATE memory_fact_versions SET valid_to=valid_from WHERE fact_id=?", (newer,)

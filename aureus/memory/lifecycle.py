@@ -16,6 +16,7 @@ from aureus.memory.fact_versions import dependent_revision
 from aureus.memory.history import MemorySource
 from aureus.memory.resource_changes import resource_transaction
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck, summary_detail
+from aureus.memory.token_index import refresh_tokens
 
 type SummaryAccess = tuple[ScopeCheck, EvidenceCheck]
 type LifecycleAction = Literal[
@@ -307,6 +308,7 @@ def _write(
            is_removed=excluded.is_removed""",
         (target.kind, target.entry_id, state.edited_content, state.is_enabled, state.is_removed),
     )
+    refresh_tokens(connection, target.kind, target.entry_id)
     if source.table == "relations":
         connection.execute(
             """INSERT INTO memory_lifecycle_relations VALUES (?, ?, ?)

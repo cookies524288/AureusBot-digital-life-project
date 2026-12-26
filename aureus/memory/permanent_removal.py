@@ -13,6 +13,7 @@ from aureus.memory.resources import confirmed_resource
 from aureus.memory.summary_exclusions import message_key
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck
 from aureus.memory.summary_work import discard_checkpoints
+from aureus.memory.token_index import drop_tokens
 
 type RemovalTarget = tuple[str, int, str]
 
@@ -23,6 +24,7 @@ def _delete_vector(conn: sqlite3.Connection, key: str) -> None:
 
 
 def _delete_edits(conn: sqlite3.Connection, kind: str, entry: int, key: str) -> None:
+    drop_tokens(conn, kind, entry)
     # Both external-content FTS indexes have insert/update triggers only.
     conn.execute(
         """INSERT INTO memory_edits_fts(memory_edits_fts,rowid,edited_content)
@@ -51,6 +53,7 @@ def _delete_candidates(conn: sqlite3.Connection, key: str) -> None:
             (fingerprint, fingerprint),
         ).fetchone()
         if deleted:
+            drop_tokens(conn, "candidate", deleted[0])
             conn.execute("DELETE FROM memory_extracted_fts WHERE rowid=?", (deleted[0],))
             _delete_vector(
                 conn, MemorySource("aureus", "memory", "extracted_facts", (fingerprint,)).encode()

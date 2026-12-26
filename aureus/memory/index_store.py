@@ -109,7 +109,9 @@ from aureus.memory.summary_store import (
     PersonForClaim,
     ScopeCheck,
     open_summaries,
+    recall_scope,
 )
+from aureus.memory.token_index import open_token_index, rebuild_tokens, refresh_tokens
 from aureus.memory.transfer import export_archive, import_archive
 from aureus.timeline import TimelineDatabase, TimelineQuery, TimelineRecord, VisibilityScope
 
@@ -260,6 +262,7 @@ class MemoryHit:
     )
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
+    owner_key: str | None = field(default=None, kw_only=True, repr=False)
 
     @classmethod
     def from_knowledge(
@@ -277,6 +280,7 @@ class MemoryHit:
             relevance,
             sparse_score,
             _source_fingerprint=_clipped_fingerprint(item.text),
+            owner_key=item.person_key,
             requires_resource_recheck=item.source.table
             in (*KNOWLEDGE_SOURCE_TABLES, "relations", "extracted_facts"),
         )
@@ -356,6 +360,7 @@ class MemoryIndexStore(SqliteStoreBase):
             open_summaries(conn)
             open_lifecycle(conn)
             open_flow(conn)
+            open_token_index(conn)
         connection = open_connection(self._db_path, read_only=True)
         try:
             self._read_pool.open()
@@ -383,6 +388,7 @@ class MemoryIndexStore(SqliteStoreBase):
             records = self._timeline.query(
                 TimelineQuery(since_id=through.fetchone()[0], limit=limit)
             )
+            rebuild_tokens(conn, limit)
             if not records:
                 return 0
             entries = _index_entries(self._timeline, records, describe)
@@ -406,6 +412,7 @@ class MemoryIndexStore(SqliteStoreBase):
                             record.id,
                         ),
                     )
+                    refresh_tokens(conn, "live", record.id)
             conn.execute(
                 "UPDATE memory_index_state SET indexed_through = ? WHERE id = 1",
                 (records[-1].id,),
@@ -483,7 +490,7 @@ class MemoryIndexStore(SqliteStoreBase):
         keywords: Sequence[str],
         limit: int,
         *,
-        summary_scope: SummaryScope | None = None,
+        summary_scope: SummaryScope | ScopeCheck | None = None,
     ) -> list[MemoryHit]:
         """后台读取有限的内部关系和证据，不初始化任何图表。"""
         if not self._config.graph_recall_enabled or limit <= 0:
@@ -497,12 +504,7 @@ class MemoryIndexStore(SqliteStoreBase):
                 now=self._clock.now(),
                 max_chars=MAX_HIT_CHARS,
                 check=self.summary_evidence,
-                allows=(self.summary_scope_allowed or (lambda scope: scope == summary_scope))
-                if summary_scope is not None
-                and (
-                    self.summary_scope_allowed is None or self.summary_scope_allowed(summary_scope)
-                )
-                else None,
+                allows=recall_scope(self.summary_scope_allowed, summary_scope),
             )
         return [MemoryHit.from_knowledge(item, 0) for item in records]
 

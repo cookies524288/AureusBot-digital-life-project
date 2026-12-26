@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from aureus.common.memory_token_schema import TOKEN_SHADOWS
 from aureus.core import post_baseline_schema
 from aureus.core.baseline_schema import CANONICAL_OBJECTS as CANONICAL_OBJECTS
 from aureus.core.memos_schema import MEMOS_TABLE
@@ -353,6 +354,7 @@ OPTIONAL: dict[tuple[str, str], str] = {
 }
 REQUIRED = frozenset(CANONICAL_OBJECTS) - OPTIONAL.keys()
 FTS_DEPENDENCIES = {
+    "memory_token_fts": frozenset(TOKEN_SHADOWS),
     "memory_edits_fts": frozenset(
         ("table", f"memory_edits_fts_{suffix}") for suffix in ("config", "data", "docsize", "idx")
     ),

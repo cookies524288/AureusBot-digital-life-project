@@ -35,6 +35,7 @@ from aureus.memory.summary_protocol import (
     claim_subject,
     source_revision,
 )
+from aureus.memory.token_index import refresh_tokens
 
 
 def current_targets(
@@ -325,6 +326,7 @@ def publish_exact(
             timestamp.isoformat(),
         ),
     ).fetchone()["id"]
+    refresh_tokens(connection, "summary_delta", delta_id)
     identifiers = []
     published: dict[str, int] = {}
     changed_people: set[int] = set()
@@ -351,6 +353,7 @@ def publish_exact(
         group.attach(connection, identifier)
         later = plan.late.get(fact.fact_id)
         record_version(connection, identifier, group, fact, claim_subject(fact, delta), later)
+        refresh_tokens(connection, "summary", identifier)
         if later is not None:
             continue
         person = group.assertion.person_id
@@ -359,6 +362,7 @@ def publish_exact(
                 "UPDATE memory_summary_facts SET superseded_by=? WHERE id=?",
                 (identifier, fact.replaces),
             )
+            refresh_tokens(connection, "summary", fact.replaces)
             if audit:
                 record_correction(connection, fact.replaces, identifier, timestamp, person)
         elif audit and person is not None:
