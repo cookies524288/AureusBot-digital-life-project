@@ -4,13 +4,16 @@ import asyncio
 import json
 from collections.abc import Callable
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.server import ServerConnection, serve
 
 from aureus.channels.onebot_transport import OneBotError, OneBotTransport
+from aureus.channels.qq_desktop import DesktopError, QQDesktop
 from aureus.common import QQConfig
+from aureus.heartbeat.inbox_store import ConversationKey
 
 
 class _MockSocket:
@@ -574,6 +577,75 @@ async def test_event_receiver_failure_closes_a_full_bounded_queue() -> None:
                 connection.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await connection
+
+
+@pytest.mark.asyncio
+@pytest.mark.qq_integration
+async def test_every_connection_requires_login_before_events_or_sends() -> None:
+    logins = asyncio.Queue[tuple[ServerConnection, str]]()
+    events = asyncio.Queue[dict[str, Any]]()
+    actions: list[str] = []
+
+    async def handle(remote: ServerConnection) -> None:
+        async for frame in remote:
+            request = json.loads(frame)
+            actions.append(request["action"])
+            if request["action"] == "get_login_info":
+                await remote.send('{"post_type":"message","message_id":"early"}')
+                logins.put_nowait((remote, request["echo"]))
+            else:
+                await remote.send(
+                    json.dumps(
+                        {
+                            "echo": request["echo"],
+                            "status": "ok",
+                            "retcode": 0,
+                            "data": {"message_id": 8001},
+                        }
+                    )
+                )
+
+    async with asyncio.timeout(5), serve(handle, "127.0.0.1", 0) as server:
+        config = QQConfig(
+            enabled=True,
+            endpoint=f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}",
+            account_id="9000",
+            reconnect_seconds=0.01,
+        )
+        transport = OneBotTransport(config, None, events.put_nowait)
+        desktop = QQDesktop(transport, lambda _: True, AsyncMock())
+        key = ConversationKey("qq", "9000", "private", "2100")
+        connection = asyncio.create_task(transport.run())
+        try:
+            for account, last_error in (
+                ("9000", None),
+                ("9001", "disconnected"),
+                ("9000", "account_mismatch"),
+            ):
+                remote, echo = await logins.get()
+                assert transport.status() == {"connected": False, "last_error": last_error}
+                with pytest.raises(DesktopError) as blocked:
+                    await desktop.send_text(key, "核验前", None, None, lambda: None)
+                assert blocked.value.status == 503
+                await remote.send(
+                    json.dumps(
+                        {"echo": echo, "status": "ok", "retcode": 0, "data": {"user_id": account}}
+                    )
+                )
+                await remote.send('{"post_type":"message","message_id":"after"}')
+                if account != config.account_id:
+                    await remote.wait_closed()
+                    assert events.empty()
+                    continue
+                assert (await events.get())["message_id"] == "after"
+                assert await desktop.send_text(key, "核验后", None, None, lambda: None) == "8001"
+                assert events.empty()
+                await remote.close()
+        finally:
+            connection.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await connection
+    assert actions == ["get_login_info", "send_msg", "get_login_info", "get_login_info", "send_msg"]
 
 
 @pytest.mark.asyncio

@@ -41,6 +41,8 @@ Aureus shares memory and its behavior timeline across conversations. A prompt re
 
 ---
 
+QQ uses OneBot v11 over a forward WebSocket. Local protocol tests cover the client. Qualification of specific bridge builds is pending. [Setup](docs/13-references-and-migration.md#26-qq-channel-and-web-access) · [Compatibility list](docs/03-subsystems.md#qq-bridge-compatibility)
+
 ## Four core traits
 
 | Trait | Meaning | How it is achieved |

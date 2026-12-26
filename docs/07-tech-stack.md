@@ -65,7 +65,7 @@ This table records the original project survey and proposed uses. For software a
 
 ## 3. Explicitly Excluded
 
-These were the original exclusions. D3 limited QQ to official interfaces. D89 specified a migration baseline and D93 authorized a particular test deployment. Aureus now implements a [OneBot WebSocket connection](13-references-and-migration.md#26-qq-channel-and-web-access). The general support policy for QQ bridges remains open for the maintainer. [Early decisions](decisions-archive-d1-d200.md)
+These were the original exclusions. D3 limited QQ to official interfaces. D89 specified a migration baseline and D93 authorized a particular test deployment. Aureus now implements a [OneBot WebSocket connection](13-references-and-migration.md#26-qq-channel-and-web-access). D511 extends D3 to [individually verified bridge releases](03-subsystems.md#qq-bridge-compatibility). [Early decisions](decisions-archive-d1-d200.md)
 
 | Excluded option | Reason |
 |---|---|

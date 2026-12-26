@@ -13,7 +13,7 @@
 | Social engineering | A stranger befriends it to learn about the user | Information boundaries; the user's information is not shared externally by default |
 | Uncontrolled spending | A loop repeatedly calls models and burns through the budget | Check monthly token usage before admission, reserve daily capacity for replies and apply the runaway guard |
 | Destructive operations | Accidentally delete files or send unwanted messages | Isolated environment; permission levels; prefer reversible approaches; approvals |
-| Account suspension | Use unofficial protocols or violate platform rules through automation | D3 specifies official interfaces. The [OneBot client](03-subsystems.md#qq-connection-and-account-checks) connects to a bridge. D93 covers the original test deployment. The maintainer owns the broader support decision in [Q3](10-decisions.md). Use separate accounts and follow platform rules. |
+| Account suspension | Use unofficial protocols or violate platform rules through automation | D3 specifies official interfaces. The [OneBot client](03-subsystems.md#qq-connection-and-account-checks) connects to a bridge. D93 covers the original test deployment. D511 extends support to [verified bridge releases](03-subsystems.md#qq-bridge-compatibility). Use separate accounts and follow platform rules. |
 | Privacy leak | Send a private conversation to an untrusted third-party API | Choose trusted providers; prefer local models for sensitive content |
 | Self-damage | Self-modification breaks core code | Evolution levels; git branches; tests; user review; rollback |
 | Malicious skills | Skills downloaded from the internet contain malicious instructions | Treat external skills as external content and review them |

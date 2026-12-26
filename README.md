@@ -45,6 +45,8 @@ Windows x64 桌面控制台需要 [Microsoft Edge WebView2 运行时](https://de
 
 ---
 
+QQ 接入使用 OneBot v11 正向 WebSocket。当前已通过本地模拟测试，具体桥接版本仍待实机核验。[接入设置](docs/13-references-and-migration.md#26-qq-channel-and-web-access) · [版本兼容清单](docs/03-subsystems.md#qq-bridge-compatibility)
+
 ## 维护者聊天指令
 
 在已绑定的 QQ 普通私聊、Bot 正在查看的已准入 QQ 群、已登录的网页聊天或本机终端里，单独发送一条指令。Bot 在原会话回复。其他人发送时不会收到提示。Bot 没在看这个群时会忽略指令，之后进入也不会补执行。
