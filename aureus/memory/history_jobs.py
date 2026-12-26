@@ -125,28 +125,16 @@ type HistorySelector = Callable[
 ]
 
 
-def covered_until(conn: Connection, partition: Partition, sequence: int) -> int | None:
-    """Completed windows and existing reservations cannot be counted a second time."""
-    return conn.execute(
-        """SELECT max(w.through_seq) FROM memory_history_windows w
-        JOIN memory_history_jobs j USING(job_key)
-        WHERE w.family=? AND w.route=? AND w.visibility=? AND w.start_seq<? AND w.through_seq>=?
-          AND EXISTS(SELECT 1 FROM json_each(w.refs) WHERE value->>0=?)
-          AND (w.state='committed' OR (w.state='pending' AND j.state IN ('running','paused')))
-        """,
-        (partition.family, *partition.scope, sequence, sequence, sequence),
-    ).fetchone()[0]
-
-
 def covered_sequences(conn: Connection, partition: Partition) -> Iterator[int]:
-    """Stream sparse coverage once per scope, leaving unselected originals as real holes."""
+    """Skip the coalesced prefix. Sparse receipts retain sequence numbers without revisions."""
+    prefix = progress(conn, partition).resolved
     rows = conn.execute(
         """SELECT DISTINCT r.value->>0 AS seq FROM memory_history_windows w
         JOIN memory_history_jobs j USING(job_key) CROSS JOIN json_each(w.refs) r
-        WHERE w.family=? AND w.route=? AND w.visibility=?
+        WHERE w.family=? AND w.route=? AND w.visibility=? AND w.start_seq>=?
           AND (w.state='committed' OR (w.state='pending' AND j.state IN ('running','paused')))
         ORDER BY seq""",
-        (partition.family, *partition.scope),
+        (partition.family, *partition.scope, prefix),
     )
     for row in rows:
         yield row[0]
@@ -265,18 +253,8 @@ def reserve_history(
     )
     if not bound.fetchone():
         raise StaleWorkError("Historical window already reserved")
-    # A cancelled attempt still belongs to this exact set of originals.
-    resumed = conn.execute(
-        """UPDATE memory_summary_work SET start_seq=?,stage='pending',
-        state=CASE WHEN stage_attempts>=attempt_limit THEN 'paused' ELSE 'pending' END,
-        revision=revision+1,pending_count=1,updated_at=?,next_check=?,reason='reselected'
-        WHERE work_key=? AND state='invalidated'""",
-        (batch.start, now.timestamp(), now.timestamp(), key),
-    )
-    if resumed.rowcount:
-        item = get_work(conn, key)
-    else:
-        item = _create(conn, key, p, batch.start, batch.until, batch.refs, now, False)
+    # Activation has already restored any previously interrupted attempt.
+    item = _create(conn, key, p, batch.start, batch.until, batch.refs, now, False)
     state = progress(conn, p)
     _save_progress(conn, p, max(state.scan, batch.through or batch.until), state.resolved)
     conn.execute(
@@ -300,4 +278,10 @@ def invalidate_history(conn: Connection, batch: HistoryBatch, now: datetime) -> 
             next_check=NULL WHERE work_key=?""",
             (batch.work.key,),
         )
+    elif conn.execute(
+        """SELECT 1 FROM memory_history_windows
+        WHERE job_key=? AND position=? AND work_key IS NOT NULL""",
+        (batch.key, batch.position),
+    ).fetchone():
+        return
     finish_history_window(conn, batch.key, batch.position, now, committed=False)

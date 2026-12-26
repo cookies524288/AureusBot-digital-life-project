@@ -178,8 +178,8 @@ def _suspend(conn: Connection, key: str, now: datetime, *, cancel: bool) -> None
             )
     if cancel:
         conn.execute(
-            """UPDATE memory_history_windows SET state='cancelled'
-            WHERE job_key=? AND state='pending'""",
+            """UPDATE memory_history_windows SET state='cancelled',
+            work_key=NULL,refs='[]',earlier='[]' WHERE job_key=? AND state='pending'""",
             (key,),
         )
 

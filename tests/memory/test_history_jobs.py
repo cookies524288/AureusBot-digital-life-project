@@ -85,7 +85,7 @@ async def test_history_prefix_cannot_cover_unselected_sender(rig: Rig) -> None:
         _publish_empty(rig, batch)
         with closing(open_connection(rig.path)) as conn:
             assert summary_cursor(conn, rig.scope) == 1
-            assert tuple(covered_sequences(conn, historical)) == (1, 3)
+            assert tuple(covered_sequences(conn, historical)) == (3,)
     [finished] = rig.index.history_jobs(allows)
     assert finished.state == "completed" and finished.processed == 2 and not finished.outstanding
     rest = rig.index.preview_history(HistoryRequest("all"), allows)
@@ -97,6 +97,16 @@ async def test_history_prefix_cannot_cover_unselected_sender(rig: Rig) -> None:
     with closing(open_connection(rig.path)) as conn:
         assert summary_cursor(conn, rig.scope) == 3
         assert progress(conn, historical).resolved == 3
+        assert not tuple(covered_sequences(conn, historical))
+        assert not list(
+            conn.execute("""SELECT 1 FROM memory_history_windows
+            WHERE refs<>'[]' OR earlier<>'[]' OR work_key IS NOT NULL""")
+        )
+        assert conn.execute("SELECT count(*) FROM memory_summary_work").fetchone()[0] == 1
+        assert tuple(
+            conn.execute("""SELECT completed,attempts FROM memory_summary_progress
+            WHERE lane='historical'""").fetchone()
+        ) == (3, 3)
         assert not list(conn.execute("PRAGMA foreign_key_check"))
     assert not rig.index.preview_history(HistoryRequest("all"), allows).eligible
 
@@ -255,6 +265,7 @@ async def test_preview_large_selection_is_read_only_and_untruncated(rig: Rig) ->
         plan = rig.index.preview_history(HistoryRequest("all"), allows)
         page = rig.index.history_bounds(plan.reference, allows, 60, 20)
         assert len(plan.bounds) == 20 and len(page) == 7
+        assert all(b.start + 1 == b.end for b in (*plan.bounds, *page))
         assert plan.windows == plan.eligible == plan.total == 67 and not plan.truncated
         assert observer.execute("PRAGMA data_version").fetchone()[0] == before
     job = await rig.index.start_history(plan.reference, 67, allows)
@@ -276,3 +287,59 @@ async def test_history_rotates_partitions_without_reordering_scope(rig: Rig) -> 
         seen.append(batch.until)
         _publish_empty(rig, batch)
     assert seen == [2, 6, 4, 5]
+    rig.index.recover_interrupted_history()
+    assert not await rig.index.ready_history(allows)
+    finished = await rig.index.start_history(preview.reference, 6, allows)
+    assert finished.processed == 6 and finished.windows == 4
+    assert finished.state == "completed"
+    assert not await rig.index.ready_history(allows)
+    [subset] = rig.index.history_jobs(rig.scope.__eq__)
+    assert subset.windows == 3 and subset.processed == 5
+    with closing(open_connection(rig.path)) as conn:
+        rows = conn.execute("""SELECT route,count(*) FROM memory_summary_work
+            WHERE lane='historical' GROUP BY route""").fetchall()
+        assert len(rows) == 2 and all(r[1] == 1 for r in rows)
+        assert not list(conn.execute("PRAGMA foreign_key_check"))
+
+
+@pytest.mark.asyncio
+async def test_large_sparse_suffix_compacts_without_charging_or_rewriting_each_range(
+    rig: Rig,
+) -> None:
+    rig.add("earlier", "先留一个未选的洞", sender="300")
+    for n in range(72):
+        rig.add(f"later-{n}", "稍后写入的原件")
+    _fence(rig)
+    allows = rig.source.allows_scope
+    p = Partition("inbox", rig.scope, "historical")
+    selected = rig.index.preview_history(HistoryRequest("selected", person_id=9), allows)
+    assert selected.windows == 36 and selected.eligible == 72
+    await rig.index.start_history(selected.reference, 72, allows)
+    while batch := await rig.index.ready_history(allows):
+        _publish_empty(rig, batch)
+    with closing(open_connection(rig.path)) as db:
+        assert progress(db, p).resolved == 0
+        assert list(covered_sequences(db, p)) == list(range(2, 74))
+        assert not list(
+            db.execute("""SELECT 1 FROM memory_history_windows w,
+            json_each(w.refs) r WHERE json_array_length(r.value)<>1 OR w.earlier<>'[]' """)
+        )
+    tail = rig.index.preview_history(HistoryRequest("all"), allows)
+    assert tail.eligible == tail.windows == 1
+    await rig.index.start_history(tail.reference, 1, allows)
+    hole = await rig.index.ready_history(allows)
+    assert hole and hole.until == 1
+    _publish_empty(rig, hole)
+    with closing(open_connection(rig.path)) as db:
+        assert progress(db, p).resolved == 73 and not list(covered_sequences(db, p))
+        assert (
+            db.execute("SELECT count(*) FROM memory_history_windows WHERE refs<>'[]'").fetchone()[0]
+            == 5
+        )
+        assert tuple(
+            db.execute("SELECT completed,attempts FROM memory_summary_progress").fetchone()
+        ) == (37, 37)
+        assert db.execute("SELECT count(*) FROM memory_summary_work").fetchone()[0] == 1
+        assert not list(db.execute("PRAGMA foreign_key_check"))
+    assert not rig.index.preview_history(HistoryRequest("all"), allows).eligible
+    assert (await rig.index.start_history(selected.reference, 72, allows)).processed == 72

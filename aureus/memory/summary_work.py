@@ -192,16 +192,16 @@ def _sync_legacy(conn: Connection, partition: Partition) -> None:
         )
 
 
-def _compact(conn: Connection, item: WorkItem, accepted: int) -> None:
+def _compact(conn: Connection, item: WorkItem, accepted: int, *, job: bool) -> None:
     """Keep the latest receipt, cumulative counts and every outstanding hole."""
     conn.execute(
         """UPDATE memory_summary_progress SET completed=completed+1, accepted=accepted+?,
            attempts=attempts+? WHERE family=? AND route=? AND visibility=? AND lane=?""",
         (accepted + item.accepted_count, item.attempts, *item.partition.parameters),
     )
-    # The holes and scan position encode all other new-lane coverage, including
-    # completed ranges after an unresolved window. Historical selections can be sparse.
-    if item.partition.lane == "new":
+    # The progress prefix and job-specific sparse positions hold the full
+    # historical coverage. Leave cancelled attempts and unresolved work intact.
+    if item.partition.lane == "new" or job:
         conn.execute(
             f"""DELETE FROM memory_summary_work WHERE {_PARTITION}
                 AND state IN ('committed','invalidated') AND state='committed' AND work_key<>?""",
@@ -687,13 +687,13 @@ def settle_work(
             ).fetchone()
         ):
             prior = progress(conn, current.partition)
-            resolved = complete_history_work(conn, key, now, prior.resolved)
+            resolved = complete_history_work(conn, key, now, prior.resolved, prior.scan)
             if resolved is not None:
-                _save_progress(conn, current.partition, prior.scan, resolved)
+                _save_progress(conn, current.partition, max(prior.scan, resolved), resolved)
                 _sync_legacy(conn, current.partition)
         if resolved is None:
             _resolve_prefix(conn, current.partition)
-        _compact(conn, current, len(outcome.committed_ids))
+        _compact(conn, current, len(outcome.committed_ids), job=resolved is not None)
     elif not pending and current.purpose == "person":
         conn.execute(
             """UPDATE memory_person_receipts SET completed_at=?,

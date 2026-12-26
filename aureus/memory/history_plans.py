@@ -124,7 +124,7 @@ def review(
             bounds[p] = (
                 replace(previous, end=item.until, eligible=previous.eligible + count)
                 if previous
-                else HistoryBound(p.family, p.scope, item.start, item.until, count)
+                else HistoryBound(p.family, p.scope, item.refs[0].sequence - 1, item.until, count)
             )
         if page.windows and stage:
             stage(page, windows)
