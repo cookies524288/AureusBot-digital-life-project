@@ -112,9 +112,35 @@ def test_memory_catalog_keeps_non_message_categories_and_edit_ids_separate(tmp_p
             assert legacy_live["total"] == 1 and not legacy_live["next_offset"]
             raw, _ = memory.browse_live_page("", 0, 100)
             original = next(row for row in raw if row.record_id == live.id)
-            # The original endpoint serialized an asdict() result via dict[str, Any].
-            expected = TypeAdapter(dict[str, Any]).dump_python(asdict(original), mode="json")
+            # Freeze the pre-D517 live protocol. Search-only ownership must stay internal.
+            legacy_fields = (
+                "record_id",
+                "recorded_at",
+                "actor_label",
+                "text",
+                "source",
+                "time_precision",
+                "evidence",
+                "relevance",
+                "sparse_score",
+                "is_enabled",
+                "is_recallable",
+                "original_text",
+                "_source_fingerprint",
+                "_is_interest_change",
+                "first_person",
+                "candidate_speaker",
+                "matched_by_name",
+                "requires_resource_recheck",
+            )
+            values = asdict(original)
+            expected = TypeAdapter(dict[str, Any]).dump_python(
+                {name: values[name] for name in legacy_fields}, mode="json"
+            )
             assert legacy_live["items"] == [expected]
+            assert {"owner_key", "is_shared_fact", "has_independent_support"}.isdisjoint(
+                legacy_live["items"][0]
+            )
             assert "_source_fingerprint" in expected and "_is_interest_change" in expected
             assert "kind" not in expected and "labels" not in expected
             assert [item["text"] for item in legacy_live["items"]] == ["同期现场日记"]

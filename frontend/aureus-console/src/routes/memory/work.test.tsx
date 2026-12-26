@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '../../lib/query'
 import { auditPageSize } from './audit-data'
+import { HistoryControls, HistoryOverview, MemoryHistory } from './backfill'
+import { changeHistory, pageHistory, previewHistory, readHistory, type HistoryJob, type HistoryPlan } from './backfill-data'
 import { profileTime } from './profile-data'
 import { memoryLabel, sourceKey, textMemoryKey, type TextMemory } from './text-data'
 import { TextEditor } from './text-editor'
@@ -56,7 +58,7 @@ it('分页携带筛选条件，续跑必须绑定版本并核对回执', async (
   vi.stubGlobal('fetch', fetch)
   const { signal } = new AbortController()
   await readWork(1, 'paused', signal)
-  expect(fetch.mock.calls[0][0]).toBe(`/api/resources/memory/work?offset=${auditPageSize}&limit=${auditPageSize}&state=paused`)
+  expect(fetch.mock.calls[0][0]).toBe(`/api/resources/memory/work?offset=${auditPageSize}&limit=${auditPageSize}&state=paused&include_stages=true`)
   await resumeWork(row, signal)
   expect(fetch.mock.calls[1][0]).toBe(`/api/resources/memory/work/${row.key}/resume`)
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ revision: 9, reviewed: true })
@@ -71,6 +73,90 @@ it('过期和网络失败均不自动重发', async () => {
   await expect(resumeWork(row, signal)).rejects.toThrow('任务已更新')
   await expect(resumeWork(row, signal)).rejects.toThrow('连不上')
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+const plan: HistoryPlan = {
+  mode: 'priority', reference: 'a'.repeat(32), offset: 0, total: 21, eligible: 42, excluded: 3, windows: 27,
+  input_chars: 724, estimated_cost: null, output_limit: null,
+  bounds: [{ conversation: '合成群一', start: 3, end: 7, eligible: 2 }],
+}
+const job: HistoryJob = {
+  mode: plan.mode, key: 'b'.repeat(32), revision: 8, state: 'paused', processed: 2, outstanding: 40, excluded: 3,
+  windows: plan.windows, created_at: row.updated_at, updated_at: row.updated_at,
+}
+
+it('阶段统计区分消息、窗口、事实和未知值', () => {
+  const html = render({ ...page, stages: {
+    eligible: null, reserved: 2, accepted: 6, rejected: 1, held: 3, disabled: 5, recallable: 0,
+  } })
+  for (const text of ['可整理原件 未知', '已预留 2 个窗口', '累计接纳 6 项事实', '当前可召回 0 项',
+    '已停用 5 项', '本次未通过 1 个窗口', '暂停或部分写入 3 个窗口']) expect(html).toContain(text)
+})
+
+it('历史整理默认折叠，允许查看时可核对和取消暂停任务，继续取决于当前权限', () => {
+  const closed = renderToStaticMarkup(<MemoryHistory />)
+  expect(closed).not.toContain('刷新历史进度')
+  function controls(can_preview: boolean, can_start: boolean) {
+    const history = { can_preview, can_start, jobs: [job], conversations: [] }
+    const client = new QueryClient()
+    client.setQueryData([...queryKeys.memoryFlow, 'history'], { ...page, history })
+    return renderToStaticMarkup(<QueryClientProvider client={client}><HistoryControls /></QueryClientProvider>)
+  }
+  expect(controls(false, false)).not.toContain('预览范围')
+  const readOnly = controls(true, false)
+  for (const text of ['已暂停', '已处理 2 条', '剩余 40 条', '取消任务', '预览范围', '优先消息',
+    '当前不能启动或继续历史任务', '指定范围', '全部剩余消息', '不会启动任务或调用模型',
+    '数量只含当前可见范围', '作用于整个已确认任务']) expect(readOnly).toContain(text)
+  expect(readOnly).not.toContain('继续整理')
+  expect(readOnly).not.toContain(job.key)
+  expect(controls(true, true)).toContain('继续整理')
+})
+
+it('预览按全部范围核对数量和估价，空值与零分开', () => {
+  function summary(data: HistoryPlan, enabled = true) {
+    return renderToStaticMarkup(<HistoryOverview plan={data} enabled={enabled} pending={false} move={vi.fn()} start={vi.fn()} />)
+  }
+  for (const text of ['可整理 42 条', '排除 3 条', '27 个窗口', '合成群一', '序号 4–7', '历史范围分页',
+    '提取费用估算 未知', '消耗模型预算', '核对并开始整理']) expect(summary(plan)).toContain(text)
+  const free = summary({ ...plan, estimated_cost: 0, output_limit: 512 })
+  expect(free).toContain('¥0')
+  expect(free).toContain('上限 512 个词元')
+  expect(summary(plan, false)).not.toContain('核对并开始整理')
+  expect(summary({ ...plan, eligible: 0, bounds: [], total: 0 })).toContain('没有符合条件的历史消息')
+})
+
+it('预览翻页只传原引用及偏移，启动独立确认全量，不重复预览', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json(page))
+    .mockResolvedValueOnce(Response.json(plan))
+    .mockResolvedValueOnce(Response.json({ offset: 20, reference: plan.reference, bounds: [] }))
+    .mockResolvedValueOnce(Response.json(job))
+    .mockResolvedValueOnce(Response.json({ ...job, state: 'cancelled', revision: 9 }))
+  vi.stubGlobal('fetch', fetch)
+  const { signal } = new AbortController()
+  await readHistory(signal)
+  expect(fetch.mock.calls[0][0]).toBe('/api/resources/memory/work?limit=1&include_history=true')
+  const initial = await previewHistory({ mode: 'priority' }, signal)
+  const next = await pageHistory(initial, 2, signal)
+  expect(next).toEqual({ ...plan, offset: 20, bounds: [] })
+  const receipt = await changeHistory({ action: 'start', plan: next }, signal)
+  await changeHistory({ action: 'cancel', job: receipt }, signal)
+  expect(fetch.mock.calls.slice(1).map(([url, init]) => [url.split('/backfill/')[1], JSON.parse(init.body)])).toEqual([
+    ['preview', { mode: 'priority' }], ['preview', { reference: plan.reference, offset: 20 }],
+    ['start', { reference: plan.reference, confirmed_count: 42 }], [job.key + '/cancel', { revision: 8 }],
+  ])
+})
+
+it('拒绝无条件指定范围和错误日期，过期、网络失败和回执版本冲突不自动重发', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({detail: '范围已变更'}, {status: 409}))
+    .mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(Response.json(job))
+  vi.stubGlobal('fetch', fetch)
+  const { signal } = new AbortController()
+  await expect(previewHistory({ mode: 'selected', person: '  ' }, signal)).rejects.toThrow('至少指定')
+  await expect(previewHistory({ mode: 'selected', from_date: '2026-01-01', before_date: '2026-01-01' }, signal)).rejects.toThrow('须晚于')
+  await expect(changeHistory({ action: 'start', plan }, signal)).rejects.toThrow('范围已变更')
+  await expect(changeHistory({ action: 'start', plan }, signal)).rejects.toThrow('连不上')
+  await expect(changeHistory({ action: 'resume', job }, signal)).rejects.toThrow('有效的操作回执')
+  expect(fetch).toHaveBeenCalledTimes(3)
 })
 
 it('事实详情区分观察、整理和可用状态，只显示有效组的消息定位', () => {

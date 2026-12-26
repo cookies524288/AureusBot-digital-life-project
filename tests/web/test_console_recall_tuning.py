@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
+from sqlite3 import Connection
 
 import pytest
 from fastapi import FastAPI
@@ -13,7 +14,16 @@ from fastapi.testclient import TestClient
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, MemoryConfig, RuntimeConfig, WebConfig
 from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.perception import (
+    MessageComponent,
+    MessageRoute,
+    Perception,
+    TrustLevel,
+    VisibilityScope,
+)
 from aureus.memory import HistoricalMemory, MemoryGraphSource, MemorySource, parse_delta
+from aureus.memory.fact_supports import ScopeCheck
+from aureus.organs.model_config import ModelsConfig
 from aureus.people import PeopleDirectory
 from aureus.timeline import TimelineDatabase
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
@@ -223,7 +233,8 @@ def test_preview_validates_identity_and_local_date_bounds(tuning: TuningService,
         result = client.post(_PREVIEW, json=body).json()
         [entry] = result["selected"]
         assert entry["id"] == sha256(entries[0].source.encode().encode()).hexdigest()[:12]
-        assert entry["rank"] == entry["text_rank"] == 1 and not result["rejected"]
+        assert entry["rank"] == entry["text_rank"] == 1
+        assert {item["reason"] for item in result["rejected"]} == {"wrong_person", "time"}
         empty = client.post(_PREVIEW, json={"text": "哈哈"}).json()
         assert empty["state"] == "no_terms" and empty["branches"]["text"] is None
 
@@ -275,4 +286,201 @@ def test_preview_projects_count_and_character_rejections(tuning: TuningService) 
         assert {item["reason"] for item in projection["rejected"]} == {
             "count_limit",
             "character_limit",
+            "duplicate",
         }
+
+
+def test_preview_rejects_disabled_and_stale_visible_sources(
+    tuning: TuningService, rig: Rig
+) -> None:
+    disabled, stale = [MemorySource("fixture", "memory", "fact_claims", (i,)) for i in (1, 2)]
+    rig.index.publish(
+        [
+            HistoricalMemory(disabled, "紫薇花合成停用"),
+            HistoricalMemory(stale, "紫薇花合成过期", valid_to=rig.clock.now() - timedelta(days=1)),
+        ]
+    )
+    [record], _, _ = rig.index.browse_text_resources("紫薇花合成停用", "fact_claims", "", "", 0, 1)
+    assert rig.index.update_resource("history", record["entry_id"], None, False)
+    with TestClient(tuning.app, client=("127.0.0.1", 50000), headers=_ORIGIN) as client:
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        response = client.post(_PREVIEW, json={"text": "紫薇花"})
+        assert response.is_success and "合成" not in response.text
+        result = response.json()
+        assert not result["selected"] and result["state"] == "no_match"
+        assert {item["reason"] for item in result["rejected"]} == {"disabled", "stale"}
+
+
+def test_only_bound_authorized_original_is_inspectable(
+    tuning: TuningService, rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = "/api/resources/memory/facts/evidence"
+    source = MemorySource.decode(tuning.first)
+    fact = rig.index.summary_resource(source, rig.source.allows_scope)
+    assert fact and fact.evidence[0].source and fact.entry_id
+    body = {"source": tuning.first, "original": fact.evidence[0].source.encode()}
+    route = ConversationKey("qq", "100", "group", "301")
+    with TestClient(tuning.app, client=("127.0.0.1", 50000)) as client:
+        assert client.post(endpoint, json=body).status_code == 401
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        assert client.post(endpoint, json=body).status_code == 403
+        client.headers.update(_ORIGIN)
+        for invalid in (
+            {"original": tuning.second},
+            {"source": tuning.second},
+            {"source": "bad"},
+            {"source": "[1,2,3,null]"},
+        ):
+            assert client.post(endpoint, json=body | invalid).status_code == 404
+        detail = client.get(
+            "/api/resources/memory/facts/detail", params={"source": tuning.first}
+        ).json()
+        assert detail["source_id"] == sha256(tuning.first.encode()).hexdigest()[:12]
+        with rig.index.read_connection() as reader:
+            before = reader.execute("PRAGMA data_version").fetchone()[0]
+            result = client.post(endpoint, json=body)
+            assert reader.execute("PRAGMA data_version").fetchone()[0] == before
+        assert result.is_success and result.headers["cache-control"] == "no-store"
+        assert set(result.json()) == {"text", "observed_at"}
+        assert result.json()["text"].startswith("不要展示合成原始对话")
+        tuning.allowed.remove(route)
+        assert client.post(endpoint, json=body).status_code == 404
+        tuning.allowed.add(route)
+        with monkeypatch.context() as patch:
+            read = rig.index.summary_resource
+
+            def revoke(
+                source: MemorySource, check: ScopeCheck, *, connection: Connection | None = None
+            ) -> HistoricalMemory | None:
+                original = read(source, check, connection=connection)
+                tuning.allowed.discard(route)
+                return original
+
+            patch.setattr(rig.index, "summary_resource", revoke)
+            assert client.post(endpoint, json=body).status_code == 404
+        tuning.allowed.add(route)
+        rig.inbox.mark_recalled(route, "tune-301")
+        assert client.post(endpoint, json=body).status_code == 404
+
+
+def test_original_preserves_components_after_manual_correction(
+    tuning: TuningService, rig: Rig
+) -> None:
+    route = ConversationKey("qq", "100", "group", "306")
+    tuning.allowed.add(route)
+    excerpt = "我住在海棠谷。"
+    assert rig.inbox.add(
+        Perception(
+            "qq",
+            "200",
+            excerpt + "转发占位含不应披露的内容。" + "合成末段",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "306", "parts"),
+            components=(
+                MessageComponent("text", 0, text=excerpt),
+                MessageComponent("forward", 1, text="转发占位含不应披露的内容。"),
+                MessageComponent("text", 2, text="合成末段"),
+            ),
+        ),
+        sender_name="阿青",
+    )
+    rig.add("after", "合成上下文", recipient="306")
+    window = rig.window()
+    delta = parse_delta(_answer("海棠谷", excerpt, message="parts"), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    [hit] = rig.index.search(["海棠谷"], (), 1, summary_scope=window.scope)
+    assert hit.source is not None
+    fact = rig.index.summary_resource(hit.source, rig.source.allows_scope)
+    assert fact and fact.evidence[0].source
+    selection = {"source": hit.source.encode(), "original": fact.evidence[0].source.encode()}
+    with TestClient(tuning.app, client=("127.0.0.1", 50000), headers=_ORIGIN) as client:
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        expected = client.post("/api/resources/memory/facts/evidence", json=selection)
+        assert expected.is_success and expected.json()["text"] == excerpt + "\n合成末段"
+        endpoint = "/api/resources/memory/maintenance"
+        change = {
+            "source": selection["source"],
+            "action": "correct",
+            "text": "阿青：居住地点是合成山谷。",
+        }
+        plan = client.post(endpoint + "/preview", json=change).json()
+        assert client.post(f"{endpoint}/{plan['plan_id']}/apply").is_success
+        current = client.get(
+            "/api/resources/memory/facts/detail", params={"source": selection["source"]}
+        )
+        assert current.json()["text"] == change["text"]
+        original = client.post("/api/resources/memory/facts/evidence", json=selection)
+        assert original.json() == expected.json()
+
+
+def test_history_uses_identified_person_local_dates_and_summary_pricing(
+    tuning: TuningService, rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = tuning.people.meet("qq", "owner", "合成人物")
+    tuning.allowed.clear()
+    tuning.allowed.add(ConversationKey("qq", "100", "group", "309"))
+    rig.add("first", "待处理原件", sender="owner", recipient="309")
+    rig.add("other", "其他发言", sender="other", recipient="309")
+    rig.index.summary_person_for_claim = lambda _conn, _scope, sender: (
+        owner.id if sender == "owner" else None
+    )
+    with rig.index.write_tx("test.freeze_history") as conn:
+        conn.execute(
+            """UPDATE memory_summary_cutover SET sequence=(SELECT max(id) FROM inbox_messages)
+               WHERE family='inbox'"""
+        )
+    routes = ModelsConfig.model_validate(
+        {
+            "providers": [
+                {
+                    "name": "mock",
+                    "protocol": "openai",
+                    "base_url": "https://example.invalid/v1",
+                    "api_key_env": "AUREUS_KEY_MOCK",
+                }
+            ],
+            "models": [
+                {
+                    "name": "test",
+                    "identifier": "model",
+                    "provider": "mock",
+                    "max_tokens": 123,
+                    "price_in": 2.0,
+                    "price_out": 4.0,
+                }
+            ],
+            "organs": {
+                "memory": {"models": ["test"], "max_tokens": 100},
+                "summarizer": {"models": ["test"], "max_tokens": 500},
+            },
+        }
+    )
+    monkeypatch.setattr(tuning.config, "read_models", lambda: (True, routes))
+    local_date = (
+        rig.clock.now().astimezone(tuning.config.runtime.time.build_calendar().timezone).date()
+    )
+    endpoint = "/api/resources/memory/backfill/preview"
+    with TestClient(tuning.app, client=("127.0.0.1", 50000), headers=_ORIGIN) as client:
+        assert client.post("/api/login", json={"password": GOOD}).is_success
+        status = client.get("/api/resources/memory/work?include_history=true").json()["history"]
+        [room] = status["conversations"]
+        body = {
+            "mode": "selected",
+            "person": "合成人物",
+            "conversation": room["key"],
+            "from_date": local_date.isoformat(),
+            "before_date": (local_date + timedelta(days=1)).isoformat(),
+        }
+        plan = client.post(endpoint, json=body).json()
+        assert plan["eligible"] == plan["windows"] == plan["excluded"] == 1
+        assert plan["output_limit"] == 500
+        assert plan["estimated_cost"] == pytest.approx(
+            (plan["input_chars"] * 2 + 500 * 4) / 1_000_000
+        )
+        prior = {
+            "from_date": (local_date - timedelta(days=1)).isoformat(),
+            "before_date": local_date.isoformat(),
+        }
+        assert client.post(endpoint, json=body | prior).json()["eligible"] == 0
+        assert client.post(endpoint, json=body | {"person": "无人"}).status_code == 422

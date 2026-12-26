@@ -599,12 +599,18 @@ class MemorySummaryIndex(MemoryIndexStore):
         return lambda scope: allows(scope) and permission(scope), check
 
     def summary_resource(
-        self, source: MemorySource, can_show_summary: ScopeCheck
+        self,
+        source: MemorySource,
+        can_show_summary: ScopeCheck,
+        *,
+        connection: sqlite3.Connection | None = None,
     ) -> HistoricalMemory | None:
         """读取当前管理者可知的派生事实详情，不查原文正文。"""
         access = self._summary_access(can_show_summary)
         if access is None:
             return None
+        if connection is not None:
+            return summary_detail(connection, source, *access, now=self._clock.now())
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             return summary_detail(conn, source, *access, now=self._clock.now())

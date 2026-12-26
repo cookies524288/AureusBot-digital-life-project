@@ -6,6 +6,8 @@ Start from the task you want to accomplish, then follow the source links to insp
 |---|---|---|
 | Follow a confirmed reply into person work | [Conversation work](backend.md#conversation-work) · [Migration](../../migrations/versions/0035_fact_supports.py) | `memory_person_receipts`, `memory_fact_supports`, `ReceiptBatch`, `enqueue_receipt`, `ready_receipts`, `reserve_receipts`, `drop_receipts`, `source_revision`, `FactSupport` |
 | Check independent evidence for one fact | [Conversation work](backend.md#conversation-work) · [Fact supports](../../aureus/memory/fact_supports.py) | `Observation`, `observations`, `valid_groups`, `candidate_facts`, `plan_exact`, `publish_exact`, `current_targets`, `PlatformSummarySource.with_context`, `summary_before`, `summary_link`, `web_private_before` |
+| Trace backfill requests and proof authorization | [Web and Observability](./backend.md#web-and-observability) | `HistoryAccess`, `EvidenceSelection`, `stage_counts`, `register_history_routes` |
+| Control confirmed history and inspect source messages | [Memory and learning](./frontend.md#memory-and-learning) | `MemoryHistory`, `HistoryControls`, `HistoryOverview`, `EvidenceLinks`, `include_history`, `include_stages` |
 | Preview and resume historical work | [Conversation work](./backend.md#conversation-work) | `HistoryWindows`, `preview_history`, `history_bounds`, `start_history`, `control_history`, `recover_interrupted_history` |
 | Inspect extraction input fields | [Conversation work](./backend.md#conversation-work) | `SummaryIdentityContext`, `render`, `previous_facts`, `messages` |
 | Inspect confirmed historical ranges | [Conversation work](./backend.md#conversation-work) | `memory_history_jobs`, `memory_history_windows`, `HISTORY_JOB_OBJECTS` |

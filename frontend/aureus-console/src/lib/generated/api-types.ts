@@ -89,6 +89,11 @@ export interface components {
       "description": string;
       "file": Blob;
     };
+    "BoundsPage": {
+      "bounds": Array<components["schemas"]["VisibleBound"]>;
+      "offset": number;
+      "reference": string;
+    };
     "BundleComponent": {
       "name": string;
       "reason"?: string;
@@ -210,6 +215,13 @@ export interface components {
       "removal_version": string;
     };
     "ContentLevel": "knowledge" | "full";
+    "ControlHistory": {
+      "revision": number;
+    };
+    "ConversationChoice": {
+      "key": string;
+      "label": string;
+    };
     "CorrectionOperation": {
       "can_rollback": boolean;
       "created_at": string;
@@ -465,6 +477,14 @@ export interface components {
       "text_vectors": components["schemas"]["EmojiTextVectors"];
     };
     "EmojiVerdict": "approved" | "rejected";
+    "EvidenceSelection": {
+      "original": string;
+      "source": string;
+    };
+    "EvidenceText": {
+      "observed_at": string;
+      "text": string;
+    };
     "ExperienceGroupResponse": {
       "key": string;
       "members": Array<components["schemas"]["ExperienceResponse"]>;
@@ -729,6 +749,39 @@ export interface components {
       "time_precision": (string) | (null);
       "valid_from": (string) | (null);
       "valid_to": (string) | (null);
+    };
+    "HistoryJob": {
+      "created_at": string;
+      "excluded": number;
+      "key": string;
+      "mode": components["schemas"]["HistoryMode"];
+      "outstanding": number;
+      "processed": number;
+      "revision": number;
+      "state": components["schemas"]["HistoryState"];
+      "updated_at": string;
+      "windows": number;
+    };
+    "HistoryMode": "priority" | "selected" | "all";
+    "HistoryPlan": {
+      "bounds": Array<components["schemas"]["VisibleBound"]>;
+      "eligible": number;
+      "estimated_cost": (number) | (null);
+      "excluded": number;
+      "input_chars": number;
+      "mode": components["schemas"]["HistoryMode"];
+      "offset": number;
+      "output_limit": (number) | (null);
+      "reference": string;
+      "total": number;
+      "windows": number;
+    };
+    "HistoryState": "running" | "paused" | "cancelled" | "completed";
+    "HistoryStatus": {
+      "can_preview": boolean;
+      "can_start": boolean;
+      "conversations": Array<components["schemas"]["ConversationChoice"]>;
+      "jobs": Array<components["schemas"]["HistoryJob"]>;
     };
     "IdentityChanges": {
       "changed": Array<components["schemas"]["IdentityLayer"]>;
@@ -1588,12 +1641,14 @@ export interface components {
     "MemoryWorkResponse": {
       "accepted_count": number;
       "completed_count": number;
+      "history"?: components["schemas"]["HistoryStatus"];
       "last_success_at": (string) | (null);
       "oldest_eligible_at": (string) | (null);
       "paused_count": number;
       "pending_count": number;
       "person_status": (string) | (null);
       "rows": Array<components["schemas"]["MemoryWorkRow"]>;
+      "stages"?: components["schemas"]["StageCounts"];
       "status": string;
       "total": number;
     };
@@ -1769,6 +1824,10 @@ export interface components {
       "platform": string;
       "source": string;
     };
+    "PageSelection": {
+      "offset": number;
+      "reference": string;
+    };
     "PeopleOverviewCard": {
       "account_count": number;
       "accounts": Array<[string, string]>;
@@ -1937,7 +1996,7 @@ export interface components {
       "graph_rank": (number) | (null);
       "id": string;
       "rank": (number) | (null);
-      "reason": "selected" | "count_limit" | "character_limit" | "zero_weight";
+      "reason": "selected" | "count_limit" | "character_limit" | "zero_weight" | "duplicate" | "wrong_person" | "time" | "disabled" | "stale";
       "text_rank": (number) | (null);
     };
     "PreviewCoverage": {
@@ -2447,6 +2506,13 @@ export interface components {
       "type"?: string;
       "x-aureus-meta"?: components["schemas"]["RuntimeFieldMetadata"];
     } & Record<string, unknown>;
+    "Selection": {
+      "before_date"?: (components["schemas"]["CivilDate"]) | (null);
+      "conversation"?: (string) | (null);
+      "from_date"?: (components["schemas"]["CivilDate"]) | (null);
+      "mode": components["schemas"]["HistoryMode"];
+      "person"?: (components["schemas"]["PersonReference"]) | (null);
+    };
     "SessionLanguageDisable": {
       "scope": string;
     };
@@ -2572,8 +2638,21 @@ export interface components {
       "special": boolean;
     };
     "Stage": "pending" | "extracted" | "validated" | "deduplicated" | "committed";
+    "StageCounts": {
+      "accepted": number;
+      "disabled": (number) | (null);
+      "eligible": (number) | (null);
+      "held": number;
+      "recallable": (number) | (null);
+      "rejected": number;
+      "reserved": number;
+    };
     "StartBackfill": {
       "space": string;
+    };
+    "StartHistory": {
+      "confirmed_count": number;
+      "reference": string;
     };
     "State": "pending" | "paused" | "committed" | "invalidated";
     "StoredCatalogResource": {
@@ -2625,6 +2704,7 @@ export interface components {
       "received_at": (string) | (null);
       "recorded_at": (string) | (null);
       "source": components["schemas"]["MemorySource"];
+      "source_id": string;
       "status": components["schemas"]["MemoryStatus"];
       "superseded_by": (number) | (null);
       "supports": Array<components["schemas"]["SupportGroup"]>;
@@ -2800,6 +2880,12 @@ export interface components {
       "verified": true;
     };
     "VisibilityScope": "private" | "user_only" | "group" | "public";
+    "VisibleBound": {
+      "conversation": string;
+      "eligible": number;
+      "end": number;
+      "start": number;
+    };
     "VitalSignsSnapshot": {
       "daily_quota"?: (number) | (null);
       "expression_pace"?: (number) | (null);
@@ -3997,6 +4083,28 @@ export interface ApiEndpoints {
     response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
+  "POST /api/resources/memory/backfill/preview": {
+    body: (components["schemas"]["Selection"]) | (components["schemas"]["PageSelection"]);
+    bodyContent: "application/json";
+    response: (components["schemas"]["HistoryPlan"]) | (components["schemas"]["BoundsPage"]);
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/backfill/start": {
+    body: components["schemas"]["StartHistory"];
+    bodyContent: "application/json";
+    response: components["schemas"]["HistoryJob"];
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/backfill/{id}/{action}": {
+    path: {
+      "action": "pause" | "resume" | "cancel";
+      "id": string;
+    };
+    body: components["schemas"]["ControlHistory"];
+    bodyContent: "application/json";
+    response: components["schemas"]["HistoryJob"];
+    responseContent: "application/json";
+  };
   "PATCH /api/resources/memory/batch": {
     body: components["schemas"]["MemoryBatch"];
     bodyContent: "application/json";
@@ -4084,6 +4192,12 @@ export interface ApiEndpoints {
       "source": string;
     };
     response: components["schemas"]["SummaryFactDetail"];
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/facts/evidence": {
+    body: components["schemas"]["EvidenceSelection"];
+    bodyContent: "application/json";
+    response: components["schemas"]["EvidenceText"];
     responseContent: "application/json";
   };
   "GET /api/resources/memory/flow": {
@@ -4214,6 +4328,8 @@ export interface ApiEndpoints {
   };
   "GET /api/resources/memory/work": {
     query?: {
+      "include_history"?: boolean;
+      "include_stages"?: boolean;
       "limit"?: number;
       "offset"?: number;
       "state"?: (components["schemas"]["State"]) | (null);

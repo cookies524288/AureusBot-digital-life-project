@@ -33,6 +33,8 @@ def read_job(conn: Connection, key: str, allows: ScopeCheck, *, full: bool = Fal
     complete = windows == row["windows"]
     if not permitted or (full and not complete) or not all(allows(scope) for scope in permitted):
         raise KeyError(key)
+    # The preview can exclude entire conversations that have no confirmed
+    # window to authorize here. Job counts describe confirmed sources only.
     return HistoryJob(
         key,
         row["revision"],
@@ -40,7 +42,7 @@ def read_job(conn: Connection, key: str, allows: ScopeCheck, *, full: bool = Fal
         row["state"],
         totals.get("committed", 0),
         totals.get("pending", 0),
-        (row["excluded"] if complete else 0) + totals.get("invalidated", 0),
+        totals.get("invalidated", 0) + totals.get("cancelled", 0),
         windows,
         datetime.fromtimestamp(row["created_at"], UTC),
         datetime.fromtimestamp(row["updated_at"], UTC),

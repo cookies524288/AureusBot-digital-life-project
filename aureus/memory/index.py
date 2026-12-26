@@ -164,6 +164,7 @@ class MemoryIndex(MemoryHistoryIndex):
     # Core's single thought slot and the console share this instance. A live
     # dispatch can outlast its retry delay, but never survives a process exit.
     active_summary_work: str | None = None
+    on_duplicate: Callable[[MemoryHit], None] | None = None
 
     def token_coverage(self) -> TokenCoverage:
         """Inspect the active generation in a read-only transaction."""
@@ -346,7 +347,7 @@ class MemoryIndex(MemoryHistoryIndex):
                 scores[key] = scores.get(key, 0.0) + weight / (config.rrf_k + rank)
         weights = self._recall_weights(results) if apply_retention else {}
         order = sorted(scores, key=lambda key: (-scores[key] * weights.get(key, 1.0), key))
-        return unique_narratives((results[key] for key in order), limit)
+        return unique_narratives((results[key] for key in order), limit, self.on_duplicate)
 
     def search(
         self,
@@ -580,4 +581,4 @@ class MemoryIndex(MemoryHistoryIndex):
             else {}
         )
         lexical_order(hits, weights)
-        return unique_narratives(hits, limit)
+        return unique_narratives(hits, limit, self.on_duplicate)

@@ -487,6 +487,33 @@
         "title": "Body_upload_emoji_api_webui_emoji_upload_post",
         "type": "object"
       },
+      "BoundsPage": {
+        "description": "Additional pages cannot expand the previewed selection.",
+        "properties": {
+          "bounds": {
+            "items": {
+              "$ref": "#/components/schemas/VisibleBound"
+            },
+            "title": "Bounds",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "offset",
+          "bounds"
+        ],
+        "title": "BoundsPage",
+        "type": "object"
+      },
       "BundleComponent": {
         "description": "Action on a bundle member, with an optional explanation.",
         "properties": {
@@ -1192,6 +1219,42 @@
           "full"
         ],
         "type": "string"
+      },
+      "ControlHistory": {
+        "additionalProperties": false,
+        "description": "Mutations apply to the version reviewed by this operator.",
+        "properties": {
+          "revision": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "ControlHistory",
+        "type": "object"
+      },
+      "ConversationChoice": {
+        "description": "A session-local presentation key and a visible label.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ConversationChoice",
+        "type": "object"
       },
       "CorrectionOperation": {
         "description": "维护页展示的纠错元数据，不包含任何记忆正文。",
@@ -2855,6 +2918,50 @@
           "rejected"
         ],
         "type": "string"
+      },
+      "EvidenceSelection": {
+        "additionalProperties": false,
+        "description": "The original must still support this specific fact or derived narrative.",
+        "properties": {
+          "original": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Original",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "original"
+        ],
+        "title": "EvidenceSelection",
+        "type": "object"
+      },
+      "EvidenceText": {
+        "description": "No account IDs, attachment metadata, generated descriptions or quoted payloads.",
+        "properties": {
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observed_at",
+          "text"
+        ],
+        "title": "EvidenceText",
+        "type": "object"
       },
       "ExperienceGroupResponse": {
         "description": "A complete, ordered group occupying one short-term slot.",
@@ -4522,6 +4629,197 @@
           "is_removed"
         ],
         "title": "HistoricalResource",
+        "type": "object"
+      },
+      "HistoryJob": {
+        "description": "Authorized job counters, with local revisions for all manual state changes.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "excluded": {
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HistoryMode"
+          },
+          "outstanding": {
+            "title": "Outstanding",
+            "type": "integer"
+          },
+          "processed": {
+            "title": "Processed",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/HistoryState"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "windows": {
+            "title": "Windows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "revision",
+          "mode",
+          "state",
+          "processed",
+          "outstanding",
+          "excluded",
+          "windows",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "HistoryJob",
+        "type": "object"
+      },
+      "HistoryMode": {
+        "enum": [
+          "priority",
+          "selected",
+          "all"
+        ],
+        "type": "string"
+      },
+      "HistoryPlan": {
+        "description": "Aggregate the full selection, even when only its first bounds page is shown.",
+        "properties": {
+          "bounds": {
+            "items": {
+              "$ref": "#/components/schemas/VisibleBound"
+            },
+            "title": "Bounds",
+            "type": "array"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "estimated_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost"
+          },
+          "excluded": {
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "input_chars": {
+            "title": "Input Chars",
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HistoryMode"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "output_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Limit"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "windows": {
+            "title": "Windows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reference",
+          "offset",
+          "bounds",
+          "mode",
+          "eligible",
+          "excluded",
+          "windows",
+          "total",
+          "input_chars",
+          "estimated_cost",
+          "output_limit"
+        ],
+        "title": "HistoryPlan",
+        "type": "object"
+      },
+      "HistoryState": {
+        "enum": [
+          "running",
+          "paused",
+          "cancelled",
+          "completed"
+        ],
+        "type": "string"
+      },
+      "HistoryStatus": {
+        "description": "The visible job ledger and controls available right now.",
+        "properties": {
+          "can_preview": {
+            "title": "Can Preview",
+            "type": "boolean"
+          },
+          "can_start": {
+            "title": "Can Start",
+            "type": "boolean"
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationChoice"
+            },
+            "title": "Conversations",
+            "type": "array"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs",
+          "conversations",
+          "can_start",
+          "can_preview"
+        ],
+        "title": "HistoryStatus",
         "type": "object"
       },
       "IdentityChanges": {
@@ -9797,6 +10095,9 @@
             "title": "Completed Count",
             "type": "integer"
           },
+          "history": {
+            "$ref": "#/components/schemas/HistoryStatus"
+          },
           "last_success_at": {
             "anyOf": [
               {
@@ -9846,6 +10147,9 @@
             },
             "title": "Rows",
             "type": "array"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageCounts"
           },
           "status": {
             "title": "Status",
@@ -10980,6 +11284,29 @@
         "title": "OwnerGrant",
         "type": "object"
       },
+      "PageSelection": {
+        "additionalProperties": false,
+        "description": "Paging uses an existing immutable plan. It never repeats the selection.",
+        "properties": {
+          "offset": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "reference": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "offset"
+        ],
+        "title": "PageSelection",
+        "type": "object"
+      },
       "PeopleOverviewCard": {
         "description": "Totals include accounts on linked contacts.",
         "properties": {
@@ -12002,7 +12329,12 @@
               "selected",
               "count_limit",
               "character_limit",
-              "zero_weight"
+              "zero_weight",
+              "duplicate",
+              "wrong_person",
+              "time",
+              "disabled",
+              "stale"
             ],
             "title": "Reason",
             "type": "string"
@@ -15065,6 +15397,62 @@
         "title": "RuntimeSchemaNode",
         "type": "object"
       },
+      "Selection": {
+        "additionalProperties": false,
+        "description": "Selection values are resolved against the live account map before preview.",
+        "properties": {
+          "before_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversation": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation"
+          },
+          "from_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HistoryMode"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "Selection",
+        "type": "object"
+      },
       "SessionLanguageDisable": {
         "additionalProperties": false,
         "description": "整会话表达与黑话停用请求。",
@@ -15795,6 +16183,71 @@
         ],
         "type": "string"
       },
+      "StageCounts": {
+        "description": "Sources, windows and facts are distinct units and never form a conversion rate.",
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled"
+          },
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "recallable": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recallable"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "eligible",
+          "reserved",
+          "accepted",
+          "rejected",
+          "held",
+          "disabled",
+          "recallable"
+        ],
+        "title": "StageCounts",
+        "type": "object"
+      },
       "StartBackfill": {
         "additionalProperties": false,
         "description": "只接受页面明确选中的空间。",
@@ -15809,6 +16262,29 @@
           "space"
         ],
         "title": "StartBackfill",
+        "type": "object"
+      },
+      "StartHistory": {
+        "additionalProperties": false,
+        "description": "The exact count is a separate operator confirmation of the preview.",
+        "properties": {
+          "confirmed_count": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Confirmed Count",
+            "type": "integer"
+          },
+          "reference": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "confirmed_count"
+        ],
+        "title": "StartHistory",
         "type": "object"
       },
       "State": {
@@ -16185,6 +16661,10 @@
           "source": {
             "$ref": "#/components/schemas/MemorySource"
           },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
           "status": {
             "$ref": "#/components/schemas/MemoryStatus"
           },
@@ -16263,6 +16743,7 @@
           "received_at",
           "entry_id",
           "is_removed",
+          "source_id",
           "supports",
           "possible_duplicates",
           "superseded_by"
@@ -17279,6 +17760,35 @@
         ],
         "title": "VisibilityScope",
         "type": "string"
+      },
+      "VisibleBound": {
+        "description": "One authorized partition in a fixed historical selection.",
+        "properties": {
+          "conversation": {
+            "title": "Conversation",
+            "type": "string"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation",
+          "start",
+          "end",
+          "eligible"
+        ],
+        "title": "VisibleBound",
+        "type": "object"
       },
       "VitalSignsSnapshot": {
         "description": "状态摘要的活动与心流读数。",
@@ -24881,6 +25391,162 @@
         "summary": "Update Memory"
       }
     },
+    "/api/resources/memory/backfill/preview": {
+      "post": {
+        "operationId": "preview_history_api_resources_memory_backfill_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Selection"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PageSelection"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HistoryPlan"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BoundsPage"
+                    }
+                  ],
+                  "title": "Response Preview History Api Resources Memory Backfill Preview Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview History"
+      }
+    },
+    "/api/resources/memory/backfill/start": {
+      "post": {
+        "operationId": "start_history_api_resources_memory_backfill_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartHistory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start History"
+      }
+    },
+    "/api/resources/memory/backfill/{id}/{action}": {
+      "post": {
+        "operationId": "control_history_api_resources_memory_backfill__id___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pause",
+                "resume",
+                "cancel"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControlHistory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Control History"
+      }
+    },
     "/api/resources/memory/batch": {
       "patch": {
         "operationId": "update_memory_batch_api_resources_memory_batch_patch",
@@ -25421,6 +26087,44 @@
           }
         },
         "summary": "Browse Summary Fact"
+      }
+    },
+    "/api/resources/memory/facts/evidence": {
+      "post": {
+        "operationId": "read_evidence_api_resources_memory_facts_evidence_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Evidence"
       }
     },
     "/api/resources/memory/flow": {
@@ -26342,6 +27046,26 @@
                 }
               ],
               "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include History",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_stages",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Stages",
+              "type": "boolean"
             }
           }
         ],

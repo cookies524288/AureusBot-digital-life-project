@@ -80,10 +80,12 @@ from .learning_workbench_api import register_learning_workbench_routes
 from .live_round_api import register_live_round_route
 from .meme_wiki_api import register_meme_wiki_routes
 from .memo_api import register_memo_routes
+from .memory_evidence_api import register_evidence_route
 from .memory_graph_api import (
     register_memory_graph_grant_routes,
     register_memory_graph_routes,
 )
+from .memory_history_api import HistoryAccess
 from .memory_inspection_api import register_memory_inspection_routes
 from .memory_lifecycle_api import (
     register_memory_lifecycle_routes,
@@ -516,6 +518,16 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             and allows_inbox_conversation(ConversationKey.from_scope_key(route))
         )
 
+    register_evidence_route(
+        app,
+        require_inspection_access,
+        _same_http_origin,
+        sessions.is_active,
+        resource_memory,
+        can_show_summary,
+        inbox_store,
+        timeline,
+    )
     register_memory_transfer_routes(
         app,
         require_ready,
@@ -541,10 +553,10 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         _same_http_origin,
         sessions.is_active,
         resource_memory,
-        can_show_summary,
+        HistoryAccess(
+            resource_people, inbox_store, config_files, can_show_summary, clock or SystemClock()
+        ),
         memory_work_status,
-        inbox_store,
-        clock or SystemClock(),
         publish_resource,
     )
     profile_refresh = (

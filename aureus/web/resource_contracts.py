@@ -201,6 +201,7 @@ class SupportGroup(TypedDict):
 class SummaryFactDetail(HistoricalResource):
     """Keep support groups on the revalidated detail request only."""
 
+    source_id: str
     supports: list[SupportGroup]
     possible_duplicates: list[int]
     superseded_by: int | None

@@ -50,3 +50,10 @@ it('授权已变时不重发预览', async () => {
   await expect(projectRecall(draft, new AbortController().signal)).rejects.toThrow('授权已变化')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+it('在授权范围内区分筛选、证据和重复叙事', () => {
+  const reasons = ['wrong_person', 'time', 'disabled', 'stale', 'duplicate'] as const
+  const rejected = reasons.map(reason => ({ id: reason, reason, rank: null, text_rank: null, graph_rank: null }))
+  const html = renderToStaticMarkup(<RecallProjection data={{ ...data, rejected }} />)
+  for (const text of ['归属不符', '时间不符', '已停用', '证据状态', '原件重复', '实发来源']) expect(html).toContain(text)
+})

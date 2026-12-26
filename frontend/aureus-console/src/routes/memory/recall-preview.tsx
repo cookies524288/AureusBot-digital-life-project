@@ -9,7 +9,11 @@ type Projection = EndpointResponse<PreviewEndpoint>
 type Draft = { text: string; person: string; from_date: string; before_date: string }
 
 const empty: Draft = { text: '', person: '', from_date: '', before_date: '' }
-const reasons = { selected: '预计纳入', count_limit: '超出条数上限', character_limit: '剩余字数不足以放下完整条目', zero_weight: '所在分支权重为零' }
+const reasons = {
+  selected: '预计纳入', count_limit: '综合排名超出条数上限', character_limit: '剩余字数不足以放下完整条目', zero_weight: '所在分支权重为零',
+  wrong_person: '归属不符或无法确认人物', time: '时间不符或缺少来源时间', disabled: '已停用召回',
+  stale: '有效期或证据状态不满足当前检索条件', duplicate: '与已有事实的正文和原件重复',
+}
 const states = {
   ready: '按当前运行设置估算，实际请求还会受对话上下文和授权变化影响。',
   no_terms: '没有提取出有效话题，请补充具体名称或内容。',
@@ -39,6 +43,7 @@ export function RecallProjection({ data }: { data: Projection }) {
       <span>{states[data.state]}</span>
       <span>文本检索 {total(branches.text)} · 关系图 {total(branches.graph)} · 向量检索 {total(branches.vector)}</span>
       <span>预计纳入 {selected.length} / {data.count_limit} 条，占用 {data.projected_chars} / {data.character_limit} 字符。另有 {rejected.length} 条未纳入。</span>
+      <small>未纳入原因仅涵盖本次检索及抽查到的可见记录。下方编号可与监控中的实发来源对照。</small>
       <small>分词索引 {coverage.revision} · {coverage.complete ? '重建完成' : '正在重建，短词可能漏检'}</small>
     </div>
     {(selected.length > 0 || rejected.length > 0) && <ScrollEdge>

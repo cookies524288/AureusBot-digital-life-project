@@ -4,15 +4,15 @@ import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, NotRequired
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from typing_extensions import TypedDict
 
-from aureus.common import Clock
-from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.memory import MemoryIndex, SummaryScope
+from aureus.memory.summary_store import SummaryVisibilityChangedError
 from aureus.memory.summary_work import (
     Lane,
     Stage,
@@ -22,7 +22,14 @@ from aureus.memory.summary_work import (
     WorkPage,
     get_work,
 )
+from aureus.memory.work_totals import StageCounts, stage_counts
 
+from .memory_history_api import (
+    HistoryAccess,
+    HistoryStatus,
+    conversation_label,
+    register_history_routes,
+)
 from .memory_transfer_contracts import MemoryProduction
 
 WORK = "/api/resources/memory/work"
@@ -70,6 +77,8 @@ class MemoryWorkResponse(MemoryProduction):
     rows: list[MemoryWorkRow]
     status: str
     person_status: str | None
+    history: NotRequired[HistoryStatus]
+    stages: NotRequired[StageCounts]
 
 
 def production_counts(page: WorkPage) -> MemoryProduction:
@@ -85,12 +94,6 @@ def production_counts(page: WorkPage) -> MemoryProduction:
 
 
 def _row(item: WorkItem, names: dict[str, str], can_resume: bool) -> MemoryWorkRow:
-    label = "网页私聊"
-    if item.partition.family == "inbox":
-        route = item.partition.scope[0]
-        label = "QQ 群聊" if ConversationKey.from_scope_key(route).kind == "group" else "QQ 私聊"
-        if name := names.get(route):
-            label += f" · {name}"
     return {
         "key": item.key,
         "revision": item.revision,
@@ -98,7 +101,7 @@ def _row(item: WorkItem, names: dict[str, str], can_resume: bool) -> MemoryWorkR
         "stage": item.stage,
         "lane": item.partition.lane,
         "purpose": item.purpose,
-        "scope": label,
+        "scope": conversation_label(item.partition.scope, names),
         "start": item.start,
         "end": item.end,
         "pending_count": item.pending_count,
@@ -119,13 +122,23 @@ def register_memory_work_routes(
     same_origin: Callable[[Request], bool],
     active_session: Callable[[str], bool],
     memory: MemoryIndex | None,
-    allows: Callable[[SummaryScope], bool],
+    history: HistoryAccess,
     work_status: Callable[[str], Awaitable[tuple[str, bool]]],
-    inbox: InboxStore | None,
-    clock: Clock,
     on_change: Callable[[str], None],
 ) -> None:
     """Work reads never advance a cursor. A resume only grants one idle admission."""
+    allows, inbox, clock = history.allows, history.inbox, history.clock
+    register_history_routes(
+        app,
+        require_inspection,
+        require_ready,
+        same_origin,
+        active_session,
+        memory,
+        history,
+        work_status,
+        on_change,
+    )
 
     @app.get(WORK, response_model=MemoryWorkResponse)
     async def summary_work(
@@ -135,6 +148,8 @@ def register_memory_work_routes(
         offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
         state: State | None = None,
+        include_history: bool = False,
+        include_stages: bool = False,
     ) -> MemoryWorkResponse:
         if "origin" in request.headers and not same_origin(request):
             raise HTTPException(403, "请在当前网页查看整理进度。")
@@ -163,12 +178,28 @@ def register_memory_work_routes(
             if any(item.purpose == "person" for item in page.rows)
             else (None, False)
         )
+        result = MemoryWorkResponse(
+            **production_counts(page),
+            total=page.total,
+            rows=[],
+            status=status,
+            person_status=person_status,
+        )
+        try:
+            if include_stages:
+                result["stages"] = await asyncio.to_thread(stage_counts, memory, allows)
+            if include_history:
+                result["history"] = await asyncio.to_thread(history.status, memory, token, enabled)
+        except SummaryVisibilityChangedError as error:
+            raise HTTPException(409, "会话权限已变更，请重新读取。") from error
+        except sqlite3.Error as error:
+            raise HTTPException(503, "暂时无法读取记忆整理进度。") from error
         if not await asyncio.to_thread(active_session, token):
             raise HTTPException(401, "登录已失效，请重新登录。")
         if not all(allows(item.partition.scope) for item in page.rows):
             raise HTTPException(409, "会话权限已变更，请重新读取。")
         now = clock.now()
-        rows = [
+        result["rows"] = [
             _row(
                 item,
                 names,
@@ -179,13 +210,7 @@ def register_memory_work_routes(
             )
             for item in page.rows
         ]
-        return {
-            **production_counts(page),
-            "total": page.total,
-            "rows": rows,
-            "status": status,
-            "person_status": person_status,
-        }
+        return result
 
     @app.post(WORK + "/{key}/resume", response_model=MemoryWorkReceipt)
     async def resume_summary_work(

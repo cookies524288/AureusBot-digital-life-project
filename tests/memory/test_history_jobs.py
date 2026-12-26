@@ -250,7 +250,39 @@ async def test_narrower_permissions_leave_control_without_disclosing_counts(rig:
     assert paused.state == "paused" and paused.windows == 1
     cancelled = await rig.index.control_history(job.key, paused.revision, "cancel", allows)
     assert cancelled.state == "cancelled" and cancelled.windows == 1
+    assert (cancelled.processed, cancelled.outstanding, cancelled.excluded) == (0, 0, 1)
     assert not rig.index.history_jobs(lambda _: False)
+
+
+@pytest.mark.asyncio
+async def test_job_counts_never_reveal_a_fully_excluded_conversation(rig: Rig) -> None:
+    rig.source.allows = lambda _: True
+    for i in range(7):
+        rig.add(f"selected-{i}", "已确认的会话")
+    rig.add("filtered", "已撤权的会话从未入选", recipient="301", sender="999")
+    _fence(rig)
+    allows = rig.source.allows_scope
+    preview = rig.index.preview_history(HistoryRequest("selected", person_id=9), allows)
+    assert (preview.eligible, preview.excluded, preview.total) == (7, 1, 1)
+    job = await rig.index.start_history(preview.reference, preview.eligible, allows)
+    assert (job.processed, job.outstanding, job.excluded) == (0, 7, 0)
+    rig.source.allows = lambda key: key == rig.key
+    assert rig.index.history_jobs(allows) == (job,)
+    assert await rig.index.start_history(preview.reference, 7, allows) == job
+    first = await rig.index.ready_history(allows)
+    assert first
+    _publish_empty(rig, first)
+    lost = await rig.index.ready_history(allows)
+    assert lost
+    rig.inbox.mark_recalled(rig.key, "selected-2")
+    with closing(open_connection(rig.path)) as conn, conn:
+        assert not rig.source.history.restore(conn, lost)
+        invalidate_history(conn, lost, rig.clock.now())
+    [active] = rig.index.history_jobs(allows)
+    assert (active.processed, active.outstanding, active.excluded) == (2, 3, 2)
+    cancelled = await rig.index.control_history(job.key, active.revision, "cancel", allows)
+    assert (cancelled.processed, cancelled.outstanding, cancelled.excluded) == (2, 0, 5)
+    assert rig.index.history_jobs(allows) == (cancelled,)
 
 
 @pytest.mark.asyncio

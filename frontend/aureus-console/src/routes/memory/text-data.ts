@@ -1,6 +1,6 @@
 import { apiData, jsonPost } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
-import { typedGet, type EndpointResponse } from '../../lib/typed-api'
+import { typedGet, typedPost, type EndpointResponse } from '../../lib/typed-api'
 
 const root = '/api/resources/memory'
 const maintenance = `${root}/maintenance`
@@ -28,6 +28,7 @@ export interface TextMemory extends MemoryState {
   recorded_at?: string | null
   received_at?: string | null
   source?: MemorySource | null
+  source_id?: string
   status?: FactDetail['status']
   evidence?: Evidence[]
   supports?: FactDetail['supports']
@@ -101,6 +102,12 @@ export function readableText(text: string | null | undefined, category: Category
 
 export function readSummary(source: MemorySource, signal: AbortSignal) {
   return typedGet('/api/resources/memory/facts/detail', { query: { source: sourceKey(source) }, signal })
+}
+
+export function readEvidence(source: MemorySource, original: MemorySource, signal: AbortSignal) {
+  return typedPost('/api/resources/memory/facts/evidence', {
+    source: sourceKey(source), original: sourceKey(original),
+  }, { signal })
 }
 
 function ordinaryTarget(item: TextMemory) { return { kind: item.kind, entry_id: item.entry_id } }

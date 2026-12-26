@@ -27,7 +27,9 @@ const reasons: Record<string, string> = {
 }
 
 export function readWork(page: number, state: Filter, signal: AbortSignal) {
-  return typedGet(path, { query: { offset: page * auditPageSize, limit: auditPageSize, state: state || undefined }, signal })
+  return typedGet(path, { query: {
+    offset: page * auditPageSize, limit: auditPageSize, state: state || undefined, include_stages: true,
+  }, signal })
 }
 
 export async function resumeWork(row: WorkRow, signal: AbortSignal) {
@@ -120,6 +122,11 @@ export function WorkList() {
         已登记任务中待处理 {data.pending_count} 项，暂停 {data.paused_count} 个任务。累计完成 {data.completed_count} 个窗口，写入 {data.accepted_count} 项事实。
         <small>最早可处理时间 {profileTime(data.oldest_eligible_at)} · 上次完成 {profileTime(data.last_success_at)}</small>
       </p>
+      {data.stages && <p>
+        可整理原件 {data.stages.eligible ?? '未知'} 条 · 已预留 {data.stages.reserved} 个窗口
+        <small>累计接纳 {data.stages.accepted} 项事实 · 已停用 {data.stages.disabled ?? '未知'} 项 · 当前可召回 {data.stages.recallable ?? '未知'} 项</small>
+        <small>本次未通过 {data.stages.rejected} 个窗口 · 暂停或部分写入 {data.stages.held} 个窗口（可重叠）</small>
+      </p>}
       {data.rows.length ? <ScrollEdge><div className="console-audit-list" role="region" tabIndex={0} aria-label="整理任务" aria-busy={result.isFetching}>
         {data.rows.map(row => <Inline key={row.key} className="console-audit-record" justify="between">
           <div>

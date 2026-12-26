@@ -7,7 +7,7 @@ import { runActiveRequest } from '../../lib/wait'
 import { profileTime } from './profile-data'
 import {
   changeLifecycle, factHash, historyPageSize, isGuided, lifecycleHistory, lifecycleLabels, memoryLabel,
-  readableText, readSummary, removable, removalHint, sourceKey, sourceLabel, textMemoryKey, writeMemory,
+  readableText, readEvidence, readSummary, removable, removalHint, sourceKey, sourceLabel, textMemoryKey, writeMemory,
   type MemorySource, type TextMemory,
 } from './text-data'
 import './text-editor.css'
@@ -28,28 +28,62 @@ function Fields({ fields }: { fields: Array<[string, string | null | undefined]>
   </div>)}</dl>
 }
 
-function SupportGroups({ groups }: { groups: NonNullable<TextMemory['supports']> }) {
+function Original({ source, original }: { source: MemorySource; original: MemorySource }) {
+  const result = useQuery({
+    queryKey: [...textMemoryKey, 'original', sourceKey(source), sourceKey(original)],
+    queryFn: ({ signal }) => readEvidence(source, original, signal), gcTime: 0, retry: false,
+  })
+  if (result.error) return <p role="alert">{result.error.message}</p>
+  if (!result.data || result.isFetching) return <p role="status">正在复核消息和权限…</p>
+  return <>
+    <strong>{profileTime(result.data.observed_at)}</strong>
+    <p className="console-text-full">{result.data.text || '没有可展示的作者正文。'}</p>
+  </>
+}
+
+function EvidenceSource({ source, original, reference }: {
+  source: MemorySource; original: MemorySource; reference?: string
+}) {
+  const [open, setOpen] = useState(false)
+  return <Disclosure summary={'核对来源 · 消息 ' + reference}
+    onToggle={event => setOpen(event.currentTarget.open)}>
+    {open && <Original source={source} original={original} />}
+  </Disclosure>
+}
+
+function EvidenceLinks({ source, entries }: { source?: MemorySource | null; entries?: TextMemory['evidence'] }) {
+  if (!source) return null
+  return entries?.map(({ kind, source: original, reference }) => {
+    if (kind !== 'platform_message' || !original) return null
+    return <EvidenceSource key={sourceKey(original)} source={source} original={original} reference={reference} />
+  })
+}
+
+function SupportGroups({ groups, source }: { groups: NonNullable<TextMemory['supports']>; source?: MemorySource | null }) {
   return <section aria-label="事实依据">
     <strong>证据组 · 当前有效 {groups.filter(group => group.status === 'active').length} / {groups.length}</strong>
-    {groups.map((group, index) => <Fields key={index} fields={[
+    {groups.map((group, index) => <div key={index}><Fields fields={[
       [`第 ${index + 1} 组`, `${origins[group.origin]} · ${validity[group.status]}`],
       ['观察时间', group.observed_at ? profileTime(group.observed_at) : '未知'],
       ['整理时间', profileTime(group.recorded_at)],
       ['关联证据', group.status === 'active' ? group.evidence.map(entry =>
         `${entry.kind === 'platform_image' ? '图片组件' : '消息'} · ${entry.reference}`
       ).join('\n') : null],
-    ]} />)}
+    ]} />
+      {group.status === 'active' && <EvidenceLinks source={source} entries={group.evidence} />}
+    </div>)}
   </section>
 }
 
 function Details({ item }: { item: TextMemory }) {
   const category = item.labels[0]
   const conversation = category === 'episodes' && item.kind === 'summary_delta'
+  const historical = item.kind === 'summary' && item.status === 'active' && item.is_enabled && !item.is_removed && !item.is_recallable
   const eventTime = (value?: string | null) => value ? profileTime(value) : '未知'
   const hash = category === 'fact_claims' ? factHash(item.actor_label?.trim()) : null
   const original = readableText(item.original_text, category)
   const evidence = item.supports?.length ? null : item.evidence?.map(entry => [
-    entry.kind, entry.source ? sourceLabel(entry.source) : entry.reference, entry.status,
+    entry.kind, entry.source && entry.source.role !== 'platform' ? sourceLabel(entry.source) : entry.reference, entry.status,
   ].filter(Boolean).join(' · ')).join('\n')
   return <>
     <p className="console-text-full">{readableText(item.text, category) || '暂无正文'}</p>
@@ -59,9 +93,10 @@ function Details({ item }: { item: TextMemory }) {
       {item.is_removed && <Badge tone="warn">旧版停用</Badge>}
       <Badge>{item.is_enabled ? '已启用' : '已停用'}</Badge>
       <Badge tone={item.is_recallable ? 'ok' : 'neutral'}>{item.is_recallable ? '参与召回' : '未参与召回'}</Badge>
-      {item.status && (category === 'fact_claims' || item.status === 'superseded') && <Badge>{validity[item.status]}</Badge>}
+      {item.status && (category === 'fact_claims' || item.status === 'superseded') && <Badge>{historical ? '仅供回顾' : validity[item.status]}</Badge>}
     </Inline>
     {item.status === 'conflicted' && <p>不同来源的说法有冲突，核实前不作为当前事实使用。</p>}
+    {historical && <p>来源仍有据可查，时间限定使这条记录只能用于历史查询。</p>}
     <Fields fields={[
       ['关联对象', hash || conversation ? null : item.actor_label || null],
       [item.lived_episode ? '事件时间' : '记录时间', conversation ? null : profileTime(item.recorded_at)],
@@ -70,6 +105,7 @@ function Details({ item }: { item: TextMemory }) {
       ['整理时间', conversation ? eventTime(item.received_at) : null],
       ['来源', item.lived_episode ? '本地时间线' : sourceLabel(item.source)],
       ['事实标识', category === 'fact_claims' ? [hash, `#${item.entry_id}`].filter(Boolean).join(' · ') : null],
+      ['监控与预览来源编号', item.source_id],
       ['生效时间', !conversation && item.valid_from ? profileTime(item.valid_from) : null],
       ['结束时间', !conversation && item.valid_to ? profileTime(item.valid_to) : null],
       ['更正为', item.superseded_by ? `#${item.superseded_by}` : null],
@@ -77,7 +113,8 @@ function Details({ item }: { item: TextMemory }) {
       ['关联证据', evidence || null],
       ['关系状态', item.source?.table === 'relations' ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
     ]} />
-    {!!item.supports?.length && <SupportGroups groups={item.supports} />}
+    {item.supports?.length ? <SupportGroups groups={item.supports} source={item.source} /> :
+      <EvidenceLinks source={item.source} entries={item.evidence} />}
     {original && <Disclosure summary="查看原件">
       <p className="console-text-full">{original}</p>
     </Disclosure>}

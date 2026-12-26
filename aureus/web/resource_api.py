@@ -18,6 +18,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from aureus.common import Clock, SystemClock
+from aureus.heartbeat.conversation_recall_status import source_id
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.memory import (
@@ -719,7 +720,7 @@ def register_resource_routes(
         if row is None:
             raise HTTPException(404, "未找到事实。", headers={"Cache-Control": "no-store"})
         response.headers["Cache-Control"] = "no-store"
-        return asdict(row)
+        return asdict(row) | {"source_id": source_id(row.source.encode())}
 
     @app.post(
         "/api/resources/learning", status_code=201, response_model=contracts.LearningCreateResponse

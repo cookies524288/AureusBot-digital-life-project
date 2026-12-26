@@ -2,7 +2,7 @@
 
 This page is generated from declarations. Run `uv run python scripts/export_handbook.py` to update it. [Handbook index](README.md)
 
-The offline Web contract contains 206 paths and 239 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
+The offline Web contract contains 210 paths and 243 operations. Search by the first path segment. Parameter prefixes indicate their source; `?` means optional. Request and response schema names can be found in [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json)  under `components.schemas` or in the [console type index](../../frontend/aureus-console/src/lib/generated/api-types.ts).
 
 A response shown as “unspecified” means the contract does not describe its structure. Search handlers in [web](../../aureus/web/) using the operation ID prefix. See [real-time communication](../../aureus/web/chat_socket.py) for WebSocket details.
 
@@ -259,6 +259,9 @@ A response shown as “unspecified” means the contract does not describe its s
 | `GET /api/resources/media/{digest}` | `read_media_api_resources_media__digest__get` | path `digest` `string`, query `kind`? `emoji / image_assets` | — | 200 `image/png` `binary`, `image/jpeg` `binary`, `image/gif` `binary`, `image/webp` `binary`, `image/bmp` `binary`, `image/tiff` `binary` |
 | `GET /api/resources/memory` | `browse_memory_api_resources_memory_get` | query `kind`? `all / history / live`, query `category`? ` / messages / experiences / paragraphs / relations / fact_claims / episodes`, query `recall`? ` / enabled / disabled`, query `removed`? `boolean`, query `recoverable_only`? `boolean`, query `source_table`? `string`, query `q`? `string`, query `status`? ` / active / inactive / conflicted / superseded / retracted / deleted / missing`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `MemoryCatalogResponse` |
 | `PATCH /api/resources/memory` | `update_memory_api_resources_memory_patch` | — | `application/json` `MemoryUpdate` | 200 `application/json` `OkResponse` |
+| `POST /api/resources/memory/backfill/preview` | `preview_history_api_resources_memory_backfill_preview_post` | — | `application/json` `Selection / PageSelection` | 200 `application/json` `HistoryPlan / BoundsPage` |
+| `POST /api/resources/memory/backfill/start` | `start_history_api_resources_memory_backfill_start_post` | — | `application/json` `StartHistory` | 200 `application/json` `HistoryJob` |
+| `POST /api/resources/memory/backfill/{id}/{action}` | `control_history_api_resources_memory_backfill__id___action__post` | path `id` `string`, path `action` `pause / resume / cancel` | `application/json` `ControlHistory` | 200 `application/json` `HistoryJob` |
 | `PATCH /api/resources/memory/batch` | `update_memory_batch_api_resources_memory_batch_patch` | — | `application/json` `MemoryBatch` | 200 `application/json` `MemoryChangeCount` |
 | `GET /api/resources/memory/bundles` | `installations_api_resources_memory_bundles_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `BundleListResponse` |
 | `POST /api/resources/memory/bundles` | `install_api_resources_memory_bundles_post` | query `mode`? `merge / restore` | — | 200 `application/json` `BundleInstallResponse` |
@@ -273,6 +276,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `POST /api/resources/memory/corrections/{operation_id}/rollback` | `rollback_api_resources_memory_corrections__operation_id__rollback_post` | path `operation_id` `string` | — | 200 `application/json` `MemoryRollbackResponse` |
 | `GET /api/resources/memory/curation-reports` | `reports_api_resources_memory_curation_reports_get` | query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `CurationReportsResponse` |
 | `GET /api/resources/memory/facts/detail` | `browse_summary_fact_api_resources_memory_facts_detail_get` | query `source` `string` | — | 200 `application/json` `SummaryFactDetail` |
+| `POST /api/resources/memory/facts/evidence` | `read_evidence_api_resources_memory_facts_evidence_post` | — | `application/json` `EvidenceSelection` | 200 `application/json` `EvidenceText` |
 | `GET /api/resources/memory/flow` | `memory_flow_api_resources_memory_flow_get` | query `offset`? `integer`, query `limit`? `integer`, query `event_type`? `MemoryEventType / null`, query `conversation`? `string`, query `start`? `date-time / null`, query `end`? `date-time / null`, query `hours`? `integer / null`, query `include_work`? `boolean` | — | 200 `application/json` `MemoryFlowResponse` |
 | `GET /api/resources/memory/graph` | `read_graph_api_resources_memory_graph_get` | query `q`? `string`, query `neighbor_of`? `string / null`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `GraphPageResponse` |
 | `GET /api/resources/memory/graph/access` | `graph_access_api_resources_memory_graph_access_get` | — | — | 200 `application/json` `GraphAcknowledgement` |
@@ -292,7 +296,7 @@ A response shown as “unspecified” means the contract does not describe its s
 | `GET /api/resources/memory/transfer` | `export_memory_api_resources_memory_transfer_get` | — | — | 200 `application/x-ndjson` `binary` |
 | `POST /api/resources/memory/transfer` | `import_memory_api_resources_memory_transfer_post` | — | — | 200 `application/json` `ArchiveImportResponse` |
 | `POST /api/resources/memory/transfer/preview` | `preview_memory_api_resources_memory_transfer_preview_post` | — | — | 200 `application/json` `ArchivePreviewResponse` |
-| `GET /api/resources/memory/work` | `summary_work_api_resources_memory_work_get` | query `offset`? `integer`, query `limit`? `integer`, query `state`? `State / null` | — | 200 `application/json` `MemoryWorkResponse` |
+| `GET /api/resources/memory/work` | `summary_work_api_resources_memory_work_get` | query `offset`? `integer`, query `limit`? `integer`, query `state`? `State / null`, query `include_history`? `boolean`, query `include_stages`? `boolean` | — | 200 `application/json` `MemoryWorkResponse` |
 | `POST /api/resources/memory/work/{key}/resume` | `resume_summary_work_api_resources_memory_work__key__resume_post` | path `key` `string` | `application/json` `ResumeSummaryWork` | 200 `application/json` `MemoryWorkReceipt` |
 | `GET /api/resources/pictures` | `list_pictures_api_resources_pictures_get` | query `q`? `string`, query `availability`? ` / archived / reference`, query `offset`? `integer`, query `limit`? `integer` | — | 200 `application/json` `PicturesResponse` |
 | `GET /api/resources/profiles` | `browse_profiles_api_resources_profiles_get` | query `q`? `string`, query `offset`? `integer`, query `limit`? `integer`, query `include_versions`? `boolean` | — | 200 `application/json` `ProfileCatalogResponse` |

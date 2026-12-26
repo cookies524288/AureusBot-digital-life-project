@@ -12,6 +12,7 @@ import { AuditPager } from './audit-pager'
 import { displayText, sourceKey } from './text-data'
 import { profileTime } from './profile-data'
 import { MemoryPanel } from './memory-page'
+import { MemoryHistory } from './backfill'
 import { MemoryWork } from './work'
 import '../console-pages.css'
 
@@ -97,7 +98,7 @@ export default function MemoryFlowView() {
   }
 
   return <MemoryPanel className="console-memory-flow-page" title="记忆流">
-    {!denied && data?.enabled !== false && <MemoryWork />}
+    {!denied && data?.enabled !== false && <><MemoryWork /><MemoryHistory /></>}
     <section className="console-memory-flow-panel" aria-label="记忆流">
       <form className="console-memory-flow-filter-form" onSubmit={event => { event.preventDefault(); apply() }}>
         <fieldset className="console-memory-flow-filter-groups">

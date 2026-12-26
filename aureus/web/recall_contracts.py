@@ -29,7 +29,17 @@ class PreviewCandidate(TypedDict):
     text_rank: int | None
     graph_rank: int | None
     rank: int | None
-    reason: Literal["selected", "count_limit", "character_limit", "zero_weight"]
+    reason: Literal[
+        "selected",
+        "count_limit",
+        "character_limit",
+        "zero_weight",
+        "duplicate",
+        "wrong_person",
+        "time",
+        "disabled",
+        "stale",
+    ]
 
 
 class RecallPreview(TypedDict):

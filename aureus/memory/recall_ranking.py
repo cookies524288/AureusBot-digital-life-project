@@ -6,7 +6,7 @@ and apply_safe_content_dedup. Keep distinct owners, evidence and versions.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from aureus.memory.index_store import MemoryHit
 
@@ -57,7 +57,9 @@ def preferred_explanation(earlier: MemoryHit, later: MemoryHit) -> MemoryHit:
     return max(earlier, later, key=quality)
 
 
-def unique_narratives(hits: Iterable[MemoryHit], limit: int) -> list[MemoryHit]:
+def unique_narratives(
+    hits: Iterable[MemoryHit], limit: int, on_duplicate: Callable[[MemoryHit], None] | None = None
+) -> list[MemoryHit]:
     """Retain time-distinct observations and never deduplicate on a clipped prefix."""
     result: list[MemoryHit] = []
     # Distinct facts remain independently attributable even when the literal
@@ -71,6 +73,8 @@ def unique_narratives(hits: Iterable[MemoryHit], limit: int) -> list[MemoryHit]:
                 key = hit.text.strip(), hit._source_fingerprint, proof
                 index = positions.get(key)
                 if index is not None and result[index].is_summary_fact != hit.is_summary_fact:
+                    if on_duplicate:
+                        on_duplicate(result[index] if hit.is_summary_fact else hit)
                     if hit.is_summary_fact:
                         result[index] = hit
                     continue
