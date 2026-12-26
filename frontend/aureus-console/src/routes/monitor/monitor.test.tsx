@@ -81,8 +81,8 @@ test('备忘录展示条数、更新时间和规范的操作按钮', () => {
   expect(empty).toContain('还没有记下备忘录')
   expect(empty).toContain('aria-label="新增备忘录"')
   const memos = [
-    { id: 1, content: '整理插件文档', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T01:00:00Z' },
-    { id: 2, content: '跟进测试修复', created_at: '2026-12-23T00:10:00Z', updated_at: '2026-12-23T02:00:00Z' },
+    { id: 1, revision: 1, content: '整理插件文档', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T01:00:00Z' },
+    { id: 2, revision: 2, content: '跟进测试修复', created_at: '2026-12-23T00:10:00Z', updated_at: '2026-12-23T02:00:00Z' },
   ]
   const markup = renderToStaticMarkup(<OverviewCards overview={{ ...overview, memos, memos_enabled: true }} />)
   expect(markup).toContain('aria-label="备忘录"')

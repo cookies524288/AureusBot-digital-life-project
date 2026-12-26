@@ -1,5 +1,6 @@
 """Web API tests for persistent memo CRUD, CSRF checks, and overview projection (D501)."""
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from aureus.channels import WebChannel
 from aureus.common import AureusPaths, ManualClock, WebConfig
 from aureus.core.migrations import prepare_database
 from aureus.heartbeat.live import LiveEventHub
+from aureus.heartbeat.memo_runtime import MemoOperation, MemoRuntime
 from aureus.timeline import TimelineDatabase
 from aureus.web.auth import LoginLimiter, PasswordStore, WebAuth
 from aureus.web.server import create_app
@@ -34,7 +36,11 @@ def _make_rig(
     auth = WebAuth(passwords, sessions, LoginLimiter(WebConfig(), clock))
     events: list[str] = []
     live = LiveEventHub()
-    live.subscribe(lambda event: events.append(str(event.topic)))
+    live.subscribe(
+        lambda event: (
+            events.append(str(event.data["section"])) if event.topic == "console" else None
+        )
+    )
     heartbeat = FakeHeartbeat()
     app = create_app(
         config=WebConfig(),
@@ -80,6 +86,7 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
 
         first = client.post("/api/memos", json={"content": "第一条"})
         assert first.status_code == 201
+        assert first.json()["revision"] == 1
         first_id = first.json()["id"]
         clock.advance(timedelta(minutes=1))
         second = client.post("/api/memos", json={"content": "第二条"})
@@ -88,9 +95,12 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
         clock.advance(timedelta(minutes=1))
 
         # Editing first bumps updated_at so second becomes LRU.
-        updated = client.patch(f"/api/memos/{first_id}", json={"content": "第一条已更新"})
+        updated = client.patch(
+            f"/api/memos/{first_id}", json={"content": "第一条已更新", "revision": 1}
+        )
         assert updated.status_code == 200
         assert updated.json()["content"] == "第一条已更新"
+        assert updated.json()["revision"] == 2
         clock.advance(timedelta(minutes=1))
 
         third = client.post("/api/memos", json={"content": "第三条"})
@@ -102,16 +112,21 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
 
         overview = client.get("/api/overview").json()
         assert overview["memos_enabled"] is True
-        assert [item["id"] for item in overview["memos"]] == [third_id, first_id]
+        assert overview["memos"] == items == [third.json(), updated.json()]
 
-        assert client.patch("/api/memos/999", json={"content": "缺失"}).status_code == 404
-        assert client.delete("/api/memos/999").status_code == 404
-        assert client.delete(f"/api/memos/{second_id}").status_code == 404
+        assert (
+            client.patch("/api/memos/999", json={"content": "缺失", "revision": 1}).status_code
+            == 404
+        )
+        assert client.delete("/api/memos/999?revision=1").status_code == 404
+        assert client.delete(f"/api/memos/{second_id}?revision=1").status_code == 404
 
-        removed = client.delete(f"/api/memos/{first_id}")
+        removed = client.delete(f"/api/memos/{first_id}?revision=2")
         assert removed.status_code == 204
+        assert removed.content == b""
+        assert client.delete(f"/api/memos/{first_id}?revision=2").status_code == 404
         assert [item["id"] for item in client.get("/api/memos").json()["items"]] == [third_id]
-        assert "console" in events
+        assert events == ["memos"] * 5
     finally:
         client.close()
         timeline.close()
@@ -135,7 +150,7 @@ def test_first_web_read_prunes_after_capacity_reduction(
         assert response.status_code == 200
         assert [item["id"] for item in response.json()[field]] == [third.id, second.id]
         assert original.list_memos() == (third, second)
-        assert "console" not in events
+        assert events == []
     finally:
         client.close()
         timeline.close()
@@ -152,8 +167,9 @@ def test_memo_routes_report_disabled_state(tmp_path: Path) -> None:
         assert listed.status_code == 200
         assert listed.json() == {"enabled": False, "max_items": 2, "items": []}
         assert client.post("/api/memos", json={"content": "新增"}).status_code == 409
-        assert client.patch("/api/memos/1", json={"content": "修改"}).status_code == 409
-        assert client.delete("/api/memos/1").status_code == 409
+        response = client.patch("/api/memos/1", json={"content": "修改", "revision": 1})
+        assert response.status_code == 409 and response.json()["detail"] == "备忘录当前未开启。"
+        assert client.delete("/api/memos/1?revision=1").status_code == 409
         overview = client.get("/api/overview").json()
         assert overview["memos_enabled"] is False
         assert overview["memos"] == []
@@ -169,5 +185,78 @@ def test_memo_routes_require_login(tmp_path: Path) -> None:
     try:
         assert rig.client.get("/api/memos").status_code == 401
         assert rig.client.post("/api/memos", json={"content": "未登录"}).status_code == 401
+        assert (
+            rig.client.patch("/api/memos/1", json={"content": "变更", "revision": 1}).status_code
+            == 401
+        )
+        assert rig.client.delete("/api/memos/1?revision=1").status_code == 401
     finally:
         rig.close()
+
+
+def test_invalid_revision_cannot_disclose_or_modify_a_memo(tmp_path: Path) -> None:
+    client, store, _, events, sessions, timeline = _make_rig(tmp_path)
+    try:
+        saved = store.add_memo("现有记录")
+        path = f"/api/memos/{saved.id}"
+        for fields in (
+            {},
+            *({"revision": value} for value in (True, "1", 1.0, 0, -1, None, 2**63)),
+        ):
+            rejected = client.patch(path, json={"content": "改写", **fields})
+            assert rejected.status_code == 422 and "刷新" in rejected.text
+        for query in ("", "revision=1&revision=1", "revision=1.0", "revision=0", "revision=true"):
+            rejected = client.delete(f"{path}?{query}")
+            assert rejected.status_code == 422 and "刷新" in rejected.text
+        headers = {"Origin": "https://evil.example"}
+        for denied in (
+            client.patch(path, json={"content": "改写", "revision": 2}, headers=headers),
+            client.delete(f"{path}?revision=2", headers=headers),
+        ):
+            assert denied.status_code == 403 and saved.content not in denied.text
+        assert store.list_memos() == (saved,)
+        assert events == []
+    finally:
+        client.close()
+        timeline.close()
+        sessions.close()
+
+
+def test_web_and_tool_reject_stale_updates_and_deletes_in_both_orders(tmp_path: Path) -> None:
+    client, store, _, events, sessions, timeline = _make_rig(tmp_path)
+    try:
+        runtime = MemoRuntime(store, on_change=lambda: events.append("tool"))
+        first = client.post("/api/memos", json={"content": "初稿"}).json()
+        path = f"/api/memos/{first['id']}"
+        result = asyncio.run(
+            runtime.operate(
+                MemoOperation(action="update", memo_id=first["id"], content="工具改写", revision=1),
+                lambda: True,
+            )
+        )
+        assert "revision=2" in result
+        current = client.get("/api/overview").json()["memos"][0]
+        assert current["content"] == "工具改写" and current["revision"] == 2
+        for stale in (
+            client.patch(path, json={"content": "旧页面", "revision": 1}),
+            client.delete(f"{path}?revision=1"),
+        ):
+            assert stale.status_code == 409
+            detail = stale.json()["detail"]
+            assert detail["code"] == "memo_revision_conflict" and "核对" in detail["message"]
+            assert detail["current"] == current
+        assert events == ["memos", "tool"]
+        latest = client.patch(path, json={"content": "新页面", "revision": 2})
+        assert latest.status_code == 200 and latest.json()["revision"] == 3
+        for operation in (
+            MemoOperation(action="update", memo_id=first["id"], content="旧工具", revision=2),
+            MemoOperation(action="delete", memo_id=first["id"], revision=2),
+        ):
+            rejected = asyncio.run(runtime.operate(operation, lambda: True))
+            assert "list" in rejected and "判断" in rejected
+        assert client.get("/api/memos").json()["items"] == [latest.json()]
+        assert events == ["memos", "tool", "memos"]
+    finally:
+        client.close()
+        timeline.close()
+        sessions.close()

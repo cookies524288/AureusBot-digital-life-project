@@ -8904,6 +8904,11 @@
             "title": "Id",
             "type": "integer"
           },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -8912,6 +8917,7 @@
         },
         "required": [
           "id",
+          "revision",
           "content",
           "created_at",
           "updated_at"
@@ -8928,10 +8934,17 @@
             "minLength": 1,
             "title": "Content",
             "type": "string"
+          },
+          "revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
-          "content"
+          "content",
+          "revision"
         ],
         "title": "MemoUpdateBody",
         "type": "object"
@@ -20516,7 +20529,20 @@
             "name": "memo_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Memo Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Revision",
               "type": "integer"
             }
           }
@@ -20546,6 +20572,8 @@
             "name": "memo_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Memo Id",
               "type": "integer"
             }

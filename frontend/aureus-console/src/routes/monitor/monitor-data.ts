@@ -53,17 +53,28 @@ export type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
   'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'
   | 'thoughts' | 'memos' | 'memos_enabled'>
 export type Memo = NonNullable<MonitorOverview['memos']>[number]
+export type MemoTarget = Pick<Memo, 'id' | 'revision' | 'content'>
 
 export function createMemo(content: string) {
   return typedPost('/api/memos', { content })
 }
 
-export function updateMemo(memoId: number, content: string) {
-  return typedPatch('/api/memos/{memo_id}', { content }, { path: { memo_id: memoId } })
+export function updateMemo({ id, revision }: MemoTarget, content: string) {
+  return typedPatch('/api/memos/{memo_id}', { content, revision }, { path: { memo_id: id } })
 }
 
-export function deleteMemo(memoId: number) {
-  return typedDelete('/api/memos/{memo_id}', { path: { memo_id: memoId } })
+export function deleteMemo({ id, revision }: MemoTarget) {
+  return typedDelete('/api/memos/{memo_id}', { path: { memo_id: id }, query: { revision } })
+}
+
+export function memoConflict(error: unknown, target: MemoTarget): MemoTarget | undefined {
+  if (!(error instanceof ApiError) || error.status !== 409 || error.detail?.code !== 'memo_revision_conflict') return
+  const row = error.detail.current
+  if (typeof row !== 'object' || !row || !('id' in row) || row.id !== target.id
+    || !('content' in row) || typeof row.content !== 'string'
+    || !('revision' in row) || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision)
+    || row.revision <= target.revision) return
+  return { id: target.id, content: row.content, revision: row.revision }
 }
 
 export const statusFeeds = [

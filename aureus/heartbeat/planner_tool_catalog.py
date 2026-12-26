@@ -625,7 +625,8 @@ def planner_tools(
             PlannerTool(
                 "manage_memos",
                 "管理长期备忘录（全局共用）：list 查看、add 新增、update 更新、"
-                "delete 办完删除。适合记下正在推进的事，不会自动过期。",
+                "delete 办完删除。更新和删除需要所读的 memo_id 和 revision。"
+                "版本冲突时请重新 list 后再判断。适合记下正在推进的事，不会自动过期。",
                 MemoOperation,
                 memo_request,
                 category="memory",

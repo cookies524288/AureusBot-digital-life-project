@@ -21,10 +21,24 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler
 }
 
+interface ApiErrorDetail extends Record<string, unknown> {
+  code: string
+  message: string
+}
+
+function isApiErrorDetail(value: unknown): value is ApiErrorDetail {
+  return typeof value === 'object' && value !== null && 'code' in value && typeof value.code === 'string'
+    && 'message' in value && typeof value.message === 'string'
+}
+
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly retryAfter: string | null = null, options?: ErrorOptions) {
+  readonly detail?: ApiErrorDetail
+
+  constructor(readonly status: number, message: string, readonly retryAfter: string | null = null,
+    options?: ErrorOptions & { detail?: ApiErrorDetail }) {
     super(message, options)
     this.name = 'ApiError'
+    this.detail = options?.detail
   }
 }
 
@@ -84,6 +98,7 @@ export async function apiFile(path: string, options: RequestInit = {}) {
 export function apiFailure(response: ApiResponse<unknown>): ApiError {
   const { data, status, retryAfter } = response
   const detail = typeof data === 'object' && data !== null && 'detail' in data ? data.detail : null
+  if (isApiErrorDetail(detail)) return new ApiError(status, detail.message, retryAfter, { detail })
   let message = typeof detail === 'string' && detail ? detail : status === 0
     ? '连不上 Aureus，请确认程序仍在运行。'
     : `请求失败（HTTP ${status}）。`

@@ -1,12 +1,14 @@
 """Persistent memo storage: no age expiry and LRU eviction by updated_at (D501)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 from alembic import command
 
-from aureus.agenda.memos import MAX_MEMO_CONTENT, MemoStore
+from aureus.agenda.memos import MAX_MEMO_CONTENT, MemoRevisionConflict, MemoStore
 from aureus.common import ManualClock
 from aureus.core.migrations import _alembic_config
 
@@ -33,16 +35,17 @@ def test_add_update_list_delete_and_no_age_expiry(database: Path) -> None:
     clock.advance(timedelta(days=45))
     assert [m.id for m in store.list_memos()] == [second.id, first.id]
 
-    updated = store.update_memo(first.id, "周报整理已完成初稿")
+    updated = store.update_memo(first.id, "周报整理已完成初稿", revision=first.revision)
     assert updated is not None
+    assert first.revision == 1 and updated.revision == 2
     assert updated.content == "周报整理已完成初稿"
     assert updated.created_at == first.created_at
     assert updated.updated_at == clock.now()
     assert [m.id for m in store.list_memos()] == [first.id, second.id]
 
-    assert store.update_memo(999, "不存在") is None
-    assert not store.delete_memo(999)
-    assert store.delete_memo(second.id)
+    assert store.update_memo(999, "不存在", revision=1) is None
+    assert not store.delete_memo(999, revision=1)
+    assert store.delete_memo(second.id, revision=second.revision)
     assert [m.id for m in store.list_memos()] == [first.id]
 
 
@@ -54,7 +57,7 @@ def test_lru_eviction_keeps_recently_updated_entries(database: Path) -> None:
     second = store.add_memo("事项二")
     clock.advance(timedelta(minutes=1))
     # Updating the oldest item bumps its updated_at so second becomes LRU.
-    store.update_memo(first.id, "事项一（有进展）")
+    store.update_memo(first.id, "事项一（有进展）", revision=first.revision)
     clock.advance(timedelta(minutes=1))
     third = store.add_memo("事项三")
     assert [m.id for m in store.list_memos()] == [third.id, first.id]
@@ -70,7 +73,7 @@ def test_list_memos_prunes_overflow_when_limit_is_reduced(database: Path) -> Non
     clock.advance(timedelta(minutes=1))
     third = store.add_memo("最新")
     clock.advance(timedelta(minutes=1))
-    store.update_memo(first.id, "最早但刚更新")
+    store.update_memo(first.id, "最早但刚更新", revision=first.revision)
 
     reduced = MemoStore(database, clock, max_items=2)
     assert [m.id for m in reduced.list_memos()] == [first.id, third.id]
@@ -98,7 +101,7 @@ def test_edit_before_first_read_changes_survivors_and_insert_prunes(database: Pa
     first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
     reduced = MemoStore(database, clock, max_items=2)
     clock.advance(timedelta(minutes=1))
-    edited = reduced.update_memo(first.id, "一（更新）")
+    edited = reduced.update_memo(first.id, "一（更新）", revision=first.revision)
     assert edited is not None
     # Inspect through the original limit so observation cannot trigger pruning.
     assert original.list_memos() == (edited, third, second)
@@ -117,17 +120,60 @@ def test_validation_and_disabled_store(database: Path) -> None:
 
     saved = store.add_memo("保留事项")
     with pytest.raises(ValueError):
-        store.update_memo(saved.id, "")
+        store.update_memo(saved.id, "", revision=saved.revision)
 
     disabled = MemoStore(database, clock, enabled=False)
     assert disabled.list_memos() == ()
     with pytest.raises(RuntimeError):
         disabled.add_memo("禁用写入")
     with pytest.raises(RuntimeError):
-        disabled.update_memo(saved.id, "改写")
+        disabled.update_memo(saved.id, "改写", revision=saved.revision)
     with pytest.raises(RuntimeError):
-        disabled.delete_memo(saved.id)
+        disabled.delete_memo(saved.id, revision=saved.revision)
     assert store.list_memos() == (saved,)
 
     with pytest.raises(ValueError):
         MemoStore(database, clock, max_items=0)
+
+
+def test_revision_distinguishes_same_tick_and_repeated_content(database: Path) -> None:
+    store = MemoStore(database, ManualClock(NOW))
+    original = store.add_memo("A")
+    for revision, text in enumerate(("B", "A", "A"), start=1):
+        saved = store.update_memo(original.id, text, revision=revision)
+        assert saved is not None and saved.revision == revision + 1
+        assert saved.updated_at == original.updated_at
+    with pytest.raises(MemoRevisionConflict) as stale:
+        store.update_memo(original.id, "C", revision=original.revision)
+    with pytest.raises(MemoRevisionConflict) as deleting:
+        store.delete_memo(original.id, revision=original.revision)
+    assert stale.value.current == deleting.value.current == store.list_memos()[0]
+    assert stale.value.current.content == "A" and stale.value.current.revision == 4
+
+
+@pytest.mark.parametrize("second", ["edit", "delete"])
+def test_only_one_writer_can_commit_a_memo_revision(database: Path, second: str) -> None:
+    store = MemoStore(database, ManualClock(NOW))
+    original = store.add_memo("original")
+    start = Barrier(2, timeout=10)
+
+    def mutate(action: str) -> str:
+        start.wait()
+        try:
+            if action == "delete":
+                assert store.delete_memo(original.id, revision=original.revision)
+            elif store.update_memo(original.id, action, revision=original.revision) is None:
+                return "absent"
+        except MemoRevisionConflict as conflict:
+            assert conflict.current.revision == 2
+            return "conflict"
+        return action
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = set(pool.map(mutate, ("first", second)))
+    rows = store.list_memos()
+    if "delete" in outcomes:
+        assert outcomes == {"delete", "absent"} and rows == ()
+    else:
+        assert len(rows) == 1 and rows[0].revision == 2
+        assert outcomes == {rows[0].content, "conflict"}

@@ -14,3 +14,7 @@ MEMOS_OBJECTS: dict[tuple[str, str], str] = {
     ("table", "memos"): MEMOS_TABLE,
     ("index", "idx_memos_updated"): MEMOS_UPDATED_INDEX,
 }
+
+# 0032 still creates MEMOS_TABLE. SQLite appends this column in place in 0033.
+MEMO_REVISION_COLUMN = "revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1)"
+VERSIONED_MEMOS_TABLE = f"{MEMOS_TABLE.removesuffix(')')}, {MEMO_REVISION_COLUMN})"

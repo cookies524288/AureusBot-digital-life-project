@@ -2439,3 +2439,105 @@ def test_migration_0032_creates_memos_and_clears_legacy_thought_todos(
         )
     with pytest.raises(ValueError, match="备忘录"):
         command.downgrade(config, "0031_feedback_responses")
+
+
+def test_memo_revision_upgrade_preserves_existing_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    previous = "0032_memos"
+    command.upgrade(config, previous)
+    timestamps = (NOW.isoformat(), NOW.replace(hour=1).isoformat())
+    with closing(_database(paths)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        assert [row[1] for row in db.execute("PRAGMA table_info(memos)")] == [
+            "id",
+            "content",
+            "created_at",
+            "updated_at",
+        ]
+        db.executemany(
+            "INSERT INTO memos(id,content,created_at,updated_at) VALUES (?, 'synthetic', ?, ?)",
+            [(1, *timestamps), (9, *timestamps)],
+        )
+        db.execute("DELETE FROM memos WHERE id=9")
+        db.execute(
+            "INSERT INTO open_loops(id, title, kind, detail, passion, source, status, "
+            "created_at, last_touched_at) "
+            "VALUES (7, 'thought', 'curiosity', '', .7, 'exploration', 'open', ?, ?)",
+            timestamps,
+        )
+        db.execute(
+            "INSERT INTO findings(text, page_title, page_url, created_at, open_loop_id) "
+            "VALUES ('finding', 'page', 'https://example.com', ?, 7)",
+            (timestamps[0],),
+        )
+    clock = ManualClock(NOW)
+    assert prepare_database(paths, clock).from_version == previous
+    assert prepare_database(paths, clock).backup_path is None
+    assert current_version(paths) == "0033_memo_revisions"
+    fresh = AureusPaths(tmp_path / "fresh")
+    assert prepare_database(fresh, clock).fresh
+    for key in (("table", "memos"), ("index", "idx_memos_updated")):
+        sql = _database_snapshot(paths.database_file)[key]
+        assert sql == _database_snapshot(fresh.database_file)[key]
+        assert _normalize_sql(sql) == _normalize_sql(POST_BASELINE_OBJECTS[key])
+    with closing(_database(paths)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        assert db.execute("SELECT * FROM memos").fetchall() == [(1, "synthetic", *timestamps, 1)]
+        assert db.execute("SELECT open_loop_id FROM findings").fetchall() == [(7,)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute(
+            "INSERT INTO memos(content,created_at,updated_at) VALUES ('new',?,?) "
+            "RETURNING id,revision",
+            timestamps,
+        ).fetchone() == (10, 1)
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE memos SET revision=0")
+        db.execute("UPDATE memos SET revision=2 WHERE id=1")
+    with pytest.raises(ValueError, match="版本号"):
+        command.downgrade(config, previous)
+    with closing(_database(paths)) as db, db:
+        assert db.execute("SELECT revision FROM memos WHERE id=1").fetchone() == (2,)
+        db.execute("DELETE FROM memos")
+    command.downgrade(config, previous)
+    command.upgrade(config, "head")
+
+
+def test_memo_revision_upgrade_rejects_incompatible_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = AureusPaths(tmp_path / "home")
+    paths.data_dir.mkdir(parents=True)
+    monkeypatch.setenv("AUREUS_DB_PATH", str(paths.database_file))
+    config = migrations._alembic_config()
+    command.upgrade(config, "0032_memos")
+    with closing(_database(paths)) as db, db:
+        db.execute("ALTER TABLE memos ADD COLUMN revision TEXT")
+    with pytest.raises(ValueError, match="definition for memos"):
+        command.upgrade(config, "head")
+    assert current_version(paths) == "0032_memos"
+
+
+@pytest.mark.parametrize("versioned", [False, True])
+def test_import_unversioned_baseline_with_existing_memos(tmp_path: Path, versioned: bool) -> None:
+    from aureus.core.memos_schema import MEMOS_TABLE, VERSIONED_MEMOS_TABLE
+
+    paths = AureusPaths(tmp_path / "import")
+    with closing(_database(paths)) as db, db:
+        create_schema(db)
+        db.execute(VERSIONED_MEMOS_TABLE if versioned else MEMOS_TABLE)
+        db.execute(
+            "INSERT INTO memos(content,created_at,updated_at) VALUES ('kept',?,?)",
+            (NOW.isoformat(), NOW.isoformat()),
+        )
+        if versioned:
+            db.execute("UPDATE memos SET revision=7")
+    assert prepare_database(paths, ManualClock(NOW)).from_version is None
+    with closing(_database(paths)) as db:
+        assert db.execute("SELECT content,revision FROM memos").fetchall() == [
+            ("kept", 7 if versioned else 1)
+        ]

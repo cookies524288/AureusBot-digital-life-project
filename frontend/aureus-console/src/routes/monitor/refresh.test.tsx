@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 
 import MonitorPage, { LogsPanel, StatusPanel } from './index'
-import { monitorKeys } from './monitor-data'
+import { memoConflict, monitorKeys, updateMemo } from './monitor-data'
 import { MONITOR_STATUS_PATH } from './paths'
 
 vi.mock('@tanstack/react-router', async importOriginal => ({
@@ -11,6 +11,30 @@ vi.mock('@tanstack/react-router', async importOriginal => ({
   Outlet: () => null,
   useRouter: () => ({}), useLocation: () => MONITOR_STATUS_PATH,
 }))
+
+test('列表刷新后依旧提交打开时的版本，冲突仅返回可核对的最新内容', async () => {
+  const client = new QueryClient()
+  const original = { id: 6, revision: 1, content: '原文' }
+  const latest = { ...original, revision: 2, content: '新版' }
+  client.setQueryData(monitorKeys.status, { memos: [original] })
+  const selected = client.getQueryData<{ memos: typeof original[] }>(monitorKeys.status)!.memos[0]
+  client.setQueryData(monitorKeys.status, { memos: [{ ...latest, id: 7 }, latest] })
+  const detail = { code: 'memo_revision_conflict', message: '内容已更新', current: latest }
+  const fetch = vi.fn().mockResolvedValue(Response.json({ detail }, { status: 409 }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    const error = await updateMemo(selected, '我的草稿').catch(error => error)
+    expect(error).toMatchObject({ message: detail.message })
+    expect(memoConflict(error, selected)).toEqual(latest)
+    expect(selected).toEqual(original)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0][0]).toBe('/api/memos/6')
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ content: '我的草稿', revision: 1 })
+  } finally {
+    vi.unstubAllGlobals()
+    client.clear()
+  }
+})
 
 test.each([monitorKeys.status, monitorKeys.pseudoCli])('刷新期间禁用状态按钮 %s', async (...queryKey) => {
   const client = new QueryClient()

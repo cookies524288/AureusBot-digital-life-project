@@ -47,6 +47,7 @@ _INT_FIELDS = frozenset(
         "card",
         "note_id",
         "memo_id",
+        "revision",
         "thought_id",
         "times",
         "source_id",
@@ -110,7 +111,7 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "robot_mark": frozenset({"is_robot", "reason", "platform", "account_id", "monologue"}),
     "tool_search": frozenset({"query", "limit", "monologue"}),
     "read_tool_result": frozenset({"result_id", "offset", "limit", "monologue"}),
-    "manage_memos": frozenset({"action", "memo_id", "content", "monologue"}),
+    "manage_memos": frozenset({"action", "memo_id", "revision", "content", "monologue"}),
     "manage_session_notes": frozenset(
         {"action", "content", "note_id", "reason", "evidence_ref", "monologue"}
     ),

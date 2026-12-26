@@ -1,5 +1,7 @@
 """Long-term manually maintained memos with LRU capacity eviction (D501)."""
 
+import asyncio
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,6 +10,7 @@ from sqlite3 import Connection, Row
 
 from aureus.agenda.store import parse, stamp
 from aureus.common import Clock
+from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.common.sqlite import open_connection, write_transaction
 
 MAX_MEMO_CONTENT = 200
@@ -19,9 +22,32 @@ class Memo:
     """One persistent memo entry shared across lobby and conversations."""
 
     id: int
+    revision: int
     content: str
     created_at: datetime
     updated_at: datetime
+
+
+class MemoRevisionConflict(RuntimeError):  # noqa: N818 - R144 public contract
+    """Another writer changed the row since the caller read it."""
+
+    def __init__(self, current: Memo) -> None:
+        super().__init__("备忘录已更新，请核对最新内容后再操作。")
+        self.current = current
+
+
+async def write_memo[T: Memo | bool | None](
+    write: Callable[[], T], on_change: Callable[[], None] | None
+) -> T:
+    """Finish a dispatched write and its loop-side notification even if the caller exits."""
+
+    async def commit() -> T:
+        result = await asyncio.to_thread(write)
+        if result and on_change is not None:
+            on_change()
+        return result
+
+    return await wait_for_cleanup(asyncio.create_task(commit()))
 
 
 class MemoStore:
@@ -52,16 +78,12 @@ class MemoStore:
         if not self.enabled:
             return ()
         with closing(open_connection(self._path)) as conn:
-            rows = conn.execute(
-                "SELECT id, content, created_at, updated_at FROM memos "
-                "ORDER BY updated_at DESC, id DESC"
-            ).fetchall()
+            rows = conn.execute("SELECT * FROM memos ORDER BY updated_at DESC, id DESC").fetchall()
         if len(rows) > self._max_items:
             with write_transaction(self._path, operation="memos.prune") as conn:
                 self._prune_overflow(conn)
                 rows = conn.execute(
-                    "SELECT id, content, created_at, updated_at FROM memos "
-                    "ORDER BY updated_at DESC, id DESC"
+                    "SELECT * FROM memos ORDER BY updated_at DESC, id DESC"
                 ).fetchall()
         return tuple(_from_row(row) for row in rows)
 
@@ -72,45 +94,41 @@ class MemoStore:
         text = _normalize_content(content)
         now = stamp(self._clock.now())
         with write_transaction(self._path, operation="memos.add") as conn:
-            cursor = conn.execute(
-                "INSERT INTO memos (content, created_at, updated_at) VALUES (?, ?, ?)",
-                (text, now, now),
-            )
-            memo_id = cursor.lastrowid
-            self._prune_overflow(conn)
             row = conn.execute(
-                "SELECT id, content, created_at, updated_at FROM memos WHERE id = ?",
-                (memo_id,),
+                "INSERT INTO memos (content, created_at, updated_at) VALUES (?, ?, ?) RETURNING *",
+                (text, now, now),
             ).fetchone()
+            self._prune_overflow(conn)
         assert row is not None
         return _from_row(row)
 
-    def update_memo(self, memo_id: int, content: str) -> Memo | None:
-        """Update memo content and bump updated_at so actively edited memos are kept."""
+    def update_memo(self, memo_id: int, content: str, *, revision: int) -> Memo | None:
+        """Advance the reviewed revision once, even when the clock or content repeats."""
         if not self.enabled:
             raise RuntimeError("备忘录未开启")
         text = _normalize_content(content)
         now = stamp(self._clock.now())
         with write_transaction(self._path, operation="memos.update") as conn:
-            cursor = conn.execute(
-                "UPDATE memos SET content = ?, updated_at = ? WHERE id = ?",
-                (text, now, memo_id),
-            )
-            if not cursor.rowcount:
-                return None
             row = conn.execute(
-                "SELECT id, content, created_at, updated_at FROM memos WHERE id = ?",
-                (memo_id,),
+                "UPDATE memos SET content = ?, updated_at = ?, revision = revision + 1 "
+                "WHERE id = ? AND revision = ? RETURNING *",
+                (text, now, memo_id, revision),
             ).fetchone()
-        assert row is not None
+            if row is None:
+                _check_conflict(conn, memo_id)
+                return None
         return _from_row(row)
 
-    def delete_memo(self, memo_id: int) -> bool:
-        """Explicitly delete one memo by ID."""
+    def delete_memo(self, memo_id: int, *, revision: int) -> bool:
+        """Delete only the exact revision reviewed by the caller."""
         if not self.enabled:
             raise RuntimeError("备忘录未开启")
         with write_transaction(self._path, operation="memos.delete") as conn:
-            cursor = conn.execute("DELETE FROM memos WHERE id = ?", (memo_id,))
+            cursor = conn.execute(
+                "DELETE FROM memos WHERE id = ? AND revision = ?", (memo_id, revision)
+            )
+            if not cursor.rowcount:
+                _check_conflict(conn, memo_id)
         return bool(cursor.rowcount)
 
     def _prune_overflow(self, conn: Connection) -> None:
@@ -127,6 +145,13 @@ class MemoStore:
         )
 
 
+def _check_conflict(conn: Connection, memo_id: int) -> None:
+    """Distinguish a changed memo from a missing one within the write transaction."""
+    row = conn.execute("SELECT * FROM memos WHERE id = ?", (memo_id,)).fetchone()
+    if row is not None:
+        raise MemoRevisionConflict(_from_row(row))
+
+
 def _normalize_content(content: str) -> str:
     text = content.strip()
     if not 1 <= len(text) <= MAX_MEMO_CONTENT:
@@ -140,6 +165,7 @@ def _from_row(row: Row) -> Memo:
     assert created_at is not None and updated_at is not None
     return Memo(
         id=row["id"],
+        revision=row["revision"],
         content=row["content"],
         created_at=created_at,
         updated_at=updated_at,

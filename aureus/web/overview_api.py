@@ -211,15 +211,7 @@ def register_overview_route(
             memo_rows = (
                 await asyncio.to_thread(memos_store.list_memos) if memos_store.enabled else ()
             )
-            memos = [
-                MemoSummary(
-                    id=row.id,
-                    content=row.content,
-                    created_at=row.created_at,
-                    updated_at=row.updated_at,
-                )
-                for row in memo_rows
-            ]
+            memos = [MemoSummary.model_validate(row) for row in memo_rows]
             memos_enabled = memos_store.enabled
         else:
             memos = []

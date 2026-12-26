@@ -6,11 +6,12 @@ import asyncio
 import json
 from collections.abc import Callable
 from datetime import tzinfo
-from typing import Literal
+from functools import partial
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from aureus.agenda.memos import MAX_MEMO_CONTENT, Memo, MemoStore
+from aureus.agenda.memos import MAX_MEMO_CONTENT, Memo, MemoRevisionConflict, MemoStore, write_memo
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat.session_notes import INJECTION_PATTERN
 from aureus.heartbeat.subagent_tools import _Arguments
@@ -20,13 +21,24 @@ class MemoOperation(_Arguments):
     """Manage global memos shared across lobby and conversations."""
 
     action: Literal["list", "add", "update", "delete"]
-    memo_id: int | None = Field(default=None, ge=1, description="更新或删除时填写备忘录编号。")
+    memo_id: int | None = Field(
+        default=None, ge=1, le=2**63 - 1, description="更新或删除时填写备忘录编号。"
+    )
+    revision: int | None = Field(
+        default=None, ge=1, le=2**63 - 1, description="更新或删除时填写所读备忘录的版本号。"
+    )
     content: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_MEMO_CONTENT,
         description="新增或更新时的事项内容（不超过 200 字）。",
     )
+
+    @model_validator(mode="after")
+    def _require_reviewed_version(self) -> Self:
+        if self.action in ("update", "delete") and (self.memo_id is None or self.revision is None):
+            raise ValueError("更新或删除前请用 list 核对备忘录，提供 memo_id 和 revision。")
+        return self
 
 
 class MemoRuntime:
@@ -58,6 +70,7 @@ class MemoRuntime:
         return [
             {
                 "id": row.id,
+                "revision": row.revision,
                 "content": row.content,
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
@@ -82,6 +95,7 @@ class MemoRuntime:
                 [
                     {
                         "id": item.id,
+                        "revision": item.revision,
                         "content": item.content,
                         "updated_at": item.updated_at.isoformat(),
                     }
@@ -89,40 +103,37 @@ class MemoRuntime:
                 ],
                 ensure_ascii=False,
             )
+        content = (operation.content or "").strip()
         if operation.action in ("add", "update"):
-            content = (operation.content or "").strip()
             if not content:
                 return "请填写备忘录内容。"
             if len(content) > MAX_MEMO_CONTENT:
                 return f"备忘录内容不能超过 {MAX_MEMO_CONTENT} 字。"
             if INJECTION_PATTERN.search(content):
                 return "备忘录内容命中越权口令规则，未保存。"
-            if not allowed():
-                return "当前会话已失去权限。"
-            if operation.action == "add":
-                memo = await asyncio.to_thread(store.add_memo, content)
-                self._notify()
-                return f"已记入备忘录 #{memo.id}。"
-            if operation.memo_id is None:
-                return "更新备忘录时请提供编号。"
-            updated = await asyncio.to_thread(store.update_memo, operation.memo_id, content)
-            if updated is None:
-                return "未找到这条备忘录。"
-            self._notify()
-            return f"已更新备忘录 #{updated.id}。"
-        if operation.memo_id is None:
-            return "删除备忘录时请提供编号。"
         if not allowed():
             return "当前会话已失去权限。"
-        deleted = await asyncio.to_thread(store.delete_memo, operation.memo_id)
+        if operation.action == "add":
+            memo = await write_memo(partial(store.add_memo, content), self._on_change)
+            return f"已记入备忘录 #{memo.id}（revision={memo.revision}）。"
+        memo_id, revision = operation.memo_id, operation.revision
+        assert memo_id is not None and revision is not None
+        try:
+            if operation.action == "update":
+                updated = await write_memo(
+                    partial(store.update_memo, memo_id, content, revision=revision), self._on_change
+                )
+                if updated is None:
+                    return "未找到这条备忘录。"
+                return f"已更新备忘录 #{updated.id}（revision={updated.revision}）。"
+            deleted = await write_memo(
+                partial(store.delete_memo, memo_id, revision=revision), self._on_change
+            )
+        except MemoRevisionConflict:
+            return "备忘录版本已变化，请用 list 核对最新内容，再判断是否仍需操作。"
         if not deleted:
             return "未找到这条备忘录。"
-        self._notify()
-        return f"已删除备忘录 #{operation.memo_id}。"
-
-    def _notify(self) -> None:
-        if self._on_change is not None:
-            self._on_change()
+        return f"已删除备忘录 #{memo_id}。"
 
 
 def format_memos_prompt(
@@ -134,7 +145,8 @@ def format_memos_prompt(
     if not items:
         return ""
     lines = [
-        f"#{item.id} {item.content}（更新于 {format_local_time(item.updated_at, timezone)}）"
+        f"#{item.id} {item.content}（revision={item.revision}，"
+        f"更新于 {format_local_time(item.updated_at, timezone)}）"
         for item in items
     ]
     return (

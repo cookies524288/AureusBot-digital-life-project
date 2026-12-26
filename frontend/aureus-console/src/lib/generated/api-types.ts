@@ -1443,10 +1443,12 @@ export interface components {
       "content": string;
       "created_at": string;
       "id": number;
+      "revision": number;
       "updated_at": string;
     };
     "MemoUpdateBody": {
       "content": string;
+      "revision": number;
     };
     "MemoryBatch": {
       "removed": boolean;
@@ -3317,6 +3319,9 @@ export interface ApiEndpoints {
   "DELETE /api/memos/{memo_id}": {
     path: {
       "memo_id": number;
+    };
+    query: {
+      "revision": number;
     };
     response: void;
   };

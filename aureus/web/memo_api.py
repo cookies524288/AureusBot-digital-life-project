@@ -1,14 +1,18 @@
 """Authenticated console routes for long-term manually maintained memos (D501)."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from functools import partial
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 
-from aureus.agenda.memos import DEFAULT_MEMO_MAX_ITEMS, MemoStore
+from aureus.agenda.memos import DEFAULT_MEMO_MAX_ITEMS, MemoRevisionConflict, MemoStore, write_memo
 
 from .api_contracts import MemoCreateBody, MemoListResponse, MemoSummary, MemoUpdateBody
+
+_INVALID_REVISION = "备忘录版本号缺失或无效，请刷新页面并核对最新内容。"
 
 
 def register_memo_routes(
@@ -20,11 +24,34 @@ def register_memo_routes(
     on_change: Callable[[str], None],
 ) -> None:
     """Register CRUD routes for the shared memo notebook."""
+    notify = partial(on_change, "memos")
 
-    def require_enabled_store() -> MemoStore:
+    async def write_store(
+        request: Request, _token: Annotated[str, Depends(require_ready)]
+    ) -> AsyncIterator[MemoStore]:
+        if not same_origin(request):
+            raise HTTPException(403, "请求来源无效。")
         if store is None or not store.enabled:
             raise HTTPException(409, "备忘录当前未开启。")
-        return store
+        if request.method == "DELETE":
+            revisions = request.query_params.getlist("revision")
+            if len(revisions) != 1 or not revisions[0].isascii() or not revisions[0].isdigit():
+                raise HTTPException(422, _INVALID_REVISION)
+        try:
+            yield store
+        except RequestValidationError as error:
+            if any(issue["loc"][-1] == "revision" for issue in error.errors()):
+                raise HTTPException(422, _INVALID_REVISION) from None
+            raise
+        except MemoRevisionConflict as error:
+            raise HTTPException(
+                409,
+                {
+                    "code": "memo_revision_conflict",
+                    "message": str(error),
+                    "current": MemoSummary.model_validate(error.current).model_dump(mode="json"),
+                },
+            ) from None
 
     @app.get("/api/memos", response_model=MemoListResponse)
     async def list_memos(_token: Annotated[str, Depends(require_ready)]) -> MemoListResponse:
@@ -38,73 +65,43 @@ def register_memo_routes(
         return MemoListResponse(
             enabled=True,
             max_items=store.max_items,
-            items=[
-                MemoSummary(
-                    id=row.id,
-                    content=row.content,
-                    created_at=row.created_at,
-                    updated_at=row.updated_at,
-                )
-                for row in rows
-            ],
+            items=[MemoSummary.model_validate(row) for row in rows],
         )
 
     @app.post("/api/memos", response_model=MemoSummary, status_code=201)
     async def create_memo(
-        request: Request,
         body: MemoCreateBody,
-        _token: Annotated[str, Depends(require_ready)],
+        active: Annotated[MemoStore, Depends(write_store)],
     ) -> MemoSummary:
-        if not same_origin(request):
-            raise HTTPException(403, "请求来源无效。")
-        active = require_enabled_store()
         try:
-            memo = await asyncio.to_thread(active.add_memo, body.content)
+            memo = await write_memo(partial(active.add_memo, body.content), notify)
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
-        on_change("memos")
-        return MemoSummary(
-            id=memo.id,
-            content=memo.content,
-            created_at=memo.created_at,
-            updated_at=memo.updated_at,
-        )
+        return MemoSummary.model_validate(memo)
 
     @app.patch("/api/memos/{memo_id}", response_model=MemoSummary)
     async def update_memo(
-        memo_id: int,
-        request: Request,
+        memo_id: Annotated[int, Path(ge=1, le=2**63 - 1)],
         body: MemoUpdateBody,
-        _token: Annotated[str, Depends(require_ready)],
+        active: Annotated[MemoStore, Depends(write_store)],
     ) -> MemoSummary:
-        if not same_origin(request):
-            raise HTTPException(403, "请求来源无效。")
-        active = require_enabled_store()
         try:
-            memo = await asyncio.to_thread(active.update_memo, memo_id, body.content)
+            memo = await write_memo(
+                partial(active.update_memo, memo_id, body.content, revision=body.revision), notify
+            )
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         if memo is None:
             raise HTTPException(404, "未找到这条备忘录。")
-        on_change("memos")
-        return MemoSummary(
-            id=memo.id,
-            content=memo.content,
-            created_at=memo.created_at,
-            updated_at=memo.updated_at,
-        )
+        return MemoSummary.model_validate(memo)
 
     @app.delete("/api/memos/{memo_id}", status_code=204)
     async def delete_memo(
-        memo_id: int,
-        request: Request,
-        _token: Annotated[str, Depends(require_ready)],
+        memo_id: Annotated[int, Path(ge=1, le=2**63 - 1)],
+        revision: Annotated[int, Query(ge=1, le=2**63 - 1)],
+        active: Annotated[MemoStore, Depends(write_store)],
     ) -> Response:
-        if not same_origin(request):
-            raise HTTPException(403, "请求来源无效。")
-        active = require_enabled_store()
-        deleted = await asyncio.to_thread(active.delete_memo, memo_id)
+        deleted = await write_memo(partial(active.delete_memo, memo_id, revision=revision), notify)
         if not deleted:
             raise HTTPException(404, "未找到这条备忘录。")
-        on_change("memos")
         return Response(status_code=204)

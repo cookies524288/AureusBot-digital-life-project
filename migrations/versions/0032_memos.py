@@ -2,7 +2,12 @@
 
 from alembic import context, op
 
-from aureus.core.memos_schema import MEMOS_OBJECTS, MEMOS_TABLE, MEMOS_UPDATED_INDEX
+from aureus.core.memos_schema import (
+    MEMOS_OBJECTS,
+    MEMOS_TABLE,
+    MEMOS_UPDATED_INDEX,
+    VERSIONED_MEMOS_TABLE,
+)
 from aureus.core.schema_matching import matches_definition
 
 revision = "0032_memos"
@@ -21,7 +26,11 @@ def upgrade() -> None:
                 .scalar_one_or_none()
             )
             if existing is not None:
-                if not matches_definition(key, existing, (statement,)):
+                # Replaying the chain on an unversioned import can encounter 0033 already.
+                supported = (
+                    (statement, VERSIONED_MEMOS_TABLE) if key[0] == "table" else (statement,)
+                )
+                if not matches_definition(key, existing, supported):
                     raise ValueError(f"Unexpected {key[0]} definition for {key[1]}")
                 continue
         op.execute(statement)

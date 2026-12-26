@@ -1,14 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
+import { ApiError } from '../../lib/api'
 import { queryClient, queryKeys } from '../../lib/query'
 import { Button, Card, ConfirmDialog, Dialog, EmptyState, FormRow, IconButton, NoticeSurface, Stack, Textarea } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import { formatRecordTime } from '../timeline-data'
-import { createMemo, deleteMemo, errorMessage, monitorKeys, updateMemo, type Memo } from './monitor-data'
+import { createMemo, deleteMemo, errorMessage, memoConflict, monitorKeys, permissionDenied, updateMemo,
+  type Memo, type MemoTarget } from './monitor-data'
 
 const maxMemoLength = 200
 
-type EditorState = { mode: 'create' } | { mode: 'edit'; memo: Memo }
+type MemoAction = { mode: 'create' } | { mode: 'edit' | 'delete'; memo: MemoTarget }
 
 function refreshMemos() {
   void Promise.all([
@@ -17,69 +19,129 @@ function refreshMemos() {
   ])
 }
 
-export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: boolean }) {
-  const [editor, setEditor] = useState<EditorState | null>(null)
-  const [draft, setDraft] = useState('')
-  const [saveError, setSaveError] = useState<string | null>(null)
+function MemoDialog({ action, close }: { action: MemoAction; close: (message?: string) => void }) {
+  const [draft, setDraft] = useState(action.mode === 'edit' ? action.memo.content : '')
+  const [latest, setLatest] = useState<MemoTarget>()
+  const [error, setError] = useState<string>()
+  const [missing, setMissing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [pendingDelete, setPendingDelete] = useState<Memo | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-
+  const textarea = useRef<HTMLTextAreaElement>(null)
   const trimmed = draft.trim()
 
-  function openCreate() {
-    setDraft('')
-    setSaveError(null)
-    setEditor({ mode: 'create' })
-  }
-
-  function openEdit(memo: Memo) {
-    setDraft(memo.content)
-    setSaveError(null)
-    setEditor({ mode: 'edit', memo })
-  }
-
-  function closeEditor() {
-    if (saving) return
-    setEditor(null)
-    setSaveError(null)
-  }
-
-  async function save() {
-    if (!editor || saving) return
-    if (!trimmed) {
-      setSaveError('请填写备忘录内容。')
-      return
-    }
+  async function submit() {
+    if (saving || missing || (action.mode !== 'delete' && !trimmed)) return
     setSaving(true)
-    setSaveError(null)
+    setError(undefined)
     try {
-      if (editor.mode === 'create') await createMemo(trimmed)
-      else await updateMemo(editor.memo.id, trimmed)
-      setEditor(null)
+      if (action.mode === 'create') await createMemo(trimmed)
+      else if (action.mode === 'edit') await updateMemo(latest ?? action.memo, trimmed)
+      else await deleteMemo(latest ?? action.memo)
+      close()
       refreshMemos()
-    } catch (error) {
-      setSaveError(errorMessage(error))
+    } catch (failure) {
+      if (permissionDenied(failure)) {
+        close(errorMessage(failure))
+        refreshMemos()
+        return
+      }
+      if (action.mode !== 'create') {
+        const conflict = memoConflict(failure, latest ?? action.memo)
+        if (conflict) {
+          setLatest(conflict)
+          refreshMemos()
+          textarea.current?.focus()
+          return
+        }
+        if (failure instanceof ApiError && failure.status === 404) {
+          refreshMemos()
+          if (action.mode === 'delete') close('这条备忘录已被删除或替换。')
+          else {
+            setMissing(true)
+            setLatest(undefined)
+            textarea.current?.focus()
+          }
+          return
+        }
+      }
+      const message = failure instanceof ApiError && failure.status === 422
+        ? '请核对内容和版本。若页面已过期，请先复制草稿，再刷新页面。'
+        : errorMessage(failure)
+      if (action.mode === 'delete') close(message)
+      else setError(message)
     } finally {
       setSaving(false)
     }
   }
 
-  async function confirmDelete() {
-    if (!pendingDelete || deleting) return
-    setDeleting(true)
-    setDeleteError(null)
-    try {
-      await deleteMemo(pendingDelete.id)
-      setPendingDelete(null)
-      refreshMemos()
-    } catch (error) {
-      setDeleteError(errorMessage(error))
-      setPendingDelete(null)
-    } finally {
-      setDeleting(false)
-    }
+  if (action.mode === 'delete') {
+    const target = latest ?? action.memo
+    return <ConfirmDialog
+      key={target.revision}
+      open
+      title={latest ? '重新确认删除' : '删除备忘录'}
+      message={<Stack gap="sm">
+        {latest && <NoticeSurface tone="warn">内容已更新，请核对最新内容。</NoticeSurface>}
+        <p className="monitor-memo-content">备忘录 #{target.id}「{target.content}」</p>
+        删除后无法恢复。
+      </Stack>}
+      confirmLabel={latest ? '删除最新版本' : '确认删除'}
+      danger
+      pending={saving}
+      onCancel={() => { if (!saving) close() }}
+      onConfirm={submit}
+    />
+  }
+
+  return <Dialog
+    open
+    title={action.mode === 'edit' ? `编辑备忘录 #${action.memo.id}` : '新增备忘录'}
+    dismissible={!saving}
+    onOpenChange={open => { if (!open && !saving) close() }}
+    actions={<>
+      <Button disabled={saving} onClick={() => close()}>{missing ? '关闭' : '取消'}</Button>
+      {!missing && <Button variant="primary" loading={saving} disabled={!trimmed} onClick={() => void submit()}>
+        {latest ? '已核对，保存我的草稿' : '保存'}
+      </Button>}
+    </>}
+  >
+    <Stack gap="sm">
+      {latest && <NoticeSurface tone="warn">
+        内容已更新。保存草稿会覆盖以下最新内容。
+        <p className="monitor-memo-content">{latest.content}</p>
+      </NoticeSurface>}
+      {missing && <NoticeSurface tone="danger">这条备忘录已被删除或替换，无法保存。你仍可复制草稿。</NoticeSurface>}
+      <FormRow label={latest || missing ? '我的草稿' : '事项内容'}
+        description={`长期保留，不会按时间过期 · ${trimmed.length} / ${maxMemoLength}`}>
+        <Textarea
+          ref={textarea}
+          rows={4}
+          maxLength={maxMemoLength}
+          value={draft}
+          readOnly={saving || missing}
+          placeholder="记下正在推进的事…"
+          onChange={event => {
+            setDraft(event.target.value)
+            setError(undefined)
+          }}
+        />
+      </FormRow>
+      {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
+    </Stack>
+  </Dialog>
+}
+
+export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: boolean }) {
+  const [action, setAction] = useState<MemoAction | null>(null)
+  const [error, setError] = useState<string>()
+
+  function open(next: MemoAction) {
+    setError(undefined)
+    setAction(next)
+  }
+
+  function close(message?: string) {
+    setAction(null)
+    setError(message)
   }
 
   return <>
@@ -92,14 +154,14 @@ export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: b
             variant="ghost"
             className="monitor-memo-add"
             aria-label="新增备忘录"
-            onClick={openCreate}
+            onClick={() => open({ mode: 'create' })}
           >
             <Icon name="edit" />新增
           </Button>
         )}
       </header>
       <div className="monitor-card-body monitor-memo-body">
-        {deleteError && <NoticeSurface tone="danger" className="monitor-memo-error">{deleteError}</NoticeSurface>}
+        {error && <NoticeSurface tone="danger" className="monitor-memo-error">{error}</NoticeSurface>}
         {memos.length ? (
           <ul className="monitor-memo-list">
             {memos.map(memo => (
@@ -117,14 +179,14 @@ export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: b
                       variant="ghost"
                       icon="edit"
                       label={`编辑备忘录 #${memo.id}`}
-                      onClick={() => openEdit(memo)}
+                      onClick={() => open({ mode: 'edit', memo })}
                     />
                     <IconButton
                       size="sm"
                       variant="ghost"
                       icon="trash"
                       label={`删除备忘录 #${memo.id}`}
-                      onClick={() => setPendingDelete(memo)}
+                      onClick={() => open({ mode: 'delete', memo })}
                     />
                   </div>
                 )}
@@ -139,47 +201,6 @@ export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: b
       </div>
     </Card>
 
-    <Dialog
-      open={editor !== null}
-      title={editor?.mode === 'edit' ? `编辑备忘录 #${editor.memo.id}` : '新增备忘录'}
-      dismissible={!saving}
-      onOpenChange={open => { if (!open) closeEditor() }}
-      actions={
-        <>
-          <Button disabled={saving} onClick={closeEditor}>取消</Button>
-          <Button variant="primary" loading={saving} disabled={!trimmed} onClick={() => void save()}>
-            保存
-          </Button>
-        </>
-      }
-    >
-      <Stack gap="sm">
-        <FormRow label="事项内容" description={`长期保留，不会按时间过期 · ${trimmed.length} / ${maxMemoLength}`}>
-          <Textarea
-            rows={4}
-            maxLength={maxMemoLength}
-            value={draft}
-            placeholder="记下正在推进的事…"
-            onChange={event => {
-              setDraft(event.target.value)
-              if (saveError) setSaveError(null)
-            }}
-          />
-        </FormRow>
-        {saveError && <NoticeSurface tone="danger">{saveError}</NoticeSurface>}
-      </Stack>
-    </Dialog>
-
-    <ConfirmDialog
-      open={pendingDelete !== null}
-      title="删除备忘录"
-      message={pendingDelete ? `确定删除备忘录 #${pendingDelete.id}「${pendingDelete.content}」吗？删除后无法恢复。` : ''}
-      confirmLabel="确认删除"
-      cancelLabel="取消"
-      danger
-      pending={deleting}
-      onCancel={() => { if (!deleting) setPendingDelete(null) }}
-      onConfirm={() => void confirmDelete()}
-    />
+    {enabled && action && <MemoDialog action={action} close={close} />}
   </>
 }

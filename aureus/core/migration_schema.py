@@ -4,6 +4,7 @@ from typing import Any
 
 from aureus.core import post_baseline_schema
 from aureus.core.baseline_schema import CANONICAL_OBJECTS as CANONICAL_OBJECTS
+from aureus.core.memos_schema import MEMOS_TABLE
 from aureus.core.open_loops_schema import (
     CURIOSITY_FINDINGS_TABLE,
     CURIOSITY_FINDINGS_TRIGGER,
@@ -36,6 +37,7 @@ _RETIRED_TABLE_DEFINITIONS = {
 _LEGACY_TABLE_DEFINITIONS = {
     **{key: (sql, THOUGHT_TODO_OBJECTS[key]) for key, sql in OPEN_LOOP_OBJECTS.items()},
     **post_baseline_schema.LEGACY_FOCUS_TABLES,
+    ("table", "memos"): (MEMOS_TABLE,),
     ("table", "findings"): (CURIOSITY_FINDINGS_TABLE,),
     ("trigger", "no_rewrite_findings"): (CURIOSITY_FINDINGS_TRIGGER,),
     ("table", "memory_edits"): tuple(

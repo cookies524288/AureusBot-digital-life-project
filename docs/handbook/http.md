@@ -114,7 +114,7 @@ A response shown as “unspecified” means the contract does not describe its s
 |---|---|---|---|---|
 | `GET /api/memos` | `list_memos_api_memos_get` | — | — | 200 `application/json` `MemoListResponse` |
 | `POST /api/memos` | `create_memo_api_memos_post` | — | `application/json` `MemoCreateBody` | 201 `application/json` `MemoSummary` |
-| `DELETE /api/memos/{memo_id}` | `delete_memo_api_memos__memo_id__delete` | path `memo_id` `integer` | — | 204 empty |
+| `DELETE /api/memos/{memo_id}` | `delete_memo_api_memos__memo_id__delete` | path `memo_id` `integer`, query `revision` `integer` | — | 204 empty |
 | `PATCH /api/memos/{memo_id}` | `update_memo_api_memos__memo_id__patch` | path `memo_id` `integer` | `application/json` `MemoUpdateBody` | 200 `application/json` `MemoSummary` |
 
 ## models

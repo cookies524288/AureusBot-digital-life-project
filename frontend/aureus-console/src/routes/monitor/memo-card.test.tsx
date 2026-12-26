@@ -1,13 +1,47 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { ICON_PATHS } from '../../ui/icons/registry'
 import { MemoCard } from './memo-card'
+import { createMemo, deleteMemo, memoConflict, updateMemo } from './monitor-data'
 
 const sampleMemos = [
-  { id: 3, content: '完善备忘录卡片排版', created_at: '2026-12-23T01:00:00Z', updated_at: '2026-12-23T02:30:00Z' },
-  { id: 4, content: '核对旧配置迁移', created_at: '2026-12-23T01:10:00Z', updated_at: '2026-12-23T02:45:00Z' },
+  { id: 3, revision: 7, content: '完善备忘录卡片排版', created_at: '2026-12-23T01:00:00Z', updated_at: '2026-12-23T02:30:00Z' },
+  { id: 4, revision: 1, content: '核对旧配置迁移', created_at: '2026-12-23T01:10:00Z', updated_at: '2026-12-23T02:45:00Z' },
 ]
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+test('新增只提交正文，保存和删除提交明示的版本', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json(sampleMemos[1], { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...sampleMemos[0], revision: 8 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetch)
+  await createMemo(sampleMemos[1].content)
+  const saved = await updateMemo(sampleMemos[0], '草稿')
+  await deleteMemo(saved)
+  expect(fetch.mock.calls.map(([path, options]) => [
+    options.method, path, options.body && JSON.parse(options.body),
+  ])).toEqual([
+    ['POST', '/api/memos', { content: sampleMemos[1].content }],
+    ['PATCH', '/api/memos/3', { content: '草稿', revision: 7 }],
+    ['DELETE', '/api/memos/3?revision=8', undefined],
+  ])
+})
+
+test.each([
+  [403, { code: 'memo_revision_conflict', message: '拒绝', current: { ...sampleMemos[0], revision: 8 } }],
+  [409, '备忘录未开启'],
+  [409, { code: 'memo_revision_conflict', message: '缺少内容' }],
+  [409, { code: 'memo_revision_conflict', message: '版本相同', current: sampleMemos[0] }],
+  [409, { code: 'memo_revision_conflict', message: '另一条', current: { ...sampleMemos[1], revision: 8 } }],
+] as const)('无有效冲突内容时不能替换原版本 %s %j', async (status, detail) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail }, { status })))
+  const failure = await deleteMemo(sampleMemos[0]).catch(error => error)
+  expect(failure).toMatchObject({ status })
+  expect(memoConflict(failure, sampleMemos[0])).toBeUndefined()
+})
 
 test('备忘录卡片将新增按钮放在标题栏，每条右侧对齐 edit 和 trash 图标按钮', () => {
   const markup = renderToStaticMarkup(<MemoCard memos={sampleMemos} enabled />)

@@ -199,7 +199,9 @@ class LastImpulseSnapshot(BaseModel):
 class MemoSummary(BaseModel):
     """Persistent manually maintained memo displayed in the monitor card."""
 
+    model_config = ConfigDict(from_attributes=True)
     id: int
+    revision: int = Field(ge=1)
     content: str
     created_at: datetime
     updated_at: datetime
@@ -212,11 +214,10 @@ class MemoCreateBody(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_MEMO_CONTENT)
 
 
-class MemoUpdateBody(BaseModel):
+class MemoUpdateBody(MemoCreateBody):
     """Request body for updating a memo from the console."""
 
-    model_config = ConfigDict(extra="forbid", strict=True)
-    content: str = Field(min_length=1, max_length=MAX_MEMO_CONTENT)
+    revision: int = Field(ge=1, le=2**63 - 1)
 
 
 class MemoListResponse(BaseModel):
