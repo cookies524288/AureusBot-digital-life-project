@@ -6,7 +6,7 @@ The maintainer accepted reply segmentation at `0e4873114`. [3.276](tasks/3.276.m
 
 ## Next work
 
-1. [M2](tasks/3.276.md#m2-review) through `d7afa8729` introduced migration 0034, separate cutovers, resumable summaries, reviewed attempts and the on-demand console. Continue with [M3](tasks/3.276.md#m3). Keep the confirmed reply producer independent of ordinary window progress. Use the [43-file inventory](tasks/evidence/3.276-maibot.md) for source and license attribution.
+1. [M3](tasks/3.276.md#m3-review) through `a81c34dd1` adds migration 0035, independent evidence, receipt processing and authorized fact detail. The ordinary window still covers unanswered originals. Continue with [M4](tasks/3.276.md#m4). Use the [43-file inventory](tasks/evidence/3.276-maibot.md) for source and license attribution.
 2. Follow the [M1–M8 sequence](tasks/3.276.md#substeps). Delegate implementation under D112. Review and integrate runnable increments serially. The maintainer authorized default acceptance and pushes to main through the local GitHub proxy on port 7897. Use targeted checks only, including the applicable QQ matrix for delivery changes.
 3. Record T1–T9 receipts in [Acceptance Review](tasks/3.276.md#acceptance-review) and revise affected handbook entries with the corresponding implementation. Keep planned settings separate from the current runtime reference. Update the roadmap and this handoff as work lands.
 
