@@ -29,6 +29,7 @@ from aureus.memory import (
     SummaryWindow,
 )
 from aureus.memory.consolidation import ConsolidationBatch
+from aureus.memory.history_jobs import history_current, invalidate_history
 from aureus.memory.person_work import ReceiptBatch
 from aureus.memory.summary_proposal import SummaryIdentityContext
 from aureus.memory.summary_work import (
@@ -372,6 +373,28 @@ class MemoryConsolidator:
             return ConsolidationOutcome(scope=job.partition.scope, reason="source_changed")
         return job, None
 
+    async def _history(
+        self, source: PlatformSummarySource
+    ) -> PreparedBatch | ConsolidationOutcome | None:
+        batch = await self.index.ready_history(source.allows_scope)
+        if batch is None:
+            return None
+        window = await asyncio.to_thread(source.history.load, batch)
+        if window is not None:
+            return window, None
+
+        def expire(conn: sqlite3.Connection) -> None:
+            # Revoking access suspends work without resolving a hole. A changed
+            # original must be selected and confirmed in a fresh preview.
+            if (
+                source.allows_scope(batch.partition.scope)
+                and source.history.restore(conn, batch) is None
+            ):
+                invalidate_history(conn, batch, self._clock.now())
+
+        await self._jobs.update(expire)
+        return ConsolidationOutcome(scope=batch.partition.scope, reason="source_changed")
+
     async def prepare(
         self,
         *,
@@ -402,6 +425,14 @@ class MemoryConsolidator:
                         )
                         if window is not None:
                             return window, None
+                elif activity == "history":
+                    if (
+                        self.config.consolidation_extract_enabled
+                        and self.has_organ
+                        and source
+                        and (history := await self._history(source)) is not None
+                    ):
+                        return history
                 elif activity == "routine":
                     batch = await asyncio.to_thread(
                         self.index.consolidation_batch, self.config.consolidation_batch
@@ -488,6 +519,8 @@ class MemoryConsolidator:
         if window.receipts is not None:
             self.rotation.admit("person")
             self.person_check = None
+        elif window.history is not None:
+            self.rotation.admit("history")
         else:
             self.rotation.admit("summary")
             source.admitted(window.scope)
@@ -522,6 +555,8 @@ class MemoryConsolidator:
             nonlocal partial
             work = window.work
             assert work is not None
+            if not history_current(conn, work):
+                return None
             config = self.config
             if not (
                 config.enabled

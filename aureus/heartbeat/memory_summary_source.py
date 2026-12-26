@@ -11,10 +11,12 @@ from sqlite3 import Connection
 
 from aureus.common import Clock
 from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.heartbeat.history_windows import HistoryWindows
 from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
 from aureus.memory import MemoryIndex, SummaryMessage, SummaryScope, SummaryWindow
+from aureus.memory.history_jobs import history_batch_current
 from aureus.memory.person_work import ReceiptBatch
 from aureus.memory.summary_protocol import SummaryEvidence, source_revision
 from aureus.memory.summary_work import (
@@ -170,6 +172,10 @@ class PlatformSummarySource:
         self.store = store
         self.index = index
         self.timeline = timeline
+        self.history = HistoryWindows(self, WEB_PRIVATE_SCOPE)
+        index.history_selector = self.history.select
+        index.history_scopes = self.history.scopes
+        index.eligible_count = self.history.eligible_count
         self._clock = clock
         self.allows: Callable[[ConversationKey], bool] | None = None
         self.web_enabled: Callable[[], bool] | None = None
@@ -432,7 +438,9 @@ class PlatformSummarySource:
 
     def current_input(self, connection: Connection, window: SummaryWindow) -> bool:
         """Separate an obsolete model input from a permanent evidence conflict."""
-        return self.check_window(connection, window) and self.index.summary_reference(
+        if not self.check_window(connection, window):
+            return False
+        return window.history is not None or self.index.summary_reference(
             window.scope, connection=connection
         )[1:] == (window.previous_summaries, window.previous_facts)
 
@@ -475,6 +483,19 @@ class PlatformSummarySource:
 
     def check_window(self, connection: Connection, window: SummaryWindow) -> bool:
         """在提交事务内确认仍是同一批当前获准原件。"""
+        if window.history is not None:
+            if not history_batch_current(connection, window.history):
+                return False
+            current = self.history.restore(connection, window.history)
+            return (
+                current is not None
+                and current.scope == window.scope
+                and current.start == window.start
+                and current.messages == window.messages
+                and current.earlier == window.earlier
+                and not window.previous_facts
+                and not window.previous_summaries
+            )
         # A new arrival during extraction invalidates a quiet tail, even if its prefix survives.
         work = window.work
         if window.receipts is not None:

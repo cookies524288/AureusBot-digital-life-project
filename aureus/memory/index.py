@@ -23,6 +23,7 @@ from aureus.memory.history import (
     MemorySource,
     search_history,
 )
+from aureus.memory.index_history import MemoryHistoryIndex
 from aureus.memory.index_store import (
     MAX_HIT_CHARS as MAX_HIT_CHARS,
 )
@@ -33,7 +34,6 @@ from aureus.memory.index_store import (
     MemoryHit as MemoryHit,
 )
 from aureus.memory.index_store import _clipped_fingerprint, interest_event_text
-from aureus.memory.index_summary import MemorySummaryIndex
 from aureus.memory.knowledge_vectors import (
     vector_available,
 )
@@ -158,7 +158,7 @@ def _reinforcement_kind(key: str) -> str:
     return "history"
 
 
-class MemoryIndex(MemorySummaryIndex):
+class MemoryIndex(MemoryHistoryIndex):
     """用已授权的索引、会话和摘要证据计算召回结果。"""
 
     # Core's single thought slot and the console share this instance. A live

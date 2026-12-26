@@ -2,8 +2,8 @@
 
 from typing import Literal
 
-type Activity = Literal["person", "summary", "profile", "episode", "routine"]
-_PRIORITY: tuple[Activity, ...] = ("person", "summary", "profile", "episode", "routine")
+type Activity = Literal["person", "summary", "profile", "episode", "history", "routine"]
+_PRIORITY: tuple[Activity, ...] = ("person", "summary", "profile", "episode", "history", "routine")
 _MAX_BURST = 3
 EPISODE_TASK = "aureus-conversation-episodes"
 
@@ -20,11 +20,12 @@ class IdleRotation:
     def priorities(self) -> tuple[Activity, ...]:
         """Profiles and episodes are peers. A burst also yields to older lower classes."""
         peers = sorted(_PRIORITY[2:4], key=self._served.__getitem__)
-        order: tuple[Activity, ...] = ("person", "summary", *peers, "routine")
+        order: tuple[Activity, ...] = ("person", "summary", *peers, "history", "routine")
         if self._consecutive < _MAX_BURST or self._last is None:
             return order
         if self._last == "profile":
-            return ("person", "summary", "routine", *peers)
+            waiting = sorted(order[4:], key=self._served.__getitem__)
+            return ("person", "summary", *waiting, *peers)
         index = order.index(self._last)
         waiting = sorted(order[index + 1 :], key=self._served.__getitem__)
         return (*order[:index], *waiting, self._last)

@@ -18,11 +18,11 @@ from tests.heartbeat.test_memory_summary import _proposal
 def test_busy_class_yields_to_oldest_lower_class() -> None:
     rotation = IdleRotation()
     seen: list[Activity] = []
-    for _ in range(16):
+    for _ in range(20):
         activity = rotation.priorities()[0]
         rotation.admit(activity)
         seen.append(activity)
-    assert seen[3::4] == ["summary", "profile", "episode", "routine"]
+    assert seen[3::4] == ["summary", "profile", "episode", "history", "routine"]
     rotation = IdleRotation()
     seen.clear()
     for _ in range(8):
@@ -33,7 +33,7 @@ def test_busy_class_yields_to_oldest_lower_class() -> None:
         "profile",
         "episode",
         "profile",
-        "routine",
+        "history",
         "episode",
         "profile",
         "episode",

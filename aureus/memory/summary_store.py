@@ -11,6 +11,7 @@ from typing import Literal
 from aureus.common.conversation_episode_schema import open_conversation_episodes
 from aureus.common.fact_support_schema import open_fact_supports
 from aureus.common.fact_version_schema import open_fact_versions
+from aureus.common.history_job_schema import open_history_jobs
 from aureus.common.summary_work_schema import open_summary_work
 from aureus.memory.correction import correction_available
 from aureus.memory.episode_sources import queue_inputs
@@ -54,6 +55,7 @@ from aureus.memory.fact_versions import (
     visible_links,
 )
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
+from aureus.memory.history_jobs import history_current
 from aureus.memory.profile_sources import (
     profile_backfill_page as profile_backfill_page,
 )
@@ -134,6 +136,7 @@ def open_summaries(connection: Connection) -> None:
         open_fact_supports(connection)
         open_fact_versions(connection)
         open_conversation_episodes(connection)
+        open_history_jobs(connection)
 
 
 def _current(
@@ -659,9 +662,14 @@ def save_summary(
         return None
     if window.work is not None:
         require_window(connection, window.work, window)
-    summary, previous_facts = previous_summary(
-        connection, window.scope, check_evidence, when=timestamp
-    )
+    if window.history is not None:
+        if not window.work or not history_current(connection, window.work):
+            return None
+        summary, previous_facts = (), ()
+    else:
+        summary, previous_facts = previous_summary(
+            connection, window.scope, check_evidence, when=timestamp
+        )
     if (summary, previous_facts) != (window.previous_summaries, window.previous_facts):
         return None
     entity_groups = validate_delta(delta, window)

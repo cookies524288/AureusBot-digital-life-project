@@ -458,6 +458,7 @@ def open_core(
                 )
                 memory.open()
                 stack.callback(memory.close)
+                memory.recover_interrupted_history()
             except sqlite3.Error:
                 memory = None
                 logger.exception("记忆索引打不开，本次运行关闭记忆")

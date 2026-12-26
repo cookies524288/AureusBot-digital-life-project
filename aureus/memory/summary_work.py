@@ -17,6 +17,7 @@ from sqlite3 import Connection, Row
 from typing import Literal, NamedTuple
 
 from aureus.memory.fact_dependencies import PendingFact, SummaryUnit
+from aureus.memory.history_progress import complete_history_work
 from aureus.memory.summary_protocol import SummaryDelta, SummaryScope, SummaryWindow, validate_delta
 
 type Family = Literal["inbox", "timeline"]
@@ -175,6 +176,10 @@ def _resolve_prefix(conn: Connection, partition: Partition) -> None:
     if resolved == current.resolved:
         return
     _save_progress(conn, partition, current.scan, resolved)
+    _sync_legacy(conn, partition)
+
+
+def _sync_legacy(conn: Connection, partition: Partition) -> None:
     history = progress(conn, replace(partition, lane="historical"))
     legacy = history.resolved
     if legacy == history.cutover:
@@ -674,7 +679,20 @@ def settle_work(
         ),
     )
     if not pending and current.purpose == "summary":
-        _resolve_prefix(conn, current.partition)
+        resolved = None
+        if (
+            current.partition.lane == "historical"
+            and conn.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='memory_history_windows'"
+            ).fetchone()
+        ):
+            prior = progress(conn, current.partition)
+            resolved = complete_history_work(conn, key, now, prior.resolved)
+            if resolved is not None:
+                _save_progress(conn, current.partition, prior.scan, resolved)
+                _sync_legacy(conn, current.partition)
+        if resolved is None:
+            _resolve_prefix(conn, current.partition)
         _compact(conn, current, len(outcome.committed_ids))
     elif not pending and current.purpose == "person":
         conn.execute(

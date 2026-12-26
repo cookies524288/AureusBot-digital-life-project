@@ -17,6 +17,7 @@ from aureus.common import Clock
 from aureus.common.write_queue import WritePriority
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource, partition_for
 from aureus.memory import SummaryDelta, SummaryWindow
+from aureus.memory.history_jobs import history_current, reserve_history
 from aureus.memory.person_work import reserve_receipts
 from aureus.memory.summary_candidates import PROTOCOL, validate_candidates
 from aureus.memory.summary_protocol import SummaryEvidenceError
@@ -104,9 +105,12 @@ class SummaryJobs:
 
     async def reject(self, work: WorkItem, outcome: WorkOutcome) -> str:
         """Retain the affected stage for a bounded retry or explicit review."""
-        await self.update(
-            lambda conn: settle_work(conn, work.key, work.revision, outcome, self._clock.now())
-        )
+
+        def settle(conn: Connection) -> None:
+            if history_current(conn, work):
+                settle_work(conn, work.key, work.revision, outcome, self._clock.now())
+
+        await self.update(settle)
         logger.warning(
             "长期记忆总结未成功；保留未完成范围 start=%d reason=%s", work.start, outcome.reason
         )
@@ -124,8 +128,8 @@ class SummaryJobs:
             work = window.work
             if window.receipts is not None:
                 work = reserve_receipts(conn, window.receipts, window, now)
-                if work.stage in ("validated", "deduplicated"):
-                    work = invalidate_checkpoint(conn, work, now, "source_changed")
+            elif window.history is not None:
+                work = reserve_history(conn, window.history, window, now)
             elif work is None:
                 partition = partition_for(window.scope)
                 source.account_history(conn, partition)
@@ -134,10 +138,12 @@ class SummaryJobs:
                 )
             elif work.refs != refs or work.quiet_tail != window.quiet_tail:
                 work = replace_window(conn, work, window if refs else None, now, "source_changed")
-            elif work.stage in ("validated", "deduplicated"):
-                work = invalidate_checkpoint(conn, work, now, "source_changed")
             if work is None or work.state == "paused":
                 return None, []
+            if work.stage in ("validated", "deduplicated"):
+                work = invalidate_checkpoint(conn, work, now, "source_changed")
+                if work.state == "paused":
+                    return None, []
             dispatched = record_dispatch(conn, work, now, limit)
             source.index.active_summary_work = dispatched.key
             return dispatched, []
@@ -240,6 +246,8 @@ class SummaryJobs:
         assert prepared is not None
 
         def checkpoint(conn: Connection) -> WorkItem | None:
+            if not history_current(conn, work):
+                return None
             now = self._clock.now()
             if not source.current_input(conn, window):
                 invalidate_checkpoint(conn, work, now, "source_changed")

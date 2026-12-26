@@ -15,6 +15,7 @@ from aureus.memory.message_boundary import has_knowledge_text
 
 if TYPE_CHECKING:
     from aureus.memory.fact_decision import FactDecision
+    from aureus.memory.history_jobs import HistoryBatch
     from aureus.memory.person_work import ReceiptBatch
     from aureus.memory.summary_work import WorkItem
 
@@ -78,6 +79,11 @@ class SummaryMessage:
         """报告是否存在可用人类正文；具体片段仍要复核。"""
         return self.is_human and any(_plain_statements(self))
 
+    @property
+    def correction_candidate(self) -> bool:
+        """An explicit correction in authored prose can qualify for priority review."""
+        return self.is_human and any(_CORRECTION.search(part) for part in _plain_statements(self))
+
 
 def source_revision(message: SummaryMessage) -> str:
     """Bind the authored projection and original attachments, never display names or VLM notes."""
@@ -128,6 +134,7 @@ class SummaryWindow:
     pending: tuple[PendingFact, ...] = ()
     units: tuple[SummaryUnit, ...] = ()
     protocol: int = 1
+    history: "HistoryBatch | None" = None
 
 
 class _Strict(BaseModel):
@@ -542,10 +549,9 @@ def _plain_repeat(fact: SummaryFact, delta: SummaryDelta, window: SummaryWindow)
         )
     }
     return not any(
-        item.is_human
-        and (fact.shared or item.sender_id == fact.claim_owner)
+        (fact.shared or item.sender_id == fact.claim_owner)
         and item.message_id not in resolved
-        and any(_CORRECTION.search(part) for part in _plain_statements(item))
+        and item.correction_candidate
         for item in window.messages
     )
 

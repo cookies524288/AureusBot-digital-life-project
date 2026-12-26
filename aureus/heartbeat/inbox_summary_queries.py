@@ -1,7 +1,7 @@
 """Read summary evidence and filter legacy inbox history by original source."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from pathlib import Path
 from sqlite3 import Connection
@@ -26,18 +26,45 @@ class InboxSummaryQueries:
     def __init__(self, path: Path) -> None:
         self._path = path
 
-    def summary_scopes(self, after_id: int = 0) -> list[tuple[ConversationKey, VisibilityScope]]:
+    def summary_scopes(
+        self,
+        after_id: int = 0,
+        *,
+        connection: Connection | None = None,
+        through: int = 2**63 - 1,
+    ) -> list[tuple[ConversationKey, VisibilityScope]]:
         """List eligible conversations and visibility scopes without reading message bodies."""
-        with closing(open_connection(self._path)) as database:
-            rows = database.execute(
-                f"""
-                SELECT c.*, m.visibility FROM inbox_messages m
-                JOIN inbox_conversations c ON c.id = m.conversation_id
-                WHERE m.id>? AND {_SUMMARY_MESSAGE} GROUP BY c.id, m.visibility ORDER BY min(m.id)
+        if connection is None:
+            with closing(open_connection(self._path)) as database:
+                return self.summary_scopes(after_id, connection=database, through=through)
+        rows = connection.execute(
+            f"""
+            SELECT c.*, m.visibility FROM inbox_messages m
+            JOIN inbox_conversations c ON c.id = m.conversation_id
+            WHERE m.id>? AND m.id<=? AND {_SUMMARY_MESSAGE}
+            GROUP BY c.id, m.visibility ORDER BY min(m.id)
             """,
-                (after_id,),
-            ).fetchall()
+            (after_id, through),
+        ).fetchall()
         return [(_conversation(row), VisibilityScope(row["visibility"])) for row in rows]
+
+    def summary_sequences(
+        self,
+        connection: Connection,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        after_id: int,
+        through: int,
+    ) -> Iterator[int]:
+        """Project only eligible IDs for operator counts, without loading chat bodies."""
+        rows = connection.execute(
+            f"""SELECT m.id FROM inbox_messages m
+                JOIN inbox_conversations c ON c.id=m.conversation_id
+                WHERE {_KEY} AND {_SUMMARY_MESSAGE} AND m.visibility=? AND m.id>? AND m.id<=?
+                ORDER BY m.id""",
+            (*conversation.parameters(), visibility, after_id, through),
+        )
+        return (row[0] for row in rows)
 
     def summary_window(
         self,

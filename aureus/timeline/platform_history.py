@@ -1,6 +1,7 @@
 """按原始读权和精确路由读取旧时间线消息，不改写时间线。"""
 
 import json
+from collections.abc import Iterator
 from contextlib import closing, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -157,6 +158,22 @@ class LegacyPlatformHistory:
             },
         )
         return tuple(map(_record, rows))
+
+    def web_private_sequences(
+        self, connection: Connection, after_id: int, through: int
+    ) -> Iterator[int]:
+        """Use the same trust and clear rules for counts without deserializing any bodies."""
+        rows = connection.execute(
+            f"""SELECT id FROM ({_WEB_PRIVATE}) WHERE id > :after AND id <= :through
+                AND id NOT IN ({CLEARED_CHAT_IDS}) ORDER BY id""",
+            {
+                "channel": WEB_CHANNEL_NAME,
+                "account": WEB_USER_ID,
+                "after": after_id,
+                "through": through,
+            },
+        )
+        return (row[0] for row in rows)
 
     def web_private_window(
         self, after_id: int, limit: int, *, connection: Connection | None = None

@@ -30,6 +30,7 @@ from aureus.memory.fact_comparisons import (
     restore_comparisons,
 )
 from aureus.memory.fact_deduplication import comparison_payload, plan_facts, verb_tags
+from aureus.memory.history_jobs import history_current
 from aureus.memory.summary_protocol import SummaryDelta, SummaryWindow
 from aureus.memory.summary_work import WorkItem, WorkOutcome, invalidate_checkpoint
 from aureus.organs import (
@@ -128,6 +129,8 @@ def _admit(
     limit: int,
     conn: Connection,
 ) -> tuple[WorkItem | None, list[PrivateEvent]]:
+    if not history_current(conn, work):
+        return None, []
     if not source.current_input(conn, window) or not current_candidates(
         conn, source.index, window, batch
     ):
@@ -148,6 +151,8 @@ def _save(
     complete: bool,
     conn: Connection,
 ) -> WorkItem | None:
+    if not history_current(conn, work):
+        return None
     if not source.current_input(conn, window) or not current_candidates(
         conn, source.index, window, batch
     ):
