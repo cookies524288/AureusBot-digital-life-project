@@ -16,6 +16,7 @@ from time import monotonic, sleep
 import pytest
 from PIL import Image
 
+from aureus.agenda.memos import MemoOverCapacityError
 from aureus.agenda.thoughts import ThoughtDraft
 from aureus.attention.working_memory import CHECKPOINT
 from aureus.common import (
@@ -144,6 +145,31 @@ def test_core_applies_configured_thought_and_memo_limits(paths: AureusPaths) -> 
         second_memo = core.memos.add_memo("备忘二")
         assert [m.id for m in core.memos.list_memos()] == [second_memo.id]
         assert first_memo.id != second_memo.id
+
+
+@pytest.mark.asyncio
+async def test_existing_memo_overflow_survives_startup_and_reopen(paths: AureusPaths) -> None:
+    clock = ManualClock(START)
+    paths.runtime_config_file.write_text("[heartbeat]\nmemos_max_items = 30\n", encoding="utf-8")
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        assert core.memos is not None
+        rows = [core.memos.add_memo(str(n)) for n in range(30)]
+    paths.runtime_config_file.write_text("[heartbeat]\nmemos_max_items = 20\n", encoding="utf-8")
+    for _ in range(2):
+        with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+            assert core.memos is not None and core.memos.snapshot().over_capacity
+            projected, enabled = await core.heartbeat.memos_snapshot()
+            assert enabled and [item["id"] for item in projected] == [
+                row.id for row in reversed(rows)
+            ]
+            with pytest.raises(MemoOverCapacityError):
+                core.memos.add_memo("超额")
+            assert core.memos.list_memos() == tuple(reversed(rows))
+    paths.runtime_config_file.write_text("[heartbeat]\nmemos_max_items = 31\n", encoding="utf-8")
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        assert core.memos is not None and not core.memos.snapshot().over_capacity
+        saved = core.memos.add_memo("恢复新增")
+        assert core.memos.list_memos() == (saved, *reversed(rows))
 
 
 @pytest.mark.asyncio

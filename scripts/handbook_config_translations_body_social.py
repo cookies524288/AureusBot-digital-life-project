@@ -144,8 +144,13 @@ TRANSLATIONS: dict[str, str] = {
         "Allow long-term manual notes for ongoing tasks; memos never expire by age."
     ),
     "备忘录条数上限": "Maximum memo items",
-    "所有会话共用此上限，超出时自动删除最久未更新的条目。": (
-        "Shared across all sessions. When over the limit, delete the least recently updated memo."
+    (
+        "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
+        "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。"
+    ): (
+        "All sessions share this limit. At capacity, adding a memo replaces the least recently "
+        "updated entry. Above capacity, keep all entries and pause additions. Edits and "
+        "deletions remain available."
     ),
     "空闲冲动竞争": "Idle-impulse arbitration",
     "按当下状态选择空闲行为，关闭时恢复原有顺序。": (

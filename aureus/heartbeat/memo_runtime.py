@@ -11,7 +11,14 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from aureus.agenda.memos import MAX_MEMO_CONTENT, Memo, MemoRevisionConflict, MemoStore, write_memo
+from aureus.agenda.memos import (
+    MAX_MEMO_CONTENT,
+    Memo,
+    MemoOverCapacityError,
+    MemoRevisionConflict,
+    MemoStore,
+    write_memo,
+)
 from aureus.common.time_format import format_local_time
 from aureus.heartbeat.session_notes import INJECTION_PATTERN
 from aureus.heartbeat.subagent_tools import _Arguments
@@ -114,7 +121,10 @@ class MemoRuntime:
         if not allowed():
             return "当前会话已失去权限。"
         if operation.action == "add":
-            memo = await write_memo(partial(store.add_memo, content), self._on_change)
+            try:
+                memo = await write_memo(partial(store.add_memo, content), self._on_change)
+            except MemoOverCapacityError as error:
+                return str(error)
             return f"已记入备忘录 #{memo.id}（revision={memo.revision}）。"
         memo_id, revision = operation.memo_id, operation.revision
         assert memo_id is not None and revision is not None

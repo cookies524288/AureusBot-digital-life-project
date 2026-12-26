@@ -21,6 +21,7 @@ const issue: Issue = {
   first_seen: '2026-11-30T00:00:00Z', last_seen: '2026-11-30T01:00:00Z', samples: ['原始私有异常不显示'],
 }
 const overview: MonitorOverview = {
+  memos_max_items: 20, memos_over_capacity: false,
   thinking: false, maintenance_paused: false, current_task: '', energy_level: 0, energy_tier: '', state_text: '第一行\n\n第二行',
 }
 
@@ -86,7 +87,7 @@ test('备忘录展示条数、更新时间和规范的操作按钮', () => {
   ]
   const markup = renderToStaticMarkup(<OverviewCards overview={{ ...overview, memos, memos_enabled: true }} />)
   expect(markup).toContain('aria-label="备忘录"')
-  expect(markup).toContain('备忘录 · 2')
+  expect(markup).toContain('备忘录 · 2 / 20')
   expect(markup).toContain('整理插件文档')
   expect(markup).toContain('跟进测试修复')
   expect(markup).toContain('aria-label="编辑备忘录 #1"')

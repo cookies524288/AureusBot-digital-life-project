@@ -60,7 +60,8 @@ class HeartbeatPlanningConfig(BaseModel):
         int,
         meta_field(
             "备忘录条数上限",
-            "所有会话共用此上限，超出时自动删除最久未更新的条目。",
+            "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
+            "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。",
             "heartbeat",
             order=142,
             depends_on="heartbeat.memos_enabled",

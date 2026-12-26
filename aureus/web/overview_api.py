@@ -1,6 +1,5 @@
 """Compose the overview, caching only the approved core fields per application."""
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -20,7 +19,6 @@ from aureus.timeline import TimelineDatabase, TimelineQuery
 
 from .api_contracts import (
     LastImpulseSnapshot,
-    MemoSummary,
     OverviewResponse,
     PlannerUiState,
     SubagentsSnapshot,
@@ -29,6 +27,7 @@ from .api_contracts import (
 )
 from .core_bridge import Bridge
 from .heartbeat_view import HeartbeatView, snapshot_conversation
+from .memo_api import read_memos
 from .request_timing import request_stage
 
 CORE_OVERVIEW_CACHE_SECONDS = 5
@@ -207,20 +206,14 @@ def register_overview_route(
             and allows_conversation is not None
             and allows_conversation(background_key)
         )
-        if memos_store is not None:
-            memo_rows = (
-                await asyncio.to_thread(memos_store.list_memos) if memos_store.enabled else ()
-            )
-            memos = [MemoSummary.model_validate(row) for row in memo_rows]
-            memos_enabled = memos_store.enabled
-        else:
-            memos = []
-            memos_enabled = False
+        memos = await read_memos(memos_store)
         return {
             "version": __version__,
             **snapshot,
-            "memos": memos,
-            "memos_enabled": memos_enabled,
+            "memos": memos.items,
+            "memos_enabled": memos.enabled,
+            "memos_max_items": memos.max_items,
+            "memos_over_capacity": memos.over_capacity,
             **current_fields,
             "built_at": cached.built_at.isoformat(),
             "stale": reused,

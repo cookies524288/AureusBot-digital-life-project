@@ -32,12 +32,17 @@ window.fetch = async (path, options) => {
     const other = {...row, id: 6, content: '另一条'};
     const memos = !window.memo ? [other] : row.revision === 1 ? [row, other] : [other, row];
     const overview = await (await original(path, options)).json();
-    return Response.json({...overview, memos, memos_enabled: true});
+    return Response.json({...overview, memos, memos_enabled: true,
+      memos_max_items: window.overflow ? 1 : 2, memos_over_capacity: !!window.overflow});
   }
   if (!url.pathname.startsWith('/api/memos')) return original(path, options);
   const body = options.body && JSON.parse(options.body);
   const revision = body?.revision ?? Number(url.searchParams.get('revision'));
   writes.push([options.method, url.pathname, revision, body?.content]);
+  if (window.overflow && options.method === 'POST')
+    return Response.json({
+      detail: {code: 'memo_over_capacity', message: '超出上限'}
+    }, {status: 409});
   if (writes.length === 1) await new Promise(resolve => window.release = resolve);
   if (!window.memo) return Response.json({detail: '已删除'}, {status: 404});
   if (revision !== row.revision)
@@ -164,5 +169,46 @@ await wait(() => !document.querySelector('dialog[open]') && !remove.isConnected,
 if (writes.length !== 2 || writes.some(([method, path, revision], i) =>
     method !== 'DELETE' || path !== '/api/memos/3' || revision !== i + 1))
   throw Error(JSON.stringify(writes));
+""",
+        )
+
+
+def test_new_memo_draft_survives_overflow_before_submit(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "browser", service.origin, 390, 844) as browser,
+    ):
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=MEMO_RESPONSES)
+        _navigate(browser, "/monitor")
+        _form(browser, GOOD)
+        _wait_head(browser, "观察")
+        _evaluate(
+            browser,
+            """
+const add = await wait(() => document.querySelector('button[aria-label="新增备忘录"]:enabled'),
+  'add allowed at capacity');
+await wait(() => !add.closest('[inert]'), 'interactive monitor');
+add.click();
+const field = await wait(() => document.querySelector('dialog[open] textarea'), 'new memo draft');
+Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')
+  .set.call(field, '刚写的草稿');
+field.dispatchEvent(new Event('input', {bubbles: true}));
+window.overflow = true;
+(await wait(() => button('保存'), 'create allowed before refresh')).click();
+await wait(() => text('请先复制草稿') && add.disabled, 'overflow after rejected save');
+if (field.value !== '刚写的草稿' || button('保存') || writes.length !== 1)
+  throw Error('draft lost or insertion retried');
+button('取消').click();
+await wait(() => !field.isConnected && text('备忘录 · 2 / 1'), 'overflow visible');
+for (const label of ['编辑备忘录 #3', '删除备忘录 #3']) {
+  if (!document.querySelector(`button[aria-label="${label}"]:enabled`))
+    throw Error('overflow blocked ' + label);
+}
+window.overflow = false;
+(await wait(() => document.querySelector('button[aria-label="刷新状态"]:enabled'),
+  'refresh ready')).click();
+await wait(() => !add.disabled && !text('暂停新增'), 'add resumes');
 """,
         )

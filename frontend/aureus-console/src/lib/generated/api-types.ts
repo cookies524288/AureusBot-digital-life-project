@@ -1438,6 +1438,7 @@ export interface components {
       "enabled": boolean;
       "items"?: Array<components["schemas"]["MemoSummary"]>;
       "max_items": number;
+      "over_capacity": boolean;
     };
     "MemoSummary": {
       "content": string;
@@ -1690,6 +1691,8 @@ export interface components {
       "maintenance_paused": boolean;
       "memos"?: Array<components["schemas"]["MemoSummary"]>;
       "memos_enabled"?: boolean;
+      "memos_max_items": number;
+      "memos_over_capacity": boolean;
       "planner_ui_state"?: (components["schemas"]["PlannerUiState"]) | (null);
       "reply_reference": (components["schemas"]["ReplyReferenceResponse"]) | (null);
       "restart_required": boolean;

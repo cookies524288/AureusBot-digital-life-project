@@ -27,8 +27,8 @@ RETENTION_WARNINGS = {
     "heartbeat.thoughts_max_active": "减少上限会让旧念头更早被放下，历史记录仍保留。",
     "heartbeat.thoughts_decay_hours": "缩短半衰期会让念头更早被放下，历史记录仍保留。",
     "heartbeat.memos_max_items": (
-        "所有会话共用此上限。减少上限会在读取或新增时永久删除"
-        "最久未更新的超额备忘录，至少留出 1 个位置。"
+        "所有会话共用此上限。满额时新增会替换最久未更新的一条。"
+        "已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。"
     ),
     "body.sample_retention_days": (
         "正常启动时永久删除超期身体读数，即使停止采样也会清理。最短保留期为 1 天。"

@@ -8,11 +8,23 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 
-from aureus.agenda.memos import DEFAULT_MEMO_MAX_ITEMS, MemoRevisionConflict, MemoStore, write_memo
+from aureus.agenda.memos import (
+    MemoOverCapacityError,
+    MemoRevisionConflict,
+    MemoSnapshot,
+    MemoStore,
+    write_memo,
+)
 
 from .api_contracts import MemoCreateBody, MemoListResponse, MemoSummary, MemoUpdateBody
 
 _INVALID_REVISION = "备忘录版本号缺失或无效，请刷新页面并核对最新内容。"
+
+
+async def read_memos(store: MemoStore | None) -> MemoListResponse:
+    """Project the same capacity and visibility rules for Monitor and Overview."""
+    snapshot = await asyncio.to_thread(store.snapshot) if store is not None else MemoSnapshot()
+    return MemoListResponse.model_validate(snapshot, from_attributes=True)
 
 
 def register_memo_routes(
@@ -55,18 +67,7 @@ def register_memo_routes(
 
     @app.get("/api/memos", response_model=MemoListResponse)
     async def list_memos(_token: Annotated[str, Depends(require_ready)]) -> MemoListResponse:
-        if store is None or not store.enabled:
-            return MemoListResponse(
-                enabled=False,
-                max_items=store.max_items if store is not None else DEFAULT_MEMO_MAX_ITEMS,
-                items=[],
-            )
-        rows = await asyncio.to_thread(store.list_memos)
-        return MemoListResponse(
-            enabled=True,
-            max_items=store.max_items,
-            items=[MemoSummary.model_validate(row) for row in rows],
-        )
+        return await read_memos(store)
 
     @app.post("/api/memos", response_model=MemoSummary, status_code=201)
     async def create_memo(
@@ -75,6 +76,10 @@ def register_memo_routes(
     ) -> MemoSummary:
         try:
             memo = await write_memo(partial(active.add_memo, body.content), notify)
+        except MemoOverCapacityError as error:
+            raise HTTPException(
+                409, {"code": "memo_over_capacity", "message": str(error)}
+            ) from None
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         return MemoSummary.model_validate(memo)

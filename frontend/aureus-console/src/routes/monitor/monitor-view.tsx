@@ -56,7 +56,8 @@ export function OverviewCards({ overview }: { overview: MonitorOverview }) {
       {overview.state_text.split('\n').filter(line => line.trim()).map((line, index) => <div key={index}>{line}</div>)}
     </div></StatusCard>
     <ImpulsePanel thoughts={overview.thoughts} />
-    <MemoCard memos={overview.memos ?? []} enabled={overview.memos_enabled !== false} />
+    <MemoCard memos={overview.memos ?? []} enabled={overview.memos_enabled !== false}
+      maxItems={overview.memos_max_items} overCapacity={overview.memos_over_capacity} />
   </>
 }
 

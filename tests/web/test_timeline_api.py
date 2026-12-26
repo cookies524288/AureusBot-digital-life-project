@@ -1209,6 +1209,8 @@ def test_overview_before_and_after_the_first_beat(rig: Rig) -> None:
         "thoughts": [],
         "memos": [],
         "memos_enabled": False,
+        "memos_max_items": 20,
+        "memos_over_capacity": False,
         "last_impulse": None,
     }
     rig.heartbeat.cognitive_state = CognitiveState(

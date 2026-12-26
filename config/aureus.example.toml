@@ -53,7 +53,7 @@ config_version = 1
 # thoughts_enabled = true
 # thoughts_max_active = 8
 # thoughts_decay_hours = 48.0
-# 长期手动备忘录，所有会话共用；超出上限时自动删除最久未更新的条目。
+# Shared memos replace the oldest update at capacity. Above the limit, all rows stay and additions pause.
 # memos_enabled = true
 # memos_max_items = 20
 # 开启后按当前状态竞争空闲任务。关闭可恢复固定顺序。

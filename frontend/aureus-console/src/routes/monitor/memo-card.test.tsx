@@ -44,8 +44,9 @@ test.each([
 })
 
 test('备忘录卡片将新增按钮放在标题栏，每条右侧对齐 edit 和 trash 图标按钮', () => {
-  const markup = renderToStaticMarkup(<MemoCard memos={sampleMemos} enabled />)
-  expect(markup).toContain('备忘录 · 2')
+  const markup = renderToStaticMarkup(<MemoCard memos={sampleMemos} enabled maxItems={2} overCapacity={false} />)
+  expect(markup).toContain('备忘录 · 2 / 2')
+  expect(markup).not.toMatch(/aria-label="新增备忘录"[^>]*disabled/)
   expect(markup).toMatch(/<header class="monitor-card-bar">.*?aria-label="新增备忘录".*?<\/header>/)
   expect(markup).toContain('class="monitor-memo-list"')
   expect(markup).toContain('class="monitor-memo-actions"')
@@ -58,14 +59,26 @@ test('备忘录卡片将新增按钮放在标题栏，每条右侧对齐 edit �
 })
 
 test('关闭备忘录时隐藏新增、编辑与删除操作按钮', () => {
-  const markup = renderToStaticMarkup(<MemoCard memos={sampleMemos} enabled={false} />)
+  const markup = renderToStaticMarkup(<MemoCard memos={[]} enabled={false} maxItems={20} overCapacity={false} />)
   expect(markup).not.toContain('aria-label="新增备忘录"')
   expect(markup).not.toContain('aria-label="编辑备忘录 #3"')
   expect(markup).not.toContain('aria-label="删除备忘录 #3"')
 })
 
 test('空备忘录展示紧凑空态提示', () => {
-  const markup = renderToStaticMarkup(<MemoCard memos={[]} enabled />)
-  expect(markup).toContain('备忘录 · 0')
+  const markup = renderToStaticMarkup(<MemoCard memos={[]} enabled maxItems={100} overCapacity={false} />)
+  expect(markup).toContain('备忘录 · 0 / 100')
   expect(markup).toContain('还没有记下备忘录。')
+})
+
+test('已有超额时保留所有行和编辑、删除操作，暂停新增并可直接定位设置', () => {
+  const memos = Array.from({ length: 30 }, (_, index) => ({ ...sampleMemos[0], id: index + 1 }))
+  const markup = renderToStaticMarkup(<MemoCard memos={memos} enabled maxItems={20} overCapacity />)
+  expect(markup).toContain('备忘录 · 30 / 20')
+  expect(markup).toContain('暂停新增')
+  expect(markup).toContain('href="/config?focus=heartbeat.memos_max_items"')
+  expect(markup).toMatch(/aria-label="新增备忘录"[^>]*disabled/)
+  expect(markup.match(/aria-label="编辑备忘录 #/g)).toHaveLength(30)
+  expect(markup.match(/aria-label="删除备忘录 #/g)).toHaveLength(30)
+  expect(markup.match(/disabled=""/g)).toHaveLength(1)
 })

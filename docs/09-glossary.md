@@ -58,7 +58,7 @@
 | Context | `context` | Everything shown to the large model for each call |
 | Agenda | `agenda` | Scheduled work, commitments, thoughts and memos |
 | Thought | `thoughts` | Short-lived autonomous idea whose strength decays over time under [D501](10-decisions.md#d501--separate-short-term-autonomous-thoughts-from-long-term-manual-memos-2026-12-23) |
-| Memo | `memos` | Persistent note maintained through explicit commands. Adding or listing enabled memos enforces the [capacity limit](tasks/round9.md#r118--capacity-reduction) |
+| Memo | `memos` | Persistent note with a revision for edits and deletion. [Capacity](tasks/round15.md#r145--capacity-at-startup-and-on-ordinary-operations) controls additions. Reads preserve every entry. |
 | Interests | `interests` | What it is interested in: initial interests written by the user, plus interests it changes by rule based on conversations with the user (D79); exploratory downtime selects topics from here |
 | Findings | `findings` | An interesting fact found while exploring an interest, recorded with its webpage source; it can bring it up during proactive contact (D79) |
 | Organs | `organs` | Unified entry point for all large-model calls |

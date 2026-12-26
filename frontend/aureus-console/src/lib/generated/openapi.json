@@ -8879,11 +8879,16 @@
           "max_items": {
             "title": "Max Items",
             "type": "integer"
+          },
+          "over_capacity": {
+            "title": "Over Capacity",
+            "type": "boolean"
           }
         },
         "required": [
           "enabled",
-          "max_items"
+          "max_items",
+          "over_capacity"
         ],
         "title": "MemoListResponse",
         "type": "object"
@@ -10501,6 +10506,14 @@
             "title": "Memos Enabled",
             "type": "boolean"
           },
+          "memos_max_items": {
+            "title": "Memos Max Items",
+            "type": "integer"
+          },
+          "memos_over_capacity": {
+            "title": "Memos Over Capacity",
+            "type": "boolean"
+          },
           "planner_ui_state": {
             "anyOf": [
               {
@@ -10592,7 +10605,9 @@
           "restart_required",
           "built_at",
           "stale",
-          "reply_reference"
+          "reply_reference",
+          "memos_max_items",
+          "memos_over_capacity"
         ],
         "title": "OverviewResponse",
         "type": "object"

@@ -225,6 +225,7 @@ class MemoListResponse(BaseModel):
 
     enabled: bool
     max_items: int
+    over_capacity: bool
     items: list[MemoSummary] = Field(default_factory=list)
 
 
@@ -250,6 +251,8 @@ class OverviewResponse(BaseModel):
     thoughts: list[ThoughtSummary] = Field(default_factory=list)
     memos: list[MemoSummary] = Field(default_factory=list)
     memos_enabled: bool = True
+    memos_max_items: int
+    memos_over_capacity: bool
     last_impulse: LastImpulseSnapshot | None = None
 
 

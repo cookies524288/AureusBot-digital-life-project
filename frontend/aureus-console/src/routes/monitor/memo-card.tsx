@@ -19,7 +19,9 @@ function refreshMemos() {
   ])
 }
 
-function MemoDialog({ action, close }: { action: MemoAction; close: (message?: string) => void }) {
+function MemoDialog({ action, close, paused }: {
+  action: MemoAction; close: (message?: string) => void; paused: boolean
+}) {
   const [draft, setDraft] = useState(action.mode === 'edit' ? action.memo.content : '')
   const [latest, setLatest] = useState<MemoTarget>()
   const [error, setError] = useState<string>()
@@ -29,7 +31,7 @@ function MemoDialog({ action, close }: { action: MemoAction; close: (message?: s
   const trimmed = draft.trim()
 
   async function submit() {
-    if (saving || missing || (action.mode !== 'delete' && !trimmed)) return
+    if (saving || missing || paused || (action.mode !== 'delete' && !trimmed)) return
     setSaving(true)
     setError(undefined)
     try {
@@ -44,6 +46,7 @@ function MemoDialog({ action, close }: { action: MemoAction; close: (message?: s
         refreshMemos()
         return
       }
+      if (failure instanceof ApiError && failure.detail?.code === 'memo_over_capacity') refreshMemos()
       if (action.mode !== 'create') {
         const conflict = memoConflict(failure, latest ?? action.memo)
         if (conflict) {
@@ -99,7 +102,7 @@ function MemoDialog({ action, close }: { action: MemoAction; close: (message?: s
     onOpenChange={open => { if (!open && !saving) close() }}
     actions={<>
       <Button disabled={saving} onClick={() => close()}>{missing ? '关闭' : '取消'}</Button>
-      {!missing && <Button variant="primary" loading={saving} disabled={!trimmed} onClick={() => void submit()}>
+      {!missing && <Button variant="primary" loading={saving} disabled={paused || !trimmed} onClick={() => void submit()}>
         {latest ? '已核对，保存我的草稿' : '保存'}
       </Button>}
     </>}
@@ -125,12 +128,15 @@ function MemoDialog({ action, close }: { action: MemoAction; close: (message?: s
           }}
         />
       </FormRow>
-      {error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
+      {paused ? <NoticeSurface tone="warn">备忘录已超出上限，暂停新增。请先复制草稿，再前往设置调整上限。</NoticeSurface>
+        : error && <NoticeSurface tone="danger">{error}</NoticeSurface>}
     </Stack>
   </Dialog>
 }
 
-export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: boolean }) {
+export function MemoCard({ memos, enabled, maxItems, overCapacity }: {
+  memos: Memo[]; enabled: boolean; maxItems: number; overCapacity: boolean
+}) {
   const [action, setAction] = useState<MemoAction | null>(null)
   const [error, setError] = useState<string>()
 
@@ -147,13 +153,14 @@ export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: b
   return <>
     <Card role="region" className="monitor-card monitor-memo-card" aria-label="备忘录">
       <header className="monitor-card-bar">
-        <h2>备忘录 · {memos.length}</h2>
+        <h2>备忘录 · {memos.length} / {maxItems}</h2>
         {enabled && (
           <Button
             size="sm"
             variant="ghost"
             className="monitor-memo-add"
             aria-label="新增备忘录"
+            disabled={overCapacity}
             onClick={() => open({ mode: 'create' })}
           >
             <Icon name="edit" />新增
@@ -161,6 +168,9 @@ export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: b
         )}
       </header>
       <div className="monitor-card-body monitor-memo-body">
+        {enabled && overCapacity && <NoticeSurface tone="warn" className="monitor-memo-error">
+          备忘录已超出上限，暂停新增。可继续编辑、删除，或前往<a href="/config?focus=heartbeat.memos_max_items">设置</a>调整上限。
+        </NoticeSurface>}
         {error && <NoticeSurface tone="danger" className="monitor-memo-error">{error}</NoticeSurface>}
         {memos.length ? (
           <ul className="monitor-memo-list">
@@ -201,6 +211,6 @@ export function MemoCard({ memos, enabled = true }: { memos: Memo[]; enabled?: b
       </div>
     </Card>
 
-    {enabled && action && <MemoDialog action={action} close={close} />}
+    {enabled && action && <MemoDialog action={action} close={close} paused={action.mode === 'create' && overCapacity} />}
   </>
 }

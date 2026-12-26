@@ -219,12 +219,12 @@ async def test_cancelled_tool_waits_for_dispatched_write_and_notifies_once(
 
 
 @pytest.mark.asyncio
-async def test_tool_list_checks_access_before_pruning_and_preserves_thoughts(
+async def test_overflow_in_tool_and_prompt_preserves_all_rows_and_thoughts(
     database: Path,
 ) -> None:
     clock = ManualClock(NOW)
-    original = MemoStore(database, clock, max_items=3)
-    first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
+    original = MemoStore(database, clock, max_items=30)
+    rows = [original.add_memo(f"合成条目{n}") for n in range(30)]
     thoughts = ThoughtStore(database, clock)
     thought = thoughts.add_thought(ThoughtDraft("整理想法", "share", "reflection"))
     assert thought is not None
@@ -232,12 +232,25 @@ async def test_tool_list_checks_access_before_pruning_and_preserves_thoughts(
     operation = MemoOperation(action="list")
     disabled = MemoRuntime(MemoStore(database, clock, enabled=False, max_items=2))
     assert "未开启" in await disabled.operate(operation, lambda: True)
-    reduced = MemoRuntime(MemoStore(database, clock, max_items=2))
+    changes: list[str] = []
+    reduced = MemoRuntime(
+        MemoStore(database, clock, max_items=20), on_change=lambda: changes.append("memos")
+    )
     assert "失去权限" in await reduced.operate(operation, lambda: False)
-    assert original.list_memos() == (third, second, first)
     listed = json.loads(await reduced.operate(operation, lambda: True))
-    assert [item["id"] for item in listed] == [third.id, second.id]
-    assert original.list_memos() == (third, second)
+    assert [item["id"] for item in listed] == [row.id for row in reversed(rows)]
+    prompt = format_memos_prompt(await reduced.list_memos())
+    assert all(f"#{row.id} {row.content}（revision=1" in prompt for row in rows)
+    adding = MemoOperation(action="add", content="新增")
+    assert "暂停新增" in await reduced.operate(adding, lambda: True)
+    assert changes == [] and original.list_memos() == tuple(reversed(rows))
+    edit = MemoOperation(action="update", memo_id=1, revision=1, content="合成编辑")
+    assert "revision=2" in await reduced.operate(edit, lambda: True)
+    for row in rows[-10:]:
+        delete = MemoOperation(action="delete", memo_id=row.id, revision=row.revision)
+        assert "已删除" in await reduced.operate(delete, lambda: True)
+    assert "已记入" in await reduced.operate(adding, lambda: True)
+    assert len(await reduced.list_memos()) == 20 and changes == ["memos"] * 12
     assert thoughts.list_active() == (thought,)
 
 

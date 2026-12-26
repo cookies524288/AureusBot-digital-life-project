@@ -28,6 +28,24 @@ class Memo:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class MemoSnapshot:
+    """All visible memos and their effective capacity at the time of the read."""
+
+    enabled: bool = False
+    max_items: int = DEFAULT_MEMO_MAX_ITEMS
+    items: tuple[Memo, ...] = ()
+
+    @property
+    def over_capacity(self) -> bool:
+        """Only existing overflow pauses additions (D507)."""
+        return len(self.items) > self.max_items
+
+
+class MemoOverCapacityError(RuntimeError):
+    """Existing memos exceed the current limit and must be retained."""
+
+
 class MemoRevisionConflict(RuntimeError):  # noqa: N818 - R144 public contract
     """Another writer changed the row since the caller read it."""
 
@@ -75,30 +93,40 @@ class MemoStore:
 
     def list_memos(self) -> tuple[Memo, ...]:
         """Return retained memos ordered by most recently updated first."""
+        return self.snapshot().items
+
+    def snapshot(self) -> MemoSnapshot:
+        """Read without pruning, including after a limit change or import."""
         if not self.enabled:
-            return ()
-        with closing(open_connection(self._path)) as conn:
+            return MemoSnapshot(max_items=self._max_items)
+        with closing(open_connection(self._path, read_only=True)) as conn:
             rows = conn.execute("SELECT * FROM memos ORDER BY updated_at DESC, id DESC").fetchall()
-        if len(rows) > self._max_items:
-            with write_transaction(self._path, operation="memos.prune") as conn:
-                self._prune_overflow(conn)
-                rows = conn.execute(
-                    "SELECT * FROM memos ORDER BY updated_at DESC, id DESC"
-                ).fetchall()
-        return tuple(_from_row(row) for row in rows)
+        return MemoSnapshot(
+            enabled=True, max_items=self._max_items, items=tuple(_from_row(row) for row in rows)
+        )
 
     def add_memo(self, content: str) -> Memo:
-        """Insert a new memo and evict least recently updated overflow entries."""
+        """Replace one existing row at capacity and reject additions above it."""
         if not self.enabled:
             raise RuntimeError("备忘录未开启")
         text = _normalize_content(content)
         now = stamp(self._clock.now())
         with write_transaction(self._path, operation="memos.add") as conn:
+            count = conn.execute("SELECT COUNT(*) FROM memos").fetchone()[0]
+            if count > self._max_items:
+                raise MemoOverCapacityError(
+                    "备忘录已超出上限，暂停新增。请删除部分条目或前往设置提高上限。"
+                )
+            if count == self._max_items:
+                # Select among previous rows even when the clock moved backwards.
+                conn.execute(
+                    "DELETE FROM memos WHERE id = ("
+                    "SELECT id FROM memos ORDER BY updated_at ASC, id ASC LIMIT 1)"
+                )
             row = conn.execute(
                 "INSERT INTO memos (content, created_at, updated_at) VALUES (?, ?, ?) RETURNING *",
                 (text, now, now),
             ).fetchone()
-            self._prune_overflow(conn)
         assert row is not None
         return _from_row(row)
 
@@ -130,19 +158,6 @@ class MemoStore:
             if not cursor.rowcount:
                 _check_conflict(conn, memo_id)
         return bool(cursor.rowcount)
-
-    def _prune_overflow(self, conn: Connection) -> None:
-        """Delete the least recently updated rows when total count exceeds max_items."""
-        count = conn.execute("SELECT COUNT(*) FROM memos").fetchone()[0]
-        overflow = count - self._max_items
-        if overflow <= 0:
-            return
-        conn.execute(
-            "DELETE FROM memos WHERE id IN ("
-            "SELECT id FROM memos ORDER BY updated_at ASC, id ASC LIMIT ?"
-            ")",
-            (overflow,),
-        )
 
 
 def _check_conflict(conn: Connection, memo_id: int) -> None:

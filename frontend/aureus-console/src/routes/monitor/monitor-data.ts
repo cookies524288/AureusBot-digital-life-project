@@ -51,7 +51,7 @@ export type IssuesPage = EndpointResponse<'GET /api/monitor/issues'>
 export type Issue = IssuesPage['items'][number]
 export type MonitorOverview = Pick<EndpointResponse<'GET /api/overview'>,
   'thinking' | 'maintenance_paused' | 'current_task' | 'energy_level' | 'energy_tier' | 'state_text'
-  | 'thoughts' | 'memos' | 'memos_enabled'>
+  | 'thoughts' | 'memos' | 'memos_enabled' | 'memos_max_items' | 'memos_over_capacity'>
 export type Memo = NonNullable<MonitorOverview['memos']>[number]
 export type MemoTarget = Pick<Memo, 'id' | 'revision' | 'content'>
 

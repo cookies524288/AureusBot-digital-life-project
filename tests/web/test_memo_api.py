@@ -67,7 +67,12 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
     try:
         listed = client.get("/api/memos")
         assert listed.status_code == 200
-        assert listed.json() == {"enabled": True, "max_items": 2, "items": []}
+        assert listed.json() == {
+            "enabled": True,
+            "max_items": 2,
+            "over_capacity": False,
+            "items": [],
+        }
 
         # Cross-origin mutation rejected.
         forbidden = client.post(
@@ -112,6 +117,7 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
 
         overview = client.get("/api/overview").json()
         assert overview["memos_enabled"] is True
+        assert overview["memos_max_items"] == 2 and not overview["memos_over_capacity"]
         assert overview["memos"] == items == [third.json(), updated.json()]
 
         assert (
@@ -136,21 +142,35 @@ def test_memo_crud_lru_eviction_and_overview_projection(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("endpoint", "field"), [("/api/memos", "items"), ("/api/overview", "memos")]
 )
-def test_first_web_read_prunes_after_capacity_reduction(
+def test_first_web_read_keeps_overflow_and_reports_pause(
     tmp_path: Path, endpoint: str, field: str
 ) -> None:
-    client, _store, clock, events, sessions, timeline = _make_rig(tmp_path, max_items=2)
+    client, _store, clock, events, sessions, timeline = _make_rig(tmp_path, max_items=20)
     try:
         database = AureusPaths(tmp_path / "memo-home").database_file
-        original = MemoStore(database, clock, max_items=3)
-        first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
-        assert original.list_memos() == (third, second, first)
+        original = MemoStore(database, clock, max_items=30)
+        rows = [original.add_memo(str(n)) for n in range(30)]
         events.clear()
         response = client.get(endpoint)
         assert response.status_code == 200
-        assert [item["id"] for item in response.json()[field]] == [third.id, second.id]
-        assert original.list_memos() == (third, second)
+        data = response.json()
+        prefix = "" if field == "items" else "memos_"
+        assert data[prefix + "max_items"] == 20 and data[prefix + "over_capacity"] is True
+        assert [item["id"] for item in data[field]] == [row.id for row in reversed(rows)]
+        blocked = client.post("/api/memos", json={"content": "超额"})
+        assert (
+            blocked.status_code == 409 and blocked.json()["detail"]["code"] == "memo_over_capacity"
+        )
+        assert original.list_memos() == tuple(reversed(rows))
         assert events == []
+        assert (
+            client.patch("/api/memos/1", json={"content": "更新", "revision": 1}).status_code == 200
+        )
+        for row in rows[-10:]:
+            assert client.delete(f"/api/memos/{row.id}?revision=1").status_code == 204
+        assert client.get(endpoint).json()[prefix + "over_capacity"] is False
+        assert client.post("/api/memos", json={"content": "恢复"}).status_code == 201
+        assert len(original.list_memos()) == 20 and events == ["memos"] * 12
     finally:
         client.close()
         timeline.close()
@@ -165,13 +185,19 @@ def test_memo_routes_report_disabled_state(tmp_path: Path) -> None:
         first, second, third = (original.add_memo(title) for title in ("一", "二", "三"))
         listed = client.get("/api/memos")
         assert listed.status_code == 200
-        assert listed.json() == {"enabled": False, "max_items": 2, "items": []}
+        assert listed.json() == {
+            "enabled": False,
+            "max_items": 2,
+            "over_capacity": False,
+            "items": [],
+        }
         assert client.post("/api/memos", json={"content": "新增"}).status_code == 409
         response = client.patch("/api/memos/1", json={"content": "修改", "revision": 1})
         assert response.status_code == 409 and response.json()["detail"] == "备忘录当前未开启。"
         assert client.delete("/api/memos/1?revision=1").status_code == 409
         overview = client.get("/api/overview").json()
         assert overview["memos_enabled"] is False
+        assert overview["memos_max_items"] == 2 and not overview["memos_over_capacity"]
         assert overview["memos"] == []
         assert original.list_memos() == (third, second, first)
     finally:
