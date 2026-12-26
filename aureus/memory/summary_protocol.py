@@ -158,6 +158,7 @@ class SummaryFact(_Strict):
     image_evidence: list[ImageEvidence] = Field(max_length=_MAX_FACTS)
     context: _Source | None = None
     shared: bool = False
+    verified_subject: Nonempty | None = None
     replaces: Annotated[int, Field(gt=0)] | None = None
     time: str = Field(default="", max_length=120)
 
@@ -199,6 +200,8 @@ def claim_subject(fact: SummaryFact, delta: SummaryDelta) -> str:
     """Public identities must be recoverable from the stored delta without a new column."""
     if not fact.shared:
         return ""
+    if fact.verified_subject is not None:
+        return fact.verified_subject
     return shared_subject(
         fact.text, fact.value, delta.entities, ((r.subject, r.object) for r in delta.relations)
     )
@@ -456,6 +459,13 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
     for fact in delta.facts:
         source, anchors, parts = _validate_fact(fact, window, material)
         subject = claim_subject(fact, delta)
+        if fact.verified_subject is not None and (
+            not fact.shared
+            or subject not in fact.text
+            or subject not in fact.source.excerpt
+            or subject == fact.value
+        ):
+            raise ValueError("公共事实的主体与依据不符")
         if subject and not any(subject in anchor for anchor in anchors):
             raise ValueError("公共事实的主体缺少来源")
         replaced = _validate_corrections(fact, subject, source, parts, window)
@@ -474,7 +484,19 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
         if fact.replaces is not None:
             replacements.add(fact.replaces)
         # A value retired for one project can remain independently current for another.
-        if subject:
+        if window.protocol == 2:
+            # Different people can retain a value retired for this speaker.
+            # Versioned paragraphs and relations are independently bound.
+            for value in replaced:
+                if value in fact.text or any(
+                    value in item
+                    for relation in delta.relations
+                    if fact.fact_id in relation.supports
+                    for item in (relation.subject, relation.predicate, relation.object)
+                ):
+                    raise ValueError("更正后仍输出被替代的旧值")
+            replaced.clear()
+        elif subject:
             replaced.difference_update(
                 other.value
                 for other in delta.facts

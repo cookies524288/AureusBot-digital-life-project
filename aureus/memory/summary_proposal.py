@@ -22,6 +22,7 @@ from aureus.memory.summary_protocol import (
     SummaryFact,
     SummaryMessage,
     SummaryWindow,
+    _plain_statements,
     validate_delta,
 )
 
@@ -42,6 +43,7 @@ class FactProposal(_Strict):
 
     id: Nonempty
     subject: Nonempty
+    shared: bool = False
     predicate: Nonempty
     value: Nonempty
     text: FactText
@@ -78,10 +80,14 @@ class SummaryIdentityContext:
 
     def __init__(self, window: SummaryWindow) -> None:
         self.window = window
-        self.messages = {f"M{i}": item for i, item in enumerate(window.messages, 1)}
+        originals = (*window.earlier, *window.messages)
+        self.messages = {f"M{i}": item for i, item in enumerate(originals, 1)}
         self.references = {item.message_id: label for label, item in self.messages.items()}
+        if len(self.references) != len(originals):
+            raise SummaryEvidenceError("Ambiguous source ID")
+        self.eligible = set(window.targets or (item.sequence for item in window.messages))
         self.people: dict[str, str] = {}
-        for item in window.messages:
+        for item in originals:
             if item.is_human and item.sender_id not in self.people:
                 self.people[item.sender_id] = f"U{len(self.people) + 1}"
         self.previous = {
@@ -91,7 +97,7 @@ class SummaryIdentityContext:
         }
 
     def _message(self, label: str, item: SummaryMessage) -> dict[str, object]:
-        target = not self.window.targets or item.sequence in self.window.targets
+        target = item.sequence in self.eligible
         return {
             "message_id": label,
             "sender_id": self.people[item.sender_id] if item.is_human else "bot",
@@ -104,10 +110,11 @@ class SummaryIdentityContext:
             "directed_to": self.people.get(item.directed_to or ""),
         }
 
-    def render(self) -> str:
+    def render(self, bot_name: str = "") -> str:
         """Render the target original once and keep model-generated image notes separate."""
         return json.dumps(
             {
+                "bot_name": bot_name,
                 "previous_summaries": () if self.window.targets else self.window.previous_summaries,
                 "previous_facts": [
                     {
@@ -115,6 +122,7 @@ class SummaryIdentityContext:
                         "subject": self.people.get(fact.sender_id, fact.subject),
                         "predicate": fact.predicate,
                         "value": fact.value,
+                        "time": fact.time,
                     }
                     for label, fact in self.previous.items()
                 ],
@@ -161,14 +169,33 @@ class SummaryIdentityContext:
         excerpt = question[0] if question else prior.authored_text
         return prior, excerpt.strip()[:300]
 
+    def display_text(self, text: str, owners: set[str]) -> str:
+        """Only resolve local identities drawn from a verified source."""
+        if re.search(r"U[0-9]", _IDENTITY.sub("", text)):
+            raise SummaryEvidenceError("Invalid identity token")
+        names = {
+            self.people[item.sender_id]: item.sender_name or "该发言者"
+            for item in self.messages.values()
+            if item.is_human and item.sender_id in owners
+        }
+
+        def replace_identity(match: re.Match[str]) -> str:
+            name = names.get(match[0].strip("[]"))
+            if name is None:
+                raise SummaryEvidenceError("Wrong subject")
+            return name
+
+        return _IDENTITY.sub(replace_identity, text)
+
     def bind(self, candidate: FactProposal) -> SummaryFact:
         """The current speaker supplies the value. Context can disambiguate the topic."""
         source = self.messages.get(candidate.evidence[0])
         if (
             source is None
             or not source.can_be_evidence
-            or (self.window.targets and source.sequence not in self.window.targets)
-            or candidate.subject != self.people.get(source.sender_id)
+            or source.sequence not in self.eligible
+            or (candidate.shared and self.window.targets)
+            or (not candidate.shared and candidate.subject != self.people.get(source.sender_id))
         ):
             raise SummaryEvidenceError("Unbound speaker or evidence")
         context = None
@@ -200,7 +227,8 @@ class SummaryIdentityContext:
         previous = self.previous.get(candidate.replaces or "")
         if candidate.replaces is not None and (
             previous is None
-            or previous.sender_id != source.sender_id
+            or previous.sender_id != ("" if candidate.shared else source.sender_id)
+            or previous.subject != (candidate.subject if candidate.shared else "")
             or previous.predicate != candidate.predicate
         ):
             raise SummaryEvidenceError("Unbound prior fact")
@@ -209,26 +237,41 @@ class SummaryIdentityContext:
             if self.messages.get(image.message_id) is not source:
                 raise SummaryEvidenceError("Unbound image")
             images.append(image.model_copy(update={"message_id": source.message_id}))
-        name = source.sender_name or "该发言者"
-        if re.search(r"U[0-9]", _IDENTITY.sub("", candidate.text)):
-            raise SummaryEvidenceError("Invalid identity token")
-
-        def replace_identity(match: re.Match[str]) -> str:
-            if match[0].strip("[]") != candidate.subject:
-                raise SummaryEvidenceError("Wrong subject")
-            return name
+        excerpt = authored if confirmed else value
+        if candidate.shared:
+            # Resolve a public subject independently of the reporter. Both ends
+            # must occur in one authored statement and in the proposed fact.
+            subject = candidate.subject
+            if subject == value or subject not in candidate.text or _IDENTITY.search(subject):
+                raise SummaryEvidenceError("Unbound shared subject")
+            for sentence in _plain_statements(source):
+                if subject in sentence and value in sentence:
+                    begin = min(sentence.index(subject), sentence.index(value))
+                    end = max(
+                        sentence.index(subject) + len(subject), sentence.index(value) + len(value)
+                    )
+                    excerpt = sentence[begin:end]
+                    break
+            else:
+                raise SummaryEvidenceError("Unverified shared subject")
+        elif not _IDENTITY.search(candidate.text):
+            raise SummaryEvidenceError("Missing local subject")
 
         return SummaryFact.model_validate(
             {
                 "fact_id": candidate.id,
                 "predicate": candidate.predicate,
-                "text": _IDENTITY.sub(replace_identity, candidate.text),
+                "text": self.display_text(
+                    candidate.text, set() if candidate.shared else {source.sender_id}
+                ),
                 "value": value,
+                "shared": candidate.shared,
+                "verified_subject": candidate.subject if candidate.shared else None,
                 "time": candidate.time,
                 "source": {
                     "message_id": source.message_id,
                     "sender_id": source.sender_id,
-                    "excerpt": authored if confirmed else value,
+                    "excerpt": excerpt,
                 },
                 "context": context,
                 "image_evidence": images,
