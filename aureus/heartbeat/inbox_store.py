@@ -11,7 +11,7 @@ from sqlite3 import Connection
 from sqlite3 import Row as Row
 from threading import Lock
 
-from aureus.common import Clock
+from aureus.common import Clock, SqliteStoreBase
 from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
@@ -98,15 +98,15 @@ def _advance_read_range(database: Connection, conversation_id: int, confirmed: s
         )
 
 
-class InboxStore(InboxQueries):
-    """每次操作独立开关连接；收件箱新增经前台队列，其余写入经同库门闩。"""
+class InboxStore(SqliteStoreBase, InboxQueries):
+    """Add, read-and-clear and heard writes share the optional foreground writer."""
 
     def __init__(
         self, path: Path, clock: Clock, *, write_queue: DatabaseWriteQueue | None = None
     ) -> None:
-        self._path = path
+        super().__init__(path, write_queue=write_queue)
+        self._path = self.db_path
         self._clock = clock
-        self._write_queue = write_queue
         self.summary_queries = InboxSummaryQueries(path)
         self.attention_queries = InboxAttentionQueries(path)
         with write_transaction(path, operation="inbox.schema") as database:
@@ -711,7 +711,8 @@ class InboxStore(InboxQueries):
                 arguments,
             ).fetchall():
                 return []
-        with write_transaction(self._path, operation="inbox.read_latest_and_clear") as database:
+
+        def read_and_clear(database: Connection) -> list[InboxMessage]:
             rows = database.execute(
                 f"{_MESSAGES} WHERE {eligibility} ORDER BY m.id DESC LIMIT ?",
                 (*arguments, limit),
@@ -727,6 +728,8 @@ class InboxStore(InboxQueries):
                 (rows[0]["id"], *conversation.parameters()),
             )
             return messages
+
+        return self.run_queued_write("inbox.read_latest_and_clear", read_and_clear)
 
     @property
     def database_path(self) -> Path:
@@ -760,7 +763,7 @@ class InboxStore(InboxQueries):
         if not ids:
             return
 
-        with write_transaction(self._path, operation="inbox.heard") as database:
+        def record(database: Connection) -> None:
             database.execute(
                 """INSERT INTO inbox_heard (message_id)
                 SELECT m.id FROM json_each(?) item
@@ -775,6 +778,8 @@ class InboxStore(InboxQueries):
                    SELECT rowid FROM inbox_heard ORDER BY rowid DESC LIMIT 1 OFFSET ?)""",
                 (HEARD_LIMIT - 1,),
             )
+
+        self.run_queued_write("inbox.heard", record)
 
     async def async_note_heard(self, identifiers: Iterable[int]) -> None:
         """Record a concrete intake without blocking the heartbeat."""
