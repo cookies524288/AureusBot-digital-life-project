@@ -662,6 +662,7 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.knowledge_vector_backfill_batch` | `integer` | `32` | minimum=1, maximum=200 | Hidden / Restart | — |
 | `memory.knowledge_vector_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
 | `memory.max_recall_chars` | `integer` | `4000` | minimum=100, maximum=20000 | Editable / Restart | Multi-Query Retrieval Character Limit Planner shares this character limit across multiple memory queries (100–20,000). Automatic recall has a separate limit of 900 characters or this setting, whichever is smaller. Both modes keep only complete entries that fit. |
+| `memory.person_fact_writeback_enabled` | `boolean` | `true` | — | Editable / Restart | 回复后提取人物事实 确认回复送达后，在空闲时从实际回复对象的原话提取事实。需要开启后台整理和记忆要点提取，关闭后保留已有事实。 Depends on `memory.consolidation_extract_enabled`. |
 | `memory.query_default_limit` | `integer` | `8` | minimum=1, maximum=20 | Editable / Restart | Default Query-Tool Result Count Default result count when Planner queries memory without specifying a count; range 1–20. |
 | `memory.recall_enabled` | `boolean` | `true` | — | Editable / Restart | Memory retrieval for replies Allow reply-time long-term retrieval, including Planner tool requests. |
 | `memory.recall_feedback_enabled` | `boolean` | `true` | — | Editable / Restart | Manual recall feedback Rate the memory basis for a delivered reply. Marking it useful raises its future ranking; marking it not useful lowers the ranking. |

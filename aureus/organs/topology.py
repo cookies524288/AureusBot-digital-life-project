@@ -87,6 +87,7 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "expression_selection": "fast_model",
         "rerank": "reranker",
         "memory_consolidation": "summarizer",
+        "person_fact_writeback": "utils",
         "working_memory_summary": "utils",
         "working_memory_focus": "focus",
         "image_description": "vlm",

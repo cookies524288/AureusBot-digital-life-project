@@ -16,6 +16,7 @@ from math import ceil
 
 from aureus.common import Clock, MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
+from aureus.heartbeat import person_fact_writeback
 from aureus.heartbeat.events import EVENT_DAYTIME_CONSOLIDATION
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.summary_jobs import SummaryJobs, check_idle
@@ -26,6 +27,7 @@ from aureus.memory import (
     SummaryWindow,
 )
 from aureus.memory.consolidation import ConsolidationBatch
+from aureus.memory.person_work import ReceiptBatch
 from aureus.memory.summary_work import (
     WorkOutcome,
     discard_checkpoints,
@@ -156,6 +158,24 @@ def summary_material(window: SummaryWindow, bot_name: str) -> str:
     )
 
 
+def build_summary_request(
+    window: SummaryWindow, preference: ModelPreference, bot_name: str = ""
+) -> OrganRequest:
+    """Use the same request for the live worker and simulated HTTP preview verification."""
+    prompt = (
+        person_fact_writeback.person_prompt(window)
+        if window.receipts
+        else build_extraction_prompt(summary_material(window, bot_name))
+    )
+    return OrganRequest(
+        "utils" if window.receipts else ORGAN,
+        prompt,
+        context={"task": "person_fact_writeback" if window.receipts else "memory_consolidation"},
+        purpose=CallPurpose.OPTIONAL,
+        model_preference=preference,
+    )
+
+
 @dataclass(frozen=True)
 class ConsolidationOutcome:
     """完成状态与可跨会话使用的整理收获，不含平台会话正文。"""
@@ -196,6 +216,9 @@ class MemoryConsolidator:
         self._jobs = SummaryJobs(timeline, clock)
         self._consecutive_summaries = 0
         self._profile_first = True
+        self._consecutive_people = 0
+        self.person_check: datetime | None = None
+        self.has_person_organ = False
         self.index = index
         self.config = config
         self.source: PlatformSummarySource | None = None
@@ -216,6 +239,16 @@ class MemoryConsolidator:
     def profile_first(self) -> bool:
         """Rotate waiting profiles and routine work after three busy admissions."""
         return self._consecutive_summaries >= _BUSY_LIMIT and self._profile_first
+
+    @property
+    def person_due(self) -> bool:
+        """A reply receipt has its own admission and never spends the ordinary daytime slot."""
+        return (
+            (self.person_check is None or self._clock.now() >= self.person_check)
+            and self.has_person_organ
+            and self.source is not None
+            and person_fact_writeback.enabled(self.config)
+        )
 
     @property
     def yield_summary(self) -> bool:
@@ -303,7 +336,9 @@ class MemoryConsolidator:
 
     def due(self, now: datetime) -> bool:
         """Wait between idle scans, leaving other scopes runnable after a rejection."""
-        return not self._jobs.writing and (self.next_check is None or now >= self.next_check)
+        return not self._jobs.writing and (
+            self.person_due or self.next_check is None or now >= self.next_check
+        )
 
     def finish(self, outcome: ConsolidationOutcome, now: datetime) -> None:
         """Throttle failed writes. Rejected proposals have durable per-window cooldowns."""
@@ -351,11 +386,27 @@ class MemoryConsolidator:
                 parts.append("等待检查")
             else:
                 parts.append("暂无待整理素材，稍后复查" if self._idle_scan else "冷却后重试")
+        if person_fact_writeback.enabled(self.config) and not self.has_person_organ:
+            parts.append("人物事实提取缺少工具模型（utils）")
         if self._last_result:
             parts.append(f"上次{self._last_result}")
         return "长期记忆整理：" + "；".join(parts) + "。"
 
-    async def prepare(self) -> PreparedBatch | ConsolidationOutcome:
+    async def _person(
+        self, source: PlatformSummarySource
+    ) -> PreparedBatch | ConsolidationOutcome | None:
+        job = await asyncio.to_thread(person_fact_writeback.next_window, source, self._clock)
+        if job is None or isinstance(job, datetime):
+            self.person_check = job or self._clock.now() + _EMPTY_BATCH_INTERVAL
+            return None
+        if isinstance(job, ReceiptBatch):
+            await self._jobs.update(
+                lambda conn: person_fact_writeback.drop_invalid(conn, source, job, self._clock)
+            )
+            return ConsolidationOutcome(scope=job.partition.scope, reason="source_changed")
+        return job, None
+
+    async def prepare(self, *, ordinary: bool = True) -> PreparedBatch | ConsolidationOutcome:
         """An empty scan must leave the thought slot available to other idle work."""
         if not self.config.enabled or not self.config.consolidation_enabled:
             return ConsolidationOutcome(reason="idle")
@@ -363,6 +414,17 @@ class MemoryConsolidator:
         size = self.config.consolidation_batch
         quiet_until = None
         try:
+            person_enabled = self.has_person_organ and person_fact_writeback.enabled(self.config)
+            person_first = not ordinary or self._consecutive_people < _BUSY_LIMIT
+            if (
+                source is not None
+                and person_enabled
+                and person_first
+                and (person := await self._person(source)) is not None
+            ):
+                return person
+            if not ordinary:
+                return ConsolidationOutcome(reason="idle")
             routine_first = self.yield_summary
             if routine_first:
                 routine = await asyncio.to_thread(self.index.consolidation_batch, size)
@@ -379,6 +441,14 @@ class MemoryConsolidator:
                 if routine_first
                 else await asyncio.to_thread(self.index.consolidation_batch, size)
             )
+            if (
+                batch is None
+                and source is not None
+                and person_enabled
+                and not person_first
+                and (person := await self._person(source)) is not None
+            ):
+                return person
         except (sqlite3.Error, ValueError):
             logger.exception("长期记忆整理取材失败")
             return ConsolidationOutcome(reason="error")
@@ -405,6 +475,11 @@ class MemoryConsolidator:
             not self.config.enabled
             or not self.config.consolidation_enabled
             or (isinstance(batch, SummaryWindow) and not self.config.consolidation_extract_enabled)
+            or (
+                isinstance(batch, SummaryWindow)
+                and batch.receipts
+                and not self.config.person_fact_writeback_enabled
+            )
         ):
             return ConsolidationOutcome(reason="idle")
         scope = batch.scope if isinstance(batch, SummaryWindow) else None
@@ -413,6 +488,7 @@ class MemoryConsolidator:
             if isinstance(batch, SummaryWindow):
                 return await self._summarize(batch, call, preference, bot_name, daytime, available)
             self._consecutive_summaries = 0
+            self._consecutive_people = 0
             self._profile_first = True
 
             def advance(conn: sqlite3.Connection) -> int | None:
@@ -445,22 +521,20 @@ class MemoryConsolidator:
         source = self.source
         if (
             source is None
-            or not self.has_organ
+            or not (self.has_person_organ if window.receipts else self.has_organ)
             or not await asyncio.to_thread(source.current_window, window)
             or not source.allows_scope(window.scope)
         ):
             return ConsolidationOutcome(scope=window.scope, reason="source_changed")
         check_idle(available)
-        source.admitted(window.scope)
-        self._consecutive_summaries += 1
-        material = await asyncio.to_thread(summary_material, window, bot_name)
-        request = OrganRequest(
-            ORGAN,
-            build_extraction_prompt(material),
-            context={"task": "memory_consolidation"},
-            purpose=CallPurpose.OPTIONAL,
-            model_preference=preference,
-        )
+        if window.receipts is not None:
+            self._consecutive_people += 1
+            self.person_check = None
+        else:
+            self._consecutive_people = 0
+            source.admitted(window.scope)
+            self._consecutive_summaries += 1
+        request = await asyncio.to_thread(build_summary_request, window, preference, bot_name)
         result = await self._jobs.extract(
             source, window, request, call, self.config.consolidation_attempt_limit, available
         )
@@ -477,6 +551,7 @@ class MemoryConsolidator:
                 config.enabled
                 and config.consolidation_enabled
                 and config.consolidation_extract_enabled
+                and (not window.receipts or config.person_fact_writeback_enabled)
             ):
                 invalidate_checkpoint(conn, work, self._clock.now(), "disabled")
                 return None
@@ -498,7 +573,7 @@ class MemoryConsolidator:
                     )
             return count
 
-        count = await self._publish(publish, daytime)
+        count = await self._publish(publish, daytime and window.receipts is None)
         if count is None:
             return ConsolidationOutcome(scope=window.scope, reason="commit_rejected")
         return ConsolidationOutcome(

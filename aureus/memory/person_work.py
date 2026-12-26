@@ -135,6 +135,25 @@ def ready_receipts(
     return None
 
 
+def next_receipt_check(
+    conn: Connection, now: datetime, allows: Callable[[SummaryScope], bool]
+) -> datetime | None:
+    """A later ordinary daytime marker never delays an eligible reply retry."""
+    rows = conn.execute(
+        """SELECT next_check,route,visibility FROM memory_summary_work
+           WHERE state='pending' AND purpose='person' AND next_check>? ORDER BY next_check""",
+        (now.timestamp(),),
+    )
+    return next(
+        (
+            datetime.fromtimestamp(at, now.tzinfo)
+            for at, route, view in rows
+            if allows((route, view))
+        ),
+        None,
+    )
+
+
 def _verify_batch(conn: Connection, batch: ReceiptBatch) -> tuple[str, ...]:
     if batch.work:
         current = get_work(conn, batch.work.key)

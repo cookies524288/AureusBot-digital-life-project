@@ -216,7 +216,7 @@ async def _maybe_summarize_working_memory(self: Heartbeat) -> None:
         )
 
 
-def _consolidation_gate(self: Heartbeat, *, running: bool = False) -> str:
+def _consolidation_gate(self: Heartbeat, *, running: bool = False, person: bool = False) -> str:
     """Use the scheduler's current body reading and slot state for both callers."""
     reading = self._reading
     if reading is None:
@@ -244,6 +244,7 @@ def _consolidation_gate(self: Heartbeat, *, running: bool = False) -> str:
         return "等待空闲"
     if (
         not running
+        and not person
         and not (reading.sleep.enabled and reading.sleep.night)
         and self._memory_consolidator
     ):
@@ -262,12 +263,19 @@ def describe_consolidation(self: Heartbeat) -> str:
     return self._memory_consolidator.describe(self._clock.now(), gate)
 
 
-def memory_work_status(self: Heartbeat) -> tuple[str, bool]:
+def memory_work_status(self: Heartbeat, purpose: str = "summary") -> tuple[str, bool]:
     """Report active gates separately from permission to enqueue a reviewed attempt."""
     runner = self._memory_consolidator
     enabled = (
         runner is not None
-        and runner.has_organ
+        and (
+            (purpose == "summary" and runner.has_organ)
+            or (
+                purpose == "person"
+                and runner.has_person_organ
+                and runner.config.person_fact_writeback_enabled
+            )
+        )
         and runner.source is not None
         and runner.config.enabled
         and runner.config.consolidation_enabled
@@ -276,28 +284,51 @@ def memory_work_status(self: Heartbeat) -> tuple[str, bool]:
         and not self._stop_requested
         and not self._halt_status.halted
     )
+    if purpose == "person":
+        if runner is None or not runner.config.enabled or not runner.config.consolidation_enabled:
+            gate = "后台记忆整理已关闭"
+        elif not runner.config.consolidation_extract_enabled:
+            gate = "会话提取已关闭"
+        elif not runner.config.person_fact_writeback_enabled:
+            gate = "回复后提取已关闭"
+        elif not runner.has_person_organ:
+            gate = "缺少工具模型（utils）"
+        elif runner.source is None:
+            gate = "未连接会话来源"
+        else:
+            gate = _consolidation_gate(self, person=True) or "等待检查已确认的回复"
+        return f"人物事实提取：{gate}。", enabled
     return describe_consolidation(self), enabled
 
 
 async def _maybe_consolidate_memory(self: Heartbeat) -> None:
     """Admit one idle batch through the shared, preemptible thought slot."""
     consolidator = self._memory_consolidator
-    if consolidator is None or _consolidation_gate(self) or not consolidator.due(self._clock.now()):
+    if consolidator is None or not consolidator.due(self._clock.now()):
         return
-    if consolidator.profile_first:
+    person = consolidator.person_due
+    if _consolidation_gate(self, person=person):
+        return
+    ordinary = not _consolidation_gate(self)
+    if ordinary and consolidator.profile_first:
         self._maybe_refresh_profiles()
         if self._thought is not None:
             return
-    prepared = await consolidator.prepare()
+    prepared = (
+        await consolidator.prepare() if ordinary else await consolidator.prepare(ordinary=False)
+    )
     if isinstance(prepared, ConsolidationOutcome):
-        consolidator.finish(prepared, self._clock.now())
+        if ordinary or prepared.reason != "idle":
+            consolidator.finish(prepared, self._clock.now())
         return
-    if _consolidation_gate(self):
+    person = isinstance(prepared[0], SummaryWindow) and prepared[0].receipts is not None
+    if _consolidation_gate(self, person=person):
         return
     if (
         consolidator.yield_summary
         and not consolidator.profile_first
         and isinstance(prepared[0], SummaryWindow)
+        and not person
     ):
         self._maybe_refresh_profiles()
         if self._thought is not None:

@@ -49,7 +49,7 @@ from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia, describe_ordinary_image
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import learn_language
-from aureus.heartbeat.memory_consolidation import _extract, summary_material
+from aureus.heartbeat.memory_consolidation import build_summary_request, summary_material
 from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE
 from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planner_tools import PlannerToolOptions, planner_tools
@@ -63,6 +63,7 @@ from aureus.memory import (
     SummaryDelta,
     SummaryMessage,
     SummaryWindow,
+    parse_delta,
 )
 from aureus.organs import (
     BUILTIN_ORGANS,
@@ -247,7 +248,8 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
             prompts=rig.models.prompts,
             transport=transport,
         )
-        result = await _extract(window, adapter.process, ModelPreference.CHEAPEST)
+        response = await adapter.process(build_summary_request(window, ModelPreference.CHEAPEST))
+        result = parse_delta(response.suggestion, window)
         assert isinstance(result, SummaryDelta)
         assert result.summary == narrative != result.facts[0].text
         assert captured[0]["messages"] == _expanded_messages(
@@ -1616,7 +1618,9 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
                 ),
             )
             previous = len(captured)
-            await _extract(window, adapter("summarizer").process, ModelPreference.CHEAPEST)
+            await adapter("summarizer").process(
+                build_summary_request(window, ModelPreference.CHEAPEST)
+            )
             assert len(captured) == previous + 1
             scene = next(scene for scene in previews if scene["id"] == "memory_consolidation")
             assert "夜间" in scene["note"]

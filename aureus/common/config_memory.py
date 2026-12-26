@@ -295,6 +295,17 @@ class MemoryConfig(BaseModel):
             order=235,
         ),
     ] = True
+    person_fact_writeback_enabled: Annotated[
+        bool,
+        meta_field(
+            "回复后提取人物事实",
+            "确认回复送达后，在空闲时从实际回复对象的原话提取事实。"
+            "需要开启后台整理和记忆要点提取，关闭后保留已有事实。",
+            "memory",
+            order=235,
+            depends_on="memory.consolidation_extract_enabled",
+        ),
+    ] = True
     knowledge_vector_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     knowledge_vector_backfill_batch: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=32, ge=1, le=200

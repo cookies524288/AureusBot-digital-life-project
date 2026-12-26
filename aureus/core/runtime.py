@@ -461,18 +461,23 @@ def open_core(
             except sqlite3.Error:
                 memory = None
                 logger.exception("记忆索引打不开，本次运行关闭记忆")
-        if (
+        summary_disabled = (
             roleplay
             or not runtime.memory.enabled
             or not runtime.memory.consolidation_enabled
             or not runtime.memory.consolidation_extract_enabled
-        ):
+        )
+        if summary_disabled or not runtime.memory.person_fact_writeback_enabled:
             # Migration creates the queue even when no MemoryIndex is assembled.
             write_queue.submit(
                 "memory.disabled_summary_work",
                 WritePriority.BACKGROUND,
                 lambda conn: discard_checkpoints(
-                    conn, lambda _: False, the_clock.now(), "disabled"
+                    conn,
+                    lambda _: False,
+                    the_clock.now(),
+                    "disabled",
+                    purpose=None if summary_disabled else "person",
                 ),
             ).result()
         if roleplay:

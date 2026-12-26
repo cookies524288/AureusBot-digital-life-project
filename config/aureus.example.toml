@@ -709,6 +709,8 @@ config_version = 1
 # consolidation_half_life_days = 30.0
 # 允许总结器官从明确的用户私聊中提取带证据的事实和偏好候选。
 # consolidation_extract_enabled = true
+# Admit person facts only after a confirmed reply, using the extraction permission above.
+# person_fact_writeback_enabled = true
 # knowledge_vector_enabled = true
 # knowledge_vector_backfill_batch = 32
 # rrf_k = 60

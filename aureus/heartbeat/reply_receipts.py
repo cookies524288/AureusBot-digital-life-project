@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from aureus.heartbeat import heartbeat_flow
 from aureus.heartbeat.heartbeat_routing import _platform_key
+from aureus.heartbeat.person_fact_writeback import confirmed_reply
 from aureus.heartbeat.reply_adoption import wait_in_conversation
 from aureus.heartbeat.reply_outbox import EmojiReplyPart
 from aureus.heartbeat.social_observer import social_scope
@@ -161,6 +162,7 @@ def reply_receipt(
             self._navigation.hops = 0
         if progress.confirm(segment):
             note_first_reply()
+            confirmed_reply(self, adopted, reply_record)
         if continuation is not None and progress.nontext_confirmed and progress.text_complete:
             if self._bound_arrivals == bound_arrivals and can_deliver():
                 self._navigation.resume_after_reply(target_scope, window_generation, continuation)

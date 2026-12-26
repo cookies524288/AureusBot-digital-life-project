@@ -127,6 +127,7 @@ def update_available_organs(
                 resolve_task_organ(tracker.config.organ, task, available) in available
             )
     if self._memory_consolidator is not None:
+        self._memory_consolidator.has_person_organ = "utils" in available
         self._memory_consolidator.has_organ = (
             resolve_task_organ(MEMORY_CONSOLIDATION_ORGAN, "memory_consolidation", available)
             in available

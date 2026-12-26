@@ -17,6 +17,8 @@ from aureus.common import Clock
 from aureus.common.write_queue import WritePriority
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource, partition_for
 from aureus.memory import SummaryDelta, SummaryWindow, parse_delta
+from aureus.memory.person_work import reserve_receipts
+from aureus.memory.summary_proposal import parse_person_delta
 from aureus.memory.summary_protocol import SummaryEvidenceError
 from aureus.memory.summary_work import (
     WorkItem,
@@ -51,7 +53,8 @@ def _validate(response: OrganResponse, window: SummaryWindow) -> SummaryDelta | 
     if response.tool_calls:
         return WorkOutcome(reason="unexpected_tools", field="tools")
     try:
-        return parse_delta(response.suggestion, window)
+        parser = parse_person_delta if window.receipts else parse_delta
+        return parser(response.suggestion, window)
     except SummaryEvidenceError:
         return WorkOutcome(reason="evidence", field="facts", pause=True)
     except ValidationError as error:
@@ -117,7 +120,11 @@ class SummaryJobs:
                 return None, []
             now = self._clock.now()
             work = window.work
-            if work is None:
+            if window.receipts is not None:
+                work = reserve_receipts(conn, window.receipts, window, now)
+                if work.stage == "validated":
+                    work = invalidate_checkpoint(conn, work, now, "source_changed")
+            elif work is None:
                 partition = partition_for(window.scope)
                 source.account_history(conn, partition)
                 work = reserve_window(
