@@ -34,6 +34,7 @@ from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
+from tests.memory.summary_inputs import summary_inputs
 
 pytestmark = pytest.mark.asyncio
 _GROUP = ConversationKey("qq", "100", "group", "300")
@@ -221,7 +222,7 @@ async def test_short_answer_owner(chat: Conversation, kind: str) -> None:
 
     async def extract(request: OrganRequest) -> OrganResponse:
         assert request.organ_id == "utils" and request.context["task"] == "person_fact_writeback"
-        material = json.loads(request.prompt.rsplit("目录：\n", 1)[1])
+        material = summary_inputs(request.prompt.rsplit("目录：\n", 1)[1])
         messages = material["messages"]
         [target] = [row for row in messages if row["can_be_evidence"]]
         [question] = [row for row in messages if "你骑什么车" in row["content"]]
@@ -275,7 +276,7 @@ async def test_earlier_question_without_a_followup(
         chat.add("later", "好。", "201")
 
     async def extract(request: OrganRequest) -> OrganResponse:
-        rows = json.loads(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
+        rows = summary_inputs(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
         [question] = [row for row in rows if "你骑什么车" in row["content"]]
         [target] = [row for row in rows if row["content"] == "公路车"]
         assert target["sender_id"] == question["directed_to"]
@@ -322,7 +323,7 @@ async def test_crossed_answers(chat: Conversation, case: str) -> None:
     await chat.confirm(chat.add("a", "是的。" if case == "guess" else "公路车"))
 
     async def extract(request: OrganRequest) -> OrganResponse:
-        rows = json.loads(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
+        rows = summary_inputs(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
         return OrganResponse(
             request.organ_id, _fact(rows[-1]["message_id"], "M1", rows[-1]["sender_id"])
         )
@@ -440,7 +441,7 @@ async def test_bounded_coalescing_and_frozen_targets(chat: Conversation) -> None
     seen: list[int] = []
 
     async def extract(request: OrganRequest) -> OrganResponse:
-        rows = json.loads(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
+        rows = summary_inputs(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
         targets = [row for row in rows if row["can_be_evidence"]]
         assert len(rows) <= len(targets) + 8
         seen.append(len(targets))

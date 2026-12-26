@@ -35,6 +35,7 @@ from aureus.safety import BudgetExceededError
 from aureus.timeline import ActorType, VisibilityScope
 from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE, Rig, _proposal
 from tests.heartbeat.test_memory_summary import rig as rig
+from tests.memory.summary_inputs import summary_inputs
 
 pytestmark = pytest.mark.asyncio
 
@@ -47,7 +48,7 @@ def _restart(rig: Rig) -> None:
 
 
 def _originals(request: OrganRequest) -> list[str]:
-    material = json.loads(request.prompt.rsplit("目录：\n", 1)[1])
+    material = summary_inputs(request.prompt.rsplit("目录：\n", 1)[1])
     return [message["content"] for message in material["messages"] if message["can_be_evidence"]]
 
 

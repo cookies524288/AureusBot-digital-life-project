@@ -6,6 +6,7 @@ Start from the task you want to accomplish, then follow the source links to insp
 |---|---|---|
 | Follow a confirmed reply into person work | [Conversation work](backend.md#conversation-work) · [Migration](../../migrations/versions/0035_fact_supports.py) | `memory_person_receipts`, `memory_fact_supports`, `ReceiptBatch`, `enqueue_receipt`, `ready_receipts`, `reserve_receipts`, `drop_receipts`, `source_revision`, `FactSupport` |
 | Check independent evidence for one fact | [Conversation work](backend.md#conversation-work) · [Fact supports](../../aureus/memory/fact_supports.py) | `Observation`, `observations`, `valid_groups`, `candidate_facts`, `plan_exact`, `publish_exact`, `current_targets`, `PlatformSummarySource.with_context`, `summary_before`, `summary_link`, `web_private_before` |
+| Inspect extraction input fields | [Conversation work](./backend.md#conversation-work) | `SummaryIdentityContext`, `render`, `previous_facts`, `messages` |
 | Inspect confirmed historical ranges | [Conversation work](./backend.md#conversation-work) | `memory_history_jobs`, `memory_history_windows`, `HISTORY_JOB_OBJECTS` |
 | Check profile eligibility and retention | [Conversation work](./backend.md#conversation-work) | `ProfileRefresh`, `profile_prompt`, `fingerprint`, `current_at`, `has_independent_support` |
 | Organize dated conversation reports | [Conversation work](./backend.md#conversation-work) | `conversation_episodes_enabled`, `ConversationEpisodes`, `group_paragraphs`, `project_groups`, `IdleRotation` |

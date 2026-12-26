@@ -75,6 +75,14 @@ def parse_proposal(raw: str) -> object:
         raise ValueError("Invalid proposal depth") from error
 
 
+def _table(rows: list[dict[str, object]]) -> list[list[object]]:
+    """Transmit field names once per table. No field value is omitted or summarized."""
+    if not rows:
+        return []
+    columns = list(rows[0])
+    return [list(columns), *[[row[name] for name in columns] for row in rows]]
+
+
 class SummaryIdentityContext:
     """Map stable speakers and messages to disposable labels for exactly one window."""
 
@@ -106,7 +114,9 @@ class SummaryIdentityContext:
             "can_be_evidence": target and item.can_be_evidence,
             "content": item.authored_text.strip(),
             "quoted_message_id": self.references.get(item.quoted_message_id or ""),
-            "observed_at": item.observed_at.isoformat() if item.observed_at else None,
+            "observed_at": item.observed_at.isoformat().replace("+00:00", "Z")
+            if item.observed_at
+            else None,
             "directed_to": self.people.get(item.directed_to or ""),
         }
 
@@ -116,17 +126,21 @@ class SummaryIdentityContext:
             {
                 "bot_name": bot_name,
                 "previous_summaries": () if self.window.targets else self.window.previous_summaries,
-                "previous_facts": [
-                    {
-                        "id": label,
-                        "subject": self.people.get(fact.sender_id, fact.subject),
-                        "predicate": fact.predicate,
-                        "value": fact.value,
-                        "time": fact.time,
-                    }
-                    for label, fact in self.previous.items()
-                ],
-                "messages": [self._message(label, item) for label, item in self.messages.items()],
+                "previous_facts": _table(
+                    [
+                        {
+                            "id": label,
+                            "subject": self.people.get(fact.sender_id, fact.subject),
+                            "predicate": fact.predicate,
+                            "value": fact.value,
+                            "time": fact.time,
+                        }
+                        for label, fact in self.previous.items()
+                    ]
+                ),
+                "messages": _table(
+                    [self._message(label, item) for label, item in self.messages.items()]
+                ),
                 "image_evidence_catalog": [
                     {"message_id": label, "component_path": path}
                     for label, item in self.messages.items()
@@ -144,6 +158,7 @@ class SummaryIdentityContext:
                 ],
             },
             ensure_ascii=False,
+            separators=(",", ":"),
         )
 
     def _context(self, source: SummaryMessage, label: str) -> tuple[SummaryMessage, str]:

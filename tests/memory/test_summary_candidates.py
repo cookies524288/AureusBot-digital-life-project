@@ -9,6 +9,7 @@ import pytest
 from aureus.memory.summary_candidates import validate_candidates
 from aureus.memory.summary_proposal import SummaryIdentityContext
 from aureus.memory.summary_protocol import PreviousFact, SummaryMessage, SummaryWindow
+from tests.memory.summary_inputs import summary_inputs
 
 _NOW = datetime(2026, 5, 1, tzinfo=UTC)
 
@@ -119,7 +120,7 @@ def test_previous_question_is_context_only() -> None:
     window = replace(_window(_source(9, "公路车")), earlier=(question,), start=8)
     materials = SummaryIdentityContext(window).render("名字")
     assert "platform-" not in materials and "acct-" not in materials
-    inputs = json.loads(materials)["messages"]
+    inputs = summary_inputs(materials)["messages"]
     assert [item["can_be_evidence"] for item in inputs] == [False, True]
     bound, result = validate_candidates(_envelope(_fact(2, context=["M1"])), window)
     assert not bound.pending

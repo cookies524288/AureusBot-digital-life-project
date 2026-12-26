@@ -83,6 +83,7 @@ EXTRACTION_FORMAT = PromptTemplate(
 "summary":[],"entities":["U1","公路车"],
 "relations":[{"subject":"U1","predicate":"自行车类型","object":"公路车","supports":["F1"]}]}
 
+消息和旧事实表的首行是字段名。
 最多 16 项事实。每项 id 为独立的 F 加正整数。仅使用本窗口给出的局部编号。
 个人事实的 subject 和 text 主语均写本人的 U 编号，不写昵称。不要用他人的话代替本人确认。
 公共知识、事件另填 shared:true，subject 写人类原文中有明确依据的项目或对象，并列入 entities。

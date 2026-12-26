@@ -46,6 +46,7 @@ from aureus.web.memory_lifecycle_api import register_memory_lifecycle_routes
 from aureus.web.profile_sources import ProfileSources
 from aureus.web.resource_api import ResourceStores, register_resource_routes
 from aureus.web.session import SessionStore
+from tests.memory.summary_inputs import summary_inputs
 from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, FakeHeartbeat
 
@@ -379,7 +380,7 @@ async def test_same_window_once_and_image_not_interchangeable(rig: Rig) -> None:
     rig.add("m2", "我是阿青青。", sender="201", name="阿青青", image=True)
     rig.add("narrower", "我住在私下地点。", visibility=VisibilityScope.USER_ONLY)
     window = rig.window()
-    materials = json.loads(summary_material(window, "模拟助手"))
+    materials = summary_inputs(summary_material(window, "模拟助手"))
     assert [entry["message_id"] for entry in materials["messages"]] == ["M1", "M2"]
     assert materials["image_evidence_catalog"] == [
         {"message_id": "M1", "component_path": "0"},

@@ -29,6 +29,7 @@ from tests.heartbeat.test_memory_summary import _PREFERENCE, Rig, _answer, _prop
 from tests.heartbeat.test_memory_summary import rig as rig
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
+from tests.memory.summary_inputs import summary_inputs
 from tests.prompt_assertions import dialogue_text
 
 _CAPTION = "雨天拍摄的海棠小镇"
@@ -152,7 +153,7 @@ async def test_untrusted_captions_are_scoped_context_only(rig: Rig) -> None:
     rig.add("other", "其他会话", recipient="999", image=True)
     window = rig.window()
     raw = summary_material(window, "模拟助手")
-    material = json.loads(raw)
+    material = summary_inputs(raw)
     assert material["messages"][0]["content"] == row.perception.content
     assert material["image_evidence_catalog"] == [{"message_id": "M1", "component_path": "1"}]
     assert material["image_context"] == [

@@ -1796,7 +1796,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert "日常且口语化的回复" not in edited["reply_references"]
         assert review_sentinel in edited["reply_references"]
         await _check_derived_recall(rig.paths.home, adapter, captured)
-        assert edited["memory_consolidation"].startswith('合成提取：{"bot_name": ""')
+        assert edited["memory_consolidation"].startswith('合成提取：{"bot_name":""')
         assert "待回应的群消息：" in edited["plan_references"]
         assert "已编辑人物资料：动态人物资料样例" in edited["reply_references"]
         assert "已编辑按需召回标题" in edited["reply_references"]
