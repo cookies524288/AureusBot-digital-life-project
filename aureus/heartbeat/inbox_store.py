@@ -53,16 +53,42 @@ from .inbox_schema import initialize_inbox_schema
 from .inbox_summary_queries import InboxSummaryQueries
 from .perception import (
     MediaReference,
+    MessageComponent,
     Perception,
     TrustLevel,
     VisibilityScope,
 )
 
 
-def _resolve_components(
-    database: Connection, conversation_id: int, perception: Perception
-) -> list[dict[str, object]]:
-    resolved: list[dict[str, object]] = []
+def _component_json(components: Iterable[MessageComponent]) -> str:
+    return json.dumps(
+        [
+            {key: value for key, value in asdict(item).items() if value is not None}
+            for item in components
+        ],
+        ensure_ascii=False,
+    )
+
+
+def _prepare_components(perception: Perception) -> str | Exception | None:
+    """Freeze independent input. A reply needs the conversation's transaction snapshot."""
+    if not perception.components:
+        return "[]"
+    try:
+        if any(
+            item.kind == "reply" and item.target_message_id is not None
+            for item in perception.components
+        ):
+            return None
+        return _component_json(perception.components)
+    except Exception as error:
+        # Excluded originals never consumed their components. Raise at the original
+        # binding point only if the transaction still needs this value.
+        return error
+
+
+def _resolve_components(database: Connection, conversation_id: int, perception: Perception) -> str:
+    resolved: list[MessageComponent] = []
     for component in perception.components:
         if component.kind == "reply" and component.target_message_id is not None:
             original = database.execute(
@@ -72,10 +98,8 @@ def _resolve_components(
             ).fetchone()
             if original is not None:
                 component = replace(component, target_account_id=original["sender_id"] or None)
-        resolved.append(
-            {key: value for key, value in asdict(component).items() if value is not None}
-        )
-    return resolved
+        resolved.append(component)
+    return _component_json(resolved)
 
 
 def _advance_read_range(database: Connection, conversation_id: int, confirmed: set[int]) -> None:
@@ -259,6 +283,9 @@ class InboxStore(SqliteStoreBase, InboxQueries):
         fallback = f"群 {key.recipient_id}" if key.kind == "group" else key.recipient_id
         scope = key.language_scope_key()
         attachments = json.dumps([_attachment_data(item) for item in perception.attachments])
+        received_text = received_at.isoformat()
+        timestamp_text = received_text if timestamp is received_at else timestamp.isoformat()
+        prepared = _prepare_components(perception)
 
         def insert(database: Connection) -> InboxMessage | None:
             if (
@@ -279,6 +306,13 @@ class InboxStore(SqliteStoreBase, InboxQueries):
                 RETURNING id, name""",
                 (*key.parameters(), conversation_name or fallback, conversation_name),
             ).fetchone()
+            if isinstance(prepared, Exception):
+                raise prepared
+            components = (
+                _resolve_components(database, conversation_id, perception)
+                if prepared is None
+                else prepared
+            )
             added = database.execute(
                 """INSERT INTO inbox_messages (id, conversation_id, message_id, sender_id,
                 sender_name, content, visibility, trust, mentioned, quoted_message_id,
@@ -302,14 +336,11 @@ class InboxStore(SqliteStoreBase, InboxQueries):
                     perception.quoted_message_id,
                     source_timestamp,
                     perception.source_message_id,
-                    timestamp.isoformat(),
-                    received_at.isoformat(),
+                    timestamp_text,
+                    received_text,
                     attachments,
                     direction,
-                    json.dumps(
-                        _resolve_components(database, conversation_id, perception),
-                        ensure_ascii=False,
-                    ),
+                    components,
                     perception.sender_group_title,
                     perception.sender_group_level,
                     perception.sender_nickname,
@@ -334,13 +365,7 @@ class InboxStore(SqliteStoreBase, InboxQueries):
         self, original: InboxMessage, updated: Perception, *, current: Callable[[], bool]
     ) -> bool:
         """Attach resolved data without changing arrival, read or exclusion state (D452)."""
-        components = json.dumps(
-            [
-                {key: value for key, value in asdict(item).items() if value is not None}
-                for item in updated.components
-            ],
-            ensure_ascii=False,
-        )
+        components = _component_json(updated.components)
         attachments = json.dumps([_attachment_data(item) for item in updated.attachments])
         with write_transaction(self._path, operation="inbox.enrich_forwards") as database:
             # D496: different child resolutions can leave identical folded previews.

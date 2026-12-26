@@ -225,7 +225,7 @@ Report affected windows and observed operation peaks separately. Preserve [minut
 - [x] R151. Deterministic timing tests demonstrate both legacy scopes, full gate occupancy, caller completion, error paths, clock availability and single-sample attribution.
 - [x] R152. Smoke and window tests verify both modes, actual queue and reader usage, cleanup, provenance and the recorded baseline before optimization.
 - [x] R153. Bounded contention and disk observations distinguish a reproduced mechanism from a confirmed project workload. Counterexamples and unavailable traces are recorded.
-- [ ] R154. The writer inventory and queue, session, Core, ledger and Inbox checks prove connection reuse, safe standalone behavior, cancellation, priority and shutdown.
+- [x] R154. The writer inventory and queue, session, Core, ledger and Inbox checks prove connection reuse, safe standalone behavior, cancellation, priority and shutdown.
 - [ ] R155. Snapshot equivalence, injected failures, receipt ordering and QQ intake tests pass. Evidence identifies the work removed from the gate and its effect.
 - [ ] R156. The identified owner passes result and lifecycle comparisons, or a documented evidence review supports leaving execution unchanged.
 - [ ] R157. Checkpoint observations, current production settings, short recovery cases and any rejected experiment are documented without weakening D405.
@@ -320,6 +320,14 @@ The normal heartbeat uses `asyncio.to_thread` for read-through and `async_note_h
 [Web](../../aureus/web/session.py) on `7b9ebafc0` moved the other 30 temporary updates to the shared background writer. D77 found that a timed join could drop ownership while an update was still in flight. Close now stops admission under the cache lock, releases it and joins the producer before releasing the queue. Startup failure leaves no published worker. Pending touches coalesce. A late UPDATE cannot restore revoked, expired or cleared rows. Worker self-waits and same-database nesting fail before blocking. An unreported failure reaches the next drain or close without replay. The [assembly](../../aureus/web/assemble.py) and benchmark borrow the same dependency. The only change to measured harness code is the matching session constructor argument.
 
 Session tests plus Web drain, workbench shutdown, failed teardown, runtime writer assembly, failed setup cleanup, Core shutdown and store serialization passed 43 tests in 6.05 s. Both selections exited 0 with no skips or deselections. Ruff, Pyright and D312 passed. The ledger cases below retain the independent owner. See [D513](../10-decisions.md#d513--reuse-the-existing-writer-for-intake-and-session-activity-2026-12-25).
+
+Web revision `77fdf27a9` followed Inbox. Ledger tests in `2b27c450f` on that Web revision exercised two partial failures followed by one successful batch. Each ledger attempt saw 5,000 ms and the two delays were 0.5 s each with the original timestamp retained. Ordinary queue and direct writes still saw 1,000 ms. Storage and permission errors surfaced on the first attempt. The combined ledger and recovery selection passed 42 cases in 2.47 s, exit 0 without skips or deselections.
+
+### R155 · Shortening the transaction
+
+Parent `2b27c450f`. The [Inbox change](../../aureus/heartbeat/inbox_store.py) prepares independent components and timestamp strings before submission. Empty components use a constant. D77 required preserving exclusion precedence, so a preparation failure is raised at the binding point only when the original transaction would have consumed that input. Replies still resolve against the same conversation and visibility after recall checks. Row conversion stays in the transaction. If it fails the insert and sequence roll back. On a failed publication the committed row remains, the exception reaches the caller and there is no second publication.
+
+The two Inbox suites and QQ intake passed 60 cases in 5.52 s. Component parsing, forward lookup and history plus the three vision identity and forward cases passed 75 in 4.22 s. Both exited 0 with no skips or deselections. Two existing datetime adapter warnings remained. Ruff, Pyright and D312 passed. These cases include backdated clocks, withdrawal after submission, duplicate suppression, images, nested forwards, return values and high-water marks on both ownership paths.
 
 | Review item | Baseline | Integrated candidate | Result and evidence |
 |---|---|---|---|

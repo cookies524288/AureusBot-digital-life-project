@@ -5,9 +5,11 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
+from typing import Any, cast
 
 import pytest
 
@@ -15,12 +17,19 @@ from aureus.common import ManualClock
 from aureus.common.sqlite import (
     WriteTiming,
     add_write_timing_observer,
+    ensure_not_in_write_transaction,
     open_connection,
     remove_write_timing_observer,
 )
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.heartbeat import inbox_store
-from aureus.heartbeat.inbox_store import InboxStore
+from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
+from aureus.heartbeat.perception import (
+    ForwardLayer,
+    MediaReference,
+    MessageComponent,
+    VisibilityScope,
+)
 
 from .test_inbox_store import _clock, _message
 
@@ -232,3 +241,136 @@ def test_foreground_writes_reject_wrong_path_and_closed_queue(tmp_path: Path) ->
         store.note_heard([message.id])
     assert _heard(path) == []
     assert store.list_unread(message.conversation) == [message]
+
+
+def test_component_conversion_scope_and_forward_round_trip(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    convert = inbox_store.asdict
+    seen: list[str] = []
+
+    def observe(component: MessageComponent) -> dict[str, Any]:
+        if component.kind == "reply":
+            with pytest.raises(RuntimeError, match="不可嵌套"):
+                ensure_not_in_write_transaction(store.database_path, "test.reply")
+        else:
+            ensure_not_in_write_transaction(store.database_path, "test.independent")
+        seen.append(component.kind)
+        return convert(component)
+
+    monkeypatch.setattr(inbox_store, "asdict", observe)
+    independent = replace(
+        _message(1),
+        sender_id="original",
+        attachments=(MediaReference("image", "synthetic", name="picture"),),
+        components=(
+            MessageComponent("text", 0, text="synthetic"),
+            MessageComponent("image", 1, attachment_index=0),
+            MessageComponent(
+                "forward",
+                2,
+                text="forward",
+                forward_id="root",
+                attachment_indices=(0,),
+                forward_children=(ForwardLayer("nested", "child"),),
+            ),
+        ),
+        source_timestamp=int(_clock().now().timestamp()) - 60,
+    )
+    saved = store.add(independent)
+    assert saved and saved.perception == independent
+    assert saved.timestamp == _clock().now() - timedelta(seconds=60)
+    assert saved.received_at == _clock().now()
+    assert store.add(replace(_message(1, "2"), sender_id="different"))
+    assert store.add(replace(_message(2), visibility=VisibilityScope.PRIVATE))
+    reply = (
+        MessageComponent("reply", 0, target_message_id="1"),
+        MessageComponent("reply", 1, target_message_id="2"),
+    )
+    quoted = store.add(replace(_message(3), components=reply))
+    assert quoted and quoted.perception.components == (
+        replace(reply[0], target_account_id="original"),
+        reply[1],
+    )
+    store.mark_recalled(saved.conversation, "1")
+    recalled = store.add(replace(_message(4), components=reply))
+    assert recalled and recalled.perception.components == reply
+    assert seen == ["text", "image", "forward", "reply", "reply", "reply", "reply"]
+
+
+def test_exclusion_still_precedes_invalid_components_and_duplicate_check(store: InboxStore) -> None:
+    first = store.add(_message(1), conversation_name="initial")
+    assert first is not None
+    invalid = (MessageComponent("text", 0, text=cast(str, object())),)
+    store.mark_recalled(first.conversation, "2")
+    assert store.add(replace(_message(2), components=invalid)) is None
+    for number in (1, 3):
+        with pytest.raises(TypeError, match="JSON serializable"):
+            store.add(replace(_message(number), components=invalid), conversation_name="rollback")
+    assert store.list_messages(first.conversation) == [first]
+    assert store.committed_message_id() == store.message_high_water() == first.id
+
+
+def test_add_rolls_back_conversion_but_never_replays_publication_failure(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published: list[int] = []
+    committed = store._message_committed
+    conversion = ValueError("synthetic conversion")
+    publication = RuntimeError("synthetic publication")
+
+    def fail(_row: sqlite3.Row) -> None:
+        assert store.committed_message_id() == 1
+        raise conversion
+
+    def record(message: InboxMessage | None) -> None:
+        if message is None:
+            return
+        ensure_not_in_write_transaction(store.database_path, "test.notify")
+        assert store.message_high_water() == message.id
+        assert store.committed_message_id() == message.id - 1
+        committed(message)
+        published.append(message.id)
+        if message.id == 2:
+            raise publication
+
+    monkeypatch.setattr(store, "_message_committed", record)
+    first = store.add(_message(1))
+    assert first is not None and first.id == 1
+    assert store.add(_message(1)) is None
+    with monkeypatch.context() as context:
+        context.setattr(inbox_store, "_message", fail)
+        with pytest.raises(ValueError) as raised:
+            store.add(_message(2))
+        assert raised.value is conversion
+    assert published == [1] and store.list_messages(first.conversation) == [first]
+    assert store.committed_message_id() == store.message_high_water() == 1
+    earlier = _clock().now() - timedelta(days=1)
+    monkeypatch.setattr(store._clock, "now", lambda: earlier)
+    with pytest.raises(RuntimeError) as failed_publication:
+        store.add(_message(2))
+    assert failed_publication.value is publication
+    assert published == [1, 2]
+    assert store.committed_message_id() == store.message_high_water() == 2
+    third = store.add(_message(3))
+    assert third and third.id == 3 and third.timestamp < first.timestamp
+    assert published == [1, 2, 3]
+    reopened = InboxStore(store.database_path, _clock())
+    assert [row.id for row in reopened.list_unread(first.conversation)] == [1, 2, 3]
+    assert reopened.committed_message_id() == 3
+
+
+def test_quote_rechecks_recall_after_submission(tmp_path: Path) -> None:
+    path = tmp_path / "inbox.db"
+    owner = InboxStore(path, _clock())
+    original = owner.add(_message(1))
+    assert original is not None
+    reply = MessageComponent("reply", 0, target_message_id="1")
+    with ThreadPoolExecutor(max_workers=1) as pool, closing(_PausedQueue(path)) as queue:
+        writer = InboxStore(path, _clock(), write_queue=queue)
+        pending = pool.submit(writer.add, replace(_message(2), components=(reply,)))
+        assert queue.accepted.wait(5)
+        owner.mark_recalled(original.conversation, "1")
+        queue.release.set()
+        saved = pending.result(5)
+        assert saved and saved.perception.components == (reply,)
