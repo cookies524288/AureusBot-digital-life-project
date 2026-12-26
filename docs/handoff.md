@@ -2,11 +2,11 @@
 
 ## Current baseline
 
-The maintainer accepted the reply segmentation change at `0e4873114` on main. The current change documents [3.276](tasks/3.276.md) under [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25). The design is approved and ready for implementation. No V2 code, new settings, database changes, live runs or historical processing have shipped. The next decision is D519.
+The maintainer accepted reply segmentation at `0e4873114`. [3.276](tasks/3.276.md) implements [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25). [M1](tasks/evidence/3.276-replay.md) froze 40 scored questions and 12 controls at `19e019fcf`. The original implementation scored 26/40 in both passes. Rerun its diagnostic only at that revision. The next decision is D519.
 
 ## Next work
 
-1. Start [M1](tasks/3.276.md#m1) with the [43-file source inventory](tasks/evidence/3.276-maibot.md). Verify the supplied MaiBot 1.4.8 and embedded A_Memorix 2.0.0 before porting. Freeze fabricated cases, native and matched comparison settings, outcome labels and the unmodified Aureus baseline before changing runtime behavior.
+1. Implement [M2](tasks/3.276.md#m2). Reserve new work after the Inbox and Timeline cutovers. Keep unselected historical ranges dormant. Use the verified [43-file inventory](tasks/evidence/3.276-maibot.md) and preserve attribution.
 2. Follow the [M1–M8 sequence](tasks/3.276.md#substeps). Delegate implementation under D112. Review and integrate runnable increments serially. The maintainer authorized default acceptance and pushes to main through the local GitHub proxy on port 7897. Use targeted checks only, including the applicable QQ matrix for delivery changes.
 3. Record T1–T9 receipts in [Acceptance Review](tasks/3.276.md#acceptance-review) and revise affected handbook entries with the corresponding implementation. Keep planned settings separate from the current runtime reference. Update the roadmap and this handoff as work lands.
 

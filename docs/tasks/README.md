@@ -12,7 +12,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 
 ## Phase 3 · Long-term memory V2
 
-[3.276](3.276.md) is ready for implementation under [D515–D518](../10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25). Begin with [M1](3.276.md#m1) and the [pinned reference inventory](evidence/3.276-maibot.md). Follow the [eight increments](3.276.md#substeps) and record T1–T9 and D77 outcomes in the [review register](3.276.md#acceptance-review). Historical work requires a separate selection and confirmation. The previous governance rounds retain their original scope.
+[3.276](3.276.md) follows [D515–D518](../10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25). See the [pinned reference inventory](evidence/3.276-maibot.md), [offline comparison](evidence/3.276-replay.md) and [review register](3.276.md#acceptance-review) for T1–T9 and D77 outcomes. Historical work requires a separate selection and confirmation. The previous governance rounds retain their original scope.
 
 ## Phase 3 governance
 
