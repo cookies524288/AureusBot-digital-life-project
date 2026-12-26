@@ -22,7 +22,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 | [12 · Engineering conventions](round12.md) | R129–R132 | P2 | Resolve public import policy, review ownership and verify D312 after R122 and R125. |
 | [13 · Documentation](round13.md) | R133–R137 | P2 | Verify current claims against runtime, tests and the contracts delivered by Rounds 9–12. |
 | [14 · Windows acceptance](round14.md) | R138–R143 | P1 | Run 12 joint scenarios, installed-package checks and sustained-load validation on one reviewed candidate from Rounds 9–13. |
-| [15 · Product decisions and verification](round15.md) | R144–R150 | P1 | Protect memo edits and capacity, align host and Overview warnings, document verified QQ support and repeat focused checks under D505. |
+| [15 · Product decisions and verification](round15.md) | R144–R150 | P1 | Implemented D506–D511. [Focused verification and short diagnostics](round15.md#integrated-checks) cover memo safety, host health, Overview and QQ evidence. |
 
 P1 covers reliability and final acceptance. P2 covers structural and documentation work needed for that acceptance. Start with R114. Use numeric order for integration. Capture baseline measurements before the relevant refactor. Update affected handbook entries with each change and use R137 for the final cross-check.
 

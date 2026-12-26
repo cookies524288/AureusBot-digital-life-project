@@ -1,6 +1,6 @@
 # Phase 3 · Round 15 · Memo protection, runtime checks and QQ support
 
-Status: In progress · R144–R150 · P1 for memo safety and joint acceptance
+Status: Implementation and offline review complete · R144–R150 · Million-message write limit failed · P1
 
 Baseline: `f42a15603` on main. The last tested candidate was `dec5aadb1`. Changes between those revisions were documentation only. The migration head at this baseline is `0032_memos`.
 
@@ -30,9 +30,9 @@ Prevent stale writers and routine reads from silently discarding memos. Make dep
 
 | Owner | Implementation surface and responsibility |
 |---|---|
-| Core and Agenda | Add `migrations/versions/0033_memo_revisions.py` after [0032](../../migrations/versions/0032_memos.py). Update [schema definitions](../../aureus/core/memos_schema.py) and [schema verification](../../aureus/core/post_baseline_schema.py). Keep memo SQL, ordering, revision comparisons and capacity changes in [MemoStore](../../aureus/agenda/memos.py). |
+| Core and Agenda | Add [0033](../../migrations/versions/0033_memo_revisions.py) after [0032](../../migrations/versions/0032_memos.py). Update [schema definitions](../../aureus/core/memos_schema.py) and [schema verification](../../aureus/core/post_baseline_schema.py). Keep memo SQL, ordering, revision comparisons and capacity changes in [MemoStore](../../aureus/agenda/memos.py). |
 | Heartbeat | Carry the observed revision through [MemoRuntime](../../aureus/heartbeat/memo_runtime.py), prompts, [tool registration](../../aureus/heartbeat/planner_tool_catalog.py), Planner and subagent callers. Keep database work off the heartbeat loop. |
-| Web | Update [contracts](../../aureus/web/api_contracts.py), [memo routes](../../aureus/web/memo_api.py) and [Overview](../../aureus/web/overview_api.py), including the Heartbeat projection. Pass the existing store from [assembly](../../aureus/web/assemble.py) into the settings flow. |
+| Web | Update [contracts](../../aureus/web/api_contracts.py), [memo routes](../../aureus/web/memo_api.py) and [Overview](../../aureus/web/overview_api.py), including the Heartbeat projection. Pass the existing store from [assembly](../../aureus/web/assemble.py) through [server wiring](../../aureus/web/server.py) into the settings flow. |
 | Settings | Coordinate [configuration routes](../../aureus/web/config_api.py), [file writes](../../aureus/web/config_files.py), [protected resets](../../aureus/web/config_reset.py) and [field help](../../aureus/common/config_heartbeat_planning.py). Reuse expected values, reset snapshots, confirmation and change notifications. |
 | Console | Extend [monitor requests](../../frontend/aureus-console/src/routes/monitor/monitor-data.ts), [memo dialogs](../../frontend/aureus-console/src/routes/monitor/memo-card.tsx), [Settings](../../frontend/aureus-console/src/routes/config/settings.tsx), [reset review](../../frontend/aureus-console/src/routes/config/reset-preview.tsx) and [Overview](../../frontend/aureus-console/src/routes/overview.tsx). Use the existing Chinese controls, notices and query invalidation. |
 | Runtime and Channels | Align the [release probe](../../scripts/release_gate.py) with [worker](../../aureus/cli/worker.py) and [host](../../aureus/host/app.py) reports. Check the [QQ client](../../aureus/channels/qq.py) and [OneBot transport](../../aureus/channels/onebot_transport.py) against the [support description](../03-subsystems.md#qq-connection-and-account-checks). |
@@ -58,7 +58,7 @@ Compare ID and revision in the same SQLite transaction as the mutation. Incremen
 Use the store's effective limit everywhere. Return `max_items` and `over_capacity` with `GET /api/memos`. Add `memos_max_items` and `memos_over_capacity` to the corresponding Overview projection. Only expose counts and rows already visible to the reader. Compute overflow from the current count and limit. Recheck it inside the add transaction to cover concurrent writers.
 
 1. In Agenda, `preview_capacity(max_items) -> MemoCapacityPreview` reads a consistent snapshot. Return the active limit, target, total count and ordered candidate summaries. Select the oldest `max(0, count - target)` rows by `updated_at ASC, id ASC`. Keep the usual newest-first display order for the full list.
-2. Provide an authenticated, read-only `POST /api/config/memos/preview` with `max_items` for an edit, single reset or cleanup at the current limit. Return the preview plus the saved limit and a `snapshot` derived from the saved, active and target limits, count and ordered candidate ID/revision pairs. Reuse the reset snapshot convention. The server derives reset targets from defaults and the actual reset scope. Embed the same preview under `memo_capacity` in the existing bulk reset preview when applicable.
+2. Provide an authenticated, read-only `POST /api/config/memos/preview` with `max_items` for an edit or cleanup at the current limit and `restore_default=true` for a single reset. Return the preview plus the saved limit and a `snapshot` derived from the saved, active and target limits, count and ordered candidate ID/revision pairs. Reuse the reset snapshot convention. The server derives reset targets from defaults and the actual reset scope. Embed the same preview under `memo_capacity` in the existing bulk reset preview when applicable.
 3. Accept `memo_capacity_snapshot` on `PUT /api/config`, `POST /api/config/restore-default` and `POST /api/config/restore-defaults`. Keep their existing expected-value, retention, protected-field, password and reset-snapshot checks. Require the reviewed snapshot for reductions and explicit overflow cleanup. Use the PUT with the current limit and snapshot to confirm cleanup even when the file value is already correct. A normal save of unrelated fields cannot request cleanup.
 4. Recompute the target and candidate set under the settings write lock and Agenda's serialized mutation path. Reject missing or stale review with 409 and `memo_capacity_review_required` before changing settings or rows. Provide a fresh preview action. Accept deletion targets only from this server-side calculation. Validate the entire submitted settings operation before saving any part of it.
 5. Apply the validated configuration via the existing atomic file replacement. Agenda rechecks the reviewed rows and removes them in one transaction. Synchronize the shared store's active limit before admitting another addition. Avoid holding the database-wide write gate during file I/O or user interaction. Acquire the settings lock before serializing memo mutations. Keep the coordination off the event loop.
@@ -124,7 +124,7 @@ At this baseline only protocol behavior and synthetic replay are established her
 
 ## Tests
 
-Use temporary homes, manual clocks, fake organs, mock transports and deterministic barriers. The following are proposed regression cases. Update historical characterization tests to assert the selected outcomes and keep their original observations in Rounds 9 and 14.
+Use temporary homes, manual clocks, fake organs, mock transports and deterministic barriers. The following regression cases describe the acceptance criteria. Update historical characterization tests to assert the selected outcomes and keep their original observations in Rounds 9 and 14.
 
 | ID | Test location and case | Required assertions |
 |---|---|---|
@@ -132,7 +132,7 @@ Use temporary homes, manual clocks, fake organs, mock transports and determinist
 | R144 | [Agenda](../../tests/agenda/test_memos.py), [Web](../../tests/web/test_memo_api.py), [tools](../../tests/heartbeat/test_memo_tool.py) · `test_only_one_writer_can_commit_a_memo_revision` | Race two edits and edit versus delete, Web versus tool in both orders, Planner and subagent. Freeze time and change text A → B → A. Assert the winner, rejection reason, surviving value and exact event count. Cover missing revision, disabled, missing, unauthorized and evicted rows. |
 | R144 | [Memo card](../../frontend/aureus-console/src/routes/monitor/memo-card.test.tsx) and [refresh](../../frontend/aureus-console/src/routes/monitor/refresh.test.tsx) · preserve an open draft and invalidate an old delete | Exercise refresh before submit, conflict, failed refresh, explicit retry, second conflict, cancel, focus and a different row. Inspect the actual submitted ID and revision. |
 | R145 | Agenda, Web, tools and [runtime](../../tests/core/test_runtime.py) · `test_existing_overflow_pauses_additions_only` | Start at 30/20. List through each reader, reopen, edit, reject add, delete or raise the limit and resume. Check 20/20 replacement, tied timestamps, 1 and 100 limits, disabled mode, independent thoughts and zero read-side writes. |
-| R146 | [Settings API](../../tests/web/test_config_api.py) · `test_memo_capacity_confirmation_binds_the_reviewed_rows` | Exercise 3 → 2, 25 → default 20, zero removals, same-limit cleanup, partial raise, unrelated save, direct PUT, single and bulk reset. Check cancellation, concurrent edits, reordered candidates, stale settings, duplicate confirmation, failed file replace, failed SQLite commit and restart. |
+| R146 | [Settings API](../../tests/web/test_config_api.py) and [capacity review](../../tests/web/test_config_capacity.py) · `test_memo_capacity_confirmation_binds_the_reviewed_rows` | Exercise 3 → 2, 25 → default 20, zero removals, same-limit cleanup, partial raise, unrelated save, direct PUT, single and bulk reset. Check cancellation, concurrent edits, reordered candidates, stale settings, duplicate confirmation, failed file replace, failed SQLite commit and restart. |
 | R146 | [Settings draft](../../frontend/aureus-console/src/routes/config/runtime-draft.test.ts), [reset](../../frontend/aureus-console/src/routes/config/reset-preview.test.tsx) and Settings interaction tests | Check actual candidate texts, counts and Chinese warnings. Confirm the snapshot is submitted only after review. Verify stale preview, cancellation, pending restart for another setting and incomplete-cleanup feedback. |
 | R147 | [Health](../../tests/host/test_health.py), [supervisor](../../tests/host/test_supervisor.py) and [release gate](../../tests/test_release_gate.py) · `test_gate_accepts_explicitly_disabled_scheduler` | Replace the previous disabled rejection assertion. Run strict and ordinary probes, enabled control, absent and invalid values, zero and nonzero restarts, failed queue and failed read model. |
 | R148 | [Overview](../../frontend/aureus-console/src/routes/overview.test.tsx) and [browser replay](../../tests/web/test_live_round_browser.py) · `test_overview_warns_after_three_cold_start_failures` | Begin without cached live data. Hold the third response, release its failure, hold the fourth in flight and observe the warning. Return success and repeat after a warm read. Exercise timeout, cancellation, revoked access and a new trace. |
@@ -140,21 +140,22 @@ Use temporary homes, manual clocks, fake organs, mock transports and determinist
 
 ### R150 · Focused verification and performance evidence
 
-From the repository root, run the selections for the delivered changes. Use the project's offline environment. Run the browser replay against freshly built console assets. Record an unavailable browser as a missing observation.
+From the repository root, run these selections for the delivered changes. Use the project's offline environment. Run the browser replay against freshly built console assets. Record an unavailable browser as a missing observation.
 
 ```powershell
-uv run --no-sync --offline python -m pytest -q -rs tests/core/test_migrations.py tests/agenda/test_memos.py tests/web/test_memo_api.py tests/heartbeat/test_memo_tool.py tests/core/test_runtime.py::test_core_applies_configured_thought_and_memo_limits
-uv run --no-sync --offline python -m pytest -q -rs tests/web/test_config_api.py tests/test_openapi_export.py tests/web/test_timeline_api.py
-uv run --no-sync --offline python -m pytest -q -rs tests/host/test_health.py tests/host/test_supervisor.py tests/test_release_gate.py
-uv run --no-sync --offline python -m pytest -q -rs tests/web/test_live_round_api.py tests/web/test_live_round_browser.py
-uv run --no-sync --offline python -m pytest -q -rs tests/channels/test_onebot_transport.py tests/channels/test_qq_components.py
-uv run --no-sync --offline python -m pytest -q -rs -m qq_integration
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no tests/core/test_migrations.py tests/agenda/test_memos.py tests/web/test_memo_api.py tests/heartbeat/test_memo_tool.py tests/core/test_runtime.py::test_core_applies_configured_thought_and_memo_limits tests/core/test_runtime.py::test_existing_memo_overflow_survives_startup_and_reopen tests/web/test_overview_idle_choices.py
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no tests/web/test_config_api.py tests/test_openapi_export.py tests/web/test_timeline_api.py tests/web/test_config_capacity.py tests/web/test_config_defaults.py tests/web/test_config_pairs.py tests/web/test_runtime_field_policy.py tests/common/test_config_metadata.py
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no tests/host/test_health.py tests/host/test_supervisor.py tests/test_release_gate.py tests/core/test_runtime.py::test_open_core_starts_and_stops_background_scheduler tests/core/test_runtime.py::test_open_core_does_not_start_background_when_disabled
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no tests/web/test_live_round_api.py tests/web/test_live_round_browser.py tests/web/test_memo_browser.py tests/web/test_memo_capacity_browser.py tests/web/test_config_activation_browser.py
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no tests/channels/test_onebot_transport.py tests/channels/test_qq_components.py
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no -m qq_integration
+uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short --show-capture=no tests/test_check_soak.py
 ```
 
 From `frontend/aureus-console`, include any new interaction test files in the selection.
 
 ```powershell
-npm run test -- src/routes/monitor/memo-card.test.tsx src/routes/monitor/refresh.test.tsx src/routes/config/runtime-draft.test.ts src/routes/config/reset-preview.test.tsx src/routes/config/settings-controls.test.tsx src/routes/overview.test.tsx
+npm run test -- src/routes/monitor/memo-card.test.tsx src/routes/monitor/refresh.test.tsx src/routes/monitor/monitor.test.tsx src/routes/config/runtime-draft.test.ts src/routes/config/reset-preview.test.tsx src/routes/config/settings-controls.test.tsx src/routes/overview.test.tsx src/lib/api.test.ts src/lib/live-query.test.ts
 npm run check
 ```
 
@@ -180,14 +181,14 @@ The [final day run](round14.md#r142--final-review) had 111 of 1,440 windows abov
 
 ## Self-Check
 
-- [ ] R144. Migration, stale PATCH, stale DELETE, tool races and editor tests prove that the current text and draft survive conflicts.
-- [ ] R145. The 30/20, 20/20 and below-limit cases pass across startup, reopen, Web, Overview, prompts and tools.
-- [ ] R146. Save, single reset, protected bulk reset and explicit cleanup pass cancellation, stale review, interruption and notification checks.
-- [ ] R147. J05 reports both healthy configurations accurately and rejects every required failure case, including strict restart violations.
-- [ ] R148. The browser observes the third cold-start failure, a pending retry, recovery and trace reset. The warm-start case also passes.
-- [ ] R149. Each supported bridge has named evidence. Protocol-only coverage, pending deployments and QQ replay results are visible separately.
-- [ ] R150. J05/J06, focused suites, contract exports, console assets, structural checks, documentation and whitespace have recorded results for the reviewed revision.
-- [ ] R150. Short diagnostics have direct exit receipts and a threshold comparison. The historical R142 failures and missing exits remain visible.
+- [x] R144. Migration, stale PATCH, stale DELETE, tool races and editor tests prove that the current text and draft survive conflicts.
+- [x] R145. The 30/20, 20/20 and below-limit cases pass across startup, reopen, Web, Overview, prompts and tools.
+- [x] R146. Save, single reset, protected bulk reset and explicit cleanup pass cancellation, stale review, interruption and notification checks.
+- [x] R147. J05 reports both healthy configurations accurately and rejects every required failure case, including strict restart violations.
+- [x] R148. The browser observes the third cold-start failure, a pending retry, recovery and trace reset. The warm-start case also passes.
+- [x] R149. Each supported bridge has named evidence. Protocol-only coverage, pending deployments and QQ replay results are visible separately.
+- [x] R150. J05/J06, focused suites, contract exports, console assets, structural checks, documentation and whitespace have recorded results for the reviewed revision.
+- [x] R150. Short diagnostics have direct exit receipts and a threshold comparison. The historical R142 failures and missing exits remain visible.
 
 ## Known Pitfalls
 
@@ -207,14 +208,94 @@ The maintainer settled all six behavior choices. Named QQ build evidence, deploy
 
 ## Acceptance Review
 
-Pending implementation and D77 review. For each row record the parent and reviewed revisions, trigger, expected and actual result, test or command, exit code, skips, reviewer findings, corrections and any outstanding maintainer observation. Distinguish an observed failure from an unexecuted check.
+### Increment review
 
-| Item | Required evidence | Review status |
+D77 review covered the production entry points, tests and generated contracts. The [integrated checks](#integrated-checks) below repeat the qualifying selections on one revision. Each earlier passing selection in this table exited 0 with zero skips.
+
+| Item and parent → revision | Trigger and acceptance result | Review findings and corrections |
 |---|---|---|
-| R144 | Upgrade and J06 writer matrix, conflict UI and event counts | Pending |
-| R145 | Overflow, full-capacity control and reopen matrix | Pending |
-| R146 | Reviewed removals, reset paths and interrupted save recovery | Pending |
-| R147 | J05 host and release reports for both scheduler modes | Pending |
-| R148 | Cold and warm browser replays through recovery | Pending |
-| R149 | Compatibility table, evidence references and QQ replay | Pending |
-| R150 | Integrated checks, short-run receipts and unresolved observations | Pending |
+| Decisions · `f42a15603` → `1372acd77` | D506–D511 registered against 0032. Earlier reproductions retain their original outcomes. | Separate the existing-overflow decision from approval of a destructive reduction. |
+| R144 · `1372acd77` → `4ef3339df` | [J06](round9.md#acceptance-review) now rejects stale PATCH and DELETE with 409. The winning text and the local draft survive. A fresh review is required even if the text or timestamp repeats. Missing versions give 422, missing rows give 404. One event per winner. 159 Python, 526 console and two [browser](../../tests/web/test_memo_browser.py) tests passed. | Kept the 0032 definition independent of [0033](../../migrations/versions/0033_memo_revisions.py). Reviewed old imports, preserved IDs and foreign keys, duplicate DELETE arguments, actual Planner and subagent dispatch, repeated conflicts and cancellation after dispatch. |
+| R145 · `4ef3339df` → `a7a7d7bfa` | 30 rows at 20 survived startup, Overview, tool reads, edits and reopening. Adding was refused until capacity recovered. Raising to 31 allowed an addition. Exactly full still replaced one row. 29 Python, 527 console and three browser tests passed. | Replaced pruning reads with a consistent snapshot. Verified oldest existing row selection with ties and a reversed clock, independent thoughts and retention of an unsent creation draft. |
+| R146 · `a7a7d7bfa` → `3bd151efa` | [3 → 2 and 25 → default](../../tests/web/test_memo_capacity_browser.py) showed the exact rows. Cancel preserved file and data. A changed version invalidated confirmation. Explicit cleanup at the current limit reported removals independently of field changes. 127 backend, 533 frontend and six capacity browser tests passed. | Reviewed lock ordering, strict value validation, authorization on confirmation and notifications. A new preview refreshes only the limit's expected value. [Fault injection](../../tests/web/test_config_capacity.py) verified failed file replacement, transaction rollback with active saved limit and preserved overflow, and notification failure after commit. No automatic deletion retry. |
+| R147 · `3bd151efa` → `475d32f58` | J05 observed worker 503 then 200. A healthy host returned `ready` with the scheduler running and `disabled` when explicitly off. Both passed the strict probe with zero restarts. 168 checks passed. | Verified startup and omission through Core separately from the simulated supervisor. The probe requires an explicit null error and validates the host, worker, schema and restart count. Ordinary mode accepted two restarts. Strict mode rejected them. Missing, stopped, failed or malformed components failed their checks. |
+| R148 · `475d32f58` → `7ff0670d7` | The third settled cold failure displayed the warning. A pending fourth request preserved it. Cold and warm recovery cleared it. [Browser replay](../../tests/web/test_live_round_browser.py) verified cancellation, a new trace and immediate loss of access. | Count only completion events for the live query. Tests cover failures on the same clock tick, a real abort at the five-second timeout, unrelated queries, cancelled retries and a late response from an earlier trace. |
+| R149 · `7ff0670d7` → `2baa5da4e` | [Compatibility table](../03-subsystems.md#qq-bridge-compatibility) records protocol coverage and the historical reference deployment. The local bridge replay exercised matching, mismatched and matching accounts across three connections. | Reviewed login before delivery, pre-login events, reconnect and source-group restrictions. Exact build, platform and route evidence remains pending for SnowLuma and its adapter. The qualified release list is empty. |
+
+### Integrated checks
+
+R150 reviewed `2baa5da4e34d9e05a44900be4a4007e7472aeb7c` on Windows 11 Pro build 26200, with `7ff0670d7` as parent. The checkout was clean when verification started. The evidence update that follows it changes documentation only. All rows below exited 0. Times for pytest are its reported seconds. Selections overlap.
+
+| Selection | Passed | Skipped | Seconds | Scope |
+|---|---:|---:|---:|---|
+| J06 migration, store, Web and tools | 167 | 0 | 186.02 | Populated and fresh schema, stale PATCH and DELETE, Web versus tool in both orders, Planner versus subagent, first read and reopen |
+| Settings, OpenAPI and timeline | 232 | 0 | 139.38 | Saved and effective limits, candidate order, reset, cancellation, failpoints and independent restart state |
+| J05 supervisor, health and release | 168 | 0 | 19.36 | The loaded enabled and disabled configurations, readiness failures, strict and ordinary restart handling |
+| Live API and built browser | 26 | 0 | 70.07 | Live trace transitions, conflict dialogs, settings activation, explicit removal review, 401 and 503 |
+| OneBot and components | 40 | 0 | 2.91 | Identity and delivery boundaries |
+| QQ integration | 334 | 0 | 328.82 | Simulated QQ including login, reconnect, group, private, temporary and CLI behavior. 9,013 deselected, 446 warnings |
+| [Short report checker](../../tests/test_check_soak.py) | 90 | 0 | 2.90 | Sample completeness, write limits and exit behavior |
+| Frontend selection | 100 | 0 | 2.22 | Nine test files including cache invalidation, editor and retry handling |
+| `npm run check` | 537 | 0 | 15.5 | TypeScript, UI guardrails and all 93 test files |
+| `scripts/build_console.py --check` | 160 files | 0 | 17.4 | Independent rebuild matched the published assets |
+| `scripts/check.py --daily` | 8,744 | 4 | 1,775.84 | 599 deselected, 1,169 warnings. Complete daily command including static checks took 1,835.6 s. |
+
+The [commands above](#r150--focused-verification-and-performance-evidence) include the additional files used on this revision. Python used `-X utf8` with `--tb=short --show-capture=no` for focused pytest runs. The [HTTP export](../handbook/http.md) covers 236 operations across 203 paths. Both generated contracts, Ruff format and lint, Pyright, all 11 import contracts, D312 and D311 passed. The local link and anchor check covered 2,125 links and 607 fragments across 24 changed Markdown files. Git whitespace checks passed against the baseline.
+
+A focused `-rs` replay reproduced all four daily skips with their reasons, exit 0. The daily environment omitted the optional pinned upstream source. [Fixed-source interop](../../tests/memory/test_bundle_interop.py) ran separately with `AUREUS_FIXED_BUNDLE_SOURCE` set to the pinned [upstream file](../../THIRD_PARTY.md), Git blob `60151de71eb41c20b47cb4bb442620bdf62b1b24`. Five passed. That combined run took 2.01 s and reproduced the three platform skips, exit 0. Windows denied synthetic file symlinks in [skill listing](../../tests/cli/test_skills_command.py) and [plugin assets](../../tests/web/test_plugin_assets.py). The [vault file permission](../../tests/common/test_vault.py) case requires Unix mode bits.
+
+### Short diagnostics
+
+[D505](../10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25) limits this review to short samples. On 2026-12-25 the [load generator](../../scripts/bench_web_load.py) ran on the integrated commit, Python 3.13.18, a Core i9-13900HX with 32 logical processors, Windows 11 Pro build 26200 and about 64 GiB RAM. The source and concurrent daily tests used E: on disk 0. The new synthetic homes and reports used D: on disk 1, a fixed NTFS volume with 75.8 GB available before setup. These timings describe a shared machine. The two loads and the serial comparison ran sequentially.
+
+Use the [trial](round14.md#r142--windowed-trial) with `<seconds>=120`, `<name>=trial` and a new output directory. Both [million-message commands](round14.md#r142--million-message-comparison) used a second home, first with writers for 60 seconds, then 100 serial requests per list on the same database. Seed 20261129, 5,000 expressions, 1,000 jargon entries, 2,000 emoji and 5,000 vectors were common to all three. The first home had 20,000 Inbox messages. The negative control combined windows 1 and 2 from [the checker fixture](../../tests/test_check_soak.py) and used the same 120-second strict command.
+
+Each local receipt in `p3-results-2baa5da4e-r150` captures the command, revision, start time, elapsed seconds including setup, child process return code and report digest. The benchmark exit describes measurement completion. Evaluate the reports separately with [the strict checker](../../scripts/check_soak.py) and the [release thresholds](../../scripts/release_gate.py). All five commands ran, with zero skips.
+
+| Receipt | Exit | Seconds | Observed result |
+|---|---:|---:|---|
+| `trial.json` | 0 | 124.66 | Two complete windows, 120.207 s, 18 endpoints each. 7,302 + 7,213 requests and 625 + 630 writes. Zero failures. |
+| `trial-strict.json` | 0 | 1.69 | Complete write samples. Both windows met the 250 ms limit. |
+| `negative-strict.json` | 1 | 1.63 | Expected failure. Sampling complete across 202 requests. The second window exceeded 250 ms at 375 and 500 ms. |
+| `million-concurrent.json` | 0 | 134.07 | 5,040 requests across 18 endpoints, 460 writes. All succeeded. The write limit failed. |
+| `million-serial.json` | 0 | 30.71 | 1,200 requests across 12 lists, zero failures. All serial thresholds passed. |
+
+#### Million-message results
+
+The benchmark loaded the reviewed checkout in both modes. `_evaluate_backend(report, mode="default")` returned one finding, `backend.default.inbox.add.max_held`. `_evaluate_serial(report)` returned none. P95 is the 95th percentile of the recorded durations. The following values are milliseconds.
+
+| Measure | Samples | Limit | [R142](round14.md#r142--million-message-comparison) | R150 | Outcome |
+|---|---:|---:|---:|---:|---|
+| Concurrent `inbox_conversations` P95 | 136 | 500 | 542.400 | 471.245 | Passed |
+| Longest `inbox.add` hold | 311 | 250 | 282.984 | 379.002 | Failed by 129.002 |
+| Serial `expression_list_24` P95 | 100 | 150 | 160.441 | 76.347 | Passed |
+
+The slowest Inbox write committed. It waited 0.003 ms at the gate and zero in the queue. Opening took 48.829 ms, beginning 0.010 ms, the body 8.875 ms, transaction exit 301.286 ms and closing 20.003 ms. Writer CPU was 78.125 ms. Transaction exit alone exceeded the hold limit. The 300.877 ms difference between elapsed time and CPU time spans the measured phases. Separating scheduling from storage delays would require tracing both. The highest concurrent list P95 was 657.470 ms for `expression_list_48`. The gate evaluates list latency on serial requests, where the peak was 77.574 ms for `expression_list_96`. Differences between runs on a shared system cannot establish a code-level cause.
+
+#### Two-window timing
+
+The following times are milliseconds for the longest individual hold in each window. [SQLite timing](../../aureus/common/sqlite.py) starts after acquiring the gate for these samples. Gate and queue waits precede the hold. Queue wait was zero. The exit interval includes commit. The loop maximum is the largest scheduled callback delay in that window.
+
+| Window and operation | Gate wait | Open | Begin | Body | Exit | Close | Held | Writer CPU | Loop delay |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 · `memory.expression_index_commit` | 0.004 | 12.633 | 1.161 | 14.987 | 86.418 | 5.660 | 120.859 | 15.625 | 49.823 |
+| 2 · `inbox.add` | 0.006 | 44.998 | 0.147 | 12.164 | 2.958 | 4.559 | 64.824 | 15.625 | 10.956 |
+
+Elapsed hold minus measured writer CPU was 105.234 ms and 49.199 ms respectively. This includes waiting, scheduling and CPU timer granularity. The samples lack separate thread scheduling and disk traces, so the shares remain unresolved. The largest phase shifted from transaction exit to opening the connection.
+
+The highest trial P95 was 487.281 ms in window 1. The highest P99 was 553.669 ms in window 2, across 140 `jargon_list_96` samples. Both windows peaked on that endpoint with holds inside budget. [Minute 302](round14.md#r142--request-latency-across-endpoints) had a 1,002.046 ms P99 across 102 samples of the same endpoint while its longest write held for 138.512 ms. Both runs show that high read latency can occur while writes meet their limit. The historical peak and its cause remain unresolved.
+
+#### Report integrity and remaining observations
+
+Each report was read back and compared with the SHA-256 in its receipt.
+
+| Report | SHA-256 |
+|---|---|
+| `trial.jsonl` | `645b2172618fceac709768220edff4dcc38c25410f53ddc85eabc6a2b99b0b03` |
+| `negative.jsonl` | `c7bce31cb91f6a2929842ae0f84f9e4784b12fbc5dca015763db2996e4f52d1c` |
+| `million-concurrent-report.json` | `b5bf58e0e45e7caa53e0599745e209985855911c156ac7070c8587e7bbc7cc45` |
+| `million-serial-report.json` | `3e5a26060123163f4e665ea8803eb1d89703ce714ecb8ef6a1ecfbc0b3f76688` |
+
+D77 accepts the implementation and the diagnostic evidence. The write performance check failed. [R142](round14.md#r142--final-review) remains a failed performance result with 111 of 1,440 windows over budget, peak 880.606 ms, both original exit codes missing and read-only reviews exiting 0 and 1. Future investigation should correlate transaction exit with disk and scheduling observations during a short replay.
+
+The maintainer owns the deployed worker check, real bridge qualification, distribution decision and Phase 3 closure. After restarting the root `Aureus.exe`, refresh older console tabs. Use disposable entries in a test home to observe stale edit and delete protection and cancellation of a capacity reduction. Check the host's reported scheduler mode against the loaded settings and the live details warning during an outage.

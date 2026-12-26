@@ -1,6 +1,6 @@
 # Phase 3 · Round 9 · Worker readiness, recoverable data and concurrent memo edits
 
-Status: R114–R116 reviewed · Q1–Q3 resolved in D506–D509 · P1
+Status: R114–R118 reviewed · Q1–Q3 implemented and verified in Round 15 · P1
 
 Design: [D502 and D501](../10-decisions.md), D28, D31, D280, D381, D392, D432. See the [round register](README.md#phase-3-governance).
 
@@ -96,7 +96,7 @@ Pass a real absent value through the fixture. The current helper can substitute 
 - [x] R115. [Controlled saves and restores](../../tests/core/test_export_media.py) compare the untouched rows and the actual archive reader.
 - [x] R116. [Recovery](../../tests/core/test_import_recovery.py), [third-home restore](../../tests/core/test_export_media.py) and [CLI](../../tests/cli/test_portability_commands.py) covered both revision checks and interrupted replacement.
 - [x] R117–R118 observations. See the writer matrix and [retention tests](../../tests/agenda/test_memos.py) below.
-- [ ] Apply Q2 and Q3 after the maintainer decides. Recheck conflict handling, draft preservation, confirmation and the selected capacity trigger.
+- [x] Applied Q2 and Q3 under D506–D508. [J06 on 2baa5da4e](round15.md#integrated-checks) verified conflict handling, draft preservation, confirmation, startup overflow and ordinary replacement.
 - [x] Shared checks for delivered changes. Ruff, Pyright, 11 import contracts, both export checks, D311 and Git whitespace passed. D312 findings belong to R122 and R125. Console tests used the current assets.
 
 ## Known Pitfalls
@@ -139,7 +139,7 @@ D77 passed. Each attempted placement is recorded before its first rename. Interr
 
 ### R117 · Conflicting edits
 
-`3c54a6faf` → `8228591f`. D77 accepted the reproduction. The conflict and editor requirements remain open under Q2. In a temporary [Web fixture](../../tests/web/test_memo_api.py) with a manual clock, let clients A and B list one memo. Keep A's ID and draft. Apply B's change before A's request. Repeat with a [tool operation](../../aureus/heartbeat/memo_runtime.py) on the same store. Inspect the row and change events after each request.
+`3c54a6faf` → `8228591f`. D77 accepted the reproduction. The conflict and editor requirements were open at this revision. [R144](round15.md#increment-review) resolved Q2. In a temporary [Web fixture](../../tests/web/test_memo_api.py) with a manual clock, let clients A and B list one memo. Keep A's ID and draft. Apply B's change before A's request. Repeat with a [tool operation](../../aureus/heartbeat/memo_runtime.py) on the same store. Inspect the row and change events after each request.
 
 | Interleaving | Observed result |
 |---|---|
@@ -153,6 +153,6 @@ Use this sequence for J06. A passing CRUD test covers today's requests only. The
 
 ### R118 · Capacity reduction
 
-`8228591f` → `88c0aa2a1`. D77 accepted characterization under D501. Q3 remains open. After reducing the limit from three to two, disabled or unauthorized reads kept all three. The first enabled list, including Overview or an authorized tool read, permanently removed the lowest ID at a tied timestamp. A later edit before listing changed the order. Inserting then evicted to the current limit. Reopening at three retained only the survivors. Autonomous thoughts remained independent. Web pruning during GET emitted no console event.
+`8228591f` → `88c0aa2a1`. D77 accepted characterization under D501. Q3 was open at this revision. [R145–R146](round15.md#increment-review) resolved it. After reducing the limit from three to two, disabled or unauthorized reads kept all three. The first enabled list, including Overview or an authorized tool read, permanently removed the lowest ID at a tied timestamp. A later edit before listing changed the order. Inserting then evicted to the current limit. Reopening at three retained only the survivors. Autonomous thoughts remained independent. Web pruning during GET emitted no console event.
 
 Run `uv run --no-sync --offline python -X utf8 -m pytest -q -rs --tb=short tests/agenda/test_memos.py tests/web/test_memo_api.py tests/heartbeat/test_memo_tool.py tests/core/test_runtime.py::test_core_applies_configured_thought_and_memo_limits tests/web/test_config_api.py::test_thought_and_memo_limits_are_editable_and_validated`. The store, Web and tool group passed 15 and the configuration pair passed two. From `frontend/aureus-console` run `npm run test -- src/routes/monitor/memo-card.test.tsx src/routes/monitor/refresh.test.tsx`. Six passed. All exited 0 with zero skips. Repeat current retention and revisit Q2/Q3 in J06.

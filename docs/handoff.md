@@ -1,40 +1,29 @@
-# Phase 3 · Governance review and release decisions
+# Phase 3 · Round 15 acceptance
 
 ## Current baseline
 
-The maintainer accepted all work through `13b80d9de`, including 3.275, D501 and the worker startup repair. [Milestone labels](08-roadmap.md#phase-3--memory-and-relationships-final-review) describe their original review dates. The [task register](tasks/README.md) links to the accepted versions in Git. The archive and planning revisions are `5fc5b6d6e` and `7701c0ad6`. The maintainer authorized publication to main.
+The maintainer accepted work through `13b80d9de`. [Rounds 9–14](tasks/README.md#phase-3-governance) concluded on `f42a15603` with the original [Windows acceptance](tasks/round14.md#r141--fourth-windows-results) of candidate `dec5aadb1`. The maintainer selected [D506–D511](10-decisions.md#active-decisions-d501-onward). The next decision is D512.
 
-[D502–D505](10-decisions.md#active-decisions-d501-onward) govern this work. The offline review concluded with [two reproducible memo data-loss cases, performance failures and missing exit evidence](tasks/round14.md#r143--acceptance-and-decisions). Defer commercial distribution. The maintainer owns release approval and Phase 3 closure. The maintainer selected [D506–D511](10-decisions.md#active-decisions-d501-onward). The next decision is D512.
+[Round 15](tasks/round15.md#acceptance-review) completed implementation and offline verification on `2baa5da4e34d9e05a44900be4a4007e7472aeb7c`. The subsequent evidence update changes documentation only. The [joint review](tasks/round15.md#integrated-checks) includes J05 and J06, the deterministic suite, 334 QQ replays, 537 console tests, 26 browser/API cases, 236 HTTP operations and 160 published assets.
 
-| Work | Evidence |
+| Work | Verified result |
 |---|---|
-| [R114–R118](tasks/round9.md#acceptance-review) | Verified enabled and disabled workers, snapshot media and forced-import recovery. Reproduced stale memo writes and pruning on reads. |
-| [R119–R123](tasks/round10.md#acceptance-review) | The candidate retains 173 Heartbeat bindings including 47 public ones. [Result collection](../aureus/heartbeat/heartbeat_outcomes.py) spans 89 lines and navigation spans 770. The combined replay passed 1,225 and the QQ selection passed 333. J07 late withdrawal repaired in `c63aeb06c`. |
-| [R124–R128](tasks/round11.md#acceptance-review) | 235 operations, 202 paths, 94 request components and 199 revised responses. People entrance and assets followed at `f415e7e62` and `1ca40e7e9`. |
-| [R129–R132](tasks/round12.md#acceptance-review) | D504 supports reviewed public submodules. Eleven contracts, zero D312 findings and empty allowances. Test observations now follow actual D500 dispatch at `df34c8ee7`. |
-| [R133–R137](tasks/round13.md) | Reconciled both READMEs, design pages and handbook with real callers. Independent selection passed 622. See `640ab6f97`. |
-| [R138–R143](tasks/round14.md) | At `dec5aadb1`, the 263 joint executions reproduced the [J06 conflict protection failure](tasks/round14.md#r143--acceptance-and-decisions) and current pruning behavior. All 333 QQ scenarios, 519 frontend tests, two 91-package installs, [both Windows checks](tasks/round14.md#r141--fourth-windows-results) and the [120-second trial](tasks/round14.md#r142--windowed-trial) passed. |
+| R144–R146 | Migration `0033_memo_revisions` preserves existing rows and IDs. Stale edits and deletes fail. Drafts survive refresh and conflict. Existing overflow pauses additions. Reductions, resets and explicit cleanup require a fresh removal review. |
+| R147 | The host and release probe accept a healthy, deliberately disabled scheduler. Enabled startup passed separately. Strict mode still requires zero restarts. |
+| R148 | Overview reports the third consecutive settled live failure, keeps the warning during a retry and clears it on success or trace end. |
+| R149 | [OneBot compatibility](03-subsystems.md#qq-bridge-compatibility) has simulated protocol evidence. Exact bridge builds await deployment evidence. |
+| R150 | [Two-window write timing](tasks/round15.md#two-window-timing) passed. The [million-message comparison](tasks/round15.md#million-message-results) still failed the 250 ms hold limit. |
 
-## Final performance evidence
+## Remaining observations
 
-The candidate is `dec5aadb1b3598c689f9b7803bb48fc8ef09fb24` in `D:/aur-p3-dec5aadb1`. Evidence is under `D:/p3-results-dec5aadb1`. The [Windows job](https://github.com/cookies524288/AureusBot-digital-life-project/actions/runs/51489554332/job/159121741751) and local JUnit and strict reports were verified. A previous ten-second write stall coincided with a disk 0 controller reset. This checkout and its gate use disk 1.
-
-R142's [first day run](tasks/round14.md#r142--interrupted-run) stopped at 321 of 1,440 windows. The original exit code is unavailable. Strict review exited 1 and 49 windows exceeded 250 ms. The separate [million-message comparison](tasks/round14.md#r142--million-message-comparison) completed with three failures across Inbox reads, writes and serial expression lists. Keep both sets of evidence.
-
-The [final 24-hour sample](tasks/round14.md#r142--final-review) ended on 2026-12-25. All 7,208,200 requests and 754,765 writes succeeded. In 111 of 1,440 minutes at least one hold exceeded 250 ms. Emoji review peaked at 880.606 ms. [Combined database, WAL and SHM](tasks/round14.md#r142--six-hour-resource-comparison) peaked at 2,622,820,984 bytes. The database occupied 223,850,496 bytes after exit.
-
-Both `day2.json` and `day2-strict.json` have null exit codes. Keep these receipts and the missing evidence finding. Read-only default and strict checks on `day2.jsonl` exited 0 and 1 respectively. Both matched `day2-strict.log`. See `day2-readonly-review.json` for their commands.
-
-Under [D505](10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25), use short, targeted checks only. Preserve the failed performance result. For follow-up, capture each child process return code directly. Trace connection setup, transaction work, commit, disk and thread scheduling. Include [minute 302](tasks/round14.md#r142--request-latency-across-endpoints), where read latency peaked at P99 while write holds met the limit. The causes remain open.
-
-## Round 15
-
-- [R144–R150](tasks/round15.md) starts on `f42a15603`. Require revisions, retain existing overflow and review removals before applying a reduced limit. Repeat J06 after integration.
-- Verify deliberate scheduler omission and enabled startup separately. Count settled live errors per trace. Publish support only for bridge releases with deployment evidence.
-- Confirm deployed worker observations, distribution method and release disposition separately. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after Phase 3 acceptance under D89.
+- Defer commercial distribution. The maintainer owns release approval, distribution method and Phase 3 closure. Revisit [E1–E7](08-roadmap.md#finalization--core-validation) after acceptance under D89.
+- The maintainer restarts the root `Aureus.exe` and reloads old tabs. Confirm the deployed host reports the configured scheduler mode. Observe a two-tab conflict, cancellation of a lower limit and the warning during three consecutive live failures using a test home.
+- Qualify each [QQ bridge build](03-subsystems.md#qq-bridge-compatibility) with date, revision, OS, login and reconnect checks, private/group/temporary coverage and redacted evidence. The historical SnowLuma inventory is a reference.
+- [R150](tasks/round15.md#short-diagnostics) had zero request or write failures. On the million-message fixture, the peak `inbox.add` hold was 379.002 ms including 301.286 ms at transaction exit. Conversation P95 was 471.245 ms and serial expression list size 24 P95 was 76.347 ms. Reports and direct process receipts are under `D:/p3-results-2baa5da4e-r150`. The daily suite ran concurrently on a separate disk.
+- Keep the failed [R142 final result](tasks/round14.md#r142--final-review) at `D:/p3-results-dec5aadb1`. In 111 of 1,440 minutes a write held longer than 250 ms, peaking at 880.606 ms. Original exits are missing. The read-only checks returned 0 and 1. [D505](10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25) permits short follow-ups only. Trace transaction exit, disk and scheduling together. Include [minute 302](tasks/round14.md#r142--request-latency-across-endpoints) for read peaks with holds inside budget.
 
 ## Pitfalls
 
-- Preserve `findings.open_loop_id` through schema `0032_memos` with foreign keys active. D500 places state in different messages for Planner and Replyer. Keep the tool results and role order when checking sources.
-- Use synthetic homes and offline providers. The maintainer owns live restarts. A synthetic host cannot attest to deployment health.
-- Keep decision log 10 in CRLF. The roadmap has 419 of 420 lines. Use the [developer guide](11-dev-guide.md) for release prerequisites and candidate isolation.
+- Keep migration 0032 reproducible and preserve `findings.open_loop_id`. Require the reviewed revision on every update or delete. The store's active limit governs live capacity. At exactly full capacity D501 still replaces the oldest update.
+- File and database commits are separate. If cleanup fails after saving, the new limit applies, all rows remain and another deletion requires fresh confirmation.
+- Use synthetic homes and offline providers. Keep the decision log in CRLF, the roadmap within 420 lines and the handoff within 120 lines. See the [developer guide](11-dev-guide.md) for release prerequisites and candidate isolation.
