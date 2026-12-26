@@ -129,6 +129,87 @@ await wait(() => text('合成撤权') && !text('私聊工具') && !text('3.00 �
         )
 
 
+def test_overview_warns_after_three_cold_start_failures(
+    tmp_path: Path, built_console: None
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, _, _),
+        _console_browser(tmp_path / "browser", origin, 1200, 800) as browser,
+    ):
+        browser.command(
+            "Page.addScriptToEvaluateOnNewDocument",
+            source="""
+const original = window.fetch.bind(window);
+window.traceActive = true;
+window.samples = [];
+window.fetch = async (path, options) => {
+  if (path === '/api/overview') {
+    const response = await original(path, options);
+    return Response.json({...await response.json(), thinking:window.traceActive});
+  }
+  if (path !== '/api/live-round') return original(path, options);
+  return new Promise(resolve => window.samples.push({
+    signal:options.signal,
+    fail:(detail, status = 500) => resolve(Response.json({detail}, {status})),
+    succeed:id => resolve(Response.json({active:true, round:{
+      id, calls:[], tools:[], started_at:null, conversation:null, suggestion:null,
+      stage_timings:{}, total_first_token_ms:null, total_end_to_end_ms:null,
+    }})),
+  }));
+};
+""",
+        )
+        _navigate(browser, "/overview")
+        _form(browser, GOOD)
+        _wait_head(browser, "总览")
+        _evaluate(
+            browser,
+            """
+const sample = index => wait(() => window.samples[index - 1], 'live sample ' + index);
+const warning = () => text('调用详情暂时无法更新');
+(await sample(1)).fail('首次失败');
+(await sample(2)).fail('再次失败');
+const third = await sample(3);
+if (warning()) throw Error('warning before the third completion');
+third.fail('第三次失败');
+await wait(() => text('调用详情暂时无法更新：第三次失败'), 'cold warning');
+const retry = await sample(4);
+await sleep(100);
+if (!text('调用详情暂时无法更新：第三次失败')) throw Error('warning lost during retry');
+retry.succeed(98);
+await wait(() => text('轮次 #98') && !warning(), 'cold recovery');
+""",
+        )
+        _evaluate(
+            browser,
+            """
+const sample = index => wait(() => window.samples[index - 1], 'live sample ' + index);
+const warning = () => text('调用详情暂时无法更新');
+const refresh = async active => {
+  window.traceActive = active;
+  const button = await wait(() => document.querySelector('[aria-label="刷新运行状态"]:enabled'),
+    'refresh status');
+  button.click();
+};
+(await sample(5)).fail('上一轮首次失败');
+(await sample(6)).fail('上一轮再次失败');
+const abandoned = await sample(7);
+if (warning()) throw Error('streak survived recovery');
+await refresh(false);
+await wait(() => abandoned.signal.aborted && !text('轮次 #98') && !warning(), 'stop trace');
+await refresh(true);
+const next = await sample(8);
+abandoned.fail('上一轮迟到的撤权', 404);
+next.fail('新一轮首次失败');
+(await sample(9)).succeed(100);
+if (warning() || text('上一轮迟到的撤权')) throw Error('stale failure in new trace');
+await wait(() => text('轮次 #100') && !warning(), 'new trace');
+(await sample(10)).fail('撤销实时访问', 404);
+await wait(() => text('撤销实时访问') && !text('轮次 #100'), 'immediate revocation');
+""",
+        )
+
+
 def test_overview_live_round_failure_threshold_and_recovery(
     tmp_path: Path, built_console: None
 ) -> None:
@@ -153,6 +234,7 @@ window.fetch = async (path, options) => {
     stage_timings:{}, total_first_token_ms:null, total_end_to_end_ms:null,
   }});
   if (window.samples === 4) await new Promise(resolve => window.failThird = resolve);
+  if (window.samples === 5) await new Promise(resolve => window.finishRetry = resolve);
   if (window.leave) {
     window.pending = options.signal;
     await new Promise(resolve => window.finishLate = resolve);
@@ -173,7 +255,10 @@ await wait(() => text('轮次 #99') && window.failThird, 'third failed live samp
 if (text('调用详情暂时无法更新')) throw Error('early warning');
 window.failThird();
 await wait(() => text('调用详情暂时无法更新'), 'third failure');
+await wait(() => window.finishRetry, 'pending warm retry');
+if (!text('调用详情暂时无法更新') || !text('轮次 #99')) throw Error('lost warm warning or data');
 window.recovered = true;
+window.finishRetry();
 await wait(() => text('待机中') && !text('调用详情暂时无法更新'), 'idle recovery');
 link('/timeline').click();
 await wait(() => heading('时间线'), 'leave idle overview');

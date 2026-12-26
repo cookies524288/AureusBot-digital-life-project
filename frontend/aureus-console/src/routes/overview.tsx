@@ -1,6 +1,6 @@
 import { Button, Inline, ScrollEdge } from '../ui'
 import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CancelledError, hashKey, type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ThemeToggle } from '../Shell';
 import { ShellIcon } from '../shell-icons';
@@ -28,6 +28,25 @@ const recentLimit = 60;
 const liveRoundTimeoutMs = 5000;
 const liveRoundFailureThreshold = 3;
 
+export function watchOverviewRound(client: QueryClient, warn: (message: string | null) => void) {
+  const roundHash = hashKey(roundKey);
+  let failures = 0;
+  // A cold retry clears the observer's error before it settles. Count only completed reads.
+  return client.getQueryCache().subscribe(event => {
+    if (event.type !== 'updated' || event.query.queryHash !== roundHash) return;
+    const { action } = event;
+    if (action.type === 'success' && !action.manual) {
+      failures = 0;
+      warn(null);
+    } else if (action.type === 'error' && !(action.error instanceof CancelledError)) {
+      failures += 1;
+      if (accessRevoked(action.error) || failures >= liveRoundFailureThreshold) {
+        warn(displayError(action.error));
+      }
+    }
+  });
+}
+
 export async function readOverviewRound(signal: AbortSignal) {
   const controller = new AbortController();
   const stop = () => controller.abort(signal.reason);
@@ -46,7 +65,7 @@ export default function Overview() {
   const page = useRef<HTMLElement>(null);
   useOverviewTilt(page);
   const client = useQueryClient();
-  const [liveFailures, setLiveFailures] = useState(0);
+  const [liveWarning, setLiveWarning] = useState<string | null>(null);
   const snapshot = useQuery({ queryKey: snapshotKey, queryFn: ({ signal }) => typedGet('/api/overview', { signal }),
     refetchInterval: overviewSampleMs });
   const recent = useQuery({ queryKey: recentKey,
@@ -62,13 +81,9 @@ export default function Overview() {
     refetchInterval: query => traceActive && !accessRevoked(query.state.error) && query.state.data?.active !== false
       ? liveRoundSampleMs : false });
   useEffect(() => {
-    setLiveFailures(previous => live.error ? previous + 1 : 0);
-  }, [live.errorUpdatedAt, live.dataUpdatedAt, live.error]);
-  useEffect(() => {
-    if (!traceActive) {
-      setLiveFailures(0);
-      void client.cancelQueries({ queryKey: roundKey, exact: true });
-    }
+    if (traceActive) return watchOverviewRound(client, setLiveWarning);
+    setLiveWarning(null);
+    void client.resetQueries({ queryKey: roundKey, exact: true });
   }, [client, traceActive]);
   const records = timeline?.records;
   const signal = visible?.maintenance_paused ? 'paused' : visible?.thinking === true ? 'thinking' : visible?.thinking === false ? 'idle' : 'unknown';
@@ -119,8 +134,8 @@ export default function Overview() {
       <ScrollEdge><div className="ov-call-body">
         {recent.isPending && <p role="status">正在读取活动…</p>}
         {recent.error && !records && <p className="console-page-muted">近期记录读取失败，可在最近动态中重试。</p>}
-        {traceActive && live.error && (accessRevoked(live.error) || liveFailures >= liveRoundFailureThreshold)
-          && <p role="alert">调用详情暂时无法更新：{displayError(live.error)}</p>}
+        {traceActive && liveWarning !== null
+          && <p role="alert">调用详情暂时无法更新：{liveWarning}</p>}
         {records && <RoundFlow records={records} replyMonologues={timeline.reply_monologues}
           live={traceActive && !accessRevoked(live.error) && live.data?.active ? live.data.round : null} />}
       </div></ScrollEdge></OverviewTile>

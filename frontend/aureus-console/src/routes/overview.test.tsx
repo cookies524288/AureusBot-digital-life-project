@@ -2,12 +2,78 @@ import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
+import { ApiError } from '../lib/api'
+import { createConsoleQueryClient, queryKeys } from '../lib/query'
+import { readOverviewRound, watchOverviewRound } from './overview'
 import { applyOverviewBoardLayout, computeMasonryLayout } from './overview-layout'
 import { StatusEmitter } from './overview-motion'
 import { PlannerUiPanel } from './planner-ui-panel'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+const roundKey = [...queryKeys.overview, 'live-round']
+
+test('总览只累计已完成的实时请求，同一时刻的失败、超时和取消分别处理', async () => {
+  vi.useFakeTimers()
+  const client = createConsoleQueryClient()
+  const warn = vi.fn()
+  const stop = watchOverviewRound(client, warn)
+  const fail = (queryKey = roundKey) => client.fetchQuery({
+    queryKey, staleTime: 0, queryFn: async () => { throw new ApiError(500, '合成故障') },
+  })
+  vi.stubGlobal('fetch', (_path: string, init: RequestInit) => new Promise((_resolve, reject) => {
+    init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+  }))
+  const sample = () => client.fetchQuery({
+    queryKey: roundKey, staleTime: 0, queryFn: ({ signal }) => readOverviewRound(signal),
+  })
+  try {
+    await expect(fail()).rejects.toThrow('合成故障')
+    await expect(fail([...queryKeys.overview, 'snapshot'])).rejects.toThrow('合成故障')
+    await expect(fail([...queryKeys.timeline, 'overview-recent'])).rejects.toThrow('合成故障')
+    const cancelled = sample().catch(error => error)
+    await client.cancelQueries({ queryKey: roundKey, exact: true })
+    await cancelled
+    await expect(fail()).rejects.toThrow('合成故障')
+    const timed = sample().catch(error => error)
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(warn).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await timed).toMatchObject({ message: '实时读取超时。' })
+    expect(warn.mock.calls).toEqual([['实时读取超时。']])
+    const retry = sample().catch(error => error)
+    expect(client.getQueryState(roundKey)?.error).toBeNull()
+    await client.cancelQueries({ queryKey: roundKey, exact: true })
+    await retry
+    expect(warn).toHaveBeenCalledOnce()
+    await expect(fail()).rejects.toThrow('合成故障')
+    expect(warn).toHaveBeenLastCalledWith('合成故障')
+    await client.fetchQuery({ queryKey: roundKey, queryFn: async () => ({ active: true }) })
+    expect(warn).toHaveBeenLastCalledWith(null)
+    await expect(fail()).rejects.toThrow('合成故障')
+    expect(warn).toHaveBeenLastCalledWith(null)
+  } finally {
+    stop()
+    client.clear()
+  }
+})
+
+test.each([401, 403, 404])('总览撤权 %i 无需等待三次失败', async status => {
+  const client = createConsoleQueryClient()
+  const warn = vi.fn()
+  const stop = watchOverviewRound(client, warn)
+  try {
+    await expect(client.fetchQuery({
+      queryKey: roundKey, queryFn: async () => { throw new ApiError(status, '合成撤权') },
+    })).rejects.toThrow('合成撤权')
+    expect(warn.mock.calls).toEqual([['合成撤权']])
+  } finally {
+    stop()
+    client.clear()
+  }
 })
 
 const overviewStyles = readFileSync(new URL('./overview.css', import.meta.url), 'utf8')
