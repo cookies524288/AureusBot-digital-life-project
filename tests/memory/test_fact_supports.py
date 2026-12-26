@@ -17,7 +17,8 @@ from aureus.memory import (
     SummaryWindow,
     parse_delta,
 )
-from aureus.memory.fact_dependencies import PendingFact
+from aureus.memory.fact_decision import FactDecision
+from aureus.memory.fact_dependencies import PendingFact, SummaryUnit
 from aureus.memory.fact_supports import candidate_facts
 from aureus.memory.person_work import enqueue_receipt, ready_receipts, reserve_receipts
 from aureus.memory.summary_store import knowledge_summaries, profile_refresh_facts
@@ -399,3 +400,218 @@ def test_new_support_invalidates_existing_confirmation(rig: Rig) -> None:
     assert not rig.index.permanently_remove([("summary", 1, item["removal_version"])], allows)
     detail = rig.index.summary_resource(_FACT, allows)
     assert detail and len(detail.supports) == 2 and detail.is_recallable
+
+
+def _versioned(
+    window: SummaryWindow,
+    key: str,
+    value: str = _VALUE,
+    text: str = _TEXT,
+    replaces: int | None = None,
+) -> tuple[SummaryWindow, SummaryDelta]:
+    payload = json.loads(_answer(value, text, message=key, replaces=replaces))
+    payload["relations"][0]["supports"] = ["f1"]
+    paragraph = f"阿青：居住地点是{value}"
+    payload["summary"] = paragraph
+    window = replace(window, protocol=2, units=(SummaryUnit(paragraph, ("f1",)),))
+    return window, parse_delta(json.dumps(payload), window)
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+@pytest.mark.asyncio
+async def test_late_history_and_rollback(rig: Rig) -> None:
+    allowed = rig.source.allows_scope
+    first = rig.clock.now()
+    original, delta = _versioned(_add(rig, "initial"), "initial")
+    assert rig.index.commit_summary(original, delta, rig.source.check_window)
+    rig.clock.advance(timedelta(days=3))
+    changed = rig.clock.now()
+    correction = "更正，我搬到梧桐路。"
+    rig.add("correction", correction)
+    rig.add("extra", "合成上下文")
+    window, delta = _versioned(rig.window(), "correction", "梧桐路", correction, 1)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    detail = rig.index.summary_resource(_FACT, allowed)
+    assert detail and (detail.valid_from, detail.valid_to, detail.superseded_by) == (
+        first,
+        changed,
+        2,
+    )
+    rig.clock.advance(timedelta(days=3))
+    rig.add("backfill", _TEXT)
+    rig.add("more", "其他")
+    with closing(open_connection(rig.path)) as conn, conn:
+        conn.execute(
+            "UPDATE inbox_messages SET timestamp=? WHERE message_id='backfill'",
+            ((first + timedelta(days=1)).isoformat(),),
+        )
+    late, delta = _versioned(rig.window(), "backfill")
+    assert rig.index.commit_summary(late, delta, rig.source.check_window)
+    assert not rig.index.search([_VALUE], (), 6, summary_scope=rig.scope)
+    assert not rig.index.search_graph_recall((_VALUE,), 4, summary_scope=rig.scope)
+    assert len(rig.index.summary_reference(rig.scope)[2]) == 1
+    stale = rig.index.summary_resource(replace(_FACT, key=(3,)), allowed)
+    assert stale and stale.status == "superseded" and stale.valid_to == changed
+    with closing(open_connection(rig.path)) as conn:
+        [audit] = conn.execute("SELECT * FROM memory_correction_audits").fetchall()
+        assert len(json.loads(audit["affected_summary_keys"])) == 2
+    assert await rig.index.rollback_memory_correction(audit["operation_id"])
+    detail = rig.index.summary_resource(_FACT, allowed)
+    assert detail and not detail.superseded_by and not detail.valid_to
+    assert rig.index.search_graph_recall((_VALUE,), 4, summary_scope=rig.scope)
+    assert not rig.index.search(["梧桐路"], (), 6, summary_scope=rig.scope)
+    assert rig.index.summary_reference(rig.scope)[1] == (original.units[0].text,)
+
+
+def test_reused_observation_derivatives_and_exclusions(rig: Rig) -> None:
+    rig.index.summary_person_for_claim = lambda *_: 9
+    allows = rig.source.allows_scope
+    window = _add(rig, "first")
+    assert _person(rig, window) == 1
+
+    def selected() -> list[tuple[str, int, str]]:
+        [item], _, _ = rig.index.browse_text_resources(
+            "", "fact_claims", "", "", 0, 10, can_show_summary=allows
+        )
+        return [("summary", 1, item["removal_version"])]
+
+    previous = selected()
+    fresh, delta = _versioned(rig.window(), "first")
+    assert rig.index.commit_summary(fresh, delta, rig.source.check_window)
+    assert not rig.index.permanently_remove(previous, allows)
+    assert rig.index.search_graph_recall((_VALUE,), 4, summary_scope=rig.scope)
+    assert rig.index.summary_reference(rig.scope)[1] == (fresh.units[0].text,)
+    with closing(open_connection(rig.path)) as conn:
+        [(_, paragraph), (_, fact)] = knowledge_summaries(conn, rig.source.check_evidence, allows)
+        assert paragraph.text == fresh.units[0].text and fact.source == _FACT
+        assert len(paragraph.evidence) == len(fact.evidence) == 1
+    previous = selected()
+    edit = rig.index.preview_lifecycle(
+        paragraph.source, "correct", "新的可核实地点", allows, lambda: True
+    )
+    assert edit and rig.index.apply_lifecycle(
+        str(edit["plan_id"]), allows, lambda: True, undo=False
+    )
+    assert not rig.index.permanently_remove(previous, allows)
+    assert rig.index.permanently_remove(selected(), allows)
+    assert not rig.index.search_graph_recall((_VALUE,), 4, summary_scope=rig.scope)
+    assert rig.index.summary_reference(rig.scope) == (2, (), ())
+    with closing(open_connection(rig.path)) as conn, conn:
+        assert not conn.execute("SELECT * FROM memory_fact_dependencies").fetchall()
+        assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+        conn.execute("DELETE FROM memory_summary_cursors")
+    fresh, delta = _versioned(rig.window(), "first")
+    assert rig.index.commit_summary(fresh, delta, rig.source.check_window)
+    assert rig.index.summary_reference(rig.scope) == (2, (), ())
+    assert _publish(rig, "new") == 1
+
+
+def test_aliases_with_equivalent_predicates_share_one_observation(rig: Rig) -> None:
+    window = _add(rig, "first")
+    payload = json.loads(_answer(_VALUE, _TEXT, message="first"))
+    [fact] = payload["facts"]
+    fact["predicate"] = "Location"
+    payload["facts"].append(fact | {"fact_id": "f2", "predicate": "ＬＯＣＡＴＩＯＮ"})
+    payload["relations"][0]["supports"] = ["f2"]
+    window = replace(window, protocol=2)
+    delta = parse_delta(json.dumps(payload), window)
+    assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    with closing(open_connection(rig.path)) as conn:
+        assert conn.execute("SELECT count(*) FROM memory_fact_supports").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM memory_fact_dependencies").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+def test_semantic_publication_rechecks_revision_and_target(rig: Rig, reuse: bool) -> None:
+    rig.index.summary_person_for_claim = lambda *_: 9
+    for i, text in enumerate(("阿青喜欢绿茶。", "阿青偏爱喝绿茶。")):
+        key = f"tea-{i}"
+        rig.add(key, "我很喜欢绿茶。")
+        rig.add(f"other-{i}", "其他")
+        payload = json.loads(_answer("绿茶", "绿茶", message=key))
+        payload["facts"][0].update(text=text, predicate="饮品偏好")
+        payload.update(summary=text, entities=[], relations=[])
+        window = replace(rig.window(), protocol=2)
+        delta = parse_delta(json.dumps(payload), window)
+        if i:
+            [prior] = window.previous_facts
+            stale = replace(window, decisions=(FactDecision("f1", "reuse", 1, "unknown"),))
+            assert not rig.index.commit_summary(stale, delta, rig.source.check_window)
+            vote = (
+                FactDecision("f1", "reuse", 1, prior.revision)
+                if reuse
+                else FactDecision("f1", "possible_duplicate", possible=(1,))
+            )
+            window = replace(window, decisions=(vote,))
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    fact = rig.index.summary_resource(
+        replace(_FACT, key=(1 if reuse else 2,)), rig.source.allows_scope
+    )
+    assert fact and len(fact.supports) == (2 if reuse else 1)
+    assert fact.possible_duplicates == (() if reuse else (1,))
+
+
+def test_disputed_linked_fact_suppressed_for_both_accounts(rig: Rig) -> None:
+    rig.source.allows = lambda _: True
+    rig.index.summary_person_for_claim = lambda *_: 9
+    assert _publish(rig, "first") == 1
+    rig.add("elsewhere", _TEXT, sender="400", recipient="500")
+    rig.add("more", "上下文", recipient="500")
+    other = rig.window()
+    delta = parse_delta(_answer(_VALUE, _TEXT, message="elsewhere", sender="400"), other)
+    assert rig.index.commit_summary(other, delta, rig.source.check_window)
+    assert rig.index.search([_VALUE], (), 4, summary_scope=other.scope)
+    rig.add("conflict", "更正，我搬到南山路。")
+    rig.add("last", "上下文")
+    window = rig.window()
+    partial = replace(
+        window,
+        protocol=2,
+        pending=(PendingFact("F1", "conflict", "facts", False, (1,), window.messages[0].sequence),),
+    )
+    empty = SummaryDelta(summary="", facts=[], entities=[], relations=[])
+    ready = _validated(rig, partial, empty)
+    assert rig.index.commit_summary(ready, empty, rig.source.check_window)
+    assert not rig.index.search([_VALUE], (), 4, summary_scope=other.scope)
+    hidden = rig.index.summary_resource(_FACT, {other.scope}.__contains__)
+    assert hidden and hidden.status == "missing" and not hidden.is_recallable
+    assert not rig.index.summary_reference(other.scope)[2]
+    rig.inbox.mark_recalled(rig.key, "conflict")
+    assert rig.index.search([_VALUE], (), 4, summary_scope=other.scope)
+
+
+def test_ambiguous_older_correction_keeps_independent_units(rig: Rig) -> None:
+    for number in range(18):
+        value = f"街区{number}"
+        key = f"initial{number}"
+        sender = "200" if number < 2 else "201"
+        rig.add(key, f"我住在{value}。", sender=sender)
+        rig.add(f"other{number}", "上下文")
+        window = rig.window()
+        delta = parse_delta(_answer(value, value, message=key, sender=sender), window)
+        assert rig.index.commit_summary(window, delta, rig.source.check_window)
+    rig.add("change", "更正，我搬到梧桐路。")
+    rig.add("independent", "我喜欢绿茶。")
+    window = replace(rig.window(), protocol=2)
+    payload = json.loads(_answer("梧桐路", "梧桐路", message="change"))
+    payload["relations"][0]["supports"] = ["f1"]
+    [tea] = json.loads(_answer("绿茶", "绿茶", message="independent"))["facts"]
+    tea.update(fact_id="f2", predicate="饮品偏好", text="阿青喜欢绿茶。")
+    payload["facts"].append(tea)
+    delta = parse_delta(json.dumps(payload), window)
+    ready = _validated(rig, window, delta)
+    assert ready.work
+    with closing(open_connection(rig.path)) as conn, conn:
+        assert (
+            rig.index.commit_summary_in_transaction(conn, ready, delta, rig.source.check_window)
+            == 1
+        )
+        result = get_work(conn, ready.work.key)
+        assert result.pending_count == 1 and result.reason == "conflict"
+    for identifier in (1, 2):
+        detail = rig.index.summary_resource(
+            replace(_FACT, key=(identifier,)), rig.source.allows_scope
+        )
+        assert detail and detail.status == "conflicted"
+    assert rig.index.search(["绿茶"], (), 4, summary_scope=rig.scope)
+    assert not rig.index.search(["梧桐路"], (), 4, summary_scope=rig.scope)

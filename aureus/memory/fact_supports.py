@@ -287,10 +287,12 @@ def observations(conn: Connection, row: Row) -> Iterator[Observation]:
 
 def fact_revision(row: Row) -> str:
     """A second independent source neither changes the text nor breaks a paragraph."""
-    return _digest((row["id"], row["text"], row["edit_revision"], row["superseded_by"]))
+    return _digest((row["id"], row["text"], row["edit_revision"] or 0, row["superseded_by"]))
 
 
-def disputed(conn: Connection, row: Row, check: EvidenceCheck, allows: ScopeCheck) -> bool:
+def disputed(
+    conn: Connection, row: Row, check: EvidenceCheck, allows: ScopeCheck | None = None
+) -> bool:
     """Only an unresolved, unmodified, still authorized correction can suppress a fact."""
     if row["superseded_by"] is not None or row["edited_content"] is not None:
         return False
@@ -301,7 +303,7 @@ def disputed(conn: Connection, row: Row, check: EvidenceCheck, allows: ScopeChec
         (row["id"],),
     ):
         scope = scope_of(source)
-        if not allows(scope) or source["fact_revision"] != fact_revision(row):
+        if (allows and not allows(scope)) or source["fact_revision"] != fact_revision(row):
             continue
         evidence = SummaryEvidence(
             ((source["sequence"], source["message_id"], ()),),
@@ -310,7 +312,7 @@ def disputed(conn: Connection, row: Row, check: EvidenceCheck, allows: ScopeChec
             (source["revision"],),
             source["person_id"],
         )
-        if check(conn, scope, evidence) and allows(scope):
+        if check(conn, scope, evidence) and (not allows or allows(scope)):
             return True
     return False
 
@@ -322,14 +324,18 @@ def valid_groups(
     allows: ScopeCheck,
     *,
     include_disputed: bool = False,
+    eligible: Callable[[Observation], bool] | None = None,
 ) -> Iterator[Observation]:
     """A group requires every element, while independent assertions are alternatives."""
-    if not include_disputed and disputed(conn, row, check, allows):
+    # Check the objection's original authorization, independent of which of
+    # several linked accounts supplies the support for this particular read.
+    if not include_disputed and disputed(conn, row, check):
         return
     for group in observations(conn, row):
         if (
             allows(group.scope)
             and group.assertion.locations
+            and (eligible is None or eligible(group))
             and check(conn, group.scope, group.assertion)
             and allows(group.scope)
         ):

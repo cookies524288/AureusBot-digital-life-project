@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
 from sqlite3 import Connection, Cursor, Row
@@ -12,7 +12,14 @@ from aureus.common.fact_support_schema import open_fact_supports
 from aureus.common.fact_version_schema import open_fact_versions
 from aureus.common.summary_work_schema import open_summary_work
 from aureus.memory.correction import correction_available
-from aureus.memory.fact_publication import current_targets, plan_exact, publish_exact
+from aureus.memory.fact_paragraphs import bound_edges, bound_paragraphs, publish_units
+from aureus.memory.fact_publication import (
+    current_targets,
+    plan_exact,
+    publish_exact,
+    record_possible,
+    resolved_targets,
+)
 from aureus.memory.fact_publication import mark_profile_fact as mark_profile_fact
 from aureus.memory.fact_supports import (
     RESOURCE_ROWS as _RESOURCE_ROWS,
@@ -36,7 +43,12 @@ from aureus.memory.fact_supports import (
 from aureus.memory.fact_supports import (
     scope_of as _scope,
 )
-from aureus.memory.fact_versions import update_disputes, visible_links
+from aureus.memory.fact_versions import (
+    correction_history,
+    hold_ambiguous,
+    update_disputes,
+    visible_links,
+)
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.memory.summary_protocol import (
     PreviousFact,
@@ -164,6 +176,16 @@ def knowledge_summaries(
         if not source_filters:
             return
         filters.append("(" + " OR ".join(source_filters) + ")")
+    for paragraph in bound_paragraphs(
+        connection,
+        check,
+        allows,
+        delta_ids if sources is not None else None,
+        since,
+        through,
+        include_inactive_paragraphs,
+    ):
+        yield "summary", paragraph
     where = " WHERE " + " AND ".join(filters) if filters else ""
     order = " ORDER BY fact.delta_id, fact.id"
     rows = connection.execute(_RESOURCE_ROWS + where + order, arguments)
@@ -293,7 +315,7 @@ def runtime_graph_facts(
           AND edit.edited_content IS NULL ORDER BY fact.id DESC"""
     )
     deltas: dict[int, list[tuple[str, str, str]]] = {}
-    result = []
+    result = list(bound_edges(connection, check, allows, potential_seed))
     for row in rows:
         scope = _scope(row)
         if not allows(scope):
@@ -485,6 +507,7 @@ def summary_detail(
         return None
     supports = []
     conflict = disputed(connection, row, check, allow_scope)
+    hidden_conflict = not conflict and disputed(connection, row, check)
     for group in observations(connection, row):
         if not allow_scope(group.scope):
             continue
@@ -492,7 +515,11 @@ def summary_detail(
             supports.append(group.detail("superseded"))
         elif conflict:
             supports.append(group.detail("conflicted"))
-        elif group.assertion.locations and check(connection, group.scope, group.assertion):
+        elif (
+            not hidden_conflict
+            and group.assertion.locations
+            and check(connection, group.scope, group.assertion)
+        ):
             supports.append(group.detail("active"))
         else:
             supports.append(group.detail("missing"))
@@ -561,9 +588,19 @@ def previous_summary(
         (*scope, _REFERENCE_LIMIT),
     ).fetchall()
     summaries: list[str] = []
+    bound = {
+        item.entry_id
+        for item in bound_paragraphs(
+            connection, check, lambda s: s == scope, {delta["id"] for delta in deltas}
+        )
+    }
     for delta in reversed(deltas):
-        evidence = connection.execute(_RESOURCE_ROWS + " WHERE fact.delta_id=?", (delta["id"],))
-        if all(_current(connection, scope, row, check) for row in evidence):
+        evidence = connection.execute(
+            _RESOURCE_ROWS + " WHERE fact.delta_id=?", (delta["id"],)
+        ).fetchall()
+        if delta["id"] in bound or (
+            evidence and all(_current(connection, scope, row, check) for row in evidence)
+        ):
             summaries.append(delta["summary"])
     # 修正过的事实以修订正文进入参考，值也取修订正文，不把旧值交回总结器（3.15 自检）。
     facts = [
@@ -577,42 +614,6 @@ def previous_summary(
     return tuple(summaries), tuple(facts)
 
 
-def _correction_history(
-    connection: Connection,
-    window: SummaryWindow,
-    delta: SummaryDelta,
-    changes: dict[str, tuple[str, ...]],
-    check: EvidenceCheck,
-) -> SummaryWindow:
-    """Expand local validation only. Do not expose older facts in the prompt."""
-    pairs = {(fact.claim_owner, fact.predicate) for fact in delta.facts if fact.fact_id in changes}
-    slots = ",".join("(?,?)" for _ in pairs)
-    rows = connection.execute(
-        _RESOURCE_ROWS
-        + f""" WHERE delta.route=? AND delta.visibility=? AND fact.superseded_by IS NULL
-              AND (fact.sender_id, fact.predicate) IN ({slots})""",
-        (*window.scope, *(part for pair in pairs for part in pair)),
-    )
-    known = {item.identifier for item in window.previous_facts}
-    history = tuple(
-        previous_fact(row, group)
-        for row in rows
-        if row["id"] not in known
-        and row["is_enabled"]
-        and not row["is_removed"]
-        and not row["is_bundle_removed"]
-        and (
-            group := next(
-                valid_groups(
-                    connection, row, check, lambda s: s == window.scope, include_disputed=True
-                ),
-                None,
-            )
-        )
-    )
-    return replace(window, previous_facts=window.previous_facts + history)
-
-
 def save_summary(
     connection: Connection,
     window: SummaryWindow,
@@ -623,6 +624,7 @@ def save_summary(
     *,
     audit_corrections: bool = True,
     person_for_claim: PersonForClaim | None = None,
+    allows: ScopeCheck | None = None,
 ) -> int | None:
     """Return a count only after atomically validating sources and advancing the cursor."""
     if (
@@ -640,14 +642,35 @@ def save_summary(
         return None
     entity_groups = validate_delta(delta, window)
     if changes := correction_parts(delta, window):
-        window = _correction_history(connection, window, delta, changes, check_evidence)
+        window = correction_history(
+            connection,
+            window,
+            delta,
+            changes,
+            check_evidence,
+            allows or (lambda scope: scope == window.scope),
+            person_for_claim,
+        )
         try:
             delta = resolve_corrections(delta, window, changes)
             entity_groups = validate_delta(delta, window)
         except ValueError:
-            # A conflict discovered outside the model window cannot advance the cursor.
-            return None
-    plan = plan_exact(connection, window, delta, timestamp, person_for_claim)
+            if not (held := hold_ambiguous(window, delta, changes)):
+                return None
+            window, delta = held
+            entity_groups = validate_delta(delta, window)
+    plan = plan_exact(
+        connection,
+        window,
+        delta,
+        timestamp,
+        person_for_claim,
+        check_evidence,
+        allows or (lambda scope: scope == window.scope),
+    )
+    if plan is None:
+        return None
+    accepted = delta
     if delta.facts:
         repeated = {f.fact_id for f in delta.facts if f.fact_id not in plan.new}
         if any(
@@ -668,6 +691,9 @@ def save_summary(
         audit_corrections and correction_available(connection),
     )
     update_disputes(connection, window, person_for_claim)
+    targets = resolved_targets(plan, identifiers)
+    record_possible(connection, window.decisions, targets)
+    publish_units(connection, window, accepted, targets, timestamp, check_evidence)
     if window.work is None:
         connection.execute(
             """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
@@ -704,6 +730,17 @@ def search_summaries(
     terms = {word.strip().casefold() for word in keywords if word.strip()}
     if not terms:
         return []
+
+    def eligible(observation: Observation) -> bool:
+        sender = observation.assertion.sender_id
+        if person_ids is None or (not sender and include_shared):
+            return True
+        return bool(
+            sender
+            and person_for_claim
+            and person_for_claim(connection, scope, sender) in person_ids
+        )
+
     hits = []
     for row in _facts(connection, scope):
         text = row["edited_content"] or row["text"]
@@ -716,18 +753,14 @@ def search_summaries(
             before is not None and timestamp >= before
         ):
             continue
-        group = _current(connection, scope, row, check)
+        group = next(
+            valid_groups(
+                connection, row, check, lambda candidate: candidate == scope, eligible=eligible
+            ),
+            None,
+        )
         if not group:
             continue
-        sender = group.assertion.sender_id
-        if person_ids is not None and (sender or not include_shared):
-            person_id = (
-                person_for_claim(connection, scope, sender)
-                if person_for_claim is not None and sender
-                else None
-            )
-            if person_id not in person_ids:
-                continue
         hits.append(
             SummaryHit(_summary_source(row["id"]), timestamp, text, group.evidence(), relevance)
         )

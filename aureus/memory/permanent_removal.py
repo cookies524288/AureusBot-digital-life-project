@@ -72,6 +72,32 @@ def _delete_history(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         conn.execute("DELETE FROM memory_graph_sources WHERE source_key=?", (key,))
 
 
+def _remove_units(conn: sqlite3.Connection, entry: int, fact: bool) -> None:
+    """An edge or paragraph loses all dependent text, including edits and vectors."""
+    key = "fact_id" if fact else "delta_id"
+    units = conn.execute(
+        f"SELECT DISTINCT delta_id,unit,source_key FROM memory_fact_dependencies WHERE {key}=?",
+        (entry,),
+    ).fetchall()
+    for delta, unit, source_key in units:
+        if unit == -1:
+            conn.execute(
+                "INSERT OR IGNORE INTO memory_exclusions VALUES('summary_delta',?,?,NULL)",
+                (delta, source_key),
+            )
+        conn.execute(
+            "UPDATE memory_summary_deltas SET summary='',entities='[]',relations='[]' WHERE id=?",
+            (delta,),
+        )
+        conn.execute("DELETE FROM memory_fact_dependencies WHERE delta_id=?", (delta,))
+        _delete_edits(
+            conn,
+            "summary_delta",
+            delta,
+            MemorySource("aureus", "memory", "summary_deltas", (delta,)).encode(),
+        )
+
+
 def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> None:
     entry = row["entry_id"]
     fact = row["kind"] == "summary"
@@ -87,6 +113,7 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
     )
     # Candidates can depend on any previous fact supplied for this scope.
     scopes = {scope}
+    _remove_units(conn, entry, fact)
     if fact:
         supports = conn.execute(
             """SELECT route,visibility,locations FROM memory_fact_supports WHERE fact_id=?""",
@@ -99,6 +126,10 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
         )
         conn.execute("DELETE FROM memory_fact_supports WHERE fact_id=?", (entry,))
         conn.execute("DELETE FROM memory_fact_disputes WHERE fact_id=?", (entry,))
+        conn.execute("DELETE FROM memory_fact_versions WHERE fact_id=?", (entry,))
+        conn.execute(
+            "DELETE FROM memory_fact_candidates WHERE fact_id=?1 OR possible_id=?1", (entry,)
+        )
     discard_checkpoints(conn, lambda other: other not in scopes, now, "excluded")
     evidence = {
         item["id"]: json.loads(item["evidence"])[0][1]
@@ -106,6 +137,8 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
             "SELECT id,evidence FROM memory_summary_facts WHERE delta_id=?", (delta,)
         )
     }
+    if not evidence:
+        return
     # A paragraph is derived from all its facts. Keep the parent ID and scope
     # for independent sibling facts, but never retain a paragraph quoting a removed fact.
     conn.execute(

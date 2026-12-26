@@ -359,6 +359,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             check,
             audit_corrections=self._config.auto_correction_enabled,
             person_for_claim=self.summary_person_for_claim,
+            allows=self.summary_scope_allowed,
         )
 
     def _write_summary(

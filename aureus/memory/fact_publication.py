@@ -6,20 +6,27 @@ settles observations, edits, correction audit and the receipt in one transaction
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from sqlite3 import Connection, Row
 
 from aureus.memory.correction import record_correction
+from aureus.memory.fact_decision import FactDecision
+from aureus.memory.fact_deduplication import Claim, can_reuse
 from aureus.memory.fact_supports import (
     RESOURCE_ROWS,
+    EvidenceCheck,
     Observation,
     PersonForClaim,
+    ScopeCheck,
+    candidate_facts,
     legacy_observation,
     normalized_fact,
     observation,
     subject_of,
+    valid_groups,
 )
+from aureus.memory.fact_versions import bind_initial_person, later_revision, record_version
 from aureus.memory.summary_exclusions import excluded_facts, paragraph_text
 from aureus.memory.summary_protocol import (
     SummaryDelta,
@@ -59,8 +66,11 @@ def current_targets(
 class ExactPlan:
     """Hold all changes until correction and dependency checks have passed."""
 
-    new: dict[str, Observation]
-    additions: list[tuple[int | str, Observation]]
+    new: dict[str, Observation] = field(default_factory=dict)
+    additions: list[tuple[int | str, Observation]] = field(default_factory=list)
+    targets: dict[str, int | str] = field(default_factory=dict)
+    late: dict[str, int] = field(default_factory=dict)
+    bindings: dict[str, Observation] = field(default_factory=dict)
 
 
 def _legacy_match(
@@ -90,33 +100,122 @@ def _legacy_match(
     )
 
 
+def _current_decisions(
+    conn: Connection,
+    window: SummaryWindow,
+    delta: SummaryDelta,
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+    person_for_claim: PersonForClaim | None,
+) -> bool:
+    if not window.decisions:
+        return True
+    if [d.local_id for d in window.decisions] != [f.fact_id for f in delta.facts]:
+        return False
+    prior: dict[str, Claim] = {}
+    for fact, decision in zip(delta.facts, window.decisions, strict=True):
+        claim = Claim.proposed(fact, delta, window)
+        if (decision.target is not None) != (decision.action == "reuse") or (
+            bool(decision.possible) != (decision.action == "possible_duplicate")
+        ):
+            return False
+        candidates = (decision.target,) if decision.target is not None else decision.possible
+        for key in candidates:
+            if isinstance(key, int):
+                row = next(
+                    candidate_facts(
+                        conn,
+                        window.scope,
+                        fact.claim_owner,
+                        check,
+                        allows,
+                        person_for_claim,
+                        fact_ids=(key,),
+                    ),
+                    None,
+                )
+                candidate = Claim.verified(row, fact.claim_owner) if row else None
+            else:
+                candidate = prior.get(key)
+            if not candidate or not can_reuse(claim, candidate):
+                return False
+            if decision.action == "reuse" and decision.revision != candidate.revision:
+                return False
+        prior[fact.fact_id] = claim
+    return True
+
+
+def _usable(row: Row) -> bool:
+    return bool(
+        row["is_enabled"]
+        and not row["is_removed"]
+        and not row["is_bundle_removed"]
+        and row["edited_content"] is None
+        and row["superseded_by"] is None
+    )
+
+
 def plan_exact(
     conn: Connection,
     window: SummaryWindow,
     delta: SummaryDelta,
     timestamp: datetime,
     person_for_claim: PersonForClaim | None,
-) -> ExactPlan:
-    """A reprocessed assertion and a genuinely independent confirmation differ."""
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+) -> ExactPlan | None:
+    """Resolve decisions to effective claims. Nothing has been written at this point."""
+    if not _current_decisions(conn, window, delta, check, allows, person_for_claim):
+        return None
     excluded = excluded_facts(conn, window, delta)
-    plan = ExactPlan({}, [])
-    seen: set[str] = set()
+    plan = ExactPlan()
+    decisions = {item.local_id: item for item in window.decisions}
     targets: dict[str, int | str | None] = {}
+    seen: dict[str, str] = {}
     for fact in delta.facts:
-        if fact.fact_id in excluded:
+        local = fact.fact_id
+        if local in excluded:
             continue
         group = observation(conn, window, delta, fact, person_for_claim, timestamp)
-        if (
-            group.key in seen
-            or conn.execute(
-                "SELECT 1 FROM memory_fact_supports WHERE observation=?", (group.key,)
-            ).fetchone()
-        ):
+        if prior := seen.get(group.key):
+            if prior in plan.targets:
+                plan.targets[local] = plan.targets[prior]
             continue
-        seen.add(group.key)
+        seen[group.key] = local
+        if row := conn.execute(
+            RESOURCE_ROWS
+            + """ WHERE fact.id=(
+             SELECT fact_id FROM memory_fact_supports WHERE observation=?)""",
+            (group.key,),
+        ).fetchone():
+            if _usable(row) and next(valid_groups(conn, row, check, allows), None):
+                plan.targets[local] = row["id"]
+            continue
+        if group.assertion.person_id is not None:
+            initial = observation(conn, window, delta, fact, None, timestamp)
+            if row := conn.execute(
+                RESOURCE_ROWS
+                + """ WHERE fact.id=(
+                SELECT fact_id FROM memory_fact_supports WHERE observation=? AND person_id IS NULL)
+                """,
+                (initial.key,),
+            ).fetchone():
+                if _usable(row) and next(valid_groups(conn, row, check, allows), None):
+                    plan.targets[local] = targets[group.meaning] = row["id"]
+                    plan.bindings[initial.key] = group
+                continue
+        if fact.replaces is not None:
+            older = conn.execute(RESOURCE_ROWS + " WHERE fact.id=?", (fact.replaces,)).fetchone()
+            if not older or not _usable(older):
+                return None
+        if later := later_revision(conn, group, fact, delta, check, allows):
+            plan.new[local] = group
+            plan.late[local] = later
+            continue
         if group.meaning in targets:
             if (existing := targets[group.meaning]) is not None:
                 plan.additions.append((existing, group))
+                plan.targets[local] = existing
             continue
         row = conn.execute(
             RESOURCE_ROWS
@@ -129,25 +228,58 @@ def plan_exact(
         if is_legacy:
             row = _legacy_match(conn, group, fact, delta)
         if row is not None:
-            if (
-                not row["is_enabled"]
-                or row["is_removed"]
-                or row["is_bundle_removed"]
-                or row["edited_content"] is not None
-            ):
+            if not _usable(row):
                 targets[group.meaning] = None
                 continue
+            plan.targets[local] = targets[group.meaning] = row["id"]
             if is_legacy:
                 legacy = legacy_observation(row, group.meaning)
                 if legacy.assertion.locations[:1] == group.assertion.locations[:1]:
                     continue
                 plan.additions.append((row["id"], legacy))
-            targets[group.meaning] = row["id"]
             plan.additions.append((row["id"], group))
+            continue
+        vote = decisions.get(local)
+        if vote and vote.target is not None:
+            actual = plan.targets.get(vote.target) if isinstance(vote.target, str) else vote.target
+            if actual is None:
+                return None
+            if isinstance(actual, int):
+                target = conn.execute(RESOURCE_ROWS + " WHERE fact.id=?", (actual,)).fetchone()
+                if not conn.execute(
+                    "SELECT 1 FROM memory_fact_supports WHERE fact_id=?", (actual,)
+                ).fetchone():
+                    plan.additions.append((actual, legacy_observation(target)))
+            plan.additions.append((actual, group))
+            plan.targets[local] = targets[group.meaning] = actual
         else:
-            plan.new[fact.fact_id] = group
-            targets[group.meaning] = fact.fact_id
+            plan.new[local] = group
+            plan.targets[local] = targets[group.meaning] = local
     return plan
+
+
+def resolved_targets(plan: ExactPlan, identifiers: tuple[int, ...]) -> dict[str, int]:
+    """A held, removed or historical assertion cannot support current derived content."""
+    published = dict(zip(plan.new, identifiers, strict=True))
+    return {
+        local: published[key] if isinstance(key, str) else key
+        for local, key in plan.targets.items()
+    }
+
+
+def record_possible(
+    conn: Connection, decisions: tuple[FactDecision, ...], targets: dict[str, int]
+) -> None:
+    """An ambiguous comparison is advisory only, never a supersession."""
+    for vote in decisions:
+        if vote.local_id in targets:
+            for key in vote.possible:
+                other = targets.get(key) if isinstance(key, str) else key
+                if other is not None and other != targets[vote.local_id]:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO memory_fact_candidates VALUES(?,?)",
+                        (targets[vote.local_id], other),
+                    )
 
 
 def mark_profile_fact(connection: Connection, owner: int, timestamp: datetime) -> None:
@@ -170,12 +302,14 @@ def publish_exact(
     audit: bool,
 ) -> tuple[int, ...]:
     """Reuse a canonical fact without marking an unchanged profile dirty again."""
+    for original, group in plan.bindings.items():
+        bind_initial_person(connection, original, group)
     for target, group in plan.additions:
         if isinstance(target, int):
             group.attach(connection, target)
     if not delta.facts:
         return ()
-    fast = bool(window.targets)
+    fast = bool(window.targets) or window.protocol >= 2
     delta_id = connection.execute(
         """INSERT INTO memory_summary_deltas (route,visibility,summary,entities,relations,
            recorded_at) VALUES(?,?,?,?,?,?) RETURNING id""",
@@ -215,6 +349,10 @@ def publish_exact(
         identifiers.append(identifier)
         published[fact.fact_id] = identifier
         group.attach(connection, identifier)
+        later = plan.late.get(fact.fact_id)
+        record_version(connection, identifier, group, fact, claim_subject(fact, delta), later)
+        if later is not None:
+            continue
         person = group.assertion.person_id
         if fact.replaces is not None:
             connection.execute(

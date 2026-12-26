@@ -1,18 +1,226 @@
 """Effective source order and unresolved corrections for verified claims (D516)."""
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 from sqlite3 import Connection, Row
 
+from aureus.memory.fact_dependencies import PendingFact
 from aureus.memory.fact_supports import (
     RESOURCE_ROWS,
+    EvidenceCheck,
+    Observation,
     PersonForClaim,
     ScopeCheck,
     fact_revision,
+    normalized_fact,
     observations,
+    previous_fact,
+    valid_groups,
 )
-from aureus.memory.summary_protocol import SummaryWindow, source_revision
+from aureus.memory.summary_protocol import (
+    SummaryDelta,
+    SummaryFact,
+    SummaryWindow,
+    claim_subject,
+    resolve_corrections,
+    source_revision,
+    validate_delta,
+)
+
+
+def correction_history(
+    conn: Connection,
+    window: SummaryWindow,
+    delta: SummaryDelta,
+    changes: dict[str, tuple[str, ...]],
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+    person_for_claim: PersonForClaim | None,
+) -> SummaryWindow:
+    """Search authorized history only for the exact property a human changed."""
+    prior = {old.identifier: old for old in window.previous_facts}
+    slots = {(fact.claim_owner, fact.predicate) for fact in delta.facts if fact.fact_id in changes}
+    for sender, predicate in slots:
+        owner = (
+            person_for_claim(conn, window.scope, sender) if sender and person_for_claim else None
+        )
+        rows = conn.execute(
+            RESOURCE_ROWS
+            + """
+            WHERE fact.predicate=? AND fact.superseded_by IS NULL AND
+            ((delta.route=? AND delta.visibility=? AND fact.sender_id=?) OR
+                fact.id IN (SELECT fact_id FROM memory_fact_supports
+                  WHERE (route=? AND visibility=? AND sender_id=?) OR person_id=?))
+            AND coalesce(edit.is_enabled,1) AND NOT coalesce(edit.is_removed,0)
+            AND NOT coalesce(edit.is_bundle_removed,0)""",
+            (predicate, *window.scope, sender, *window.scope, sender, owner),
+        )
+        for row in rows:
+            if row["id"] in prior:
+                continue
+            for group in valid_groups(conn, row, check, allows, include_disputed=True):
+                actor = group.assertion.sender_id
+                if not (group.scope == window.scope and actor == sender) and not (
+                    owner is not None
+                    and actor
+                    and person_for_claim
+                    and person_for_claim(conn, group.scope, actor) == owner
+                ):
+                    continue
+                prior[row["id"]] = replace(previous_fact(row, group), sender_id=sender)
+                break
+    return replace(window, previous_facts=tuple(prior.values()))
+
+
+def hold_ambiguous(
+    window: SummaryWindow, delta: SummaryDelta, changes: dict[str, tuple[str, ...]]
+) -> tuple[SummaryWindow, SummaryDelta] | None:
+    """A collision beyond the reference limit cannot cancel unrelated V2 facts."""
+    if window.protocol < 2 or window.work is None:
+        return None
+    failures: dict[str, PendingFact] = {}
+    for fact in delta.facts:
+        if fact.fact_id not in changes:
+            continue
+        subject = claim_subject(fact, delta)
+        old = tuple(
+            o.identifier
+            for o in window.previous_facts
+            if (o.sender_id, o.subject, o.predicate) == (fact.claim_owner, subject, fact.predicate)
+        )
+        sample = SummaryDelta(
+            facts=[fact], entities=[subject] if subject else [], relations=[], summary=fact.text
+        )
+        try:
+            validate_delta(resolve_corrections(sample, window, changes), window)
+        except ValueError:
+            source = next(m for m in window.messages if m.message_id == fact.source.message_id)
+            failures[fact.fact_id] = PendingFact(
+                fact.fact_id, "conflict", "facts", False, old, source.sequence
+            )
+    if not failures:
+        return None
+    available = [fact for fact in delta.facts if fact.fact_id not in failures]
+    units = tuple(u for u in window.units if not any(label in failures for label in u.supports))
+    repaired = replace(
+        window,
+        pending=window.pending + tuple(failures.values()),
+        units=units,
+        decisions=tuple(d for d in window.decisions if d.local_id not in failures),
+    )
+    partial = SummaryDelta(
+        facts=available,
+        entities=[name for name in delta.entities if any(name in f.text for f in available)],
+        relations=[
+            r for r in delta.relations if not any(label in failures for label in r.supports)
+        ],
+        summary=" ".join(u.text for u in units) or (available[0].text if available else ""),
+    )
+    return repaired, resolve_corrections(partial, repaired, changes)
+
+
+def _owner(group: Observation, subject: str) -> str:
+    person = group.assertion.person_id
+    owner = (
+        ("person", person)
+        if person is not None
+        else (group.scope, group.assertion.sender_id, subject)
+    )
+    return json.dumps((owner, group.time), ensure_ascii=False, separators=(",", ":"))
+
+
+def bind_initial_person(conn: Connection, original: str, group: Observation) -> None:
+    """A receipt can be the first verified account binding for an already observed original."""
+    identifier = conn.execute(
+        """UPDATE memory_fact_supports SET observation=?,meaning=?,person_id=?
+           WHERE observation=? AND person_id IS NULL RETURNING fact_id""",
+        (group.key, group.meaning, group.assertion.person_id, original),
+    ).fetchone()[0]
+    conn.execute(
+        "UPDATE memory_fact_versions SET owner_key=? WHERE fact_id=?",
+        (_owner(group, ""), identifier),
+    )
+
+
+def _precedes(group: Observation, other: Observation) -> bool:
+    if group.observed_at is not None and other.observed_at is not None:
+        if group.observed_at != other.observed_at:
+            return group.observed_at < other.observed_at
+    elif group.origin == "historical":
+        return True
+    if group.family != other.family:
+        return True
+    return group.assertion.locations[0][0] <= other.assertion.locations[0][0]
+
+
+def later_revision(
+    conn: Connection,
+    group: Observation,
+    fact: SummaryFact,
+    delta: SummaryDelta,
+    check: EvidenceCheck,
+    allows: ScopeCheck,
+) -> int | None:
+    """Find a later effective change. Simultaneous compatible statements can coexist."""
+    if fact.replaces is not None:
+        rows = conn.execute(RESOURCE_ROWS + " WHERE fact.id=?", (fact.replaces,))
+    else:
+        rows = conn.execute(
+            RESOURCE_ROWS
+            + """
+            WHERE fact.id IN (SELECT fact_id FROM memory_fact_versions
+              WHERE owner_key=? AND predicate=? AND assertion='correction')
+              AND fact.superseded_by IS NULL AND fact.value<>?
+            ORDER BY version.valid_from, fact.id""",
+            (
+                _owner(group, claim_subject(fact, delta)),
+                normalized_fact(fact.predicate),
+                fact.value,
+            ),
+        )
+    for row in rows:
+        for other in valid_groups(conn, row, check, allows, include_disputed=True):
+            if _precedes(group, other):
+                return row["id"]
+    return None
+
+
+def record_version(
+    conn: Connection,
+    identifier: int,
+    group: Observation,
+    fact: SummaryFact,
+    subject: str,
+    later: int | None,
+) -> None:
+    """Close an interval at the source time, never at extraction or backfill time."""
+    stamp = group.observed_at.isoformat() if group.observed_at else None
+    assertion = "correction" if fact.replaces is not None else "statement"
+    conn.execute(
+        """INSERT INTO memory_fact_versions
+        (fact_id,owner_key,subject,predicate,assertion,observed_at,valid_from,valid_to)
+        VALUES(?,?,?,?,?,?,?,(SELECT valid_from FROM memory_fact_versions WHERE fact_id=?))""",
+        (
+            identifier,
+            _owner(group, subject),
+            subject,
+            normalized_fact(fact.predicate),
+            assertion,
+            stamp,
+            stamp,
+            later,
+        ),
+    )
+    if later is not None:
+        conn.execute(
+            "UPDATE memory_summary_facts SET superseded_by=? WHERE id=?", (later, identifier)
+        )
+    elif fact.replaces is not None:
+        conn.execute(
+            "UPDATE memory_fact_versions SET valid_to=? WHERE fact_id=?", (stamp, fact.replaces)
+        )
 
 
 def dependent_revision(conn: Connection, kind: str, entry: int) -> str | None:
