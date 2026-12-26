@@ -631,15 +631,19 @@ def test_gate_accepts_host_contract_and_enforces_restart_policy(
 
 
 @pytest.mark.parametrize("strict", [True, False])
-def test_gate_requires_running_scheduler_even_when_disabled_by_configuration(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool
+@pytest.mark.parametrize("restarts", [0, 2])
+def test_gate_accepts_explicitly_disabled_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool, restarts: int
 ) -> None:
-    response = _host_health(scheduler="disabled")
+    response = _host_health(restarts, scheduler="disabled")
     assert response.status_code == 200
     report = _run_with_health(tmp_path, monkeypatch, response, strict=strict)
-    assert report["passed"] is False
-    assert "scheduler" in report["process"]["worker"]["error"]
-    assert [item["gate"] for item in report["failures"]] == ["process.worker.health"]
+    assert report["process"]["worker"]["scheduler"] == "disabled"
+    assert report["process"]["worker"]["restarts"] == restarts
+    assert report["passed"] is (not strict or restarts == 0)
+    assert [item["gate"] for item in report["failures"]] == (
+        [] if report["passed"] else ["process.worker.restarts"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -650,7 +654,14 @@ def test_gate_requires_running_scheduler_even_when_disabled_by_configuration(
         ("status", "starting", "health"),
         ("worker", None, "health"),
         ("worker", ["private-upstream"], "health"),
+        ("scheduler", None, "health"),
+        ("scheduler", "unknown", "health"),
+        ("scheduler", "starting", "health"),
+        ("scheduler", "missing", "health"),
+        ("scheduler", "stopped", "health"),
         ("scheduler", "failed", "health"),
+        ("scheduler", ["disabled"], "health"),
+        ("error", None, "health"),
         ("error", "private-upstream", "health"),
         ("schema_version", None, "schema"),
         ("schema_version", "private-upstream", "schema"),

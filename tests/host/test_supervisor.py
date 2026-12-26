@@ -2,6 +2,7 @@
 
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from threading import Event
 
@@ -15,6 +16,7 @@ from aureus.host import supervisor as supervisor_module
 from aureus.host.app import create_host_app
 from aureus.host.config import HostConfig
 from aureus.host.supervisor import WorkerSupervisor
+from scripts import release_gate
 from tests.host.test_health import FakeBackground, worker_app
 
 FAKE_WORKER = Path(__file__).with_name("fake_worker.py")
@@ -106,6 +108,17 @@ def test_host_waits_for_worker_initialization_and_probes_active_configuration(
             assert payload["scheduler"] == scheduler
             assert payload["schema_version"] == "fake-schema"
             assert payload["restarts"] == 0
+            # Pass the actual host response to the release probe for each loaded configuration.
+            with monkeypatch.context() as gate:
+                mock = httpx.MockTransport(
+                    lambda request: httpx.Response(response.status_code, content=response.content)
+                )
+                gate.setattr(httpx, "Client", partial(httpx.Client, transport=mock))
+                report = release_gate._probe_health("https://candidate.invalid/api/health")
+            assert report["scheduler"] == scheduler
+            assert not release_gate._evaluate_health(
+                report, strict=True, expected_schema="fake-schema"
+            )
             if background is not None:
                 background.started = False
                 stopped = host.get("/api/health")

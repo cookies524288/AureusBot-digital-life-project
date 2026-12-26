@@ -597,11 +597,13 @@ def _probe_health(url: str) -> dict[str, object]:
         return {"status": "failed", "error": f"健康接口响应无效：{error}"}
     if payload.get("role") != "host":
         return {"status": "failed", "error": "健康接口未返回 host 汇总状态。"}
-    for field in ("state", "status", "worker", "scheduler"):
+    for field in ("state", "status", "worker"):
         if payload.get(field) != "ready":
             return {"status": "failed", "error": f"健康接口的 {field} 缺失或未就绪。"}
-    if payload.get("error") is not None:
-        return {"status": "failed", "error": "健康接口同时返回就绪和错误状态。"}
+    if payload.get("scheduler") not in ("ready", "disabled"):
+        return {"status": "failed", "error": "健康接口的 scheduler 缺失或未就绪。"}
+    if "error" not in payload or payload["error"] is not None:
+        return {"status": "failed", "error": "健康接口未明确报告无错误状态。"}
     restarts = payload.get("restarts")
     return {
         "status": "passed",
