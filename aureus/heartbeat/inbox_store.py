@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -51,6 +51,8 @@ from .inbox_queries import (
     InboxMessage as InboxMessage,
 )
 from .inbox_schema import initialize_inbox_schema
+from .inbox_sent_media import SentMedia as SentMedia
+from .inbox_sent_media import insert_sent_media, read_sent_media
 from .inbox_summary_queries import InboxSummaryQueries
 from .perception import (
     MediaReference,
@@ -58,6 +60,7 @@ from .perception import (
     Perception,
     TrustLevel,
     VisibilityScope,
+    same_image_source,
 )
 
 
@@ -157,9 +160,24 @@ class InboxStore(SqliteStoreBase, InboxQueries):
         """保存入站消息，重复投递返回 None。"""
         return self._add(perception, sender_name, conversation_name, "incoming")
 
-    def add_delivered(self, perception: Perception, *, sender_name: str) -> InboxMessage | None:
-        """保存平台已确认的外发消息，不增加未读数。"""
-        return self._add(perception, sender_name, "", "outgoing")
+    def add_delivered(
+        self,
+        perception: Perception,
+        *,
+        sender_name: str,
+        sent_media: tuple[SentMedia, ...] = (),
+        media_source: InboxMessage | None = None,
+    ) -> InboxMessage | None:
+        """Store confirmed outgoing messages and selected media without adding unread work."""
+        return self._add(perception, sender_name, "", "outgoing", sent_media, media_source)
+
+    def sent_media_for(self, rows: Sequence[InboxMessage]) -> dict[int, tuple[SentMedia, ...]]:
+        """Batch current associations for an already authorized page of outgoing messages."""
+        owners = {row.id: row for row in rows if row.direction == "outgoing"}
+        if not owners:
+            return {}
+        with read_only_connection(self._path) as database:
+            return read_sent_media(database, owners)
 
     @staticmethod
     def archive_chat_window(
@@ -272,7 +290,13 @@ class InboxStore(SqliteStoreBase, InboxQueries):
         return self._add(perception, sender_name, conversation_name, direction)
 
     def _add(
-        self, perception: Perception, sender_name: str, conversation_name: str, direction: str
+        self,
+        perception: Perception,
+        sender_name: str,
+        conversation_name: str,
+        direction: str,
+        sent_media: tuple[SentMedia, ...] = (),
+        media_source: InboxMessage | None = None,
     ) -> InboxMessage | None:
         key = ConversationKey.from_perception(perception)
         route = perception.route
@@ -353,6 +377,16 @@ class InboxStore(SqliteStoreBase, InboxQueries):
             ).fetchone()
             if added is None:
                 return None
+            if sent_media:
+                insert_sent_media(
+                    database,
+                    conversation_id,
+                    added["id"],
+                    perception,
+                    direction,
+                    sent_media,
+                    media_source,
+                )
             row = database.execute(f"{_MESSAGES} WHERE m.id = ?", (added["id"],)).fetchone()
             assert row is not None
             return _message(row)
@@ -377,11 +411,23 @@ class InboxStore(SqliteStoreBase, InboxQueries):
             row = self.get_learning_original(original.conversation, original.id, database)
             if row is None or row.perception != original.perception or not current():
                 return False
+            # The trigger invalidates arbitrary edits. Carry only existing associations
+            # across a verified forward expansion inside this same transaction.
+            retained = []
+            if updated != row.perception and same_image_source(updated, row.perception):
+                retained = database.execute(
+                    "DELETE FROM inbox_sent_media WHERE source_inbox_id=? RETURNING *",
+                    (original.id,),
+                ).fetchall()
             database.execute(
                 """UPDATE inbox_messages SET content=?, components=?, attachments=?
                    WHERE id=?""",
                 (updated.content, components, attachments, original.id),
             )
+            if retained:
+                database.executemany(
+                    "INSERT INTO inbox_sent_media VALUES(?,?,?,?,?,?,?,?)", retained
+                )
             return True
 
     def rename(

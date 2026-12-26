@@ -7,6 +7,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
+from hashlib import sha256
 from sqlite3 import Error as SQLiteError
 from types import TracebackType
 from typing import Any, Self
@@ -29,7 +30,7 @@ from aureus.heartbeat import (
     VisibilityScope,
     mentions_bot,
 )
-from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore, SentMedia
 from aureus.heartbeat.maintainer_commands import match_command
 
 from . import qq_inbound
@@ -45,7 +46,14 @@ from .onebot import (
     message_id,
 )
 from .onebot_transport import OneBotError, OneBotTransport
-from .qq_action_prepare import PendingUpload, QQEmojiCallbacks, prepare_action
+from .qq_action_prepare import (
+    PendingUpload,
+    QQEmojiCallbacks,
+    bind_image_position,
+    check_original,
+    prepare_action,
+    selected_sticker,
+)
 from .qq_attachments import QQAttachments
 from .qq_desktop import DesktopError, QQDesktop
 from .qq_directory import QQDirectory
@@ -609,6 +617,8 @@ class QQChannel:
         raw = self._emoji.read(digest)
         if raw is None:
             return None
+        if sha256(raw).hexdigest() != digest:
+            raise OneBotError("表情原件与所选内容不一致")
         return self._prepare_outbound_image(raw, cache_key=digest)
 
     async def _send(
@@ -686,6 +696,9 @@ class QQChannel:
                 await asyncio.shield(previous)
             authorize()
             image = None
+            selected = None
+            source = message.repeat_source
+            sent_media: tuple[SentMedia, ...] = ()
             if digest is not None:
                 if self._emoji.read is None or not self._allows_emoji(message, route):
                     if message.report_delivery_failure is not None:
@@ -700,6 +713,7 @@ class QQChannel:
                     if message.report_delivery_failure is not None:
                         message.report_delivery_failure("表情或 QQ 连接不可用，未投递。")
                     return
+                selected = selected_sticker(digest, source)
             method = "send_msg"
             params: dict[str, Any] = {}
             if action is not None:
@@ -717,14 +731,19 @@ class QQChannel:
                     method = "uploaded"
                 else:
                     method, params, image = prepared.method, prepared.params, prepared.image
-                    if prepared.emoji_digest is not None:
-                        digest = prepared.emoji_digest
+                    selected, source = prepared.media, prepared.source
+                    if selected is not None and selected.kind == "sticker":
+                        digest = selected.digest
                         message = replace(message, emoji_digest=digest)
             if method == "send_msg":
                 params = encode_message(message, route, image=image)
+                if selected is not None:
+                    sent_media = bind_image_position(selected, params["message"])
             if method != "uploaded":
                 if message.check_qq_source is not None and not await message.check_qq_source():
                     raise OneBotError("投递前原件或会话已失效")
+                if source is not None:
+                    await asyncio.to_thread(check_original, source, original)
                 authorize_send()
                 try:
                     receipt = await self._transport.call(socket, method, params)
@@ -766,27 +785,58 @@ class QQChannel:
                 self._recent_actions.popitem(last=False)
         if method == "send_poke" and action is not None:
             self._record_poke(self._sent_pokes, (key, action.target_id))
-        if identifier is not None and message.confirm_after_archive:
+        if identifier is None:
+            if message.confirm_delivery is not None:
+                message.confirm_delivery()
+            if method == "delete_msg" and store is not None and action is not None:
+                await asyncio.to_thread(store.mark_recalled, key, action.target_id)
+            return
+        try:
+            await self._confirm_sent(
+                message, route, identifier, params["message"], sent_media, source
+            )
+        finally:
+            if digest is not None and self._emoji.record_use is not None:
+                try:
+                    await asyncio.to_thread(self._emoji.record_use, digest)
+                except SQLiteError as error:
+                    logger.error(
+                        "QQ 消息 %s 已送达，表情使用记录写入失败（%s）",
+                        identifier,
+                        type(error).__name__,
+                    )
+
+    async def _confirm_sent(
+        self,
+        message: OutgoingMessage,
+        route: MessageRoute,
+        identifier: str,
+        segments: object,
+        sent_media: tuple[SentMedia, ...],
+        source: InboxMessage | None,
+    ) -> None:
+        """Keep the receipt order even when the local observation fails after QQ success."""
+        if message.confirm_after_archive:
             if message.capture_confirmation is not None:
                 message.capture_confirmation()
-            try:
-                await self._save_delivered(message, route, identifier, params["message"])
-            finally:
-                if message.confirm_platform_delivery is not None:
-                    message.confirm_platform_delivery(identifier)
-        elif identifier is not None and message.confirm_platform_delivery is not None:
+        elif message.confirm_platform_delivery is not None:
             message.confirm_platform_delivery(identifier)
         elif message.confirm_delivery is not None:
             message.confirm_delivery()
-        if identifier is not None and not message.confirm_after_archive:
-            await self._save_delivered(message, route, identifier, params["message"])
-        elif method == "delete_msg" and store is not None and action is not None:
-            await asyncio.to_thread(store.mark_recalled, key, action.target_id)
         try:
-            if digest is not None and self._emoji.record_use is not None:
-                await asyncio.to_thread(self._emoji.record_use, digest)
-        except SQLiteError:
-            logger.exception("QQ 消息已发送，但外发附属记录写入失败")
+            if sent_media:
+                await self._save_delivered(
+                    message, route, identifier, segments, sent_media=sent_media, media_source=source
+                )
+            else:
+                await self._save_delivered(message, route, identifier, segments)
+        except (OSError, SQLiteError, ValueError, RuntimeError) as error:
+            logger.error(
+                "QQ 消息 %s 已送达，外发归档或通知失败（%s）", identifier, type(error).__name__
+            )
+        finally:
+            if message.confirm_after_archive and message.confirm_platform_delivery is not None:
+                message.confirm_platform_delivery(identifier)
 
     async def _save_delivered(
         self,
@@ -796,6 +846,8 @@ class QQChannel:
         segments: object,
         *,
         direction: str = "outgoing",
+        sent_media: tuple[SentMedia, ...] = (),
+        media_source: InboxMessage | None = None,
     ) -> None:
         await save_delivered(
             self._inbox_store,
@@ -805,4 +857,6 @@ class QQChannel:
             receipt_id,
             segments,
             direction=direction,
+            sent_media=sent_media,
+            media_source=media_source,
         )

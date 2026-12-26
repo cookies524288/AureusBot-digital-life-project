@@ -8,7 +8,7 @@ from random import uniform
 from unicodedata import name
 
 from aureus.common import Clock, HeartbeatConfig
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.heartbeat.perception import Perception, QQChatAction
 from aureus.heartbeat.quote_distance import QuoteMode
 from aureus.heartbeat.reply_records import PLANNED_REPLY_EMOJI, DeliveryStamp
@@ -46,6 +46,7 @@ class EmojiReplyPart:
     digest: str
     before_text: bool = False
     check_qq_source: Callable[[], Awaitable[bool]] | None = field(default=None, compare=False)
+    repeat_source: InboxMessage | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

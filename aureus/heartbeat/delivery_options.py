@@ -1,8 +1,9 @@
 """投递请求的可选操作与回执（D312）。"""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from aureus.heartbeat.inbox_store import InboxMessage
 from aureus.heartbeat.perception import QQChatAction
 from aureus.heartbeat.quote_distance import QuoteMode
 from aureus.heartbeat.reply_outbox import EmojiReplyPart, PartReceipt, PlatformPartReceipt
@@ -29,6 +30,7 @@ class MessageDeliveryOptions:
     """一次投递的可选参数。"""
 
     emoji_digest: str | None = None
+    repeat_source: InboxMessage | None = field(default=None, repr=False)
     qq_action: QQChatAction | None = None
     quote_source: bool = False
     confirm_delivery: Callable[[], None] | None = None

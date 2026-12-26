@@ -4,6 +4,7 @@ import random
 import threading
 from base64 import b64decode
 from dataclasses import replace
+from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any, cast
@@ -200,7 +201,7 @@ async def test_qq_send_normalizes_animation_in_thread(
         if source == "repeating-gif"
         else _make_animated_image("WEBP" if source == "webp" else "GIF", frames=3, duration=70)
     )
-    digest = "a" * 64
+    digest = sha256(media).hexdigest()
     main_thread = threading.current_thread()
     worker_threads: list[threading.Thread] = []
 

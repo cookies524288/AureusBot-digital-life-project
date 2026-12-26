@@ -16,7 +16,7 @@
 
 ## Incoming Messages and Delivery
 
-**Implementation boundary.** The media entries below describe the shipped behavior at `5dc8afa64`. [3.277](../tasks/3.277.md) plans verified outgoing media, caption provenance, bounded cross-chat work and a text-only wait. Replace the affected entries as A2, B1, B2 and B3 land. The planned switches are not available in this baseline.
+**Confirmed media (D520).** [QQ actions](../../aureus/channels/qq_action_prepare.py) keep the selected original through [serialization](../../aureus/channels/qq.py). The digest describes the bytes before animation conversion. The zero-based sent segment position includes any preceding reply and mention. A resend also keeps the source Inbox ID, original attachment position and file ID. A catalog choice needs only the verified sticker digest. A scoped asset uses its approved leaf name. [Inbox storage](backend.md#state-ownership-and-imports) retains these fields only with the confirmed outgoing row. No outgoing transport buffer becomes a downloadable attachment. Older markers carry no inferred identity.
 
 At the first accepted part, [reply receipts](../../aureus/heartbeat/reply_receipts.py) defer [person work](../../aureus/heartbeat/person_fact_writeback.py) with the adopted target. A failed send or unrelated callback cannot enroll a speaker. The optional `utils` call runs in the idle slot under `memory.person_fact_writeback_enabled` and the shared extraction switches. Its admission is independent of daytime summary spacing. Turning it off preserves acquired facts. A missing tool model leaves the work pending. The ordinary window still covers unanswered messages.
 

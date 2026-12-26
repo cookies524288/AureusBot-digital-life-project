@@ -1,15 +1,6 @@
 """旧库结构指纹比较，保留 SQL 引号内的内容。"""
 
-import re
-
-
-def normalize_sql(statement: str | None) -> str:
-    """消除引号外的大小写和排版差异。"""
-    parts = re.split(r"('(?:''|[^'])*')", statement or "")
-    for offset in range(0, len(parts), 2):
-        normalized = re.sub(r"\s+", " ", parts[offset]).casefold()
-        parts[offset] = re.sub(r"\s*([(),])\s*", r"\1", normalized)
-    return "".join(parts).strip().rstrip("; ")
+from aureus.common.sqlite_script import normalize_sql as normalize_sql
 
 
 def matches_definition(

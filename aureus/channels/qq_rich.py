@@ -8,6 +8,8 @@ from xml.etree import ElementTree
 
 from aureus.common.chat_documents import document_mime
 from aureus.common.image_signatures import image_mime
+from aureus.common.qq_media import image_file_id as image_file_id
+from aureus.common.qq_media import media_file_id as media_file_id
 from aureus.common.qq_names import qq_sender_label
 from aureus.heartbeat.perception import (
     FORWARD_UNAVAILABLE as FORWARD_UNAVAILABLE,
@@ -45,21 +47,6 @@ _FACE_NAMES = {
 _EMOJI_ID = re.compile(r"0|[1-9][0-9]{0,9}")
 _MAX_CARD = 32_768
 _FORWARD_BASE64 = re.compile(r"[A-Za-z0-9+][A-Za-z0-9+/]*={0,2}")
-# OneBot 的媒体动作也接受 URL 和路径；入站只登记缓存标识。
-_MEDIA_ID = re.compile(r"[A-Za-z0-9_{}@+=-][A-Za-z0-9_{}@.+=-]{0,255}")
-_IMAGE_FILENAME = re.compile(r"[\w{}@+=()（）-][\w{}@.+=()（） -]*\.(?:png|jpe?g|gif|webp)", re.I)
-
-
-def media_file_id(value: object) -> str | None:
-    """只接受可作为平台缓存标识的值。"""
-    return value if isinstance(value, str) and _MEDIA_ID.fullmatch(value) else None
-
-
-def image_file_id(value: object) -> str | None:
-    """SnowLuma can use the original image basename as its cache identifier."""
-    if isinstance(value, str) and len(value) <= 256 and _IMAGE_FILENAME.fullmatch(value):
-        return value
-    return media_file_id(value)
 
 
 def image_reference(data: dict[str, Any], sender: str = "") -> MediaReference | None:

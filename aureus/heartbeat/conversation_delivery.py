@@ -284,14 +284,18 @@ class ConversationDelivery:
                         reply_segments=(value,),
                     )
                 if self.inbox_media.read is not None and self._emoji_store is not None:
-                    media = await self.inbox_media.read(perception, perception.attachments[0])
+                    media = await self.inbox_media.read(
+                        row.perception, row.perception.attachments[0]
+                    )
                     if media is not None:
-                        digest = sha256(media[0]).hexdigest()
+                        digest = (await asyncio.to_thread(sha256, media[0])).hexdigest()
                         if (
                             await asyncio.to_thread(self._emoji_store.read_sendable, digest)
                             is not None
                         ):
-                            return _ThoughtOutcome(plan=plan, emoji=EmojiReplyPart(digest))
+                            return _ThoughtOutcome(
+                                plan=plan, emoji=EmojiReplyPart(digest, repeat_source=row)
+                            )
                 return quiet
             attachment = next(
                 (item for item in perception.attachments if item.kind == "image" and item.is_emoji),

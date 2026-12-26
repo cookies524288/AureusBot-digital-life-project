@@ -1,16 +1,25 @@
 """本地维护者给具体 QQ 会话单独放行的素材；模型只能选择已存在的文件名。"""
 
+from __future__ import annotations
+
 import re
 from io import BytesIO
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from .inbox_store import ConversationKey
+if TYPE_CHECKING:
+    from .inbox_store import ConversationKey
 
 _MAX_BYTES = 700 * 1024
 _NAME = re.compile(r"[^\W.][\w .()-]{0,95}\.(?:txt|png|jpe?g|gif|webp)", re.IGNORECASE)
 _TYPES = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF", ".webp": "WEBP"}
+
+
+def is_image_asset_name(name: str) -> bool:
+    """Check the scoped image leaf without reading a directory or granting access."""
+    return bool(_NAME.fullmatch(name)) and Path(name).suffix.lower() in _TYPES
 
 
 class ApprovedAssets:

@@ -13,6 +13,7 @@ from aureus.common.inbox_message_schema import (
     HEARD_OBJECTS,
     VISIBLE_INCOMING_INDEX,
 )
+from aureus.common.inbox_sent_media_schema import SENT_MEDIA_OBJECTS
 from aureus.common.language_maintenance_schema import LANGUAGE_MAINTENANCE_SCHEMA
 from aureus.common.memory_exclusions_schema import EXCLUSIONS_SCHEMA
 from aureus.common.memory_token_schema import TOKEN_OBJECTS, TOKEN_SHADOWS
@@ -42,6 +43,7 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **FACT_VERSION_OBJECTS,
     **EPISODE_OBJECTS,
     **HISTORY_JOB_OBJECTS,
+    **SENT_MEDIA_OBJECTS,
     **TOKEN_OBJECTS,
     **TOKEN_SHADOWS,
     **HEARD_OBJECTS,

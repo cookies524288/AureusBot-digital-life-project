@@ -403,6 +403,7 @@ def _send_reply_part(
         record,
         options=MessageDeliveryOptions(
             emoji_digest=part.digest if isinstance(part, EmojiReplyPart) else None,
+            repeat_source=part.repeat_source if isinstance(part, EmojiReplyPart) else None,
             qq_action=action,
             quote_source=quote_source,
             confirm_delivery=complete,
@@ -732,6 +733,7 @@ def _deliver(
         timestamp=record.timestamp if record is not None else self._clock.now(),
         route=target.route,
         emoji_digest=options.emoji_digest,
+        repeat_source=options.repeat_source,
         qq_action=options.qq_action,
         quote_source=options.quote_source,
         confirm_delivery=options.confirm_delivery,

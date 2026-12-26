@@ -10,9 +10,12 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from aureus.timeline import VisibilityScope
+
+if TYPE_CHECKING:
+    from .inbox_store import InboxMessage
 
 __all__ = [
     "FORWARD_PENDING",
@@ -386,6 +389,7 @@ class OutgoingMessage:
     confirm_platform_delivery: Callable[[str], None] | None = None
     check_qq_source: Callable[[], Awaitable[bool]] | None = None
     capture_confirmation: Callable[[], None] | None = None
+    repeat_source: "InboxMessage | None" = field(default=None, repr=False)
 
 
 # 通道收消息的函数。必须很快返回、不能阻塞（心跳会直接调用它），出错只影响这个通道。

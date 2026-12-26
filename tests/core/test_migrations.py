@@ -19,6 +19,7 @@ from sqlalchemy.exc import OperationalError
 
 from aureus.common import AureusPaths, BudgetCalendar, ManualClock
 from aureus.common.inbox_message_schema import HEARD_OBJECTS
+from aureus.common.inbox_sent_media_schema import SENT_MEDIA_OBJECTS
 from aureus.core import migrations
 from aureus.core.database_operation import DatabaseOperationBusyError, database_operation_lock
 from aureus.core.migration_schema import (
@@ -588,7 +589,12 @@ def test_heard_upgrade_never_infers_intake_from_read_cursor(
     InboxStore(paths.database_file, ManualClock(NOW))
     command.upgrade(config, revision)
     assert current_version(paths) == revision
-    assert _database_snapshot(paths.database_file) == {**before, **HEARD_OBJECTS}
+    # The current standalone Inbox installed 0040 independently of the pinned migration.
+    assert _database_snapshot(paths.database_file) == {
+        **before,
+        **HEARD_OBJECTS,
+        **SENT_MEDIA_OBJECTS,
+    }
 
 
 def test_maintenance_migration_preserves_standalone_progress(

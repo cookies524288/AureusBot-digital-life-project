@@ -10,6 +10,7 @@ from aureus.common.inbox_message_schema import (
     CREATE_VISIBLE_INCOMING_INDEX,
     HEARD_OBJECTS,
 )
+from aureus.common.inbox_sent_media_schema import initialize_sent_media_schema
 from aureus.common.sqlite_script import execute_script
 
 _SCHEMA = """
@@ -127,6 +128,7 @@ def initialize_inbox_schema(database: Connection) -> None:
         CREATE_VISIBLE_INCOMING_INDEX.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ", 1)
     )
     initialize_media_schema(database)
+    initialize_sent_media_schema(database)
     for (kind, _), sql in HEARD_OBJECTS.items():
         prefix = f"CREATE {kind.upper()} "
         database.execute(sql.replace(prefix, prefix + "IF NOT EXISTS ", 1))

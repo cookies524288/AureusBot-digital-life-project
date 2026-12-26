@@ -10,7 +10,7 @@ from typing import Any
 from aureus.common.qq_names import normalize_qq_name as display_name
 from aureus.common.qq_names import qq_sender_label
 from aureus.heartbeat import MessageRoute, OutgoingMessage, Perception, TrustLevel
-from aureus.heartbeat.inbox_store import InboxMessage, InboxStore
+from aureus.heartbeat.inbox_store import InboxMessage, InboxStore, SentMedia
 
 from .onebot import message_id, read_message_segments
 
@@ -95,6 +95,8 @@ async def save_delivered(
     segments: object,
     *,
     direction: str = "outgoing",
+    sent_media: tuple[SentMedia, ...] = (),
+    media_source: InboxMessage | None = None,
 ) -> None:
     """用平台回执写入收件箱，提交后通知实时订阅。"""
     if store is None:
@@ -115,8 +117,18 @@ async def save_delivered(
         source_message_id=message_id(route.message_id) if message.timeline_id is not None else None,
         components=components,
     )
-    save = store.add if direction == "incoming" else store.add_delivered
-    saved = await asyncio.to_thread(save, perception, sender_name=message.sender_name)
+    if direction == "incoming":
+        if sent_media or media_source is not None:
+            raise ValueError("收到的 QQ 消息不能附带外发媒体")
+        saved = await asyncio.to_thread(store.add, perception, sender_name=message.sender_name)
+    else:
+        saved = await asyncio.to_thread(
+            store.add_delivered,
+            perception,
+            sender_name=message.sender_name,
+            sent_media=sent_media,
+            media_source=media_source,
+        )
     if saved is not None and on_message is not None:
         result = on_message(saved)
         if inspect.isawaitable(result):
