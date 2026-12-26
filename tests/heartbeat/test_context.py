@@ -78,7 +78,7 @@ def test_poke_guidance_changes_only_inbound_qq_prompt_rendering(
     record = message(1, actor, original, 0).model_copy(
         update={"metadata": {"channel": channel, "message_id": message_id}},
     )
-    hint = "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
+    hint = "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说。也可以简单回一句话。）"
     assert _dialogue_line(record, "阿明", CHINA).endswith(original + (hint if with_hint else ""))
     assert record.content == original
 

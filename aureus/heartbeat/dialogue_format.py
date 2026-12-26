@@ -126,7 +126,7 @@ def _dialogue_line(record: TimelineRecord, user_name: str, timezone: tzinfo | No
             for index, segment in enumerate(segments, start=1)
         )
     poke_hint = (
-        "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说）"
+        "（这是一种友好的弱提醒方式，你通常喜欢戳回去，啥也不说。也可以简单回一句话。）"
         if record.actor_type in (ActorType.USER, ActorType.PERSON)
         and record.metadata.get("channel") == "qq"
         and isinstance(message_id, str)
