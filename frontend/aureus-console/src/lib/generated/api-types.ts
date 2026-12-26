@@ -1077,6 +1077,7 @@ export interface components {
       "status": components["schemas"]["ExpressionQualityStatus"];
       "text": string;
     };
+    "Lane": "new" | "historical";
     "LanguageBatch": {
       "chat_id"?: (string) | (null);
       "ids"?: (Array<number>) | (null);
@@ -1494,6 +1495,7 @@ export interface components {
       "end": (string) | (null);
       "items": Array<components["schemas"]["MemoryFlowItem"]>;
       "next_offset": (number) | (null);
+      "production"?: components["schemas"]["MemoryProduction"];
       "start": (string) | (null);
       "total": number;
     };
@@ -1536,6 +1538,14 @@ export interface components {
       "source": components["schemas"]["MemorySource"];
       "state": components["schemas"]["MemoryState"];
     };
+    "MemoryProduction": {
+      "accepted_count": number;
+      "completed_count": number;
+      "last_success_at": (string) | (null);
+      "oldest_eligible_at": (string) | (null);
+      "paused_count": number;
+      "pending_count": number;
+    };
     "MemoryRemovalOperation": {
       "changed": number;
       "kind": "remove" | "restore" | "permanent";
@@ -1567,6 +1577,41 @@ export interface components {
       "is_enabled"?: (boolean) | (null);
       "kind": components["schemas"]["MemoryKind"];
       "text"?: (string) | (null);
+    };
+    "MemoryWorkReceipt": {
+      "key": string;
+      "revision": number;
+      "state": components["schemas"]["State"];
+    };
+    "MemoryWorkResponse": {
+      "accepted_count": number;
+      "completed_count": number;
+      "last_success_at": (string) | (null);
+      "oldest_eligible_at": (string) | (null);
+      "paused_count": number;
+      "pending_count": number;
+      "rows": Array<components["schemas"]["MemoryWorkRow"]>;
+      "status": string;
+      "total": number;
+    };
+    "MemoryWorkRow": {
+      "accepted_count": number;
+      "attempts": number;
+      "can_resume": boolean;
+      "end": number;
+      "field": string;
+      "key": string;
+      "lane": components["schemas"]["Lane"];
+      "next_check": (string) | (null);
+      "pending_count": number;
+      "purpose": string;
+      "reason": string;
+      "revision": number;
+      "scope": string;
+      "stage": components["schemas"]["Stage"];
+      "start": number;
+      "state": components["schemas"]["State"];
+      "updated_at": string;
     };
     "MidTermResponse": {
       "reflection_text": string;
@@ -2264,6 +2309,10 @@ export interface components {
     "RestoredLock": {
       "value": boolean;
     };
+    "ResumeSummaryWork": {
+      "reviewed": boolean;
+      "revision": number;
+    };
     "RobotChange": {
       "robot": boolean;
       "verified"?: boolean;
@@ -2478,9 +2527,11 @@ export interface components {
     "SpecialChange": {
       "special": boolean;
     };
+    "Stage": "pending" | "extracted" | "validated" | "deduplicated" | "committed";
     "StartBackfill": {
       "space": string;
     };
+    "State": "pending" | "paused" | "committed" | "invalidated";
     "StoredCatalogResource": {
       "actor_label": string;
       "entry_id": (number) | (null);
@@ -3969,6 +4020,7 @@ export interface ApiEndpoints {
       "end"?: (string) | (null);
       "event_type"?: (components["schemas"]["MemoryEventType"]) | (null);
       "hours"?: (number) | (null);
+      "include_work"?: boolean;
       "limit"?: number;
       "offset"?: number;
       "start"?: (string) | (null);
@@ -4080,6 +4132,24 @@ export interface ApiEndpoints {
   };
   "POST /api/resources/memory/transfer/preview": {
     response: components["schemas"]["ArchivePreviewResponse"];
+    responseContent: "application/json";
+  };
+  "GET /api/resources/memory/work": {
+    query?: {
+      "limit"?: number;
+      "offset"?: number;
+      "state"?: (components["schemas"]["State"]) | (null);
+    };
+    response: components["schemas"]["MemoryWorkResponse"];
+    responseContent: "application/json";
+  };
+  "POST /api/resources/memory/work/{key}/resume": {
+    path: {
+      "key": string;
+    };
+    body: components["schemas"]["ResumeSummaryWork"];
+    bodyContent: "application/json";
+    response: components["schemas"]["MemoryWorkReceipt"];
     responseContent: "application/json";
   };
   "GET /api/resources/pictures": {

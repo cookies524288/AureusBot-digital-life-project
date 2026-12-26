@@ -135,6 +135,9 @@ class FakeHeartbeat:
     async def async_describe_state(self) -> str:
         return "测试状态"
 
+    def memory_work_status(self) -> tuple[str, bool]:
+        return ("维护暂停", False) if self.maintenance_paused else ("等待空闲", True)
+
     def context_message_limit(self) -> int:
         return self.limit
 

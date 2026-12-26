@@ -90,6 +90,7 @@ from .memory_lifecycle_api import (
     register_profile_lifecycle_routes,
 )
 from .memory_transfer_api import register_memory_transfer_routes
+from .memory_work_api import register_memory_work_routes
 from .monitor_api import register_monitor_routes
 from .overview_api import register_overview_route
 from .people_api import PeopleServices, ThreadSources, register_people_routes
@@ -411,16 +412,6 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         allows_inbox_conversation,
         clock,
     )
-    register_memory_transfer_routes(
-        app,
-        require_ready,
-        _same_http_origin,
-        resource_memory,
-        clock,
-        require_preview_access=require_inspection_access,
-        people=resource_people,
-        on_change=publish_resource,
-    )
     register_memory_graph_routes(
         app,
         require_ready,
@@ -524,6 +515,36 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             and allows_inbox_conversation(ConversationKey.from_scope_key(route))
         )
 
+    register_memory_transfer_routes(
+        app,
+        require_ready,
+        _same_http_origin,
+        resource_memory,
+        clock,
+        require_preview_access=require_inspection_access,
+        can_show_summary=can_show_summary,
+        people=resource_people,
+        on_change=publish_resource,
+    )
+
+    async def memory_work_status() -> tuple[str, bool]:
+        if heartbeat is None:
+            return "未连接记忆整理服务", False
+        return await bridge.run(heartbeat.memory_work_status, name="memory.work_status")
+
+    register_memory_work_routes(
+        app,
+        require_inspection_access,
+        require_ready,
+        _same_http_origin,
+        sessions.is_active,
+        resource_memory,
+        can_show_summary,
+        memory_work_status,
+        inbox_store,
+        clock or SystemClock(),
+        publish_resource,
+    )
     profile_refresh = (
         ProfileRefresh(resource_memory, clock)
         if resource_memory is not None and clock is not None

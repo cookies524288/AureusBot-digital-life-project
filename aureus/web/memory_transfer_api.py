@@ -14,7 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 from starlette.background import BackgroundTask
 
 from aureus.common import Clock, SystemClock
-from aureus.memory import MemoryEventType, MemoryIndex
+from aureus.memory import MemoryEventType, MemoryIndex, SummaryScope
 from aureus.memory.bundle_format import (
     MAX_BUNDLE_BYTES,
     BundleMode,
@@ -31,6 +31,7 @@ from aureus.memory.transfer import (
 from aureus.people import PeopleDirectory
 
 from . import memory_transfer_contracts as contracts
+from .memory_work_api import production_counts
 from .resource_api import DEFAULT_SIZE, MAX_SIZE
 
 _CHUNK_SIZE = 1024 * 1024
@@ -97,6 +98,7 @@ def register_memory_transfer_routes(
     clock: Clock | None = None,
     *,
     require_preview_access: Callable[..., Awaitable[str]],
+    can_show_summary: Callable[[SummaryScope], bool] | None = None,
     people: PeopleDirectory | None = None,
     on_change: Callable[[str], None] | None = None,
 ) -> None:
@@ -119,6 +121,7 @@ def register_memory_transfer_routes(
         start: AwareDatetime | None = None,
         end: AwareDatetime | None = None,
         hours: Annotated[int | None, Query(ge=1, le=720)] = None,
+        include_work: bool = False,
     ) -> dict[str, Any]:
         if hours is not None:
             if start is not None or end is not None:
@@ -140,7 +143,7 @@ def register_memory_transfer_routes(
             if memory
             else ([], [], 0)
         )
-        return {
+        result: dict[str, Any] = {
             "enabled": memory is not None,
             "items": [asdict(entry) for entry in rows],
             "total": total,
@@ -149,6 +152,12 @@ def register_memory_transfer_routes(
             "start": start,
             "end": end,
         }
+        if include_work and memory is not None and can_show_summary is not None:
+            page = await asyncio.to_thread(
+                memory.list_summary_work, offset=0, limit=1, state=None, allows=can_show_summary
+            )
+            result["production"] = production_counts(page)
+        return result
 
     @app.get(_TRANSFER_PATH, response_class=StreamingResponse, responses=_ARCHIVE_DOWNLOAD)
     async def export_memory(_token: Annotated[str, Depends(require_ready)]) -> StreamingResponse:

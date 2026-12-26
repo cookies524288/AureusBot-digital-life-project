@@ -15,6 +15,11 @@ const captions = 'vision.background_descriptions'
 const values = (record: Record<string, unknown>) => (key: string) => record[key]
 const runtime = (models: Partial<ModelsView>) => models as ModelsView
 
+test.each(['conversation_batch', 'consolidation_attempt_limit', 'consolidation_min_interval_seconds'])('整理参数 %s 归入整理与强化', name => {
+  const field = { key: 'memory.' + name, tab: 'memory', field: name } as ConfigField
+  expect(scenarioFor(field)).toEqual({ destination: 'memory', group: '整理与强化', advanced: true })
+})
+
 test.each([
   ['heartbeat.working_memory_capacity', '短期记忆 · 近期经历', '软清除'],
   ['heartbeat.working_memory_retain', '短期记忆 · 近期经历', '小于'],

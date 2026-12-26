@@ -55,7 +55,7 @@ export function scenarioFor(field: ConfigField): Placement {
   }
   if (['hormones', 'empathy', 'mood', 'feedback', 'judge'].includes(tab)) return place('body', tab === 'feedback' ? '行动反馈' : '情绪反应与共情', name !== 'enabled')
   if (key === 'memory.record_lived_episodes') return place('memory', '长期记忆 · 亲历事件')
-  if (tab === 'memory') return place('memory', /^(consolidation|reinforcement)/.test(name) ? '整理与强化' : '长期记忆召回', !['enabled', 'recall_enabled', 'consolidation_enabled'].includes(name))
+  if (tab === 'memory') return place('memory', /^(conversation_batch|consolidation|reinforcement)/.test(name) ? '整理与强化' : '长期记忆召回', !['enabled', 'recall_enabled', 'consolidation_enabled'].includes(name))
   if (tab === 'language') return place('memory', '表达与黑话', !['recall_enabled', 'curation_mode'].includes(name))
   if (tab === 'indexing') return place('memory', '后台索引', name !== 'auto_build_enabled')
   if (tab === 'people') return place('memory', '人物资料与好感', !['history_in_reply_enabled', 'affinity_enabled'].includes(name))

@@ -28,6 +28,7 @@ For the recovery scope only, also send `recoverable_only=true`. Older clients us
 - Changes to individual facts and episodic memories still pass source and version checks before calling the existing lifecycle-application API. Ordinary paragraphs retain the existing edit API. If the server returns failure, show the explicit error.
 - D472 keeps `/memory/transfer` focused on text archives, wiki and bundle operations. It omits the learning corpus panel and its requests.
 - `/memory/flow` displays filtered events, paging and event detail. It no longer mounts correction records or curation reports. Both changes leave stored data and backend endpoints intact.
+- Opening the work section requests its own authorized page without changing event filters. Review one paused revision before permitting another attempt. A stale or uncertain response requires a fresh read.
 - Images, people profiles, relationship graph, memory flow, and import/export continue to use the authenticated shell. A background 403 clears the directory and drafts; a 401 returns to login and preserves the destination.
 
 ## Verification

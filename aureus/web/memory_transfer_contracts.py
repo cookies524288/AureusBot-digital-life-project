@@ -20,6 +20,17 @@ class MemoryFlowItem(TypedDict):
     source: MemorySource | None
 
 
+class MemoryProduction(TypedDict):
+    """All accessible work, independent of the event or row filters."""
+
+    pending_count: int
+    paused_count: int
+    completed_count: int
+    accepted_count: int
+    oldest_eligible_at: datetime | None
+    last_success_at: datetime | None
+
+
 class MemoryFlowResponse(TypedDict):
     """Events in a filtered time range and the available conversation filters."""
 
@@ -30,6 +41,7 @@ class MemoryFlowResponse(TypedDict):
     conversations: list[str]
     start: datetime | None
     end: datetime | None
+    production: NotRequired[MemoryProduction]
 
 
 class ArchiveCounts(TypedDict):

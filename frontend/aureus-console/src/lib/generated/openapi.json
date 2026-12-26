@@ -6639,6 +6639,13 @@
         "title": "LabeledExpressionQualityRecord",
         "type": "object"
       },
+      "Lane": {
+        "enum": [
+          "new",
+          "historical"
+        ],
+        "type": "string"
+      },
       "LanguageBatch": {
         "description": "整批目标编号。",
         "properties": {
@@ -9255,6 +9262,9 @@
             ],
             "title": "Next Offset"
           },
+          "production": {
+            "$ref": "#/components/schemas/MemoryProduction"
+          },
           "start": {
             "anyOf": [
               {
@@ -9495,6 +9505,61 @@
         "title": "MemoryPreviewResponse",
         "type": "object"
       },
+      "MemoryProduction": {
+        "description": "All accessible work, independent of the event or row filters.",
+        "properties": {
+          "accepted_count": {
+            "title": "Accepted Count",
+            "type": "integer"
+          },
+          "completed_count": {
+            "title": "Completed Count",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "oldest_eligible_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Eligible At"
+          },
+          "paused_count": {
+            "title": "Paused Count",
+            "type": "integer"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending_count",
+          "paused_count",
+          "completed_count",
+          "accepted_count",
+          "oldest_eligible_at",
+          "last_success_at"
+        ],
+        "title": "MemoryProduction",
+        "type": "object"
+      },
       "MemoryRemovalOperation": {
         "description": "一次批量操作在指定可见范围内的摘要。",
         "properties": {
@@ -9683,6 +9748,202 @@
           "entry_id"
         ],
         "title": "MemoryUpdate",
+        "type": "object"
+      },
+      "MemoryWorkReceipt": {
+        "description": "Status after the single-writer transaction settled.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "key",
+          "revision",
+          "state"
+        ],
+        "title": "MemoryWorkReceipt",
+        "type": "object"
+      },
+      "MemoryWorkResponse": {
+        "description": "One authorized page plus the current scheduler's admission status.",
+        "properties": {
+          "accepted_count": {
+            "title": "Accepted Count",
+            "type": "integer"
+          },
+          "completed_count": {
+            "title": "Completed Count",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "oldest_eligible_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Eligible At"
+          },
+          "paused_count": {
+            "title": "Paused Count",
+            "type": "integer"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryWorkRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending_count",
+          "paused_count",
+          "completed_count",
+          "accepted_count",
+          "oldest_eligible_at",
+          "last_success_at",
+          "total",
+          "rows",
+          "status"
+        ],
+        "title": "MemoryWorkResponse",
+        "type": "object"
+      },
+      "MemoryWorkRow": {
+        "description": "Public progress fields for a single retained window.",
+        "properties": {
+          "accepted_count": {
+            "title": "Accepted Count",
+            "type": "integer"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "can_resume": {
+            "title": "Can Resume",
+            "type": "boolean"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/Lane"
+          },
+          "next_check": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Check"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "revision",
+          "state",
+          "lane",
+          "purpose",
+          "scope",
+          "start",
+          "end",
+          "stage",
+          "pending_count",
+          "accepted_count",
+          "attempts",
+          "reason",
+          "field",
+          "next_check",
+          "updated_at",
+          "can_resume"
+        ],
+        "title": "MemoryWorkRow",
         "type": "object"
       },
       "MidTermResponse": {
@@ -13924,6 +14185,27 @@
         "title": "RestoredLock",
         "type": "object"
       },
+      "ResumeSummaryWork": {
+        "additionalProperties": false,
+        "description": "Authorize one additional attempt for the exact reviewed version.",
+        "properties": {
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "reviewed"
+        ],
+        "title": "ResumeSummaryWork",
+        "type": "object"
+      },
       "RobotChange": {
         "additionalProperties": false,
         "description": "维护者可设置、验证或取消机器人标记。",
@@ -15192,6 +15474,16 @@
         "title": "SpecialChange",
         "type": "object"
       },
+      "Stage": {
+        "enum": [
+          "pending",
+          "extracted",
+          "validated",
+          "deduplicated",
+          "committed"
+        ],
+        "type": "string"
+      },
       "StartBackfill": {
         "additionalProperties": false,
         "description": "只接受页面明确选中的空间。",
@@ -15207,6 +15499,15 @@
         ],
         "title": "StartBackfill",
         "type": "object"
+      },
+      "State": {
+        "enum": [
+          "pending",
+          "paused",
+          "committed",
+          "invalidated"
+        ],
+        "type": "string"
       },
       "StoredCatalogResource": {
         "description": "Imported or derived records in the unified catalog.",
@@ -24694,6 +24995,16 @@
               ],
               "title": "Hours"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_work",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Work",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -25416,6 +25727,126 @@
           }
         },
         "summary": "Preview Memory"
+      }
+    },
+    "/api/resources/memory/work": {
+      "get": {
+        "operationId": "summary_work_api_resources_memory_work_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/State"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryWorkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summary Work"
+      }
+    },
+    "/api/resources/memory/work/{key}/resume": {
+      "post": {
+        "operationId": "resume_summary_work_api_resources_memory_work__key__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeSummaryWork"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryWorkReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Summary Work"
       }
     },
     "/api/resources/pictures": {
