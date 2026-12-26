@@ -642,10 +642,13 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | Key | Type | Default | Constraints | Web / Effect | Description |
 |---|---|---|---|---|---|
 | `memory.auto_correction_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
+| `memory.consolidation_attempt_limit` | `integer` | `2` | minimum=1, maximum=3 | Editable / Restart | 会话整理自动尝试上限 同一批原件每个阶段的自动尝试总次数，包含首次。失败后至少等待 1 分钟，达到上限后暂停。 Depends on `memory.consolidation_extract_enabled`. |
 | `memory.consolidation_batch` | `integer` | `64` | minimum=1, maximum=500 | Editable / Restart | Memory-Consolidation Batch Size Maximum number of candidate records per background consolidation batch. After an hour without new messages, a shorter conversation batch is eligible for consolidation. Other sources require a full batch. |
 | `memory.consolidation_enabled` | `boolean` | `true` | — | Editable / Restart | Background Memory Consolidation Consolidate pending memories when idle. Nighttime checks run normally. Daytime checks wait one hour after each successful batch, even across restarts. Disabling sleep uses the daytime rules. Turning off consolidation stops new batches and keeps existing valid facts and summaries eligible for recall. |
 | `memory.consolidation_extract_enabled` | `boolean` | `true` | — | Editable / Restart | Extract Memory Insights During Consolidation Use the summarizer organ to extract facts or relationships during background consolidation. Turning off extraction keeps existing valid facts and summaries eligible for recall. |
 | `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | Editable / Restart | Base Memory Half-Life (Days) For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval. |
+| `memory.consolidation_min_interval_seconds` | `integer` | `60` | minimum=1, maximum=3600 | Editable / Restart | 白天整理最短间隔（秒） 白天或关闭睡眠节律时，从上一次成功整理开始计时。重启后继续计时，设为 3600 可恢复每小时一批。 Depends on `memory.consolidation_enabled`. |
+| `memory.conversation_batch` | `integer` | `36` | minimum=1, maximum=500 | Editable / Restart | 会话整理批量条数 同一会话积累到此条数即可整理，最多取记忆整理批量条数。不足时，连续 1 小时没有新消息后也可整理。 Depends on `memory.consolidation_extract_enabled`. |
 | `memory.enabled` | `boolean` | `true` | — | Editable / Restart | Memory Index Whether to maintain a searchable index for memories. |
 | `memory.graph_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Relationship-graph retrieval Allow people and relationship evidence from the graph to be retrieved as reply context. |
 | `memory.heuristic_impression_enabled` | `boolean` | `true` | — | Hidden / Restart | — |

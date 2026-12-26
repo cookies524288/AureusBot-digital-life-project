@@ -27,6 +27,7 @@ from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.pending_learning_buffer import PendingLearningBuffer
 from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.session_notes import SessionSettings, normalize_session_scope
+from aureus.memory import SummaryWindow
 from aureus.organs.topology import resolve_task_organ
 from aureus.safety import (
     ACTION_CALL_ORGAN,
@@ -241,7 +242,11 @@ def _consolidation_gate(self: Heartbeat, *, running: bool = False) -> str:
         or self._reply_outbox.pending
     ):
         return "等待空闲"
-    if not (reading.sleep.enabled and reading.sleep.night) and self._memory_consolidator:
+    if (
+        not running
+        and not (reading.sleep.enabled and reading.sleep.night)
+        and self._memory_consolidator
+    ):
         return self._memory_consolidator.daytime_gate(self._clock.now())
     return ""
 
@@ -257,17 +262,46 @@ def describe_consolidation(self: Heartbeat) -> str:
     return self._memory_consolidator.describe(self._clock.now(), gate)
 
 
+def memory_work_status(self: Heartbeat) -> tuple[str, bool]:
+    """Report active gates separately from permission to enqueue a reviewed attempt."""
+    runner = self._memory_consolidator
+    enabled = (
+        runner is not None
+        and runner.has_organ
+        and runner.source is not None
+        and runner.config.enabled
+        and runner.config.consolidation_enabled
+        and runner.config.consolidation_extract_enabled
+        and not self._maintenance_paused
+        and not self._stop_requested
+        and not self._halt_status.halted
+    )
+    return describe_consolidation(self), enabled
+
+
 async def _maybe_consolidate_memory(self: Heartbeat) -> None:
     """Admit one idle batch through the shared, preemptible thought slot."""
     consolidator = self._memory_consolidator
     if consolidator is None or _consolidation_gate(self) or not consolidator.due(self._clock.now()):
         return
+    if consolidator.profile_first:
+        self._maybe_refresh_profiles()
+        if self._thought is not None:
+            return
     prepared = await consolidator.prepare()
     if isinstance(prepared, ConsolidationOutcome):
         consolidator.finish(prepared, self._clock.now())
         return
     if _consolidation_gate(self):
         return
+    if (
+        consolidator.yield_summary
+        and not consolidator.profile_first
+        and isinstance(prepared[0], SummaryWindow)
+    ):
+        self._maybe_refresh_profiles()
+        if self._thought is not None:
+            return
     assert self._reading is not None
     sleep = self._reading.sleep
     strategy = self._current_strategy()
@@ -301,6 +335,7 @@ def _profile_refresh_allowed(self: Heartbeat) -> bool:
         and not self._maintenance_paused
         and not self._unanswered
         and not self._pending
+        and not self._reply_outbox.pending
         and self._permissions.check(ACTION_CALL_ORGAN).allowed
     )
 
@@ -316,6 +351,8 @@ def _maybe_refresh_profiles(self: Heartbeat) -> None:
     )
     if work is not None:
         thought_slot.start(self, work, name=PROFILE_REFRESH_TASK, strategy=strategy)
+        if self._memory_consolidator is not None:
+            self._memory_consolidator.profile_admitted()
 
 
 def session_learning_enabled(self: Heartbeat, scope: str) -> bool:

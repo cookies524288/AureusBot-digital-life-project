@@ -803,6 +803,7 @@ class Heartbeat:
     _maybe_start_persona_review = heartbeat_idle_tasks._maybe_start_persona_review
     _maybe_summarize_working_memory = heartbeat_learning._maybe_summarize_working_memory
     _maybe_consolidate_memory = heartbeat_learning._maybe_consolidate_memory
+    memory_work_status = heartbeat_learning.memory_work_status
     _maybe_refresh_profiles = heartbeat_learning._maybe_refresh_profiles
     # ---------- 自动建索引（D125） ----------
 

@@ -267,6 +267,8 @@ def detach_channel(self: Heartbeat, name: str) -> None:
     self._sinks.pop(name, None)
     self._receipt_channels.discard(name)
     self._quote_routes.pop(name, None)
+    if name == WEB_CHANNEL_NAME and self._memory_consolidator is not None:
+        self._defer_record(self._memory_consolidator.discard_unavailable)
 
 
 def _can_quote_reply(self: Heartbeat, target: Perception) -> bool:
@@ -348,6 +350,9 @@ def set_inbox_route_filter(
         self._conversation.platform_history.resolve_forward = resolve_forward
     if self._platform_summary_source is not None:
         self._platform_summary_source.allows = allows
+        if self._memory_consolidator is not None:
+            # At assembly Web is attached after QQ. Recheck once channels are ready.
+            self._defer_record(self._memory_consolidator.discard_unavailable)
 
 
 def attach_qzone(self: Heartbeat, platform: QzonePlatform) -> None:

@@ -64,7 +64,7 @@ from aureus.common.sqlite import (
 )
 from aureus.common.vault import SecretVault
 from aureus.common.web_identity import INTERNAL_ACCOUNTS
-from aureus.common.write_queue import DatabaseWriteQueue
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.core.embedding_progress import EmbeddingProgress
 from aureus.core.model_runtime import ModelRuntime
 from aureus.core.snapshots import BYTES_PER_MEGABYTE, prune_snapshots
@@ -111,6 +111,7 @@ from aureus.memory import (
 )
 from aureus.memory.meme_catalog import MemeCatalog
 from aureus.memory.meme_wiki import MemeWiki
+from aureus.memory.summary_work import discard_checkpoints
 from aureus.memory.workbench_id_backfill import (
     EmojiMediaTypeSource,
     EmojiWorkbenchIdSource,
@@ -460,6 +461,20 @@ def open_core(
             except sqlite3.Error:
                 memory = None
                 logger.exception("记忆索引打不开，本次运行关闭记忆")
+        if (
+            roleplay
+            or not runtime.memory.enabled
+            or not runtime.memory.consolidation_enabled
+            or not runtime.memory.consolidation_extract_enabled
+        ):
+            # Migration creates the queue even when no MemoryIndex is assembled.
+            write_queue.submit(
+                "memory.disabled_summary_work",
+                WritePriority.BACKGROUND,
+                lambda conn: discard_checkpoints(
+                    conn, lambda _: False, the_clock.now(), "disabled"
+                ),
+            ).result()
         if roleplay:
             exploration = exploration.model_copy(update={"enabled": False})
             persona_growth = persona_growth.model_copy(update={"enabled": False})

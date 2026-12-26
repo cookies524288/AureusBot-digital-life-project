@@ -230,7 +230,7 @@ class MemoryConfig(BaseModel):
         bool,
         meta_field(
             "后台记忆整理",
-            "空闲时整理积压记忆。夜间照常整理，白天每次一批，成功后至少间隔 1 小时，"
+            "空闲时整理记忆。夜间照常整理，白天每次一批，成功后按设置的最短间隔冷却，"
             "重启不重置。关闭睡眠节律时沿用白天规则。停止整理后仍能召回已有的有效记忆。",
             "memory",
             order=232,
@@ -240,12 +240,43 @@ class MemoryConfig(BaseModel):
         int,
         meta_field(
             "记忆整理批量条数",
-            "每批后台整理最多读取的候选记录数。会话消息不足一批时，"
-            "连续 1 小时没有新消息后也可整理。非会话记忆需满一批。",
+            "后台整理每批最多读取的记录数，也是会话批量条数的上限。非会话记忆需满一批。",
             "memory",
             order=233,
         ),
     ] = Field(default=64, ge=1, le=500)
+    conversation_batch: Annotated[
+        int,
+        meta_field(
+            "会话整理批量条数",
+            "同一会话积累到此条数即可整理，最多取记忆整理批量条数。"
+            "不足时，连续 1 小时没有新消息后也可整理。",
+            "memory",
+            order=233,
+            depends_on="memory.consolidation_extract_enabled",
+        ),
+    ] = Field(default=36, ge=1, le=500)
+    consolidation_min_interval_seconds: Annotated[
+        int,
+        meta_field(
+            "白天整理最短间隔（秒）",
+            "白天或关闭睡眠节律时，从上一次成功整理开始计时。"
+            "重启后继续计时，设为 3600 可恢复每小时一批。",
+            "memory",
+            order=233,
+            depends_on="memory.consolidation_enabled",
+        ),
+    ] = Field(default=60, ge=1, le=3600)
+    consolidation_attempt_limit: Annotated[
+        int,
+        meta_field(
+            "会话整理自动尝试上限",
+            "同一批原件每个阶段的自动尝试总次数，包含首次。失败后至少等待 1 分钟，达到上限后暂停。",
+            "memory",
+            order=233,
+            depends_on="memory.consolidation_extract_enabled",
+        ),
+    ] = Field(default=2, ge=1, le=3)
     consolidation_half_life_days: Annotated[
         float,
         meta_field(

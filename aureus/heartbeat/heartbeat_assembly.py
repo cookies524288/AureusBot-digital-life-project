@@ -212,7 +212,7 @@ def build_evidence(
     people = social.people
     consolidator = (
         MemoryConsolidator(memory, config, core.clock, core.timeline)
-        if memory is not None and config.consolidation_enabled and not roleplay
+        if memory is not None and config.enabled and config.consolidation_enabled and not roleplay
         else None
     )
     source = None

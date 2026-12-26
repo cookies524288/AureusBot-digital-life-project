@@ -102,7 +102,7 @@ Rules determine whether the "timing is right": it is not during the user's rest 
 | Reaction | Seconds | Reply to messages, execute actions |
 | Emotional fluctuation | Minutes | Events trigger hormones, which then gradually decay according to their half-lives |
 | Daily life | Minutes to hours | Advance the agenda, socialize proactively, explore |
-| Organization | Idle periods and scheduled windows | Index committed records incrementally. Compress older selections at eligible idle beats. Consolidate long-term material under D441 until [3.276 M2](tasks/3.276.md#m2) introduces D516 pacing. Reflection has its own conditions under D442. Diary writing retains its schedule |
+| Organization | Idle periods and scheduled windows | Index committed records incrementally. Compress older selections at eligible idle beats. Consolidate one eligible batch at a time under [D516](tasks/3.276.md#m2), with a persistent daytime interval. Reflection has its own conditions under D442. Diary writing retains its schedule |
 | Growth | Weeks to months | Weekly and monthly reviews; build skills, change relationships, and change what it knows about its strengths |
 
 ### Memory across four time scales

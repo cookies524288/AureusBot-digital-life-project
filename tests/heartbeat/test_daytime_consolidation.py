@@ -1,4 +1,4 @@
-"""D441 uses a single elapsed-hour limit for all daytime windows."""
+"""D516 preserves D441 hourly behavior at an explicit 3,600-second interval."""
 
 import asyncio
 import sqlite3
@@ -52,7 +52,7 @@ class DayRig(MemoryEnv):
             timeline=self.timeline,
         )
         heart = self.build(
-            MemoryConfig(consolidation_batch=size),
+            MemoryConfig(consolidation_batch=size, consolidation_min_interval_seconds=3600),
             HeartbeatConfig(
                 lobby_idle_wakeup_minutes=0,
                 associative_thoughts_enabled=False,

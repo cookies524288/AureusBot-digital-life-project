@@ -50,7 +50,7 @@ async def collect_activity(host: Heartbeat, thought: _Thought) -> _ThoughtOutcom
     elif isinstance(outcome, ConsolidationOutcome):
         assert host._memory_consolidator is not None
         host._memory_consolidator.finish(outcome, host._clock.now())
-        if outcome.completed:
+        if outcome.completed or outcome.scope is not None:
             host.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
     elif isinstance(outcome, PersonaReviewOutcome):
         await wait_for_cleanup(

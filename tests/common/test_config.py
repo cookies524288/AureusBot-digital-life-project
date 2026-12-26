@@ -176,6 +176,12 @@ def test_memory_diary_defaults_and_example(
         ("memory", "index_batch", "0"),
         ("memory", "index_batch", "5001"),
         ("memory", "index_batch", "true"),
+        ("memory", "conversation_batch", "0"),
+        ("memory", "conversation_batch", "501"),
+        ("memory", "consolidation_min_interval_seconds", "0"),
+        ("memory", "consolidation_min_interval_seconds", "3601"),
+        ("memory", "consolidation_attempt_limit", "0"),
+        ("memory", "consolidation_attempt_limit", "4"),
         ("memory", "unknown", "1"),
         ("diary", "enabled", "1"),
         ("diary", "write_after_hour", "-1"),
@@ -209,6 +215,9 @@ def test_memory_config_defaults() -> None:
     assert "max_results" not in memory.model_dump()
     assert memory.heuristic_max_results == 5
     assert memory.query_default_limit == 8
+    assert memory.conversation_batch == 36
+    assert memory.consolidation_min_interval_seconds == 60
+    assert memory.consolidation_attempt_limit == 2
     assert PeopleConfig().history_in_reply_limit == 5
 
 

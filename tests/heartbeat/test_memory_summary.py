@@ -190,6 +190,9 @@ def test_summary_matches_plain_nickname_despite_changing_group_cards(rig: Rig) -
 async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(
     rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
+    # Two malformed outputs and a final empty result each consume an attempt.
+    # The interrupted call and the pre-dispatch organ failure report no attempts.
+    rig.runner.config = MemoryConfig(consolidation_batch=2, consolidation_attempt_limit=3)
     rig.add("m1", "我住在晴桂巷。")
     rig.add("m2", "合成上下文")
     attempts = iter([OrganCallError("summarizer", ["离线失败"]), "[]", "{", _EMPTY])
@@ -218,8 +221,10 @@ async def test_only_explicit_empty_advances_and_cancel_does_not_consume_window(
         return OrganResponse(request.organ_id, value)
 
     for _ in range(3):
+        rig.clock.advance(timedelta(minutes=1))
         assert not (await rig.runner.run(answer, _PREFERENCE)).completed
         assert rig.index.summary_reference(rig.scope) == (0, (), ())
+    rig.clock.advance(timedelta(minutes=1))
     assert (await rig.runner.run(answer, _PREFERENCE)).completed
     assert rig.index.summary_reference(rig.scope) == (2, (), ())
     assert "reason=OrganCallError" in caplog.text and "reason=format" in caplog.text

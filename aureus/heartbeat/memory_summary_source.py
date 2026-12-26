@@ -1,4 +1,8 @@
-"""把已授权的平台原件适配为总结窗口与只读证据。"""
+"""Read authorized summary windows and recheck their source messages.
+
+Adapted from MaiBot 1.4.8, src/services/memory_flow_service.py,
+ChatSummaryWritebackService (GPL-3.0). Sequence ranges replace session counts.
+"""
 
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -12,6 +16,17 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxSto
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
 from aureus.memory import MemoryIndex, SummaryMessage, SummaryScope, SummaryWindow
 from aureus.memory.summary_protocol import SummaryEvidence
+from aureus.memory.summary_work import (
+    Partition,
+    WorkItem,
+    account_empty_history,
+    cutover,
+    paused_work,
+    progress,
+    ready_work,
+    refs_for,
+    unresolved_scopes,
+)
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineDatabase, TimelineRecord
 
@@ -19,6 +34,11 @@ WEB_PRIVATE_SCOPE: SummaryScope = (f"{WEB_CHANNEL_NAME}:{WEB_USER_ID}", Visibili
 VISIBLE_SUMMARY_SCOPES = (VisibilityScope.USER_ONLY, VisibilityScope.GROUP, VisibilityScope.PUBLIC)
 # D401 lets quiet conversations finish a short window during nighttime checks.
 _QUIET_INTERVAL = timedelta(hours=1)
+
+
+def partition_for(scope: SummaryScope) -> Partition:
+    """Never compare Timeline sequence numbers with Inbox row IDs."""
+    return Partition("timeline" if scope == WEB_PRIVATE_SCOPE else "inbox", scope)
 
 
 def person_for_claim(
@@ -138,6 +158,26 @@ class PlatformSummarySource:
         self._clock = clock
         self.allows: Callable[[ConversationKey], bool] | None = None
         self.web_enabled: Callable[[], bool] | None = None
+        self._paused_after: dict[SummaryScope, int] = {}
+        self._last_admission: dict[SummaryScope, int] = {}
+        self._admissions = 0
+
+    def admitted(self, scope: SummaryScope) -> None:
+        """Rotate admitted scopes independently of source timestamps or scan attempts."""
+        self._admissions += 1
+        self._last_admission[scope] = self._admissions
+
+    def account_history(self, conn: Connection, partition: Partition) -> None:
+        """A global fence may contain no eligible rows for this late-discovered scope."""
+        state = progress(conn, partition)
+        if state.known or not state.cutover:
+            return
+        history = progress(conn, replace(partition, lane="historical"))
+        if history.known or history.scan >= state.cutover:
+            return
+        messages, _, _ = self._window(partition.scope, history.scan, 1, connection=conn)
+        if not messages or messages[0].sequence > state.cutover:
+            account_empty_history(conn, partition)
 
     def next_window(
         self, size: int, retry_after: Mapping[SummaryScope, datetime] | None = None
@@ -149,54 +189,83 @@ class PlatformSummarySource:
         self, size: int, retry_after: Mapping[SummaryScope, datetime] | None
     ) -> tuple[SummaryWindow | None, datetime | None]:
         """Return the selected window or the earliest quiet-tail deadline from this scan."""
-        store, timeline = self.store, self.timeline
         now = self._clock.now()
-        scopes: list[SummaryScope] = (
-            [
-                (key.language_scope_key(), visibility)
-                for key, visibility in store.summary_queries.summary_scopes()
-                if self.allows is not None and self.allows(key)
-            ]
-            if store is not None and self.allows is not None
-            else []
-        )
-        if timeline is not None and self.allows_scope(WEB_PRIVATE_SCOPE):
-            scopes.append(WEB_PRIVATE_SCOPE)
-        earliest: tuple[datetime, SummaryWindow] | None = None
+        earliest: tuple[tuple[int, datetime], SummaryWindow] | None = None
         quiet_until = None
         # Share the connection, without pinning a stale snapshot across the full scan.
         with self.index.read_connection() as connection:
-            for scope in scopes:
+            scopes = list(unresolved_scopes(connection))
+            if self.store is not None and self.allows is not None:
+                scopes.extend(
+                    (key.language_scope_key(), visibility)
+                    for key, visibility in self.store.summary_queries.summary_scopes(
+                        cutover(connection, "inbox")
+                    )
+                )
+            scopes.append(WEB_PRIVATE_SCOPE)
+            for scope in dict.fromkeys(scopes):
+                if not self.allows_scope(scope):
+                    continue
                 retry_at = retry_after.get(scope) if retry_after else None
                 if retry_at is not None and now < retry_at:
                     continue
-                start = self.index.summary_cursor(connection, scope)
-                messages, first, last = self._window(scope, start, size, connection=connection)
-                if first is None or last is None:
+                window, first, deadline = self._candidate(connection, scope, size, now)
+                if deadline is not None and (quiet_until is None or deadline < quiet_until):
+                    quiet_until = deadline
+                if window is None or first is None:
                     continue
-                partial = len(messages) < size
-                if partial and now - last < _QUIET_INTERVAL:
-                    deadline = last + _QUIET_INTERVAL
-                    if quiet_until is None or deadline < quiet_until:
-                        quiet_until = deadline
-                    continue
-                # A busy thought slot can delay the very next scan beyond the cooldown.
-                ready_since = retry_at or first
-                if earliest is None or ready_since < earliest[0]:
-                    earliest = (
-                        ready_since,
-                        SummaryWindow(scope, start, messages, quiet_tail=partial),
-                    )
+                rank = (self._last_admission.get(scope, 0), retry_at or first)
+                if earliest is None or rank < earliest[0]:
+                    earliest = (rank, window)
             if earliest is not None and self.allows_scope(earliest[1].scope):
                 window = earliest[1]
-                start, summaries, facts = self.index.summary_reference(window.scope)
-                if (
-                    start == window.start
-                    and self.check_window(connection, window)
-                    and self.index.summary_cursor(connection, window.scope) == start
-                ):
+                _, summaries, facts = self.index.summary_reference(window.scope)
+                if self.check_window(connection, window):
                     return replace(window, previous_summaries=summaries, previous_facts=facts), None
         return None, quiet_until
+
+    def _candidate(
+        self, conn: Connection, scope: SummaryScope, size: int, now: datetime
+    ) -> tuple[SummaryWindow | None, datetime | None, datetime | None]:
+        partition = partition_for(scope)
+        scan = progress(conn, partition).scan
+        work = ready_work(conn, partition, now)
+        if work is None:
+            # Check one paused range per scope for replacements. Cold failures cannot
+            # consume an unbounded scan or repeatedly call the same organ.
+            after = self._paused_after.get(scope, -1)
+            paused = next(paused_work(conn, partition, after_start=after), None)
+            if paused is not None:
+                self._paused_after[scope] = paused.start
+                work = paused
+            else:
+                self._paused_after.pop(scope, None)
+        if work is not None:
+            window, last = self._resume_window(conn, work, size, scan)
+            if work.state != "paused" or refs_for(window) != work.refs:
+                if window.quiet_tail and last and now < last + _QUIET_INTERVAL:
+                    return None, None, last + _QUIET_INTERVAL
+                return window, work.created_at, None
+        messages, first, last = self._window(scope, scan, size, connection=conn)
+        if first is None or last is None:
+            return None, None, None
+        partial = len(messages) < size
+        if partial and now < last + _QUIET_INTERVAL:
+            return None, None, last + _QUIET_INTERVAL
+        return SummaryWindow(scope, scan, messages, quiet_tail=partial), first, None
+
+    def _resume_window(
+        self, conn: Connection, work: WorkItem, size: int, scan: int
+    ) -> tuple[SummaryWindow, datetime | None]:
+        # A new arrival reopens a quiet tail only while no later range has been frozen.
+        extend = work.quiet_tail and scan == work.end
+        scope = work.partition.scope
+        limit = max(size, len(work.refs)) if extend else len(work.refs)
+        messages, _, last = self._window(scope, work.start, limit, connection=conn)
+        if not extend:
+            messages = tuple(item for item in messages if item.sequence <= work.end)
+        partial = extend and len(messages) < limit
+        return SummaryWindow(scope, work.start, messages, quiet_tail=partial, work=work), last
 
     def allows_scope(self, scope: SummaryScope) -> bool:
         """授权随通道改变，不能以曾经成功的窗口代替。"""
@@ -250,19 +319,30 @@ class PlatformSummarySource:
         """Recheck current messages and the selected background in one snapshot."""
         with self.index.read_connection() as connection:
             connection.execute("BEGIN")
-            return self.check_window(connection, window) and self.index.summary_reference(
-                window.scope, connection=connection
-            ) == (window.start, window.previous_summaries, window.previous_facts)
+            return self.current_input(connection, window)
+
+    def current_input(self, connection: Connection, window: SummaryWindow) -> bool:
+        """Separate an obsolete model input from a permanent evidence conflict."""
+        return self.check_window(connection, window) and self.index.summary_reference(
+            window.scope, connection=connection
+        )[1:] == (window.previous_summaries, window.previous_facts)
 
     def check_window(self, connection: Connection, window: SummaryWindow) -> bool:
         """在提交事务内确认仍是同一批当前获准原件。"""
         # A new arrival during extraction invalidates a quiet tail, even if its prefix survives.
+        work = window.work
+        if work is None and progress(connection, partition_for(window.scope)).scan != window.start:
+            return False
         messages, _, _ = self._window(
             window.scope,
             window.start,
-            len(window.messages) + int(window.quiet_tail),
+            max(1, len(window.messages) + int(window.quiet_tail)),
             connection=connection,
         )
+        if work is not None and not window.messages:
+            return self.allows_scope(window.scope) and (
+                not messages or messages[0].sequence > work.end
+            )
         return window.messages == messages and self.allows_scope(window.scope)
 
     def check_evidence(

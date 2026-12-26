@@ -1,6 +1,8 @@
-"""Consolidate one idle batch from checked sources (D401, D441).
+"""Consolidate one idle batch from checked sources (D401, D441, D516).
 
 总结措辞适配 MaiBot 1.3.15 的 a_memorix_chat_summary.prompt（GPL-3.0），见第三方清单。
+Window size follows MaiBot 1.4.8 ChatSummaryWritebackService._effective_context_length
+(src/services/memory_flow_service.py, GPL-3.0) within the configured Aureus limit.
 """
 
 import asyncio
@@ -8,28 +10,29 @@ import json
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
-from concurrent.futures import Future
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from math import ceil
 
 from aureus.common import Clock, MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
-from aureus.common.write_queue import WritePriority
 from aureus.heartbeat.events import EVENT_DAYTIME_CONSOLIDATION
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
+from aureus.heartbeat.summary_jobs import SummaryJobs, check_idle
 from aureus.memory import (
     MAX_MESSAGE_CHARS,
     MemoryIndex,
-    SummaryDelta,
     SummaryScope,
     SummaryWindow,
-    parse_delta,
 )
 from aureus.memory.consolidation import ConsolidationBatch
-from aureus.memory.summary_protocol import SummaryEvidenceError
-from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganRequest, OrganResponse
-from aureus.safety import CallRejectedError
+from aureus.memory.summary_work import (
+    WorkOutcome,
+    discard_checkpoints,
+    invalidate_checkpoint,
+    settle_work,
+)
+from aureus.organs import CallPurpose, ModelPreference, OrganRequest, OrganResponse
 from aureus.timeline import (
     ActorType,
     TimelineDatabase,
@@ -43,7 +46,7 @@ logger = logging.getLogger(__name__)
 ORGAN = "summarizer"
 TASK = "aureus-memory-consolidation"
 _EMPTY_BATCH_INTERVAL = timedelta(minutes=1)
-_DAYTIME_INTERVAL = timedelta(hours=1)
+_BUSY_LIMIT = 3
 _REJECTIONS = {
     "source_changed": "来源授权已变更",
     "commit_rejected": "写入前复核未通过",
@@ -52,6 +55,7 @@ _REJECTIONS = {
     "format": "模型输出格式不符",
     "error": "存储或数据校验失败",
     "OrganCallError": "总结模型调用失败",
+    "TimeoutError": "总结模型调用超时",
     "PermissionError": "调用权限不足",
     "PermissionDeniedError": "调用权限不足",
     "BudgetExceededError": "预算不足",
@@ -189,7 +193,9 @@ class MemoryConsolidator:
         self._clock = clock
         self._timeline = timeline
         self._daytime_until: datetime | None = None
-        self._committing = False
+        self._jobs = SummaryJobs(timeline, clock)
+        self._consecutive_summaries = 0
+        self._profile_first = True
         self.index = index
         self.config = config
         self.source: PlatformSummarySource | None = None
@@ -199,6 +205,27 @@ class MemoryConsolidator:
         self._last_result = ""
         self._quiet_until: datetime | None = None
         self._idle_scan = False
+        self._write_cooldown: dict[SummaryScope, datetime] = {}
+
+    @property
+    def conversation_size(self) -> int:
+        """Bound the chat threshold without changing non-chat consolidation."""
+        return min(self.config.conversation_batch, self.config.consolidation_batch)
+
+    @property
+    def profile_first(self) -> bool:
+        """Rotate waiting profiles and routine work after three busy admissions."""
+        return self._consecutive_summaries >= _BUSY_LIMIT and self._profile_first
+
+    @property
+    def yield_summary(self) -> bool:
+        """Offer the next admission to an eligible lower class when the burst ends."""
+        return self._consecutive_summaries >= _BUSY_LIMIT
+
+    def profile_admitted(self) -> None:
+        """Next time a class yields, check the oldest unserved class first."""
+        self._consecutive_summaries = 0
+        self._profile_first = False
 
     def restore(self) -> None:
         """Read only the most recent successful daytime advance at startup."""
@@ -213,14 +240,37 @@ class MemoryConsolidator:
         )
         self._remember(records)
 
+    async def discard_unavailable(self) -> None:
+        """Discard unpublished material after a producer or route permission change."""
+        source = self.source
+        if source is None:
+            return
+        config = self.config
+        enabled = (
+            config.enabled and config.consolidation_enabled and config.consolidation_extract_enabled
+        )
+        await self._timeline.audited_change(
+            lambda conn: (
+                discard_checkpoints(
+                    conn,
+                    lambda scope: enabled and source.allows_scope(scope),
+                    self._clock.now(),
+                    "source_changed" if enabled else "disabled",
+                ),
+                [],
+            )
+        )
+
     def _remember(self, records: list[TimelineRecord]) -> None:
         if records:
             committed = datetime.fromisoformat(records[0].metadata["committed_at"])
-            self._daytime_until = committed + _DAYTIME_INTERVAL
+            self._daytime_until = committed + timedelta(
+                seconds=self.config.consolidation_min_interval_seconds
+            )
 
     def daytime_gate(self, now: datetime) -> str:
         """Check the writer before the deadline so completion cannot race admission."""
-        if self._committing:
+        if self._jobs.writing:
             return "正在提交整理结果"
         until = self._daytime_until
         if until is None or now >= until:
@@ -228,8 +278,8 @@ class MemoryConsolidator:
         minutes = ceil((until - now).total_seconds() / 60)
         return f"白天冷却中，约 {minutes} 分钟后可再整理"
 
-    async def _commit_daytime(
-        self, advance: Callable[[sqlite3.Connection], int | None]
+    async def _publish(
+        self, advance: Callable[[sqlite3.Connection], int | None], daytime: bool
     ) -> int | None:
         """Commit the cursor and the clock sample together, even on caller cancellation."""
 
@@ -237,7 +287,7 @@ class MemoryConsolidator:
             count = advance(conn)
             # The queue can wait behind foreground writes. Measure time in the transaction.
             now = self._clock.now()
-            if count is None:
+            if count is None or not daytime:
                 return count, []
             event = PrivateEvent(
                 EVENT_DAYTIME_CONSOLIDATION,
@@ -247,40 +297,37 @@ class MemoryConsolidator:
             )
             return count, [event]
 
-        def settled(receipt: Future[tuple[int | None, list[TimelineRecord]]]) -> None:
-            # Cancellation may release the thought slot while the writer is still active.
-            try:
-                if not receipt.cancelled() and receipt.exception() is None:
-                    self._remember(receipt.result()[1])
-            finally:
-                self._committing = False
-
-        receipt = self._timeline.submit_audited_change(write, priority=WritePriority.BACKGROUND)
-        self._committing = True
-        receipt.add_done_callback(settled)
+        receipt = self._jobs.submit(write, remember=self._remember)
         count, _ = await asyncio.wrap_future(receipt)
         return count
 
     def due(self, now: datetime) -> bool:
         """Wait between idle scans, leaving other scopes runnable after a rejection."""
-        return not self._committing and (self.next_check is None or now >= self.next_check)
+        return not self._jobs.writing and (self.next_check is None or now >= self.next_check)
 
     def finish(self, outcome: ConsolidationOutcome, now: datetime) -> None:
-        """D401 gives a rejected scope its own cooldown without moving its cursor."""
+        """Throttle failed writes. Rejected proposals have durable per-window cooldowns."""
         self._last_result = outcome.result_text() or self._last_result
         self._quiet_until = outcome.quiet_until
         self._idle_scan = outcome.reason == "idle"
         self.next_check = None
+        self._write_cooldown = {
+            scope: when for scope, when in self._write_cooldown.items() if when > now
+        }
         if outcome.scope is not None:
             if outcome.completed:
                 self._retry_after.pop(outcome.scope, None)
             else:
                 self._retry_after[outcome.scope] = now + _EMPTY_BATCH_INTERVAL
+                if outcome.reason == "error":
+                    self._write_cooldown[outcome.scope] = now + _EMPTY_BATCH_INTERVAL
         elif not outcome.completed:
             self._retry_after = {
                 scope: when for scope, when in self._retry_after.items() if when > now
             }
             self.next_check = min(self._retry_after.values(), default=now + _EMPTY_BATCH_INTERVAL)
+            if outcome.quiet_until is not None:
+                self.next_check = min(self.next_check, outcome.quiet_until)
 
     def describe(self, now: datetime, gate: str = "") -> str:
         """Explain current scheduling and the last substantive result from memory only."""
@@ -294,9 +341,7 @@ class MemoryConsolidator:
         elif self._quiet_until is not None:
             if now < self._quiet_until:
                 minutes = ceil((self._quiet_until - now).total_seconds() / 60)
-                parts.append(
-                    f"不足 {self.config.consolidation_batch} 条，还需静默约 {minutes} 分钟"
-                )
+                parts.append(f"不足 {self.conversation_size} 条，还需静默约 {minutes} 分钟")
             else:
                 parts.append("静默期已满，等待复查")
         if any(now < deadline for deadline in self._retry_after.values()):
@@ -312,19 +357,28 @@ class MemoryConsolidator:
 
     async def prepare(self) -> PreparedBatch | ConsolidationOutcome:
         """An empty scan must leave the thought slot available to other idle work."""
-        if not self.config.consolidation_enabled:
+        if not self.config.enabled or not self.config.consolidation_enabled:
             return ConsolidationOutcome(reason="idle")
         source = self.source
         size = self.config.consolidation_batch
         quiet_until = None
         try:
+            routine_first = self.yield_summary
+            if routine_first:
+                routine = await asyncio.to_thread(self.index.consolidation_batch, size)
+                if routine is not None:
+                    return routine, None
             if self.config.consolidation_extract_enabled and self.has_organ and source is not None:
                 window, quiet_until = await asyncio.to_thread(
-                    source.scan_windows, size, self._retry_after.copy()
+                    source.scan_windows, self.conversation_size, self._write_cooldown.copy()
                 )
                 if window is not None:
                     return window, None
-            batch = await asyncio.to_thread(self.index.consolidation_batch, size)
+            batch = (
+                None
+                if routine_first
+                else await asyncio.to_thread(self.index.consolidation_batch, size)
+            )
         except (sqlite3.Error, ValueError):
             logger.exception("长期记忆整理取材失败")
             return ConsolidationOutcome(reason="error")
@@ -347,25 +401,30 @@ class MemoryConsolidator:
         if isinstance(material, ConsolidationOutcome):
             return material
         batch, quiet_until = material
-        if not self.config.consolidation_enabled or (
-            isinstance(batch, SummaryWindow) and not self.config.consolidation_extract_enabled
+        if (
+            not self.config.enabled
+            or not self.config.consolidation_enabled
+            or (isinstance(batch, SummaryWindow) and not self.config.consolidation_extract_enabled)
         ):
             return ConsolidationOutcome(reason="idle")
         scope = batch.scope if isinstance(batch, SummaryWindow) else None
         try:
-            _check_idle(available)
+            check_idle(available)
             if isinstance(batch, SummaryWindow):
                 return await self._summarize(batch, call, preference, bot_name, daytime, available)
-            if daytime:
+            self._consecutive_summaries = 0
+            self._profile_first = True
 
-                def advance(conn: sqlite3.Connection) -> int | None:
-                    return (
-                        0 if self.index.save_consolidation_in_transaction(conn, batch, ()) else None
-                    )
+            def advance(conn: sqlite3.Connection) -> int | None:
+                if (
+                    not available()
+                    or not self.config.enabled
+                    or not self.config.consolidation_enabled
+                ):
+                    return None
+                return 0 if self.index.save_consolidation_in_transaction(conn, batch, ()) else None
 
-                written = await self._commit_daytime(advance) is not None
-            else:
-                written = await asyncio.to_thread(self.index.save_consolidation, batch, ())
+            written = await self._publish(advance, daytime) is not None
         except (sqlite3.Error, ValueError):
             logger.exception("长期记忆整理失败")
             return ConsolidationOutcome(scope=scope, reason="error")
@@ -391,19 +450,55 @@ class MemoryConsolidator:
             or not source.allows_scope(window.scope)
         ):
             return ConsolidationOutcome(scope=window.scope, reason="source_changed")
-        _check_idle(available)
-        delta = await _extract(window, call, preference, bot_name)
-        if isinstance(delta, str):
-            return ConsolidationOutcome(scope=window.scope, reason=delta)
-        _check_idle(available)
-        if daytime:
-            count = await self._commit_daytime(
-                lambda conn: self.index.commit_summary_in_transaction(
-                    conn, window, delta, source.check_window
-                )
+        check_idle(available)
+        source.admitted(window.scope)
+        self._consecutive_summaries += 1
+        material = await asyncio.to_thread(summary_material, window, bot_name)
+        request = OrganRequest(
+            ORGAN,
+            build_extraction_prompt(material),
+            context={"task": "memory_consolidation"},
+            purpose=CallPurpose.OPTIONAL,
+            model_preference=preference,
+        )
+        result = await self._jobs.extract(
+            source, window, request, call, self.config.consolidation_attempt_limit, available
+        )
+        if isinstance(result, str):
+            return ConsolidationOutcome(scope=window.scope, reason=result)
+        window, delta = result
+        check_idle(available)
+
+        def publish(conn: sqlite3.Connection) -> int | None:
+            work = window.work
+            assert work is not None
+            config = self.config
+            if not (
+                config.enabled
+                and config.consolidation_enabled
+                and config.consolidation_extract_enabled
+            ):
+                invalidate_checkpoint(conn, work, self._clock.now(), "disabled")
+                return None
+            if not available():
+                return None
+            count = self.index.commit_summary_in_transaction(
+                conn, window, delta, source.check_window
             )
-        else:
-            count = await self.index.async_commit_summary_count(window, delta, source.check_window)
+            if count is None:
+                if not source.current_input(conn, window):
+                    invalidate_checkpoint(conn, work, self._clock.now(), "source_changed")
+                else:
+                    settle_work(
+                        conn,
+                        work.key,
+                        work.revision,
+                        WorkOutcome(reason="commit_rejected", pause=True),
+                        self._clock.now(),
+                    )
+            return count
+
+        count = await self._publish(publish, daytime)
         if count is None:
             return ConsolidationOutcome(scope=window.scope, reason="commit_rejected")
         return ConsolidationOutcome(
@@ -413,41 +508,3 @@ class MemoryConsolidator:
             duplicates=len(delta.facts) - count,
             reason="deduplicated" if count < len(delta.facts) else "accepted",
         )
-
-
-def _check_idle(available: Callable[[], bool]) -> None:
-    task = asyncio.current_task()
-    if not available() or (task is not None and task.cancelling()):
-        raise asyncio.CancelledError
-
-
-async def _extract(
-    window: SummaryWindow,
-    call: Callable[[OrganRequest], Awaitable[OrganResponse]],
-    preference: ModelPreference,
-    bot_name: str = "",
-) -> SummaryDelta | str:
-    try:
-        response = await call(
-            OrganRequest(
-                ORGAN,
-                build_extraction_prompt(summary_material(window, bot_name)),
-                context={"task": "memory_consolidation"},
-                purpose=CallPurpose.OPTIONAL,
-                model_preference=preference,
-            )
-        )
-    except (CallRejectedError, OrganCallError, PermissionError, ValueError) as error:
-        reason = type(error).__name__
-    else:
-        if response.tool_calls:
-            reason = "unexpected_tools"
-        else:
-            try:
-                return parse_delta(response.suggestion, window)
-            except SummaryEvidenceError:
-                reason = "evidence"
-            except ValueError:
-                reason = "format"
-    logger.warning("长期记忆总结未成功；保留原游标 start=%d reason=%s", window.start, reason)
-    return reason

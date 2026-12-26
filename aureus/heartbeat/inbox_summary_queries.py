@@ -26,14 +26,17 @@ class InboxSummaryQueries:
     def __init__(self, path: Path) -> None:
         self._path = path
 
-    def summary_scopes(self) -> list[tuple[ConversationKey, VisibilityScope]]:
+    def summary_scopes(self, after_id: int = 0) -> list[tuple[ConversationKey, VisibilityScope]]:
         """List eligible conversations and visibility scopes without reading message bodies."""
         with closing(open_connection(self._path)) as database:
-            rows = database.execute(f"""
+            rows = database.execute(
+                f"""
                 SELECT c.*, m.visibility FROM inbox_messages m
                 JOIN inbox_conversations c ON c.id = m.conversation_id
-                WHERE {_SUMMARY_MESSAGE} GROUP BY c.id, m.visibility ORDER BY min(m.id)
-            """).fetchall()
+                WHERE m.id>? AND {_SUMMARY_MESSAGE} GROUP BY c.id, m.visibility ORDER BY min(m.id)
+            """,
+                (after_id,),
+            ).fetchall()
         return [(_conversation(row), VisibilityScope(row["visibility"])) for row in rows]
 
     def summary_window(

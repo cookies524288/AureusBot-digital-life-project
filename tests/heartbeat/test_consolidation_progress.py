@@ -142,7 +142,8 @@ async def test_rejected_scope_does_not_block_a_healthy_scope(
         rig.clock.advance(timedelta(minutes=1))
     assert rig.runner.due(rig.clock.now())
     assert not (await rig.runner.run(answer, _PREFERENCE)).completed
-    assert visits == ["first", "second", "first"]
+    # A failed transaction can retry the checkpoint without another organ call.
+    assert visits == (["first", "second", "first"] if failure == "format" else ["first", "second"])
 
 
 def _seed_fact(rig: Rig, index: int, sender: str = "200") -> None:
