@@ -1,7 +1,7 @@
 """Bind each published paragraph or graph edge to every effective supporting fact (D516)."""
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from sqlite3 import Connection, Row
 
@@ -142,7 +142,11 @@ def publish_units(
 
 
 def _effective(
-    conn: Connection, row: Row, scope: SummaryScope, check: EvidenceCheck
+    conn: Connection,
+    row: Row,
+    scope: SummaryScope,
+    check: EvidenceCheck,
+    eligible: Callable[[Observation], bool] | None = None,
 ) -> Observation | None:
     if (
         row["superseded_by"] is not None
@@ -152,11 +156,17 @@ def _effective(
         or row["edited_content"] is not None
     ):
         return None
-    return next(valid_groups(conn, row, check, lambda candidate: candidate == scope), None)
+    return next(
+        valid_groups(conn, row, check, lambda candidate: candidate == scope, eligible=eligible),
+        None,
+    )
 
 
 def _verified(
-    conn: Connection, delta: Row, check: EvidenceCheck
+    conn: Connection,
+    delta: Row,
+    check: EvidenceCheck,
+    eligible: Callable[[Observation], bool] | None = None,
 ) -> dict[int, tuple[Row, Observation]]:
     """A missing member invalidates the whole unit, including its edited variant."""
     result: dict[int, tuple[Row, Observation]] = {}
@@ -168,7 +178,7 @@ def _verified(
         if (
             not row
             or fact_revision(row) != revision
-            or not (group := _effective(conn, row, scope_of(delta), check))
+            or not (group := _effective(conn, row, scope_of(delta), check, eligible))
         ):
             return {}
         result[key] = (row, group)
@@ -183,6 +193,7 @@ def bound_paragraphs(
     since: datetime | None = None,
     through: datetime | None = None,
     include_inactive: bool = False,
+    eligible: Callable[[Observation], bool] | None = None,
 ) -> Iterator[HistoricalMemory]:
     """Read bound paragraphs separately from legacy parent deltas with inline facts."""
     if delta_ids is not None and not delta_ids:
@@ -207,13 +218,17 @@ def bound_paragraphs(
         enabled, removed = bool(row["enabled"]), bool(row["removed"])
         if not allows(scope_of(row)) or (not include_inactive and (not enabled or removed)):
             continue
-        if not (members := _verified(conn, row, check)) or not allows(scope_of(row)):
+        if not (members := _verified(conn, row, check, eligible)) or not allows(scope_of(row)):
             continue
         yield HistoricalMemory(
             MemorySource("aureus", "memory", "summary_deltas", (row["id"],)),
             row["edited_content"] or row["summary"],
             "会话摘要",
-            recorded_at=datetime.fromisoformat(row["recorded_at"]),
+            recorded_at=(
+                max((g.observed_at for _, g in members.values() if g.observed_at), default=None)
+                if eligible
+                else datetime.fromisoformat(row["recorded_at"])
+            ),
             entry_id=row["id"],
             evidence=tuple(dict.fromkeys(e for _, g in members.values() for e in g.evidence())),
             is_enabled=enabled,
@@ -228,11 +243,17 @@ def bound_edges(
     check: EvidenceCheck,
     allows: ScopeCheck,
     potential_seed: Callable[[str], bool],
+    delta_ids: Sequence[int],
+    eligible: Callable[[Observation], bool] | None = None,
+    owner_key_of: Callable[[Observation], str | None] | None = None,
 ) -> Iterator[tuple[SummaryScope, Edge, HistoricalMemory]]:
     """Only a grounded fact containing both endpoints can represent a verified edge."""
     for row in conn.execute(
-        """SELECT * FROM memory_summary_deltas d WHERE relations<>'[]' AND
-           EXISTS(SELECT 1 FROM memory_fact_dependencies WHERE delta_id=d.id) ORDER BY id DESC"""
+        """SELECT * FROM memory_summary_deltas d WHERE id IN (SELECT value FROM json_each(?))
+            AND relations<>'[]' AND EXISTS(
+                SELECT 1 FROM memory_fact_dependencies WHERE delta_id=d.id
+            ) ORDER BY id DESC""",
+        (json.dumps(delta_ids),),
     ):
         scope = scope_of(row)
         if not allows(scope):
@@ -241,7 +262,7 @@ def bound_edges(
         subject, target = relation["subject"], relation["object"]
         if not (potential_seed(subject) or potential_seed(target)):
             continue
-        members = _verified(conn, row, check)
+        members = _verified(conn, row, check, eligible)
         for identifier, (fact, group) in members.items():
             if subject in fact["text"] and target in fact["text"] and allows(scope):
                 yield (
@@ -251,7 +272,9 @@ def bound_edges(
                         MemorySource("aureus", "memory", "summary_facts", (identifier,)),
                         fact["text"],
                         "会话事实",
-                        recorded_at=datetime.fromisoformat(fact["recorded_at"]),
+                        recorded_at=group.observed_at,
+                        person_key=owner_key_of(group) if owner_key_of else None,
+                        is_shared_fact=not group.assertion.sender_id,
                         evidence=group.evidence(),
                     ),
                 )

@@ -13,7 +13,7 @@ from aureus.memory.resources import confirmed_resource
 from aureus.memory.summary_exclusions import message_key
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck
 from aureus.memory.summary_work import discard_checkpoints
-from aureus.memory.token_index import drop_tokens
+from aureus.memory.token_index import drop_tokens, refresh_tokens
 
 type RemovalTarget = tuple[str, int, str]
 
@@ -156,6 +156,7 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
         MemorySource("aureus", "memory", "summary_deltas", (delta,)).encode(),
     )
     if not fact:
+        refresh_tokens(conn, "summary_delta", delta)
         return
     conn.execute(
         "INSERT INTO memory_exclusions VALUES ('summary',?,?,NULL)",
@@ -175,6 +176,7 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
         WHERE id=?""",
         (delta, delta, delta),
     )
+    refresh_tokens(conn, "summary_delta", delta)
 
 
 def permanently_remove(

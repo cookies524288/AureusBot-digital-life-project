@@ -37,11 +37,7 @@ from aureus.memory.consolidation import (
     open_consolidation,
     read_candidates,
 )
-from aureus.memory.edits import (
-    MemoryKind,
-    open_edits,
-    write_edit,
-)
+from aureus.memory.edits import MemoryKind, open_edits, write_edit
 from aureus.memory.flow import MemoryEvent, MemoryEventType, browse_flow, open_flow, publish_events
 from aureus.memory.graph import (
     MemoryGraph,
@@ -76,14 +72,8 @@ from aureus.memory.history import (
     read_history,
 )
 from aureus.memory.inspection import LiveMemoryInspection, inspect_live_memory
-from aureus.memory.lifecycle import (
-    open_lifecycle,
-)
-from aureus.memory.lived import (
-    episode_evidence,
-    episode_text,
-    project_episodes,
-)
+from aureus.memory.lifecycle import open_lifecycle
+from aureus.memory.lived import episode_evidence, episode_text, project_episodes
 from aureus.memory.message_boundary import (
     EPISODE_ONLY,
     KNOWLEDGE_SOURCE_TABLES,
@@ -93,16 +83,14 @@ from aureus.memory.message_boundary import (
     has_knowledge_text,
     is_non_memory_event,
 )
+from aureus.memory.recall_constraints import RecallConstraints
 from aureus.memory.removal_operations import (
     MemoryRemovalOperation,
     browse_removal_operations,
     open_removal_operations,
 )
 from aureus.memory.resource_changes import ResourceWatch, resource_transaction, watch_resources
-from aureus.memory.resources import (
-    migrated_person_clues,
-    set_resources_removed,
-)
+from aureus.memory.resources import migrated_person_clues, set_resources_removed
 from aureus.memory.summary_protocol import SummaryScope
 from aureus.memory.summary_store import (
     EvidenceCheck,
@@ -263,6 +251,7 @@ class MemoryHit:
     matched_by_name: bool = field(default=False, kw_only=True, repr=False)
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
     owner_key: str | None = field(default=None, kw_only=True, repr=False)
+    is_shared_fact: bool = field(default=False, kw_only=True, repr=False)
 
     @classmethod
     def from_knowledge(
@@ -281,9 +270,15 @@ class MemoryHit:
             sparse_score,
             _source_fingerprint=_clipped_fingerprint(item.text),
             owner_key=item.person_key,
+            is_shared_fact=item.source.table == "summary_facts" and item.is_shared_fact,
             requires_resource_recheck=item.source.table
             in (*KNOWLEDGE_SOURCE_TABLES, "relations", "extracted_facts"),
         )
+
+    @property
+    def clipped(self) -> bool:
+        """Whether this hit omits part of the original source text."""
+        return self._source_fingerprint is not None
 
     @property
     def recall_key(self) -> str | None:
@@ -491,11 +486,16 @@ class MemoryIndexStore(SqliteStoreBase):
         limit: int,
         *,
         summary_scope: SummaryScope | ScopeCheck | None = None,
+        person_keys: Sequence[str] | None = None,
+        window_person_keys: Sequence[str] | None = None,
+        since: datetime | None = None,
+        before: datetime | None = None,
+        display_keys: Sequence[str] | None = None,
     ) -> list[MemoryHit]:
         """后台读取有限的内部关系和证据，不初始化任何图表。"""
         if not self._config.graph_recall_enabled or limit <= 0:
             return []
-        with closing(open_connection(self._db_path)) as conn:
+        with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
             records = search_graph_relations(
                 conn,
@@ -505,6 +505,9 @@ class MemoryIndexStore(SqliteStoreBase):
                 max_chars=MAX_HIT_CHARS,
                 check=self.summary_evidence,
                 allows=recall_scope(self.summary_scope_allowed, summary_scope),
+                constraints=RecallConstraints(person_keys, window_person_keys, since, before),
+                person_for_claim=self.summary_person_for_claim,
+                display_keys=display_keys,
             )
         return [MemoryHit.from_knowledge(item, 0) for item in records]
 
@@ -519,16 +522,21 @@ class MemoryIndexStore(SqliteStoreBase):
 
         return watch_resources(self._db_path, current)
 
-    def recheck_resource_hits(self, hits: Sequence[MemoryHit]) -> list[MemoryHit]:
+    def recheck_resource_hits(
+        self, hits: Sequence[MemoryHit], *, display_keys: Sequence[str] | None = None
+    ) -> list[MemoryHit]:
         """Revalidate only selected text resources in one read snapshot (D99, D100)."""
         if not any(hit.requires_resource_recheck for hit in hits):
             return list(hits)
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
-            return self._current_resource_hits(conn, hits)
+            return self._current_resource_hits(conn, hits, display_keys)
 
     def _current_resource_hits(
-        self, conn: sqlite3.Connection, hits: Sequence[MemoryHit]
+        self,
+        conn: sqlite3.Connection,
+        hits: Sequence[MemoryHit],
+        display_keys: Sequence[str] | None = None,
     ) -> list[MemoryHit]:
         selected = [hit for hit in hits if hit.requires_resource_recheck]
         live = [hit.record_id for hit in selected if hit.record_id is not None]
@@ -569,7 +577,7 @@ class MemoryIndexStore(SqliteStoreBase):
                 current_history[item.source.encode()] = item
         if graph:
             current_history.update(
-                current_graph_relations(conn, graph, self._clock.now(), MAX_HIT_CHARS)
+                current_graph_relations(conn, graph, self._clock.now(), MAX_HIT_CHARS, display_keys)
             )
         if extracted:
             candidates = {

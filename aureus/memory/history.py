@@ -99,6 +99,7 @@ class HistoricalMemory:
     supports: tuple[FactSupport, ...] = ()
     possible_duplicates: tuple[int, ...] = ()
     superseded_by: int | None = None
+    is_shared_fact: bool = False
 
 
 class MemorySnapshotConflictError(ValueError):

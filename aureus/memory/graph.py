@@ -13,6 +13,7 @@ from aureus.common.sqlite import SQLITE_BUSY_TIMEOUT_SECONDS
 from aureus.memory.graph_access import GraphAccess, GraphCategory, read_graph_access
 from aureus.memory.history import MemorySource, MemoryStatus
 from aureus.memory.message_boundary import is_message_source
+from aureus.memory.token_index import refresh_tokens
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,7 @@ def put_graph_sources(connection: sqlite3.Connection, sources: Iterable[MemoryGr
                 )
             """)
             initialized = True
-        connection.execute(
+        updated = connection.execute(
             """INSERT INTO memory_graph_sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(source_key) DO UPDATE SET
                    (kind, status, name, subject, predicate, object,
@@ -124,6 +125,12 @@ def put_graph_sources(connection: sqlite3.Connection, sources: Iterable[MemoryGr
                 json.dumps([asdict(link) for link in item.evidence], ensure_ascii=False),
             ),
         )
+        if updated.rowcount:
+            entry = connection.execute(
+                "SELECT id FROM memory_history WHERE source_key=?", (item.source.encode(),)
+            ).fetchone()
+            if entry:
+                refresh_tokens(connection, "history", entry[0])
 
 
 def _source(value: dict[str, object]) -> MemorySource:

@@ -153,8 +153,8 @@ def rank_candidates(
                 next(inputs),
                 items,
                 BATCH,
-                summaries=lambda _: (),
-                summary_kinds=set(),
+                load_batch=lambda _: (),
+                load_kinds=set(),
             )
             rows.append(tuple(key for hit, _ in hits if isinstance(key := hit.source.key[0], int)))
     return tuple(rows)

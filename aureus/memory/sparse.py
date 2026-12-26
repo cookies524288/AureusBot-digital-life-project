@@ -10,10 +10,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
+from sqlite3 import Connection
 from threading import Lock
 from typing import TYPE_CHECKING
 
-from aureus.memory.token_index import REBUILD_BATCH, bigrams, normalize_term
+from aureus.memory.token_index import REBUILD_BATCH, bigrams, graph_initial, normalize_term
 
 if TYPE_CHECKING:
     import jieba
@@ -205,3 +206,29 @@ def ranked_matches(keywords: Sequence[str], kind: str) -> RankedMatches:
             FROM (SELECT entry_id,term,min(score) AS best FROM postings GROUP BY entry_id,term)
             GROUP BY entry_id) """
     return RankedMatches(prefix, tuple(args))
+
+
+def graph_seed_deltas(connection: Connection, keywords: Sequence[str]) -> tuple[int, ...]:
+    """Read possible seed IDs using the initial of each potential matching substring."""
+    initials = dict.fromkeys(
+        graph_initial(character)
+        for word in keywords
+        for character in normalize_term(word)
+        if not character.isspace()
+    )
+    if not initials:
+        return ()
+    expression = " OR ".join(f'"{term}"' for term in initials)
+    rows = connection.execute(
+        f"""SELECT d.entry_id FROM memory_token_fts
+            CROSS JOIN memory_token_documents d ON d.id=memory_token_fts.rowid
+            JOIN memory_token_coverage c ON c.kind=d.kind AND c.generation=d.generation
+            WHERE memory_token_fts MATCH ? AND d.kind='summary_delta'
+            UNION SELECT id FROM (
+                SELECT s.id FROM memory_token_coverage c CROSS JOIN memory_summary_deltas s
+                WHERE c.kind='summary_delta' AND s.id>c.through_id AND s.id<=c.upper_id
+                ORDER BY s.id DESC LIMIT {REBUILD_BATCH}
+            )""",
+        (expression,),
+    )
+    return tuple(row[0] for row in rows)

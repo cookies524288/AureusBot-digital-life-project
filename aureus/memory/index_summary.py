@@ -1,11 +1,11 @@
 """总结记忆、知识向量及生命周期操作。"""
 
 import asyncio
-import re
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from random import Random
 from typing import Any
 
@@ -59,6 +59,7 @@ from aureus.memory.lifecycle import (
     recallable_summary_versions,
 )
 from aureus.memory.permanent_removal import RemovalTarget, permanently_remove
+from aureus.memory.recall_constraints import RecallConstraints, candidate_observation
 from aureus.memory.resources import (
     browse_text_resources,
 )
@@ -88,42 +89,70 @@ class MemorySummaryIndex(MemoryIndexStore):
     def _summary_items(
         self,
         conn: sqlite3.Connection,
-        summary_scope: SummaryScope | None,
+        summary_scope: SummaryScope | ScopeCheck | None,
         sources: Sequence[MemorySource] | None = None,
+        constraints: RecallConstraints | None = None,
     ) -> Iterator[KnowledgeItem]:
-        allows, check = self.summary_scope_allowed, self.summary_evidence
-        if check is not None and (allows is not None or summary_scope is not None):
+        check = self.summary_evidence
+        allows = (
+            self.summary_scope_allowed
+            if summary_scope is None
+            else recall_scope(self.summary_scope_allowed, summary_scope)
+        )
+        if check is not None and allows is not None:
             for kind, memory in knowledge_summaries(
                 conn,
                 check,
-                allows or (lambda source_scope: source_scope == summary_scope),
+                allows,
                 person_for_claim=self.summary_person_for_claim,
                 sources=sources,
+                constraints=constraints,
             ):
                 yield KnowledgeItem(kind, memory)
 
     def _knowledge_items(
         self,
         conn: sqlite3.Connection,
-        profile_person_ids: Sequence[int] | None = None,
         *,
         include_summaries: bool,
+        sources: Sequence[MemorySource] | None = None,
+        constraints: RecallConstraints | None = None,
     ) -> Iterator[KnowledgeItem]:
         now = self._clock.now()
+        selected = sources if sources is not None else ()
+        candidates = (
+            None
+            if sources is None
+            else tuple(
+                str(source.key[0])
+                for source in selected
+                if source.table == "extracted_facts" and len(source.key) == 1
+            )
+        )
         point = now.timestamp()
-        for record in active_history_knowledge(conn, now):
+        for record in active_history_knowledge(conn, now, source=sources):
             yield KnowledgeItem("history", record)
         if include_summaries:
             yield from self._summary_items(conn, None)
-        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='timeline'").fetchone():
+        if (candidates is None or candidates) and conn.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='timeline'"
+        ).fetchone():
             for candidate in read_candidates(
-                conn, point, self._config.consolidation_half_life_days, -1
+                conn, point, self._config.consolidation_half_life_days, -1, fingerprints=candidates
             ):
                 timestamp = (
                     datetime.fromtimestamp(candidate.last_seen, UTC)
                     if candidate.last_seen is not None
                     else None
                 )
+                owner = None
+                evidence = candidate.evidence
+                if constraints:
+                    original = candidate_observation(conn, constraints, candidate.evidence)
+                    if original is None:
+                        continue
+                    owner, timestamp, reference = original
+                    evidence = (reference,)
                 yield KnowledgeItem(
                     "candidate",
                     HistoricalMemory(
@@ -133,13 +162,17 @@ class MemorySummaryIndex(MemoryIndexStore):
                         candidate.text,
                         "整理记忆",
                         recorded_at=timestamp,
+                        person_key=owner,
                         evidence=tuple(
-                            MemoryEvidence("derived_source", source)
-                            for source in candidate.evidence
+                            MemoryEvidence("derived_source", source) for source in evidence
                         ),
                     ),
                 )
 
+        if sources is None:
+            yield from self._profile_items(None)
+
+    def _profile_items(self, profile_person_ids: Sequence[int] | None) -> Iterator[KnowledgeItem]:
         if self._profile_summaries is not None:
             for person_id, name, summary in self._profile_summaries(profile_person_ids):
                 yield KnowledgeItem(
@@ -208,8 +241,10 @@ class MemorySummaryIndex(MemoryIndexStore):
         query: Sequence[float],
         limit: int,
         *,
-        summary_scope: SummaryScope | None = None,
+        summary_scope: SummaryScope | ScopeCheck | None = None,
         fact_only: bool | None = None,
+        since: datetime | None = None,
+        before: datetime | None = None,
         include_user_extractions: bool = True,
         person_keys: Sequence[str] | None = None,
         window_person_keys: Sequence[str] | None = None,
@@ -217,17 +252,8 @@ class MemorySummaryIndex(MemoryIndexStore):
         """只召回所选空间中当前内容和启用状态仍匹配的知识。"""
         if not self._config.knowledge_vector_enabled or limit <= 0:
             return []
-        profile_person_ids = (
-            None
-            if person_keys is None
-            else tuple(
-                dict.fromkeys(
-                    int(match.group(1))
-                    for key in person_keys
-                    if (match := re.fullmatch(r"aureus:([+-]?[0-9]+)", key)) is not None
-                )
-            )
-        )
+        constraints = RecallConstraints(person_keys, window_person_keys, since, before)
+        profile_person_ids = constraints.profile_ids()
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
             if not vector_available(conn):
@@ -236,19 +262,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             def eligible(items: Iterable[KnowledgeItem]) -> Iterator[KnowledgeItem]:
                 for item in items:
                     person = item.memory.person_key
-                    if person_keys is not None and (
-                        person not in person_keys
-                        or (
-                            item.memory.source.table == "profile_summary"
-                            and self._profile_summaries is None
-                        )
-                    ):
-                        continue
-                    if (
-                        window_person_keys is not None
-                        and person is not None
-                        and person not in window_person_keys
-                    ):
+                    if not constraints.check_history(person, item.memory.recorded_at):
                         continue
                     fact = (
                         item.kind in ("fact", "candidate")
@@ -260,12 +274,8 @@ class MemorySummaryIndex(MemoryIndexStore):
                         yield item
 
             summary_kinds: set[KnowledgeKind] = set()
-            allows = self.summary_scope_allowed
-            if (
-                self.summary_evidence is not None
-                and summary_scope is not None
-                and (allows is None or allows(summary_scope))
-            ):
+            allows = recall_scope(self.summary_scope_allowed, summary_scope)
+            if self.summary_evidence is not None and allows is not None:
                 if fact_only is not True and person_keys is None:
                     summary_kinds.add("summary")
                 if fact_only is not False and (
@@ -274,19 +284,45 @@ class MemorySummaryIndex(MemoryIndexStore):
                 ):
                     summary_kinds.add("fact")
 
-            def summaries(sources: Sequence[MemorySource]) -> Iterator[KnowledgeItem]:
-                return eligible(self._summary_items(conn, summary_scope, sources))
+            load_kinds: set[KnowledgeKind] = {"history", *summary_kinds}
+            if include_user_extractions and fact_only is not False:
+                load_kinds.add("candidate")
+            profiles = (
+                eligible(self._profile_items(profile_person_ids))
+                if fact_only is not True and constraints.in_interval(None)
+                else ()
+            )
 
-            items = self._knowledge_items(conn, profile_person_ids, include_summaries=False)
+            def load_batch(sources: Sequence[MemorySource]) -> Iterator[KnowledgeItem]:
+                summaries = tuple(
+                    s for s in sources if s.table in ("summary_facts", "summary_deltas")
+                )
+                if summary_kinds and summaries:
+                    yield from eligible(
+                        self._summary_items(conn, summary_scope, summaries, constraints)
+                    )
+                if len(summaries) != len(sources):
+                    yield from eligible(
+                        self._knowledge_items(
+                            conn, include_summaries=False, sources=sources, constraints=constraints
+                        )
+                    )
+
             matches = find_vectors(
                 conn,
                 space,
                 query,
-                eligible(items),
+                profiles,
                 limit,
-                summaries=summaries,
-                summary_kinds=summary_kinds,
+                load_batch=load_batch,
+                load_kinds=load_kinds,
             )
+            if summary_kinds and recall_scope(self.summary_scope_allowed, summary_scope) is None:
+                matches = [
+                    (item, score)
+                    for item, score in matches
+                    if item.source.table not in ("summary_facts", "summary_deltas")
+                ]
         return [MemoryHit.from_knowledge(item, score) for item, score in matches]
 
     def consolidation_batch(self, size: int) -> ConsolidationBatch | None:
@@ -673,9 +709,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             rankings = [
                 [
                     hit.source
-                    for hit in search_authorized_summaries(
-                        conn, terms, check, allows, limit, since=None, before=None
-                    )
+                    for hit in search_authorized_summaries(conn, terms, check, allows, limit)
                 ]
                 for terms, _ in cases
             ]
@@ -771,14 +805,23 @@ class MemorySummaryIndex(MemoryIndexStore):
             return [hit for hit in hits if not hit.requires_summary_recheck]
         with closing(open_connection(self._db_path)) as conn:
             conn.execute("BEGIN")
-            sources = tuple(
-                hit.source
-                for hit in hits
-                if hit.requires_summary_recheck and hit.source is not None
-            )
+            # The same scoped proof may support more than one selected unit.
+            verified = cache(check)
+            proofs: dict[tuple[MemoryEvidence, ...], list[MemorySource]] = {}
+            for hit in hits:
+                if hit.requires_summary_recheck and hit.source:
+                    proofs.setdefault(hit.evidence, []).append(hit.source)
             current = {
-                item.source.encode(): (item.text[:MAX_HIT_CHARS], _clipped_fingerprint(item.text))
-                for _, item in knowledge_summaries(conn, check, allows, sources=sources)
+                (item.source.encode(), item.evidence): MemoryHit.from_knowledge(item, 0)
+                for evidence, sources in proofs.items()
+                for _, item in knowledge_summaries(
+                    conn,
+                    verified,
+                    allows,
+                    sources=sources,
+                    person_for_claim=self.summary_person_for_claim,
+                    constraints=RecallConstraints(required=evidence),
+                )
             }
             if recall_scope(self.summary_scope_allowed, target) is None:
                 current.clear()
@@ -788,7 +831,12 @@ class MemorySummaryIndex(MemoryIndexStore):
                 if not hit.requires_summary_recheck
                 or (
                     hit.source is not None
-                    and current.get(hit.source.encode()) == (hit.text, hit._source_fingerprint)
+                    and (live := current.get((hit.source.encode(), hit.evidence))) is not None
+                    and live.text == hit.text
+                    and live._source_fingerprint == hit._source_fingerprint
+                    and live.owner_key == hit.owner_key
+                    and live.is_shared_fact == hit.is_shared_fact
+                    and live.recorded_at == hit.recorded_at
                 )
             ]
 

@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import closing
@@ -46,6 +45,8 @@ from aureus.memory.message_boundary import (
     is_message_excerpt,
     is_non_memory_event,
 )
+from aureus.memory.recall_constraints import RecallConstraints
+from aureus.memory.recall_ranking import lexical_order, preferred_explanation, unique_narratives
 from aureus.memory.sparse import ranked_matches, search_terms
 from aureus.memory.summary_protocol import SummaryScope
 from aureus.memory.summary_store import (
@@ -335,14 +336,14 @@ class MemoryIndex(MemorySummaryIndex):
                 key = hit.recall_key
                 if key is None:
                     continue
+                results[key] = preferred_explanation(results[key], hit) if key in results else hit
                 if key in seen:
                     continue
                 seen.add(key)
-                results.setdefault(key, hit)
                 scores[key] = scores.get(key, 0.0) + weight / (config.rrf_k + rank)
         weights = self._recall_weights(results) if apply_retention else {}
         order = sorted(scores, key=lambda key: (-scores[key] * weights.get(key, 1.0), key))
-        return [results[key] for key in order[:limit]]
+        return unique_narratives((results[key] for key in order), limit)
 
     def search(
         self,
@@ -370,16 +371,7 @@ class MemoryIndex(MemorySummaryIndex):
         where: list[str] = []
         where.append("coalesce(edit.is_enabled, 1) = 1 AND NOT coalesce(edit.is_removed, 0)")
         person_keys = (person_key,) if isinstance(person_key, str) else person_key
-        summary_keys = person_keys if person_keys is not None else window_person_keys
-        person_ids = (
-            None
-            if summary_keys is None
-            else frozenset(
-                int(key.removeprefix("aureus:"))
-                for key in summary_keys
-                if re.fullmatch(r"aureus:[+-]?[0-9]+", key)
-            )
-        )
+        constraints = RecallConstraints(person_keys, window_person_keys, since, before)
         if person_keys is not None:
             where.append("person_key IN (" + ",".join("?" for _ in person_keys) + ")")
             parameters.extend(person_keys)
@@ -398,12 +390,8 @@ class MemoryIndex(MemorySummaryIndex):
             if before is not None:
                 where.append("recorded_at < ?")
                 parameters.append(before.astimezone(UTC).isoformat())
-        elif since is not None:
-            where.append("julianday(recorded_at) >= julianday(?)")
-            parameters.append(since.isoformat())
-        if before is not None and kind is None:
-            where.append("julianday(recorded_at) < julianday(?)")
-            parameters.append(before.isoformat())
+        elif since is not None or before is not None:
+            where.append("in_source_interval(recorded_at)")
         if exclude_ids:
             where.append("record_id NOT IN (" + ",".join("?" for _ in exclude_ids) + ")")
             parameters.extend(exclude_ids)
@@ -416,6 +404,15 @@ class MemoryIndex(MemorySummaryIndex):
         try:
             conn.execute("BEGIN")
             conn.create_function("has_knowledge_text", 1, has_knowledge_text, deterministic=True)
+            if since is not None or before is not None:
+                conn.create_function(
+                    "in_source_interval",
+                    1,
+                    lambda text: constraints.in_interval(
+                        datetime.fromisoformat(text) if text else None
+                    ),
+                    deterministic=True,
+                )
             now = self._clock.now()
             has_timeline = conn.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name = 'timeline' AND type = 'table'"
@@ -469,10 +466,9 @@ class MemoryIndex(MemorySummaryIndex):
                 )
             allows = recall_scope(self.summary_scope_allowed, summary_scope)
             if (
-                terms
-                and fact_only is not False
+                fact_only is not False
                 and allows is not None
-                and (person_keys is None or (person_ids and self.summary_person_for_claim))
+                and (person_keys is None or (person_keys and self.summary_person_for_claim))
                 and self.summary_evidence is not None
             ):
                 facts = search_authorized_summaries(
@@ -481,10 +477,7 @@ class MemoryIndex(MemorySummaryIndex):
                     self.summary_evidence,
                     allows,
                     candidate_limit,
-                    since=since,
-                    before=before,
-                    person_ids=person_ids,
-                    include_shared=person_keys is None,
+                    constraints=constraints,
                     person_for_claim=self.summary_person_for_claim,
                 )
                 if recall_scope(self.summary_scope_allowed, summary_scope) is None:
@@ -500,18 +493,17 @@ class MemoryIndex(MemorySummaryIndex):
                         relevance=item.relevance,
                         sparse_score=item.sparse_score,
                         owner_key=item.owner_key,
+                        is_shared_fact=item.is_shared_fact,
                         _source_fingerprint=_clipped_fingerprint(item.text),
                     )
                     for item in facts
                 )
             if (
-                terms
-                and fact_only is not True
+                fact_only is not True
                 and person_keys is None
                 and allows is not None
                 and self.summary_evidence is not None
             ):
-                matched_facts = {hit.text for hit in hits if hit.is_summary_fact}
                 paragraphs = []
                 for memory, relevance, sparse_score in search_summary_paragraphs(
                     conn,
@@ -519,12 +511,10 @@ class MemoryIndex(MemorySummaryIndex):
                     self.summary_evidence,
                     allows,
                     limit=candidate_limit,
-                    since=since,
-                    before=before,
+                    constraints=constraints,
+                    person_for_claim=self.summary_person_for_claim,
                 ):
                     text = memory.text[:MAX_HIT_CHARS]
-                    if text in matched_facts:
-                        continue
                     paragraphs.append(
                         MemoryHit(
                             None,
@@ -562,11 +552,5 @@ class MemoryIndex(MemorySummaryIndex):
             if apply_retention
             else {}
         )
-        hits.sort(
-            key=lambda hit: (
-                (hit.relevance or 1.0) * weights.get(hit.recall_key or "", 1.0),
-                hit.recorded_at.timestamp() if hit.recorded_at else float("-inf"),
-            ),
-            reverse=True,
-        )
-        return hits[:limit]
+        lexical_order(hits, weights)
+        return unique_narratives(hits, limit)

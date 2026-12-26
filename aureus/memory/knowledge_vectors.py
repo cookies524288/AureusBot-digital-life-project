@@ -165,13 +165,18 @@ def store_vectors(
     )
 
 
-def _summary_source(kind: str, key: str) -> MemorySource | None:
+def _vector_source(kind: str, key: str) -> MemorySource | None:
     """Ignore unbound historical vector keys, as the current source-key join does."""
     try:
         source = MemorySource.decode(key)
     except (TypeError, ValueError):
         return None
-    table = "summary_facts" if kind == "fact" else "summary_deltas"
+    table = {
+        "fact": "summary_facts",
+        "summary": "summary_deltas",
+        "candidate": "extracted_facts",
+        "profile": "profile_summary",
+    }.get(kind, source.table)
     if source.table != table or source.encode() != key:
         return None
     return source
@@ -184,8 +189,8 @@ def find_vectors(
     items: Iterable[KnowledgeItem],
     limit: int,
     *,
-    summaries: Callable[[Sequence[MemorySource]], Iterable[KnowledgeItem]],
-    summary_kinds: set[KnowledgeKind],
+    load_batch: Callable[[Sequence[MemorySource]], Iterable[KnowledgeItem]],
+    load_kinds: set[KnowledgeKind],
 ) -> list[tuple[HistoricalMemory, float]]:
     """Rank first, then verify as many batches as needed for the requested live results."""
     if limit <= 0:
@@ -194,11 +199,11 @@ def find_vectors(
     layout = struct.Struct(f"<{len(unit)}f")
     current = {(item.kind, item.key): item for item in items}
     ranked: list[tuple[float | None, str, str, str]] = []
-    kinds = summary_kinds.copy()
+    kinds = load_kinds.copy()
     kinds.update(item.kind for item in current.values())
     for row in _rows(connection, space, kinds):
         kind, key = row["item_kind"], row["item_key"]
-        if kind not in ("summary", "fact") and (kind, key) not in current:
+        if kind not in load_kinds and (kind, key) not in current:
             continue
         blob = row["vector_blob"]
         score = sumprod(unit, layout.unpack(blob)) if len(blob) == layout.size else None
@@ -213,12 +218,11 @@ def find_vectors(
         sources = [
             source
             for _, key, kind, _ in batch
-            if kind in summary_kinds and (source := _summary_source(kind, key)) is not None
+            if kind in load_kinds and (source := _vector_source(kind, key)) is not None
         ]
-        if sources:
-            current.update(((item.kind, item.key), item) for item in summaries(sources))
+        loaded = {(item.kind, item.key): item for item in load_batch(sources)} if sources else {}
         for score, key, kind, fingerprint in batch:
-            item = current.get((kind, key))
+            item = current.get((kind, key)) or loaded.get((kind, key))
             if item is None or fingerprint != item.fingerprint:
                 continue
             if score is None:

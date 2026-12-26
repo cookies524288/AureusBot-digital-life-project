@@ -50,7 +50,8 @@ from aureus.memory.fact_versions import (
     visible_links,
 )
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
-from aureus.memory.sparse import ranked_matches
+from aureus.memory.recall_constraints import RecallConstraints
+from aureus.memory.sparse import graph_seed_deltas, ranked_matches
 from aureus.memory.summary_protocol import (
     PreviousFact,
     SummaryDelta,
@@ -78,12 +79,13 @@ class SummaryHit:
     """仅返回经实时授权验证的事实，附证据定位而非消息正文。"""
 
     source: MemorySource
-    recorded_at: datetime
+    recorded_at: datetime | None
     text: str
     evidence: tuple[MemoryEvidence, ...]
     relevance: float
     sparse_score: float
     owner_key: str | None
+    is_shared_fact: bool
 
 
 def _summary_source(identifier: int) -> MemorySource:
@@ -120,9 +122,16 @@ def open_summaries(connection: Connection) -> None:
 
 
 def _current(
-    conn: Connection, scope: SummaryScope, row: Row, check: EvidenceCheck
+    conn: Connection,
+    scope: SummaryScope,
+    row: Row,
+    check: EvidenceCheck,
+    eligible: Callable[[Observation], bool] | None = None,
 ) -> Observation | None:
-    return next(valid_groups(conn, row, check, lambda candidate: candidate == scope), None)
+    return next(
+        valid_groups(conn, row, check, lambda candidate: candidate == scope, eligible=eligible),
+        None,
+    )
 
 
 class SummaryVisibilityChangedError(RuntimeError):
@@ -148,6 +157,7 @@ def knowledge_summaries(
     sources: Sequence[MemorySource] | None = None,
     person_for_claim: PersonForClaim | None = None,
     include_inactive_paragraphs: bool = False,
+    constraints: RecallConstraints | None = None,
 ) -> Iterator[tuple[Literal["summary", "fact"], HistoricalMemory]]:
     """读取仍具活跃原件和有效平台证据的摘要与事实。"""
     filters = []
@@ -179,6 +189,12 @@ def knowledge_summaries(
         if not source_filters:
             return
         filters.append("(" + " OR ".join(source_filters) + ")")
+
+    def eligible(group: Observation) -> bool:
+        return constraints is None or constraints.check_observation(
+            connection, group, person_for_claim
+        )
+
     for paragraph in bound_paragraphs(
         connection,
         check,
@@ -187,6 +203,7 @@ def knowledge_summaries(
         since,
         through,
         include_inactive_paragraphs,
+        eligible if constraints else None,
     ):
         yield "summary", paragraph
     where = " WHERE " + " AND ".join(filters) if filters else ""
@@ -205,30 +222,34 @@ def knowledge_summaries(
                 or row["is_bundle_removed"]
             ):
                 continue
-            group = next(valid_groups(connection, row, check, allows), None)
+            group = next(valid_groups(connection, row, check, allows, eligible=eligible), None)
             if group is None:
                 continue
             if group.scope == scope:
                 active[row["id"]] = group
-            elif local := _current(connection, scope, row, check):
+            elif local := _current(connection, scope, row, check, eligible):
                 active[row["id"]] = local
             if sources is not None and row["id"] not in fact_ids:
                 continue
             sender = group.assertion.sender_id
-            person_id = (
-                person_for_claim(connection, group.scope, sender)
-                if person_for_claim is not None and sender
-                else None
-            )
+            if constraints:
+                person_id = constraints.owner_id(connection, group, person_for_claim)
+            else:
+                person_id = (
+                    person_for_claim(connection, group.scope, sender)
+                    if person_for_claim is not None and sender
+                    else None
+                )
             yield (
                 "fact",
                 HistoricalMemory(
                     _summary_source(row["id"]),
                     row["edited_content"] or row["text"],
                     "会话事实",
-                    recorded_at=timestamp,
+                    recorded_at=group.observed_at if constraints else timestamp,
                     evidence=group.evidence(),
                     person_key=f"aureus:{person_id}" if person_id is not None else None,
+                    is_shared_fact=not group.assertion.sender_id,
                 ),
             )
         if not allows(scope):
@@ -261,7 +282,11 @@ def knowledge_summaries(
                 MemorySource("aureus", "memory", "summary_deltas", (delta_id,)),
                 row["summary_edited_content"] or row["summary"],
                 "会话摘要",
-                recorded_at=timestamp,
+                recorded_at=(
+                    max((g.observed_at for g in active.values() if g.observed_at), default=None)
+                    if constraints
+                    else timestamp
+                ),
                 entry_id=delta_id,
                 evidence=tuple(item for fact in facts for item in active[fact["id"]].evidence()),
                 is_enabled=enabled,
@@ -279,29 +304,34 @@ def search_summary_paragraphs(
     allows: ScopeCheck,
     *,
     limit: int,
-    since: datetime | None,
-    before: datetime | None,
+    constraints: RecallConstraints,
+    person_for_claim: PersonForClaim | None,
 ) -> Iterator[tuple[HistoricalMemory, int, float]]:
-    """Read evidence only for an indexed candidate and after checking its interval."""
+    """Resolve just the selected IDs and constrain every supporting fact."""
     matches = ranked_matches(keywords, "summary_delta")
-    if not matches.prefix:
+    if not matches.prefix and constraints.since is None and constraints.before is None:
         return
+    source = matches.source("memory_summary_deltas delta", "delta.id")
+    order = "relevance DESC,sparse_score," if matches.prefix else ""
     rows = connection.execute(
         matches.prefix
-        + """SELECT delta.id,delta.recorded_at,matches.relevance,matches.sparse_score
-        FROM matches CROSS JOIN memory_summary_deltas delta ON delta.id=matches.entry_id
+        + f"""SELECT delta.id,{matches.scores} FROM {source}
         LEFT JOIN memory_edits edit ON edit.kind='summary_delta' AND edit.entry_id=delta.id
-        WHERE coalesce(edit.is_enabled,1) AND NOT coalesce(edit.is_removed,0)
+        WHERE delta.summary<>'' AND coalesce(edit.is_enabled,1) AND NOT coalesce(edit.is_removed,0)
             AND NOT coalesce(edit.is_bundle_removed,0)
-        ORDER BY relevance DESC,delta.recorded_at DESC,sparse_score,delta.id DESC""",
+        ORDER BY {order}delta.id DESC""",
         matches.parameters,
     )
     for row in rows:
-        stamp = datetime.fromisoformat(row["recorded_at"])
-        if (since and stamp < since) or (before and stamp >= before):
-            continue
-        source = MemorySource("aureus", "memory", "summary_deltas", (row["id"],))
-        for _, memory in knowledge_summaries(connection, check, allows, sources=(source,)):
+        key = MemorySource("aureus", "memory", "summary_deltas", (row["id"],))
+        for _, memory in knowledge_summaries(
+            connection,
+            check,
+            allows,
+            sources=(key,),
+            constraints=constraints,
+            person_for_claim=person_for_claim,
+        ):
             yield memory, row["relevance"], row["sparse_score"]
             limit -= 1
             if limit <= 0:
@@ -313,17 +343,28 @@ def runtime_graph_facts(
     check: EvidenceCheck,
     allows: ScopeCheck,
     potential_seed: Callable[[str], bool],
+    *,
+    keywords: Sequence[str],
+    eligible: Callable[[Observation], bool] | None = None,
+    owner_key_of: Callable[[Observation], str | None] | None = None,
 ) -> list[tuple[SummaryScope, tuple[str, str, str], HistoricalMemory]]:
     """Verify originals for edges incident to a possible seed, before final seed ranking."""
+    delta_ids = graph_seed_deltas(connection, keywords)
+    if not delta_ids:
+        return []
     rows = connection.execute(
         _RESOURCE_ROWS
-        + """ WHERE delta.relations <> '[]' AND fact.superseded_by IS NULL
+        + """ WHERE fact.delta_id IN (SELECT value FROM json_each(?))
+          AND delta.relations <> '[]' AND fact.superseded_by IS NULL
           AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
           AND NOT coalesce(edit.is_bundle_removed, 0)
-          AND edit.edited_content IS NULL ORDER BY fact.id DESC"""
+          AND edit.edited_content IS NULL ORDER BY fact.id DESC""",
+        (json.dumps(delta_ids),),
     )
     deltas: dict[int, list[tuple[str, str, str]]] = {}
-    result = list(bound_edges(connection, check, allows, potential_seed))
+    result = list(
+        bound_edges(connection, check, allows, potential_seed, delta_ids, eligible, owner_key_of)
+    )
     for row in rows:
         scope = _scope(row)
         if not allows(scope):
@@ -340,13 +381,15 @@ def runtime_graph_facts(
         edges = [
             edge for edge in deltas[delta_id] if edge[0] in row["text"] and edge[2] in row["text"]
         ]
-        if not edges or not (group := _current(connection, scope, row, check)):
+        if not edges or not (group := _current(connection, scope, row, check, eligible)):
             continue
         memory = HistoricalMemory(
             _summary_source(row["id"]),
             row["text"],
             "会话事实",
-            recorded_at=datetime.fromisoformat(row["recorded_at"]),
+            recorded_at=group.observed_at,
+            person_key=owner_key_of(group) if owner_key_of else None,
+            is_shared_fact=not group.assertion.sender_id,
             evidence=group.evidence(),
         )
         result.extend((scope, edge, memory) for edge in edges)
@@ -743,56 +786,54 @@ def search_authorized_summaries(
     allow_scope: ScopeCheck,
     limit: int,
     *,
-    since: datetime | None,
-    before: datetime | None,
-    person_ids: frozenset[int] | None = None,
+    constraints: RecallConstraints | None = None,
     person_for_claim: PersonForClaim | None = None,
-    include_shared: bool = False,
 ) -> list[SummaryHit]:
-    """Retrieve candidates once and resolve the original owner before verifying evidence."""
+    """Resolve each allowed support separately, prior to clipping the ranked stream."""
     matches = ranked_matches(keywords, "summary")
-    if not matches.prefix:
+    if not matches.prefix and (
+        keywords
+        or constraints is None
+        or (
+            constraints.person_keys is None
+            and constraints.since is None
+            and constraints.before is None
+        )
+    ):
         return []
-    owners: dict[tuple[SummaryScope, str], int | None] = {}
+    criteria = constraints or RecallConstraints()
 
-    def eligible(observation: Observation) -> bool:
-        sender = observation.assertion.sender_id
-        key = (observation.scope, sender)
-        if sender and person_for_claim and key not in owners:
-            owners[key] = person_for_claim(connection, observation.scope, sender)
-        if person_ids is None or (not sender and include_shared):
-            return True
-        return owners.get(key) in person_ids
+    def eligible(group: Observation) -> bool:
+        return criteria.check_observation(connection, group, person_for_claim)
 
+    source = matches.source(f"({_RESOURCE_ROWS}) candidate", "candidate.id")
+    order = "relevance DESC,sparse_score," if matches.prefix else ""
     rows = connection.execute(
         matches.prefix
-        + f"""SELECT candidate.*,matches.relevance,matches.sparse_score
-        FROM matches CROSS JOIN ({_RESOURCE_ROWS}) candidate ON candidate.id=matches.entry_id
-        WHERE candidate.superseded_by IS NULL AND candidate.is_enabled
+        + f"""SELECT candidate.*,{matches.scores}
+        FROM {source} WHERE candidate.superseded_by IS NULL AND candidate.is_enabled
             AND NOT candidate.is_removed AND NOT candidate.is_bundle_removed
-        ORDER BY relevance DESC,recorded_at DESC,sparse_score,candidate.id DESC""",
+        ORDER BY {order}candidate.id DESC""",
         matches.parameters,
     )
     hits = []
     selected: set[SummaryScope] = set()
     for row in rows:
-        timestamp = datetime.fromisoformat(row["recorded_at"])
-        if (since and timestamp < since) or (before and timestamp >= before):
-            continue
         group = next(valid_groups(connection, row, check, allow_scope, eligible=eligible), None)
         if not group:
             continue
         selected.add(group.scope)
-        owner = owners.get((group.scope, group.assertion.sender_id), group.assertion.person_id)
+        owner = criteria.owner_id(connection, group, person_for_claim)
         hits.append(
             SummaryHit(
                 _summary_source(row["id"]),
-                timestamp,
+                group.observed_at,
                 row["edited_content"] or row["text"],
                 group.evidence(),
                 row["relevance"],
                 row["sparse_score"],
                 f"aureus:{owner}" if owner is not None else None,
+                not group.assertion.sender_id,
             )
         )
         if len(hits) >= limit:

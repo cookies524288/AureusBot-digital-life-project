@@ -4,6 +4,7 @@ Use _tokenize_char_ngram with positional bigrams. Preserve separators for exact
 phrases. Hex keeps all user characters out of the SQLite MATCH grammar.
 """
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from hashlib import sha256
@@ -12,7 +13,7 @@ from unicodedata import normalize
 from aureus.common.memory_token_schema import TOKEN_OBJECTS
 from aureus.memory.message_boundary import LIVED_SQL, is_knowledge_source, is_non_memory_event
 
-TOKENIZER_REVISION = "d517-v1"
+TOKENIZER_REVISION = "d517-v3"
 REBUILD_BATCH = 32
 _TABLES = {
     "summary": ("memory_summary_facts", "text", "s.superseded_by IS NULL"),
@@ -40,6 +41,39 @@ class TokenCoverage:
 def normalize_term(text: str) -> str:
     """Use identical NFKC folding for positional postings and queries."""
     return normalize("NFKC", text).casefold()
+
+
+def graph_initial(character: str) -> str:
+    """Reserve a separate namespace for relation seeds, including one-character names."""
+    return "g" + character.encode().hex()
+
+
+def graph_name(name: str) -> str:
+    """Keep imported names separate from summary and body text postings."""
+    return "n" + name[:2].encode().hex()
+
+
+def graph_endpoint(key: str) -> str:
+    """Find incident relations by their exact endpoint identity, independently of names."""
+    return "e" + sha256(key.encode()).hexdigest()
+
+
+def _graph_markers(conn: sqlite3.Connection, entry: int) -> set[str]:
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='memory_graph_sources'"
+    ).fetchone():
+        return set()
+    row = conn.execute(
+        """SELECT g.kind,g.name,g.subject_source,g.object_source
+           FROM memory_history h JOIN memory_graph_sources g USING(source_key)
+           WHERE h.id=? AND g.status='active'""",
+        (entry,),
+    ).fetchone()
+    if not row:
+        return set()
+    if row[0] == "entity":
+        return {graph_name(normalize_term(row[1].strip()))} if row[1].strip() else set()
+    return {graph_endpoint(key) for key in row[2:] if key}
 
 
 def bigrams(text: str) -> str:
@@ -122,7 +156,19 @@ def refresh_tokens(conn: sqlite3.Connection, kind: str, entry: int) -> None:
     if text is None:
         drop_tokens(conn, kind, entry)
         return
-    revision = sha256(text.encode()).hexdigest()
+    markers: set[str] = set()
+    if kind == "history" and not text:
+        markers = _graph_markers(conn, entry)
+    if kind == "summary_delta":
+        relations = conn.execute(
+            "SELECT relations FROM memory_summary_deltas WHERE id=?", (entry,)
+        ).fetchone()[0]
+        for edge in json.loads(relations):
+            for endpoint in (edge["subject"], edge["object"]):
+                if name := normalize_term(endpoint.strip()):
+                    markers.add(graph_initial(name[0]))
+    suffix = " ".join(sorted(markers))
+    revision = sha256((text + "\x00" + suffix).encode()).hexdigest()
     generation = conn.execute(
         "SELECT generation FROM memory_token_coverage WHERE kind=?", (kind,)
     ).fetchone()[0]
@@ -139,7 +185,7 @@ def refresh_tokens(conn: sqlite3.Connection, kind: str, entry: int) -> None:
         "VALUES(?,?,?,?)",
         (kind, entry, revision, generation),
     ).lastrowid
-    if tokens := bigrams(text):
+    if tokens := (bigrams(text) + " " + suffix).strip():
         conn.execute(
             "INSERT OR REPLACE INTO memory_token_fts(rowid,terms) VALUES(?,?)", (identifier, tokens)
         )
