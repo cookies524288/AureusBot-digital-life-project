@@ -12,7 +12,7 @@ from aureus.heartbeat import conversation_identity, speaker_recall
 from aureus.heartbeat.conversation_context import ConversationContext
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
 from aureus.heartbeat.conversation_feedback import ConversationFeedback
-from aureus.heartbeat.conversation_memory_search import ConversationMemorySearch
+from aureus.heartbeat.conversation_memory_search import ConversationMemorySearch, SearchOptions
 from aureus.heartbeat.conversation_recall_status import RecallStatus
 from aureus.heartbeat.conversation_round import (
     _PREFETCH_PROFILE_LIMIT,
@@ -34,6 +34,7 @@ from aureus.heartbeat.heuristic_recall import (
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
+from aureus.heartbeat.memory_query import ResolvedPerson
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planner_continuation import (
     PlannerContinuation,
@@ -43,6 +44,7 @@ from aureus.heartbeat.planner_continuation import (
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.pseudo_cli_context import DispatchStatus, PrepareContext
 from aureus.heartbeat.recall import MAX_RECALL_CHARS, heuristic_keywords
+from aureus.heartbeat.recall_topics import RecallTopics, authored_record, current_originals
 from aureus.heartbeat.session_notes import SessionSettingsStore
 from aureus.memory import MemoryHit, MemoryIndex
 from aureus.memory.language_matching import LanguageEntry
@@ -90,6 +92,17 @@ class ConversationRecall:
         self._context = context
         self._feedback = feedback
         self._capabilities = capabilities
+        self.topics = RecallTopics(
+            memory_config,
+            clock,
+            heuristic_prefetch,
+            capabilities,
+            self._can_recall,
+            self._route_allowed_for_recall,
+            lambda key, records: current_originals(
+                key, self._people, self._context.inbox_store, records
+            ),
+        )
         search = ConversationMemorySearch(
             memory=memory,
             memory_config=memory_config,
@@ -138,7 +151,9 @@ class ConversationRecall:
         # _require_current_recall. Only discard stale profile suggestions here.
         current = await self._verified_profiles(heuristic.memories)
         words = heuristic.words
-        if job.recall_key and speaker_recall.mixed_questions(job.messages, job.recall_key):
+        if job.recall_key and speaker_recall.mixed_questions(
+            job.messages, job.recall_key, ordinary=self.topics.enabled
+        ):
             words = speaker_recall.shared_terms(job.messages, job.recall_key) or ("按发言者检索",)
         text, memories, shown_facts = format_heuristic_recall(
             words,
@@ -251,23 +266,6 @@ class ConversationRecall:
         async def load(
             words: tuple[str, ...], records: tuple[TimelineRecord, ...]
         ) -> HeuristicRecallPayload:
-            impression = (
-                await self.heuristic_prefetch.impression(
-                    key,
-                    records,
-                    self._memory_config,
-                    lambda: (
-                        self._capabilities.has_fast_model
-                        and self._capabilities.impression_allowed()
-                        and self._route_allowed_for_recall(key)
-                    ),
-                    self._call,
-                )
-                if self._can_recall()
-                and self._memory_config.heuristic_recall_enabled
-                and not speaker_recall.mixed_questions(records, key)
-                else None
-            )
             return await self._load_heuristic(
                 words,
                 records,
@@ -275,13 +273,14 @@ class ConversationRecall:
                 tuple(record.id for record in records if record_source_kind(record) == "timeline"),
                 summary_scope,
                 legacy_user_extractions,
-                impression=impression,
+                background=True,
             )
 
         self.heuristic_prefetch.start(
             key,
-            [heard.record for heard in batch],
+            [authored_record(heard.record, heard.perception) for heard in batch],
             load,
+            topic=self.topics.extractor(key) if self.topics.enabled else None,
             with_profiles=profiles
             and any(
                 heard.record.actor_type in (ActorType.PERSON, ActorType.USER) for heard in batch
@@ -420,13 +419,20 @@ class ConversationRecall:
         summary_scope: tuple[str, str] | None,
         legacy_user_extractions: bool,
         *,
-        impression: str | None = None,
+        background: bool = False,
     ) -> HeuristicRecallPayload:
         if not self._route_allowed_for_recall(key):
             return HeuristicRecallPayload()
 
         async def memory() -> HeuristicRecallPayload:
-            questions = speaker_recall.mixed_questions(records, key)
+            questions = speaker_recall.mixed_questions(records, key, ordinary=self.topics.enabled)
+            impression = (
+                None
+                if questions
+                else await self.topics.impression(
+                    key, records, words, self._call, background=background
+                )
+            )
             if (
                 not (words or impression or questions)
                 or not self._can_recall()
@@ -441,10 +447,19 @@ class ConversationRecall:
             if (
                 not questions
                 and conversation_identity._self_recall(records[-1].content)
-                and any(record.actor_id != records[-1].actor_id for record in records)
+                and (
+                    any(record.actor_id != records[-1].actor_id for record in records)
+                    or not await asyncio.to_thread(self.topics.current, key, (records[-1],))
+                )
             ):
                 return HeuristicRecallPayload()
-            shared = speaker_recall.shared_terms(records, key) if questions else words
+            shared = (
+                await asyncio.to_thread(
+                    speaker_recall.shared_terms, records, key, ordinary=self.topics.enabled
+                )
+                if questions and records[-1] in questions
+                else words
+            )
             hits = await self._search_memory(
                 shared,
                 self._memory_config.heuristic_max_results,
@@ -454,10 +469,13 @@ class ConversationRecall:
                 summary_scope,
                 legacy_user_extractions,
                 fact_only=None,
-                semantic=impression is not None and not questions,
+                semantic=background and impression is not None and not questions,
                 query=None if questions else impression,
-                named_profiles=True,
-                questions=questions,
+                options=SearchOptions(
+                    named_profiles=bool(heuristic_keywords(records)),
+                    questions=questions,
+                    prefer_person=self.topics.enabled,
+                ),
             )
             return HeuristicRecallPayload.from_search(hits)
 
@@ -547,6 +565,12 @@ class ConversationRecall:
     ) -> HeuristicRecallResult | None:
         if not originals:
             return None
+        sources = tuple(heard.perception for heard in job.target_candidates) or job.media_sources
+        if sources and len(sources) == len(originals):
+            originals = tuple(
+                authored_record(record, source)
+                for record, source in zip(originals, sources, strict=True)
+            )
         key = job.recall_key
         origins = tuple(sorted({(record.id, record_source_kind(record)) for record in originals}))
         ids = tuple(identifier for identifier, _ in origins)
@@ -555,7 +579,7 @@ class ConversationRecall:
             if not self._route_allowed_for_recall(key):
                 self.heuristic_prefetch.cancel(key)
                 return None
-            started = self.heuristic_prefetch.has(key, ids, origins=origins)
+            started = self.heuristic_prefetch.has(key, ids, origins=origins, records=originals)
             result = self.heuristic_prefetch.take_ready(key, ids) if started else None
             if result is None and started:
                 if self.heuristic_prefetch.has(key, ids):
@@ -573,9 +597,18 @@ class ConversationRecall:
                 memories = tuple(hit for hit in result.memories if hit.record_id not in excluded)
                 facts = tuple(hit for hit in result.facts if hit.record_id not in excluded)
                 return replace(result, memories=memories, facts=facts)
+        if not words and self.topics.enabled:
+            words = await asyncio.to_thread(self.topics.extractor(key), originals)
         if not words and not (
             key is not None
-            and (self._can_recall_profiles() or speaker_recall.mixed_questions(originals, key))
+            and (
+                self._can_recall_profiles()
+                or speaker_recall.mixed_questions(originals, key, ordinary=self.topics.enabled)
+                or (
+                    self._memory_config.heuristic_impression_enabled
+                    and self._capabilities.has_fast_model
+                )
+            )
         ):
             return None
         if key is None:
@@ -616,21 +649,26 @@ class ConversationRecall:
         fact_only: bool | None = None,
         semantic: bool = True,
         explicit: bool = False,
-        lived_window: tuple[datetime | None, datetime | None] | None = None,
+        lived: bool = False,
+        person: ResolvedPerson | None = None,
+        since: datetime | None = None,
+        before: datetime | None = None,
     ) -> list[MemoryHit] | None:
-        if lived_window is not None:
+        if lived:
             if not self._can_recall() or self._memory is None:
                 return None
             try:
-                return await asyncio.to_thread(
+                hits = await asyncio.to_thread(
                     self._memory.search,
                     words,
                     job.history_ids,
                     limit,
                     kind="lived",
-                    since=lived_window[0],
-                    before=lived_window[1],
+                    since=since,
+                    before=before,
+                    person_key=person.keys if person else None,
                 )
+                return person.bind(hits) if person else hits
             except Exception as error:
                 logger.warning("亲历事件检索失败，原因类型：%s", type(error).__name__)
                 return None
@@ -639,12 +677,14 @@ class ConversationRecall:
             limit,
             job.history_ids,
             job.person_id,
-            job.messages[-1].content,
+            job.messages[-1].content if job.messages else "",
             job.summary_scope,
             job.legacy_user_extractions,
             fact_only=fact_only,
             semantic=semantic,
-            named_profiles=not explicit,
+            options=SearchOptions(
+                person=person, since=since, before=before, named_profiles=not explicit
+            ),
         )
 
     async def _verified_profiles(self, hits: Sequence[MemoryHit]) -> Sequence[MemoryHit]:

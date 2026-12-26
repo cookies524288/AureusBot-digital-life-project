@@ -41,6 +41,7 @@ from aureus.memory import (
     MemoryIndex,
     MemorySource,
 )
+from aureus.memory.summary_store import ScopeCheck
 from aureus.organs import (
     CallPurpose,
     ModelPreference,
@@ -92,7 +93,7 @@ class CountingIndex(MemoryIndex):
         since: datetime | None = None,
         before: datetime | None = None,
         include_user_extractions: bool = True,
-        summary_scope: tuple[str, str] | None = None,
+        summary_scope: tuple[str, str] | ScopeCheck | None = None,
         fact_only: bool | None = None,
         apply_retention: bool = True,
         kind: Literal["lived"] | None = None,
@@ -1044,10 +1045,11 @@ async def test_subagent_enabled_keeps_direct_memory_tool(env: MemoryEnv) -> None
 
 
 @pytest.mark.asyncio
-async def test_no_recall_request_does_not_search(env: MemoryEnv) -> None:
+async def test_no_recall_request_without_topic_association_does_not_search(env: MemoryEnv) -> None:
     env.organs.keywords = None
     await env.exchange(
-        env.build(MemoryConfig(heuristic_recall_enabled=True)), content="今天阳光很好。"
+        env.build(MemoryConfig(heuristic_recall_enabled=True, heuristic_topic_enabled=False)),
+        content="今天阳光很好。",
     )
     assert len(env.organs.requests) == 2 and not env.index.searches
 

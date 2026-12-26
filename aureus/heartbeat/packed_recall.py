@@ -1,8 +1,9 @@
 """Per-request evidence after the D454 budget, before D443 adoption."""
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import tzinfo
 from functools import partial
 
 from aureus.common import MemoryConfig
@@ -16,6 +17,7 @@ from aureus.heartbeat.conversation_round import (
     _RoundTrace,
     _time_phase,
 )
+from aureus.heartbeat.memory_query import MemoryQuery, resolve_person
 from aureus.heartbeat.planner_continuation import QueryBudget
 from aureus.heartbeat.prompt_sources import _sections, visible_prompt_hits
 from aureus.heartbeat.tool_result_store import MemoryToolText
@@ -104,33 +106,43 @@ class ExplicitQueries:
     budget: QueryBudget
     clipped: set[str] = field(default_factory=set)
 
+    async def filtered(
+        self, query: MemoryQuery, *, child: QueryBudget | None = None
+    ) -> tuple[str, _Recall | None] | None:
+        """Use the same explicit budget and authority checks for each filter combination."""
+        return await self.retrieve(query.keywords, query.limit, query=query, child=child)
+
     async def retrieve(
         self,
         words: tuple[str, ...],
         limit: int | None,
-        local_date: date | None = None,
         *,
-        lived: bool = False,
+        query: MemoryQuery | None = None,
         child: QueryBudget | None = None,
     ) -> tuple[str, _Recall | None] | None:
         """Return complete verified candidates independently of this Planner preview."""
         job, status = self.job, self.service.status
         with _time_phase(job, "memory_recall_ms"):
-            # Civil midnights can be 23 or 25 hours apart. Each uses its own offset.
-            since = before = None
-            if local_date is not None:
-                since = datetime.combine(local_date, time.min, self.timezone)
-                before = datetime.combine(local_date + timedelta(days=1), time.min, self.timezone)
+            since, before = query.bounds(self.timezone) if query else (None, None)
+            person = None
+            if query and query.person:
+                person = await asyncio.to_thread(
+                    resolve_person, self.service._people, query.person, job.messages
+                )
+                if query.kind is None:
+                    person.check_questions(job.messages)
             hits = await self.service._retrieve(
                 job,
                 words,
                 self.config.query_default_limit if limit is None else limit,
                 explicit=True,
-                lived_window=(since, before) if lived else None,
+                lived=bool(query and query.kind == "lived"),
+                person=person,
+                since=since,
+                before=before,
             )
-            if lived:
-                label = f"亲历事件 {local_date}" if local_date else "亲历事件"
-                words = (label, *words)
+            if query:
+                words = query.labels()
             if child is None:
                 status.queries += 1
             if hits is None:

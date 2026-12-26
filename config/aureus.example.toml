@@ -680,7 +680,8 @@ config_version = 1
 # record_lived_episodes = true  # Mark new supported encounters while indexing is enabled.
 # 只关召回仍继续建索引。
 # recall_enabled = true
-# heuristic_recall_enabled = true  # 规划前按本轮回忆提示词检索，与防抖并行
+# heuristic_recall_enabled = true  # 规划前自动检索，与防抖并行
+# heuristic_topic_enabled = true  # 普通来信也可按话题联想，关闭后保留明确提示和查询工具
 # graph_recall_enabled = true  # 将已发布迁移图中的有向关系作为内部回复材料
 # recall_feedback_enabled = true    # 人工评价已投递回复的召回依据，按有用/无用调整排序
 # Memories and facts share this automatic recall limit (1–20). Brief profiles count separately.
@@ -721,6 +722,8 @@ config_version = 1
 # rrf_graph_weight = 0.15
 # rerank_enabled = true
 # heuristic_impression_enabled = true
+# heuristic_impression_window = 20  # 每个会话最多保留 3–64 条近期消息用于提炼搜索印象
+# heuristic_impression_min_interval_seconds = 30  # 两次开始之间至少间隔 1–3600 秒
 # heuristic_impression_ttl_seconds = 120
 # heuristic_impression_min_new_messages = 3
 # reinforcement_enabled = true  # 长期记忆进入规划器实际输入即算想起，重新计时并延长半衰期

@@ -1,12 +1,12 @@
 """Static Planner tool inputs shared by catalog construction and validation."""
 
 import re
-from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
 from aureus.common.limits import MAX_INTEREST_CHARS
+from aureus.heartbeat.memory_query import CivilDate, PersonReference, check_range, civil_date
 from aureus.heartbeat.perception import MAX_FORWARD_DEPTH
 from aureus.heartbeat.platform_history import MAX_HISTORY_ROWS
 from aureus.heartbeat.subagent_tools import _Arguments, _ToolArguments
@@ -119,12 +119,20 @@ class _QueryArguments(_ToolArguments):
         "单个字符串也接受，会按逗号、顿号或空白拆分。",
     )
     kind: Literal["lived"] | None = Field(
-        default=None, description="仅查我亲历的互动和行动结果时填 lived。省略则按关键词混合查询。"
+        default=None, description="查我亲历的互动和行动结果填 lived。"
     )
-    local_date: str | None = Field(
+    local_date: CivilDate | None = Field(
         default=None,
-        pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-        description="仅 lived 可填当地日期 YYYY-MM-DD。可单独按日期查，也可同时用关键词筛选。",
+        description="仅 lived 可填单个当地日期 YYYY-MM-DD，不能与日期范围混用。",
+    )
+    person: PersonReference | None = Field(
+        default=None, description="完整且唯一的人物称呼，或当前来信的“候选记录 123”。不能填写账号。"
+    )
+    from_date: CivilDate | None = Field(
+        default=None, description="当地起始日期 YYYY-MM-DD，含当天。"
+    )
+    before_date: CivilDate | None = Field(
+        default=None, description="当地截止日期 YYYY-MM-DD，不含当天。"
     )
     limit: int | None = Field(
         default=None,
@@ -138,14 +146,12 @@ class _QueryArguments(_ToolArguments):
         if self.local_date is not None:
             if self.kind != "lived":
                 raise ValueError("仅查询亲历事件时可填写当地日期")
-            try:
-                day = date.fromisoformat(self.local_date)
-            except ValueError as error:
-                raise ValueError("请填写有效的当地日期 YYYY-MM-DD") from error
-            if day in (date.min, date.max):
-                raise ValueError("日期超出可检索范围")
-        elif not self.keywords:
-            raise ValueError("请填写关键词，或在 lived 模式填写当地日期")
+            if self.from_date or self.before_date:
+                raise ValueError("单日查询不能同时填写日期范围")
+            civil_date(self.local_date)
+        elif not (self.keywords or self.person or self.from_date or self.before_date):
+            raise ValueError("请提供关键词、人物或日期条件")
+        check_range(self.from_date, self.before_date)
         return self
 
 

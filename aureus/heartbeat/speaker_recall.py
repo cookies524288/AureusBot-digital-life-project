@@ -10,13 +10,14 @@ from aureus.heartbeat.heuristic_recall import PrefetchKey
 from aureus.heartbeat.inbox_projection import reply_handle
 from aureus.heartbeat.perception import TrustLevel
 from aureus.heartbeat.recall import heuristic_keywords
+from aureus.heartbeat.recall_topics import topic_keywords
 from aureus.memory import MemoryHit, MemoryIndex
 from aureus.people import PeopleDirectory
 from aureus.timeline import ActorType, TimelineRecord
 
 
 def mixed_questions(
-    records: Sequence[TimelineRecord], key: PrefetchKey
+    records: Sequence[TimelineRecord], key: PrefetchKey, *, ordinary: bool = False
 ) -> tuple[TimelineRecord, ...]:
     """Do not infer personal questions from a shared impression or the final speaker."""
     route, scope = key
@@ -28,20 +29,22 @@ def mixed_questions(
         r
         for r in records
         if _self_recall(r.content)
-        and heuristic_keywords((r,))
+        and (ordinary or heuristic_keywords((r,)))
         and record_route(r) == route
         and r.visibility is scope
     )
 
 
-def shared_terms(records: Sequence[TimelineRecord], key: PrefetchKey) -> tuple[str, ...]:
+def shared_terms(
+    records: Sequence[TimelineRecord], key: PrefetchKey, *, ordinary: bool = False
+) -> tuple[str, ...]:
     """Keep the last independent shared cue even when the last question is personal."""
     for record in reversed(records):
         if (
             not _self_recall(record.content)
             and record_route(record) == key[0]
             and record.visibility is key[1]
-            and (words := heuristic_keywords((record,)))
+            and (words := heuristic_keywords((record,)) or (ordinary and topic_keywords((record,))))
         ):
             return words
     return ()
@@ -90,8 +93,12 @@ def candidate_facts(
     for (person_id, account), records in list(grouped.items())[:pool_size]:
         keys = people.memory_person_keys(person_id)
         terms = dict.fromkeys(
-            word for record in records for word in personal_terms(heuristic_keywords((record,)))
+            word
+            for record in records
+            for word in personal_terms(heuristic_keywords((record,)) or topic_keywords((record,)))
         )
+        if not terms:
+            continue
         hits = memory.search(
             tuple(terms),
             exclude_ids,

@@ -98,7 +98,18 @@ _KNOWN_FIELDS: dict[str, frozenset[str]] = {
     "chat_lookup": frozenset(
         {"operation", "text", "seconds", "identifier", "target_kind", "target_id", "monologue"}
     ),
-    "query_memory": frozenset({"keywords", "limit", "kind", "local_date", "monologue"}),
+    "query_memory": frozenset(
+        {
+            "keywords",
+            "limit",
+            "kind",
+            "local_date",
+            "person",
+            "from_date",
+            "before_date",
+            "monologue",
+        }
+    ),
     "subagent": frozenset({"task", "context_hint", "monologue"}),
     "subagent_status": frozenset({"task_id", "monologue"}),
     "subagent_cancel": frozenset({"task_id", "reason", "monologue"}),

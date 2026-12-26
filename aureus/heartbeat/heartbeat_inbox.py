@@ -589,7 +589,7 @@ async def _take_in_perceptions(
             heartbeat_flow.note_incoming(self, perception)
         else:
             heartbeat_flow.note_group_read(self, inbox_message, heard, directed=directed)
-        self._enqueue_reply(heard, priority)
+        self._enqueue_reply(heard, priority, admitted=True)
         if (
             priority is Priority.USER
             and (verified or self._people is None)
@@ -623,7 +623,9 @@ def _received_wait_seconds(
     return max(0.0, (now - start_at).total_seconds())
 
 
-def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:
+def _enqueue_reply(
+    self: Heartbeat, heard: _Heard, priority: Priority, *, admitted: bool = False
+) -> None:
     thought = self._thought
     if thought is not None and any(
         source.record.id == heard.record.id
@@ -659,6 +661,8 @@ def _enqueue_reply(self: Heartbeat, heard: _Heard, priority: Priority) -> None:
         and self._permissions.check(ACTION_CALL_ORGAN).allowed
     ):
         prefetch_key = heard.recall_key()
+        if admitted:
+            self._conversation.recall.topics.observe_message(heard)
         self._conversation.prefetch_recall(
             [item for item in self._unanswered if item.recall_key() == prefetch_key]
         )

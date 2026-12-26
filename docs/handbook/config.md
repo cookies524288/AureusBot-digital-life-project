@@ -652,12 +652,15 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.enabled` | `boolean` | `true` | — | Editable / Restart | Memory Index Whether to maintain a searchable index for memories. |
 | `memory.graph_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Relationship-graph retrieval Allow people and relationship evidence from the graph to be retrieved as reply context. |
 | `memory.heuristic_impression_enabled` | `boolean` | `true` | — | Hidden / Restart | — |
+| `memory.heuristic_impression_min_interval_seconds` | `integer` | `30` | minimum=1, maximum=3600 | Editable / Restart | 聊天印象最短间隔（秒） 同一会话两次调用快速模型至少间隔多少秒，范围 1–3600。失败和超时也计入间隔。 Depends on `memory.heuristic_recall_enabled`. |
 | `memory.heuristic_impression_min_new_messages` | `integer` | `3` | minimum=1, maximum=20 | Hidden / Restart | — |
 | `memory.heuristic_impression_ttl_seconds` | `integer` | `120` | minimum=10, maximum=600 | Hidden / Restart | — |
+| `memory.heuristic_impression_window` | `integer` | `20` | minimum=3, maximum=64 | Editable / Restart | 聊天印象消息数 生成搜索用的聊天印象时，最多参考同一会话最近多少条消息，范围 3–64。 Depends on `memory.heuristic_recall_enabled`. |
 | `memory.heuristic_max_results` | `integer` | `5` | minimum=1, maximum=20 | Editable / Restart | Natural Retrieval Count Maximum combined number of memories and facts recalled automatically before each planning round (1–20). Brief profiles count separately. |
 | `memory.heuristic_profile_chars` | `integer` | `120` | minimum=40, maximum=300 | Editable / Restart | Brief Profile Character Limit Maximum characters in each sender's brief profile; range 40–300. |
 | `memory.heuristic_profile_max_results` | `integer` | `2` | minimum=0, maximum=5 | Editable / Restart | Brief Profile Count Maximum number of known senders' profiles provided before each planning round; range 0–5, with 0 disabling it. |
 | `memory.heuristic_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Automatic retrieval before planning Enable natural association and brief sender profiles. Explicit cues and tools still work when off. |
+| `memory.heuristic_topic_enabled` | `boolean` | `true` | — | Editable / Restart | 日常话题联想 从普通来信提取话题，在本机查找有关记忆。关闭后仍可用明确的回忆提示和查询工具。 Depends on `memory.heuristic_recall_enabled`. |
 | `memory.index_batch` | `integer` | `200` | minimum=1, maximum=5000 | Editable / Restart | Long-Term Memory Index Batch Size Maximum long-term memory records per incremental write. |
 | `memory.knowledge_vector_backfill_batch` | `integer` | `32` | minimum=1, maximum=200 | Hidden / Restart | — |
 | `memory.knowledge_vector_enabled` | `boolean` | `true` | — | Hidden / Restart | — |

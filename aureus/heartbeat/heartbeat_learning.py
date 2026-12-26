@@ -304,12 +304,15 @@ def memory_work_status(self: Heartbeat, purpose: str = "summary") -> tuple[str, 
 async def _maybe_consolidate_memory(self: Heartbeat) -> None:
     """Admit one idle batch through the shared, preemptible thought slot."""
     consolidator = self._memory_consolidator
-    if consolidator is None or not consolidator.due(self._clock.now()):
-        return
-    person = consolidator.person_due
-    if _consolidation_gate(self, person=person):
+    if (
+        consolidator is None
+        or _consolidation_gate(self, person=True)
+        or not consolidator.due(self._clock.now())
+    ):
         return
     ordinary = not _consolidation_gate(self)
+    if not ordinary and not consolidator.person_due:
+        return
     if ordinary and consolidator.profile_first:
         self._maybe_refresh_profiles()
         if self._thought is not None:
@@ -407,6 +410,8 @@ def clear_session_learning_buffer(self: Heartbeat, scope: str) -> None:
 def handle_session_settings_changed(self: Heartbeat, scope: str, settings: SessionSettings) -> None:
     """同步静音唤醒与学习开关关闭时的待学缓冲清理。"""
     self._navigation.motives.invalidate()
+    if not settings.enabled:
+        self._conversation.heuristic_prefetch.cancel_disallowed(self._session_enabled)
     if (
         not settings.enabled
         and self._platform_inbox is not None

@@ -4,11 +4,13 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass
+from datetime import datetime
 
 from aureus.common import MemoryConfig
 from aureus.heartbeat import conversation_identity, speaker_recall
 from aureus.heartbeat.conversation_deps import ConversationCapabilities, OrganCall
+from aureus.heartbeat.memory_query import ResolvedPerson
 from aureus.heartbeat.recall import impression_keywords
 from aureus.memory import MemoryHit, MemoryIndex
 from aureus.organs import CallPurpose, OrganCallError, OrganRequest, RerankRequest, RerankResponse
@@ -17,6 +19,18 @@ from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class SearchOptions:
+    """Additional bounds and participant hints shared by local and explicit searches."""
+
+    person: ResolvedPerson | None = None
+    since: datetime | None = None
+    before: datetime | None = None
+    named_profiles: bool = False
+    questions: Sequence[TimelineRecord] = ()
+    prefer_person: bool = False
 
 
 class ConversationMemorySearch:
@@ -61,14 +75,14 @@ class ConversationMemorySearch:
         fact_only: bool | None = None,
         semantic: bool = True,
         query: str | None = None,
-        named_profiles: bool = False,
-        questions: Sequence[TimelineRecord] = (),
+        options: SearchOptions = SearchOptions(),
     ) -> list[MemoryHit] | None:
         """Return bounded candidates, distinguishing failure from an empty result."""
         if self._memory is None:
             return None
+        person, since, before = options.person, options.since, options.before
+        questions = options.questions
         try:
-            person_keys = None
             # D373 widens the unsorted pool before applying retention and the round cap.
             pool_size = limit * 3
             personal = []
@@ -90,15 +104,20 @@ class ConversationMemorySearch:
                     [],
                     limit,
                 )
-            if conversation_identity._self_recall(newest):
+            if person is None and conversation_identity._self_recall(newest):
                 if person_id is None or self._people is None:
                     return []
-                person_keys = await asyncio.to_thread(self._people.memory_person_keys, person_id)
+                person = ResolvedPerson(
+                    person_id, await asyncio.to_thread(self._people.memory_person_keys, person_id)
+                )
                 words = speaker_recall.personal_terms(words)
+            person_keys = person.keys if person else None
             names = (
                 words
-                if named_profiles
+                if options.named_profiles
                 and person_keys is None
+                and since is None
+                and before is None
                 and not fact_only
                 and self._can_recall_profiles()
                 else ()
@@ -112,6 +131,8 @@ class ConversationMemorySearch:
                 history_ids,
                 pool_size,
                 apply_retention=False,
+                since=since,
+                before=before,
                 person_key=person_keys,
                 include_user_extractions=legacy_user_extractions,
                 summary_scope=summary_scope,
@@ -129,6 +150,8 @@ class ConversationMemorySearch:
                     legacy_user_extractions,
                     person_keys,
                     enabled=semantic,
+                    since=since,
+                    before=before,
                 ),
                 self._graph_recall(
                     words,
@@ -136,18 +159,56 @@ class ConversationMemorySearch:
                     fact_only,
                     summary_scope,
                     person_keys,
+                    since=since,
+                    before=before,
                 ),
             )
-            if person_keys is not None and person_id is not None:
+            if (
+                options.prefer_person
+                and not questions
+                and person is None
+                and person_id is not None
+                and self._people is not None
+                and literal
+                and fact_only is not False
+                and (
+                    len(sparse) >= pool_size or any(hit.is_fact and hit.owner_key for hit in sparse)
+                )
+            ):
+                owner = ResolvedPerson(
+                    person_id, await asyncio.to_thread(self._people.memory_person_keys, person_id)
+                )
+                if len(sparse) >= pool_size:
+                    direct = await asyncio.to_thread(
+                        self._memory.search,
+                        literal,
+                        history_ids,
+                        pool_size,
+                        apply_retention=False,
+                        person_key=owner.keys,
+                        include_user_extractions=False,
+                        summary_scope=summary_scope,
+                        fact_only=True,
+                        since=since,
+                        before=before,
+                    )
+                else:
+                    direct = [hit for hit in sparse if hit.is_fact and hit.owner_key in owner.keys]
+                if direct:
+                    personal.append(owner.bind(direct))
+                    direct_keys = {hit.recall_key for hit in direct}
+                    sparse = [hit for hit in sparse if hit.recall_key not in direct_keys]
+            if person is not None:
                 # Carry the identity constraint across fusion, prefetch and navigation.
                 for pool in (sparse, vector, graph):
-                    pool[:] = [replace(hit, first_person=(person_id, person_keys)) for hit in pool]
+                    pool[:] = person.bind(pool)
             if names:
                 sparse.extend(await asyncio.to_thread(self._named_profiles, names))
             if personal:
                 sparse = speaker_recall.merge_candidates(personal, sparse)
             rerank = (
                 semantic
+                and bool(words)
                 and self._capabilities.has_memory_reranker
                 and self._memory_config.rerank_enabled
             )
@@ -199,11 +260,14 @@ class ConversationMemorySearch:
         fact_only: bool | None,
         summary_scope: tuple[str, str] | None,
         person_keys: tuple[str, ...] | None,
+        *,
+        since: datetime | None,
+        before: datetime | None,
     ) -> list[MemoryHit]:
         if (
             self._memory is None
             or fact_only
-            or person_keys is not None
+            or not words
             or not self._memory_config.graph_recall_enabled
         ):
             return []
@@ -213,6 +277,9 @@ class ConversationMemorySearch:
                 words,
                 limit,
                 summary_scope=summary_scope,
+                person_keys=person_keys,
+                since=since,
+                before=before,
             )
         except sqlite3.Error as error:
             logger.warning("关系图召回失败，原因类型：%s", type(error).__name__)
@@ -266,6 +333,8 @@ class ConversationMemorySearch:
         person_keys: tuple[str, ...] | None,
         *,
         enabled: bool = True,
+        since: datetime | None = None,
+        before: datetime | None = None,
     ) -> list[MemoryHit]:
         index, space = self._memory, self._capabilities.knowledge_space
         if (
@@ -289,6 +358,8 @@ class ConversationMemorySearch:
                 fact_only=fact_only,
                 include_user_extractions=legacy_user_extractions,
                 person_keys=person_keys,
+                since=since,
+                before=before,
             )
         except (CallRejectedError, OrganCallError, ValueError, sqlite3.Error) as error:
             logger.warning("知识向量召回失败，原因类型：%s", type(error).__name__)

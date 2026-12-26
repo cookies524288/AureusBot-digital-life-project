@@ -183,6 +183,7 @@ def test_memory_diary_defaults_and_example(
         ("memory", "consolidation_attempt_limit", "0"),
         ("memory", "consolidation_attempt_limit", "4"),
         ("memory", "person_fact_writeback_enabled", "1"),
+        ("memory", "heuristic_topic_enabled", "1"),
         ("memory", "unknown", "1"),
         ("diary", "enabled", "1"),
         ("diary", "write_after_hour", "-1"),
@@ -293,6 +294,9 @@ def test_heuristic_recall_defaults_and_disabled_overrides(tmp_path: Path) -> Non
     paths = AureusPaths(tmp_path)
     defaults = load_runtime_config(paths).memory
     assert defaults.heuristic_recall_enabled
+    assert defaults.heuristic_topic_enabled
+    assert defaults.heuristic_impression_window == 20
+    assert defaults.heuristic_impression_min_interval_seconds == 30
     assert defaults.heuristic_profile_max_results == 2
     assert defaults.heuristic_max_results == 5
     assert defaults.heuristic_profile_chars == 120
@@ -309,6 +313,10 @@ def test_heuristic_recall_defaults_and_disabled_overrides(tmp_path: Path) -> Non
     ("field", "value"),
     [
         ("heuristic_profile_max_results", -1),
+        ("heuristic_impression_window", 2),
+        ("heuristic_impression_window", 65),
+        ("heuristic_impression_min_interval_seconds", 0),
+        ("heuristic_impression_min_interval_seconds", 3601),
         ("heuristic_profile_max_results", 6),
         ("heuristic_fact_max_results", -1),
         ("heuristic_fact_max_results", 21),

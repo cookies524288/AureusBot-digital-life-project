@@ -12,6 +12,7 @@ from pydantic import BeforeValidator, Field, ValidationError, create_model
 from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.memo_runtime import MemoOperation
+from aureus.heartbeat.memory_query import MemoryQuery, civil_date
 from aureus.heartbeat.planner_arguments import (
     interest_only_errors,
 )
@@ -150,16 +151,6 @@ class PlannerAction:
 
 
 @dataclass(frozen=True)
-class _MemoryQuery:
-    """An optional local date narrows first-person encounters only."""
-
-    keywords: tuple[str, ...]
-    limit: int | None
-    kind: Literal["lived"] | None
-    local_date: date | None
-
-
-@dataclass(frozen=True)
 class PlannerToolOptions:
     """按当前会话权限和已接入能力决定声明哪些工具或参数。"""
 
@@ -218,13 +209,16 @@ def _robot(arguments: _Arguments) -> Plan:
     return Plan(False, "", None, reason, robot=arguments.is_robot, robot_target=target)
 
 
-def _query(arguments: _Arguments) -> _MemoryQuery:
+def _query(arguments: _Arguments) -> MemoryQuery:
     assert isinstance(arguments, _QueryArguments)
-    return _MemoryQuery(
+    return MemoryQuery(
         tuple(dict.fromkeys(arguments.keywords)),
         arguments.limit,
         arguments.kind,
-        date.fromisoformat(arguments.local_date) if arguments.local_date else None,
+        civil_date(arguments.local_date),
+        arguments.person,
+        civil_date(arguments.from_date),
+        civil_date(arguments.before_date),
     )
 
 
@@ -255,7 +249,7 @@ def _cleanup(arguments: _Arguments) -> date | None:
 
 type PlannerToolRequest = (
     Plan
-    | _MemoryQuery
+    | MemoryQuery
     | HistoryQuery
     | ChatRequest
     | NoteChange
@@ -564,8 +558,8 @@ def planner_tools(
         tools.append(
             PlannerTool(
                 "query_memory",
-                "按关键词查长期记忆。查自己亲历的事可用 lived 和关键词或当地日期。"
-                "只填日期时从新到旧返回有限条目，不能据此断定当天只有这些经历。",
+                "按关键词、人物或当地日期范围查长期记忆，填写多个条件时取交集。"
+                "用 lived 查亲历事件。返回数量有限。",
                 _QueryArguments,
                 _query,
                 category="memory",

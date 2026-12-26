@@ -217,9 +217,11 @@ async def test_auto_recall_uses_only_exact_unambiguous_named_profile(
     if mode in {"duplicate", "disabled", "self", "partial", "statement", "explicit"}:
         assert not looked_up
     if mode == "statement":
-        assert not env.index.searches
+        assert env.index.searches and all("小林" in words for words, _, _ in env.index.searches)
     if mode == "explicit":
-        assert [words for words, _, _ in env.index.searches] == [("小林",)]
+        # Ordinary local association can run in addition to the explicit tool.
+        assert env.index.searches[-1][0] == ("小林",)
+        assert all("小林" in words for words, _, _ in env.index.searches)
 
 
 @pytest.mark.asyncio

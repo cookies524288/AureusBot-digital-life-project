@@ -28,7 +28,7 @@ ORGAN_DEFINITIONS = {
     "memory": OrganDefinition("提取有原文依据的事实与偏好", "返回候选记忆"),
     "utils": OrganDefinition("压缩工作记忆，在专职器官未配置时整理材料", "返回摘要或整理建议"),
     "focus": OrganDefinition("筛选当前页值得保留的消息", "返回值得记住的消息编号与理由"),
-    "fast_model": OrganDefinition("为表达候选终选", "返回终选建议"),
+    "fast_model": OrganDefinition("为表达候选终选并概括聊天话题", "返回终选建议或聊天印象"),
     "emoji": OrganDefinition("按 QQ 对话和情绪挑选表情", "返回单个候选编号"),
     "vlm": OrganDefinition("理解 QQ 来信中的图片", "返回图片描述"),
     "voice": OrganDefinition("转写 QQ 来信中的语音", "返回转写文本"),
@@ -85,6 +85,7 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "language_learning": runtime.language.organ,
         # 向量召回后由快速模型从候选里挑 0–5 条表达（D119）。
         "expression_selection": "fast_model",
+        "memory_recall_impression": "fast_model",
         "rerank": "reranker",
         "memory_consolidation": "summarizer",
         "fact_deduplication": "summarizer",

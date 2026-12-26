@@ -12,6 +12,7 @@ from typing import Any
 from aureus.common.prompt_text import join_prompt
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.judging import planner_judgment
+from aureus.heartbeat.memory_query import MemoryQueryRejectedError
 from aureus.heartbeat.monologue import MonologueAction
 from aureus.heartbeat.planner_arguments import (
     INVALID_TOOL_CALLS_FEEDBACK,
@@ -535,7 +536,7 @@ class _ToolLoop[Recall]:
             if isinstance(fetched, SubagentToolResult):
                 await self._child_result(batch, attempt, prepared, fetched)
                 return None
-        except SubagentRejectedError as error:
+        except (SubagentRejectedError, MemoryQueryRejectedError) as error:
             reason = str(error)
             self._finish(attempt, "rejected", reason)
             await prepared.record("rejected", reason, evidence=ToolReceipt(reason, "rejected"))

@@ -47,9 +47,10 @@ from aureus.heartbeat.context import (
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.fact_deduplication import comparison_request
+from aureus.heartbeat.heuristic_recall import HeuristicRecallPrefetch
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia, describe_ordinary_image
-from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
+from aureus.heartbeat.inbox_store import ConversationKey, InboxImageNote, InboxStore
 from aureus.heartbeat.language_runner import learn_language
 from aureus.heartbeat.memory_consolidation import build_summary_request, summary_material
 from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE
@@ -57,6 +58,7 @@ from aureus.heartbeat.perception import MessageRoute
 from aureus.heartbeat.planner_tools import PlannerToolOptions, planner_tools
 from aureus.heartbeat.planning import EmojiIntent
 from aureus.heartbeat.recall import format_recall
+from aureus.heartbeat.recall_impressions import impression_material
 from aureus.memory import (
     EmojiStore,
     LanguageSample,
@@ -312,6 +314,27 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
                 "〔合成目标消息、邻近上下文和图片目录 JSON〕": SummaryIdentityContext(
                     fast
                 ).render(),
+            },
+        )
+        previews = rig.client.get("/api/organs/fast_model/prompt-preview").json()["scenes"]
+        impression = next(scene for scene in previews if scene["id"] == "memory_recall_impression")
+        key = ConversationKey("qq", "bot", "group", "room"), VisibilityScope.GROUP
+        messages = tuple(_dialogue(i, ActorType.PERSON, f"星舟项目进度 {i}") for i in range(1, 4))
+        model = LLMOrgan(
+            "fast_model",
+            mock_models().routes_for("fast_model"),
+            KeyResolver(rig.paths.home / "unused", environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "mock"}),
+            token_counter=lambda _messages: 12,
+            prompts=rig.models.prompts,
+            transport=transport,
+        )
+        await HeuristicRecallPrefetch(ManualClock(NOW)).impression(
+            key, messages, MemoryConfig(), lambda: True, model.process
+        )
+        assert captured[3]["messages"] == _expanded_messages(
+            impression["messages"],
+            {
+                "〔合成会话近期发言、时间和引用 JSON〕": impression_material(key, messages),
             },
         )
         litellm.in_memory_llm_clients_cache.flush_cache()

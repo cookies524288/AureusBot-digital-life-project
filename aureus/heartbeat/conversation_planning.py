@@ -561,7 +561,7 @@ class ConversationPlanning:
 
             foreground = PlannerOperations(
                 retrieve=explicit.retrieve,
-                retrieve_lived=partial(explicit.retrieve, lived=True),
+                retrieve_filtered=explicit.filtered,
                 read_history=read_scoped_history if permissions.history_enabled else None,
                 chat_lookup=chat_lookup if options.chat_operations else None,
                 session_note=notes.bind(permissions.planning_current)
@@ -584,9 +584,7 @@ class ConversationPlanning:
                         operations=replace(
                             foreground,
                             retrieve=partial(explicit.retrieve, child=child_queries),
-                            retrieve_lived=partial(
-                                explicit.retrieve, child=child_queries, lived=True
-                            ),
+                            retrieve_filtered=partial(explicit.filtered, child=child_queries),
                         ),
                     ),
                     permissions.foreground_authorized,
@@ -620,7 +618,7 @@ class ConversationPlanning:
                     dispatch_planner_tools,
                     operations=PlannerOperations(
                         retrieve=partial(explicit.retrieve, child=child_queries),
-                        retrieve_lived=partial(explicit.retrieve, child=child_queries, lived=True),
+                        retrieve_filtered=partial(explicit.filtered, child=child_queries),
                         read_history=partial(read_scoped_history, target=child_recall)
                         if child_options.platform_history or child_options.merged_forward
                         else None,

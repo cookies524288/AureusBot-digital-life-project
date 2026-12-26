@@ -161,6 +161,36 @@ class MemoryConfig(BaseModel):
             order=220,
         ),
     ] = True
+    heuristic_topic_enabled: Annotated[
+        bool,
+        meta_field(
+            "日常话题联想",
+            "从普通来信提取话题，在本机查找有关记忆。关闭后仍可用明确的回忆提示和查询工具。",
+            "memory",
+            order=223,
+            depends_on="memory.heuristic_recall_enabled",
+        ),
+    ] = True
+    heuristic_impression_window: Annotated[
+        int,
+        meta_field(
+            "聊天印象消息数",
+            "生成搜索用的聊天印象时，最多参考同一会话最近多少条消息，范围 3–64。",
+            "memory",
+            order=226,
+            depends_on="memory.heuristic_recall_enabled",
+        ),
+    ] = Field(default=20, ge=3, le=64)
+    heuristic_impression_min_interval_seconds: Annotated[
+        int,
+        meta_field(
+            "聊天印象最短间隔（秒）",
+            "同一会话两次调用快速模型至少间隔多少秒，范围 1–3600。失败和超时也计入间隔。",
+            "memory",
+            order=226,
+            depends_on="memory.heuristic_recall_enabled",
+        ),
+    ] = Field(default=30, ge=1, le=3600)
     graph_recall_enabled: Annotated[
         bool,
         meta_field(

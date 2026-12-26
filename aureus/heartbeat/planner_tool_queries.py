@@ -6,6 +6,7 @@ from datetime import date
 
 from aureus.heartbeat.chat_plugins import ChatRequest
 from aureus.heartbeat.memo_runtime import MemoOperation
+from aureus.heartbeat.memory_query import MemoryQuery
 from aureus.heartbeat.planner_continuation import PlannerContinuation
 from aureus.heartbeat.planner_navigation import NavigationRequest
 from aureus.heartbeat.planner_slimming import SearchPlannerTools, search_tools
@@ -13,7 +14,6 @@ from aureus.heartbeat.planner_tool_catalog import (
     PlannerTool,
     PlannerToolRequest,
     PlatformAction,
-    _MemoryQuery,
 )
 from aureus.heartbeat.planning import Plan
 from aureus.heartbeat.platform_history import ForwardFailure, HistoryQuery
@@ -58,11 +58,8 @@ class PlannerOperations[Recall]:
     manage_memos: Callable[[MemoOperation], Awaitable[str]] | None = None
     preview_cleanup: Callable[[date], Awaitable[str]] | None = None
     platform_call: Callable[[PlatformAction], Awaitable[str]] | None = None
-    retrieve_lived: (
-        Callable[
-            [tuple[str, ...], int | None, date | None], Awaitable[tuple[str, Recall | None] | None]
-        ]
-        | None
+    retrieve_filtered: (
+        Callable[[MemoryQuery], Awaitable[tuple[str, Recall | None] | None]] | None
     ) = None
 
 
@@ -117,9 +114,9 @@ async def execute_query[Recall](
         return (
             (await operations.preview_cleanup(result), None) if operations.preview_cleanup else None
         )
-    assert isinstance(result, _MemoryQuery)
-    if result.kind == "lived":
-        if operations.retrieve_lived is None:
+    assert isinstance(result, MemoryQuery)
+    if result.kind or result.person or result.from_date or result.before_date:
+        if operations.retrieve_filtered is None:
             return None
-        return await operations.retrieve_lived(result.keywords, result.limit, result.local_date)
+        return await operations.retrieve_filtered(result)
     return await operations.retrieve(result.keywords, result.limit)

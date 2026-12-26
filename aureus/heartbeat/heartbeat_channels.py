@@ -266,6 +266,7 @@ def attach_channel(
 def detach_channel(self: Heartbeat, name: str) -> None:
     """卸载已断开的通道及其回执和引用能力。"""
     self._sinks.pop(name, None)
+    self._conversation.heuristic_prefetch.cancel_disallowed(lambda route: route.platform != name)
     self._receipt_channels.discard(name)
     self._quote_routes.pop(name, None)
     if name == WEB_CHANNEL_NAME and self._memory_consolidator is not None:
@@ -328,6 +329,9 @@ def set_inbox_route_filter(
     resolve_forward: ForwardResolver | None = None,
 ) -> None:
     """让已保存的未读也继续遵守当前通道允许的会话范围。"""
+    self._conversation.heuristic_prefetch.cancel_disallowed(
+        lambda route: route.kind == "local" or allows(route)
+    )
     if self._background_image_scope and not allows(self._background_image_scope[0]):
         self._cancel_background_images()
     if chat := self._conversation.chat_plugins:

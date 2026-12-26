@@ -119,7 +119,7 @@ from aureus.organs import OrganRequest, OrganResponse
 from aureus.organs.context_window import ContextAllowance
 from aureus.organs.topology import resolve_task_organ
 from aureus.people.social_ledger import SocialLedger
-from aureus.safety import HaltStatus
+from aureus.safety import ACTION_CALL_ORGAN, HaltStatus
 from aureus.timeline import VisibilityScope
 from aureus.timeline.focus_memory import FocusMemoryStore
 
@@ -316,7 +316,13 @@ class Heartbeat:
         self._background_image_scope: tuple[ConversationKey, VisibilityScope] | None = None
         if self._conversation.expression_recall is not None:
             self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
-        self._conversation.impression_allowed = lambda: impression_allowed(self._reading)
+        self._conversation.impression_allowed = lambda: (
+            impression_allowed(self._reading)
+            and not self._stop_requested
+            and not self._maintenance_paused
+            and not self._halt_status.halted
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        )
         self._memory = MemoryTracker(memory, memory_config, people, findings)
         self._memory_consolidator, self._platform_summary_source, self._profile_memory = (
             heartbeat_assembly.build_evidence(

@@ -65,6 +65,7 @@ from aureus.heartbeat.recall import (
     REPLYER_MEMORY_REFERENCE_MARKER,
     recall_reference,
 )
+from aureus.heartbeat.recall_impressions import IMPRESSION_PROMPT
 from aureus.identity import Identity
 from aureus.memory import LanguageKind
 from aureus.organs import (
@@ -99,6 +100,7 @@ _CONDITIONAL = {
     ),
     "fact_deduplication": "启用语义去重且处于空闲时，仅比较归属和时间相符、有疑义的事实。",
     "person_fact_writeback": "首次确认送达后，空闲时从实际回复对象的本人陈述中提取事实。",
+    "memory_recall_impression": "在可选额度和精力允许时，后台生成的聊天印象只用于搜索。",
     "working_memory_summary": "由 utils 将各来源的短期记忆压缩成一条滚动摘要。",
     "initiative_plan": "有历史时附对话，没有历史时显示首次联系提示。",
     "initiative_reply": "仅在主动规划决定开口时使用；无长度设置时使用短回复。",
@@ -154,6 +156,7 @@ def registered_templates() -> tuple[PromptTemplate, ...]:
         EXTRACTION_PROMPT,
         EXTRACTION_FORMAT,
         COMPARISON_PROMPT,
+        IMPRESSION_PROMPT,
         PEOPLE_CONTEXT_TEMPLATE,
         HEURISTIC_MEMORY_REFERENCE_MARKER,
         REPLYER_MEMORY_REFERENCE_MARKER,
@@ -582,6 +585,12 @@ def build_prompt_scenes(
         "fact_deduplication",
         "会话事实语义去重",
         COMPARISON_PROMPT.fill(payload="〔合成事实及其可比较的候选 JSON〕"),
+    )
+    add(
+        "memory_recall_impression",
+        "memory_recall_impression",
+        "生成聊天印象",
+        IMPRESSION_PROMPT.fill(material="〔合成会话近期发言、时间和引用 JSON〕"),
     )
     if "working_memory_summary" in tasks:
         add(

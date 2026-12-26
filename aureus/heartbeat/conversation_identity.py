@@ -89,7 +89,23 @@ def _profile_speaker(record: TimelineRecord, route: ConversationKey | None, pers
 
 def _self_recall(text: str) -> bool:
     return "我说过" in text or (
-        any(word in text for word in ("记得", "记不记得", "记住", "还记着"))
+        (
+            any(
+                word in text
+                for word in (
+                    "记得",
+                    "记不记得",
+                    "记住",
+                    "还记着",
+                    "什么",
+                    "哪种",
+                    "哪个",
+                    "哪款",
+                    "如何",
+                )
+            )
+            or text.rstrip().endswith(("?", "？", "吗", "呢"))
+        )
         and any(
             word in text
             for word in (
@@ -106,6 +122,9 @@ def _self_recall(text: str) -> bool:
                 "我这段时间",
                 "我在练",
                 "我在学",
+                "我平时",
+                "我用",
+                "我练",
             )
         )
     )
