@@ -10,29 +10,45 @@ from typing import Literal
 
 from aureus.common.fact_support_schema import open_fact_supports
 from aureus.common.summary_work_schema import open_summary_work
-from aureus.memory.correction import correction_available, record_correction
+from aureus.memory.correction import correction_available
+from aureus.memory.fact_publication import current_targets, plan_exact, publish_exact
+from aureus.memory.fact_publication import mark_profile_fact as mark_profile_fact
+from aureus.memory.fact_supports import (
+    RESOURCE_ROWS as _RESOURCE_ROWS,
+)
+from aureus.memory.fact_supports import (
+    EvidenceCheck as EvidenceCheck,
+)
+from aureus.memory.fact_supports import (
+    Observation,
+    observations,
+    previous_fact,
+    valid_groups,
+)
+from aureus.memory.fact_supports import (
+    PersonForClaim as PersonForClaim,
+)
+from aureus.memory.fact_supports import (
+    ScopeCheck as ScopeCheck,
+)
+from aureus.memory.fact_supports import (
+    scope_of as _scope,
+)
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
-from aureus.memory.summary_exclusions import excluded_facts, paragraph_text
 from aureus.memory.summary_protocol import (
     PreviousFact,
     SummaryDelta,
-    SummaryEvidence,
     SummaryScope,
     SummaryWindow,
-    claim_subject,
     correction_parts,
     new_fact_delta,
     resolve_corrections,
-    shared_subject,
     validate_delta,
 )
 from aureus.memory.summary_work import WorkOutcome, require_window, settle_work, summary_cursor
 
 _REFERENCE_LIMIT = 16
 type WindowCheck = Callable[[Connection, SummaryWindow], bool]
-type EvidenceCheck = Callable[[Connection, SummaryScope, SummaryEvidence], bool]
-type ScopeCheck = Callable[[SummaryScope], bool]
-type PersonForClaim = Callable[[Connection, SummaryScope, str], int | None]
 
 
 @dataclass(frozen=True)
@@ -78,31 +94,10 @@ def open_summaries(connection: Connection) -> None:
         open_fact_supports(connection)
 
 
-def _locations(row: Row) -> list[tuple[int, str, list[str]]]:
-    return json.loads(row["evidence"])
-
-
-def _source_exists(
-    connection: Connection, scope: SummaryScope, row: Row, check: EvidenceCheck
-) -> bool:
-    locations = tuple((seq, key, tuple(paths)) for seq, key, paths in _locations(row))
-    return bool(locations) and check(
-        connection, scope, SummaryEvidence(locations, row["value"], row["sender_id"])
-    )
-
-
-def _evidence(scope: SummaryScope, row: Row) -> tuple[MemoryEvidence, ...]:
-    evidence: list[MemoryEvidence] = []
-    for sequence, identifier, paths in _locations(row):
-        table = "timeline" if scope[0].startswith("web:") else "inbox_messages"
-        location = MemorySource("aureus", "platform", table, (*scope, sequence, identifier))
-        evidence.append(MemoryEvidence("platform_message", identifier, location))
-        evidence.extend(MemoryEvidence("platform_image", path, location) for path in paths)
-    return tuple(evidence)
-
-
-def _scope(row: Row) -> SummaryScope:
-    return row["route"], row["visibility"]
+def _current(
+    conn: Connection, scope: SummaryScope, row: Row, check: EvidenceCheck
+) -> Observation | None:
+    return next(valid_groups(conn, row, check, lambda candidate: candidate == scope), None)
 
 
 class SummaryVisibilityChangedError(RuntimeError):
@@ -111,23 +106,11 @@ class SummaryVisibilityChangedError(RuntimeError):
 
 def authorized_summary_scopes(connection: Connection, allows: ScopeCheck) -> set[SummaryScope]:
     """从同一数据库快照复核目前管理或召回可见的完整来源范围。"""
-    rows = connection.execute("SELECT DISTINCT route, visibility FROM memory_summary_deltas")
+    rows = connection.execute(
+        """SELECT route, visibility FROM memory_summary_deltas
+           UNION SELECT route, visibility FROM memory_fact_supports"""
+    )
     return {scope for row in rows if allows(scope := _scope(row))}
-
-
-_RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_at,
-    delta.relations, delta.entities, delta.summary,
-    edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
-    coalesce(edit.is_removed, 0) AS is_removed,
-    coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed,
-    delta_edit.edited_content AS summary_edited_content,
-    coalesce(delta_edit.is_enabled, 1) AS summary_is_enabled,
-    coalesce(delta_edit.is_removed, 0) AS summary_is_removed,
-    coalesce(delta_edit.is_bundle_removed, 0) AS summary_is_bundle_removed
-    FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
-    LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id
-    LEFT JOIN memory_edits delta_edit
-      ON delta_edit.kind='summary_delta' AND delta_edit.entry_id=delta.id"""
 
 
 def knowledge_summaries(
@@ -177,26 +160,29 @@ def knowledge_summaries(
     for delta_id, group in groupby(rows, key=lambda row: row["delta_id"]):
         facts = tuple(group)
         scope = _scope(facts[0])
-        if not allows(scope):
-            continue
         timestamp = datetime.fromisoformat(facts[0]["recorded_at"])
-        active = [
-            row
-            for row in facts
-            if row["superseded_by"] is None
-            and row["is_enabled"]
-            and not row["is_removed"]
-            and not row["is_bundle_removed"]
-            and _source_exists(connection, scope, row, check)
-        ]
-        if not allows(scope):
-            continue
-        for row in active:
+        active: dict[int, Observation] = {}
+        for row in facts:
+            if (
+                row["superseded_by"] is not None
+                or not row["is_enabled"]
+                or row["is_removed"]
+                or row["is_bundle_removed"]
+            ):
+                continue
+            group = next(valid_groups(connection, row, check, allows), None)
+            if group is None:
+                continue
+            if group.scope == scope:
+                active[row["id"]] = group
+            elif local := _current(connection, scope, row, check):
+                active[row["id"]] = local
             if sources is not None and row["id"] not in fact_ids:
                 continue
+            sender = group.assertion.sender_id
             person_id = (
-                person_for_claim(connection, scope, row["sender_id"])
-                if person_for_claim is not None and row["sender_id"]
+                person_for_claim(connection, group.scope, sender)
+                if person_for_claim is not None and sender
                 else None
             )
             yield (
@@ -206,10 +192,12 @@ def knowledge_summaries(
                     row["edited_content"] or row["text"],
                     "会话事实",
                     recorded_at=timestamp,
-                    evidence=_evidence(scope, row),
+                    evidence=group.evidence(),
                     person_key=f"aureus:{person_id}" if person_id is not None else None,
                 ),
             )
+        if not allows(scope):
+            continue
         if sources is not None and delta_id not in delta_ids:
             continue
         row = facts[0]
@@ -240,7 +228,7 @@ def knowledge_summaries(
                 "会话摘要",
                 recorded_at=timestamp,
                 entry_id=delta_id,
-                evidence=tuple(item for fact in facts for item in _evidence(scope, fact)),
+                evidence=tuple(item for fact in facts for item in active[fact["id"]].evidence()),
                 is_enabled=enabled,
                 is_recallable=enabled and not removed,
                 is_removed=removed,
@@ -312,14 +300,14 @@ def runtime_graph_facts(
         edges = [
             edge for edge in deltas[delta_id] if edge[0] in row["text"] and edge[2] in row["text"]
         ]
-        if not edges or not _source_exists(connection, scope, row, check):
+        if not edges or not (group := _current(connection, scope, row, check)):
             continue
         memory = HistoricalMemory(
             _summary_source(row["id"]),
             row["text"],
             "会话事实",
             recorded_at=datetime.fromisoformat(row["recorded_at"]),
-            evidence=_evidence(scope, row),
+            evidence=group.evidence(),
         )
         result.extend((scope, edge, memory) for edge in edges)
     return result
@@ -333,18 +321,22 @@ def summary_catalog(
     recallable_only: bool = False,
 ) -> list[tuple[int, str]]:
     """列出当前管理者可知的键与状态；授权范围外不返回键或计数。"""
-    return [
-        (row["id"], status)
-        for row in connection.execute(_RESOURCE_ROWS)
-        if _scope(row) in scopes
-        and (
-            not recallable_only
-            or (row["is_enabled"] and not row["is_removed"] and not row["is_bundle_removed"])
-        )
-        and (
-            (status := _resource_status(connection, row, check)) == "active" or not recallable_only
-        )
-    ]
+    result = []
+    for row in connection.execute(_RESOURCE_ROWS):
+        if recallable_only and (
+            not row["is_enabled"] or row["is_removed"] or row["is_bundle_removed"]
+        ):
+            continue
+        if not any(group.scope in scopes for group in observations(connection, row)):
+            continue
+        if row["superseded_by"] is not None:
+            status = "superseded"
+        else:
+            group = next(valid_groups(connection, row, check, scopes.__contains__), None)
+            status = "active" if group else "missing"
+        if not recallable_only or status == "active":
+            result.append((row["id"], status))
+    return result
 
 
 def profile_refresh_facts(
@@ -376,16 +368,16 @@ def profile_refresh_facts(
         if not accounts:
             return ()
         # Filter in SQLite before translating the matching account on its actual platform.
-        where += " AND fact.sender_id IN (SELECT value FROM json_each(?))"
-        arguments = (json.dumps(accounts),)
+        where += """ AND (fact.sender_id IN (SELECT value FROM json_each(?))
+                      OR fact.id IN (SELECT fact_id FROM memory_fact_supports
+                           WHERE sender_id IN (SELECT value FROM json_each(?))))"""
+        arguments = (json.dumps(accounts), json.dumps(accounts))
     rows = connection.execute(_RESOURCE_ROWS + where + " ORDER BY fact.id DESC", arguments)
     facts = []
     for row in rows:
-        scope = _scope(row)
-        if (
-            allows(scope)
-            and person_for_claim(connection, scope, row["sender_id"]) == person_id
-            and _source_exists(connection, scope, row, evidence)
+        if any(
+            person_for_claim(connection, g.scope, g.assertion.sender_id) == person_id
+            for g in valid_groups(connection, row, evidence, allows)
         ):
             facts.append((row["id"], row["edited_content"] or row["text"]))
             if len(facts) == _REFERENCE_LIMIT:
@@ -406,14 +398,12 @@ def profile_source_withdrawn(
         (json.dumps(fact_ids),),
     )
     for row in rows:
-        scope = _scope(row)
         if (
             row["is_enabled"]
             and not row["is_removed"]
             and not row["is_bundle_removed"]
-            and allows(scope)
-            and not _source_exists(connection, scope, row, check)
-            and allows(scope)
+            and not next(valid_groups(connection, row, check, allows), None)
+            and all(allows(group.scope) for group in observations(connection, row))
         ):
             return True
     return False
@@ -440,25 +430,6 @@ def profile_backfill_page(
             if owner is not None:
                 candidates.setdefault(owner, []).append(row["id"])
     return (rows[-1]["id"] if len(rows) == limit else 0), candidates
-
-
-def mark_profile_fact(connection: Connection, owner: int, timestamp: datetime) -> None:
-    """D414 keeps one pending ordinary refresh per owner, outside correction audit IDs."""
-    connection.execute(
-        """INSERT INTO memory_stale_marks (target_kind,target_key,reason,operation_id,marked_at)
-           VALUES ('profile',?,'new_personal_fact','personal_facts',?)
-           ON CONFLICT(target_kind,target_key,operation_id) DO UPDATE SET
-           marked_at=excluded.marked_at,resolved_at=NULL""",
-        (str(owner), timestamp.isoformat()),
-    )
-
-
-def _resource_status(
-    connection: Connection, row: Row, check: EvidenceCheck
-) -> Literal["active", "missing", "superseded"]:
-    if row["superseded_by"] is not None:
-        return "superseded"
-    return "active" if _source_exists(connection, _scope(row), row, check) else "missing"
 
 
 def delta_detail(
@@ -498,12 +469,26 @@ def summary_detail(
     ):
         return None
     row = connection.execute(_RESOURCE_ROWS + " WHERE fact.id=?", source.key).fetchone()
-    if row is None or not allow_scope(_scope(row)):
+    if row is None:
         return None
-    status = _resource_status(connection, row, check)
-    if not allow_scope(_scope(row)):
+    supports = []
+    for group in observations(connection, row):
+        if not allow_scope(group.scope):
+            continue
+        if row["superseded_by"] is not None:
+            supports.append(group.detail("superseded"))
+        elif group.assertion.locations and check(connection, group.scope, group.assertion):
+            supports.append(group.detail("active"))
+        else:
+            supports.append(group.detail("missing"))
+        if not allow_scope(group.scope):
+            return None
+    if not supports:
         return None
-    evidence = _evidence(_scope(row), row) if status == "active" else ()
+    evidence = tuple(dict.fromkeys(e for support in supports for e in support.evidence))
+    status = (
+        "superseded" if row["superseded_by"] is not None else ("active" if evidence else "missing")
+    )
     return HistoricalMemory(
         source,
         (row["edited_content"] or row["text"]) if status == "active" else "",
@@ -511,6 +496,7 @@ def summary_detail(
         recorded_at=datetime.fromisoformat(row["recorded_at"]),
         status=status,
         evidence=evidence,
+        supports=tuple(supports),
         entry_id=row["id"],
         is_enabled=bool(row["is_enabled"]),
         is_recallable=status == "active" and bool(row["is_enabled"]) and not row["is_removed"],
@@ -521,31 +507,10 @@ def summary_detail(
 def _facts(connection: Connection, scope: SummaryScope, limit: int = -1) -> Cursor:
     return connection.execute(
         _RESOURCE_ROWS
-        + """ WHERE delta.route=? AND delta.visibility=?
+        + """ WHERE ((delta.route=? AND delta.visibility=?) OR fact.id IN (
+               SELECT fact_id FROM memory_fact_supports WHERE route=? AND visibility=?))
         AND fact.superseded_by IS NULL ORDER BY fact.id DESC LIMIT ?""",
-        (*scope, limit),
-    )
-
-
-def _subject(row: Row) -> str:
-    if row["sender_id"]:
-        return ""
-    return shared_subject(
-        row["text"],
-        row["value"],
-        json.loads(row["entities"]),
-        ((edge["subject"], edge["object"]) for edge in json.loads(row["relations"])),
-    )
-
-
-def _previous_fact(row: Row) -> PreviousFact:
-    return PreviousFact(
-        row["id"],
-        row["edited_content"] or row["text"],
-        row["sender_id"],
-        row["predicate"],
-        row["edited_content"] or row["value"],
-        _subject(row),
+        (*scope, *scope, limit),
     )
 
 
@@ -571,135 +536,19 @@ def previous_summary(
     ).fetchall()
     summaries: list[str] = []
     for delta in reversed(deltas):
-        evidence = connection.execute(
-            "SELECT * FROM memory_summary_facts WHERE delta_id=?", (delta["id"],)
-        )
-        if all(_source_exists(connection, scope, row, check) for row in evidence):
+        evidence = connection.execute(_RESOURCE_ROWS + " WHERE fact.delta_id=?", (delta["id"],))
+        if all(_current(connection, scope, row, check) for row in evidence):
             summaries.append(delta["summary"])
     # 修正过的事实以修订正文进入参考，值也取修订正文，不把旧值交回总结器（3.15 自检）。
     facts = [
-        _previous_fact(row)
+        previous_fact(row, group)
         for row in _facts(connection, scope, _REFERENCE_LIMIT)
         if row["is_enabled"]
         and not row["is_removed"]
         and not row["is_bundle_removed"]
-        and _source_exists(connection, scope, row, check)
+        and (group := _current(connection, scope, row, check))
     ]
     return tuple(summaries), tuple(facts)
-
-
-def _write_delta(
-    connection: Connection,
-    window: SummaryWindow,
-    delta: SummaryDelta,
-    timestamp: datetime,
-    audit: bool,
-    person_for_claim: PersonForClaim | None,
-) -> tuple[int, ...]:
-    material = {item.message_id: item for item in window.messages}
-    delta_id = connection.execute(
-        """INSERT INTO memory_summary_deltas (route, visibility, summary, entities, relations,
-        recorded_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id""",
-        (
-            *window.scope,
-            paragraph_text(connection, window, delta),
-            json.dumps(delta.entities, ensure_ascii=False),
-            json.dumps([relation.model_dump() for relation in delta.relations], ensure_ascii=False),
-            timestamp.isoformat(),
-        ),
-    ).fetchone()["id"]
-    identifiers: list[int] = []
-    changed_people: set[int] = set()
-    for fact in delta.facts:
-        locations = [
-            (
-                material[item.message_id].sequence,
-                item.message_id,
-                [
-                    image.component_path
-                    for image in fact.image_evidence
-                    if image.message_id == item.message_id
-                ],
-            )
-            for item in (fact.source, fact.context)
-            if item is not None
-        ]
-        identifier = connection.execute(
-            """INSERT INTO memory_summary_facts (id, delta_id, local_id, text, predicate, value,
-            sender_id, evidence)
-            VALUES (max(coalesce((SELECT max(id) FROM memory_summary_facts),0),
-              coalesce((SELECT max(entry_id) FROM memory_exclusions WHERE kind='summary'),0))+1,
-              ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
-            (
-                delta_id,
-                fact.fact_id,
-                fact.text,
-                fact.predicate,
-                fact.value,
-                fact.claim_owner,
-                json.dumps(locations, ensure_ascii=False),
-            ),
-        ).fetchone()["id"]
-        identifiers.append(identifier)
-        person = (
-            person_for_claim(connection, window.scope, fact.claim_owner)
-            if audit and person_for_claim is not None and fact.claim_owner
-            else None
-        )
-        if fact.replaces is not None:
-            connection.execute(
-                "UPDATE memory_summary_facts SET superseded_by=? WHERE id=?",
-                (identifier, fact.replaces),
-            )
-            if audit:
-                record_correction(connection, fact.replaces, identifier, timestamp, person)
-        elif person is not None:
-            changed_people.add(person)
-    if (
-        changed_people
-        and connection.execute(
-            "SELECT 1 FROM sqlite_schema WHERE name='people_profile_refresh_versions'"
-        ).fetchone()
-    ):
-        for owner in changed_people:
-            mark_profile_fact(connection, owner, timestamp)
-    return tuple(identifiers)
-
-
-def _repeated_facts(
-    connection: Connection, scope: SummaryScope, delta: SummaryDelta, check: EvidenceCheck
-) -> set[str]:
-    """Check every proposed identity beyond the limited model reference window."""
-    proposals = {
-        (fact.claim_owner, fact.predicate, fact.value, claim_subject(fact, delta)): fact.fact_id
-        for fact in delta.facts
-    }
-    slots = ",".join("(?,?,?)" for _ in proposals)
-    # Suppression and manual edits survive loss of evidence. Otherwise a genuinely
-    # independent confirmation can re-establish a fact whose original was withdrawn.
-    rows = connection.execute(
-        _RESOURCE_ROWS
-        + f""" WHERE delta.route=? AND delta.visibility=? AND fact.superseded_by IS NULL
-              AND (fact.sender_id, fact.predicate, fact.value) IN ({slots})""",
-        (*scope, *(part for claim in proposals for part in claim[:3])),
-    )
-    return {
-        identifier
-        for row in rows
-        if (
-            identifier := proposals.get(
-                (row["sender_id"], row["predicate"], row["value"], _subject(row))
-            )
-        )
-        is not None
-        and (
-            not row["is_enabled"]
-            or row["is_removed"]
-            or row["is_bundle_removed"]
-            or row["edited_content"] is not None
-            or _source_exists(connection, scope, row, check)
-        )
-    }
 
 
 def _correction_history(
@@ -720,13 +569,13 @@ def _correction_history(
     )
     known = {item.identifier for item in window.previous_facts}
     history = tuple(
-        _previous_fact(row)
+        previous_fact(row, group)
         for row in rows
         if row["id"] not in known
         and row["is_enabled"]
         and not row["is_removed"]
         and not row["is_bundle_removed"]
-        and _source_exists(connection, window.scope, row, check)
+        and (group := _current(connection, window.scope, row, check))
     )
     return replace(window, previous_facts=window.previous_facts + history)
 
@@ -747,6 +596,7 @@ def save_summary(
         not window.messages
         or (window.work is None and summary_cursor(connection, window.scope) != window.start)
         or not check_window(connection, window)
+        or not current_targets(connection, window, person_for_claim)
     ):
         return None
     if window.work is not None:
@@ -763,28 +613,26 @@ def save_summary(
         except ValueError:
             # A conflict discovered outside the model window cannot advance the cursor.
             return None
+    plan = plan_exact(connection, window, delta, timestamp, person_for_claim)
     if delta.facts:
-        repeated = _repeated_facts(connection, window.scope, delta, check_evidence)
+        repeated = {f.fact_id for f in delta.facts if f.fact_id not in plan.new}
         if any(
             fact.replaces is not None and (not audit_corrections or fact.fact_id in repeated)
             for fact in delta.facts
         ):
             return None
-        repeated.update(excluded_facts(connection, window, delta))
         filtered = new_fact_delta(delta, entity_groups, repeated, window)
         if filtered is None:
             return None
         delta = filtered
-    identifiers = ()
-    if delta.facts:
-        identifiers = _write_delta(
-            connection,
-            window,
-            delta,
-            timestamp,
-            audit_corrections and correction_available(connection),
-            person_for_claim,
-        )
+    identifiers = publish_exact(
+        connection,
+        window,
+        delta,
+        plan,
+        timestamp,
+        audit_corrections and correction_available(connection),
+    )
     if window.work is None:
         connection.execute(
             """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
@@ -831,20 +679,20 @@ def search_summaries(
             before is not None and timestamp >= before
         ):
             continue
-        if person_ids is not None and (row["sender_id"] or not include_shared):
+        group = _current(connection, scope, row, check)
+        if not group:
+            continue
+        sender = group.assertion.sender_id
+        if person_ids is not None and (sender or not include_shared):
             person_id = (
-                person_for_claim(connection, scope, row["sender_id"])
-                if person_for_claim is not None and row["sender_id"]
+                person_for_claim(connection, scope, sender)
+                if person_for_claim is not None and sender
                 else None
             )
             if person_id not in person_ids:
                 continue
-        if not _source_exists(connection, scope, row, check):
-            continue
         hits.append(
-            SummaryHit(
-                _summary_source(row["id"]), timestamp, text, _evidence(scope, row), relevance
-            )
+            SummaryHit(_summary_source(row["id"]), timestamp, text, group.evidence(), relevance)
         )
     hits.sort(key=lambda hit: (hit.relevance, hit.recorded_at), reverse=True)
     return hits[:limit]
@@ -886,4 +734,4 @@ def search_authorized_summaries(
     if scopes != current:
         return []
     hits.sort(key=lambda hit: (hit.relevance, hit.recorded_at, hit.source.key), reverse=True)
-    return hits[:limit]
+    return list({item.source: item for item in hits}.values())[:limit]

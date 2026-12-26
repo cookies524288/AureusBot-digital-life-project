@@ -78,6 +78,38 @@ class InboxSummaryQueries:
         ).fetchone()
         return _message(row) if row is not None else None
 
+    def summary_before(
+        self,
+        connection: Connection,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        before: int,
+        limit: int,
+    ) -> tuple[InboxMessage, ...]:
+        """Read adjacent context in descending order, with the same visibility as the target."""
+        rows = connection.execute(
+            f"""{_MESSAGES} WHERE {_KEY} AND {_SUMMARY_MESSAGE}
+                AND m.visibility=? AND m.id<? ORDER BY m.id DESC LIMIT ?""",
+            (*conversation.parameters(), visibility, before, limit),
+        )
+        return tuple(_message(row, history_notes=True) for row in rows)
+
+    def summary_link(
+        self,
+        connection: Connection,
+        conversation: ConversationKey,
+        visibility: VisibilityScope,
+        before: int,
+        message_id: str,
+    ) -> InboxMessage | None:
+        """Only an unambiguous same-route original can resolve a quote or a recipient."""
+        rows = connection.execute(
+            f"""{_MESSAGES} WHERE {_KEY} AND {_SUMMARY_MESSAGE}
+                AND m.visibility=? AND m.id<? AND m.message_id=? LIMIT 2""",
+            (*conversation.parameters(), visibility, before, message_id),
+        ).fetchall()
+        return _message(rows[0], history_notes=True) if len(rows) == 1 else None
+
     def existing_message_ids(self, conversation: ConversationKey, ids: Iterable[str]) -> set[str]:
         """Find canonical or excluded platform IDs on this exact route."""
         encoded = json.dumps(tuple(ids))

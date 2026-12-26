@@ -86,7 +86,19 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
         ).fetchone()
     )
     # Candidates can depend on any previous fact supplied for this scope.
-    discard_checkpoints(conn, lambda other: other != scope, now, "excluded")
+    scopes = {scope}
+    if fact:
+        supports = conn.execute(
+            """SELECT route,visibility,locations FROM memory_fact_supports WHERE fact_id=?""",
+            (entry,),
+        ).fetchall()
+        scopes.update((r, v) for r, v, _ in supports)
+        conn.executemany(
+            "INSERT OR IGNORE INTO memory_support_exclusions VALUES (?)",
+            [(message_key((r, v), [json.loads(data)[0][1]]),) for r, v, data in supports],
+        )
+        conn.execute("DELETE FROM memory_fact_supports WHERE fact_id=?", (entry,))
+    discard_checkpoints(conn, lambda other: other not in scopes, now, "excluded")
     evidence = {
         item["id"]: json.loads(item["evidence"])[0][1]
         for item in conn.execute(

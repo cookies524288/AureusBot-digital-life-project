@@ -140,6 +140,24 @@ class LegacyPlatformHistory:
         )
         return [(row[0], row[1] if isinstance(row[1], str) and row[1] else None) for row in rows]
 
+    def web_private_before(
+        self, connection: Connection, before: int, limit: int
+    ) -> tuple[TimelineRecord, ...]:
+        """Return only eligible earlier messages and individually confirmed reply parts."""
+        rows = connection.execute(
+            _WEB_PRIVATE
+            + f" AND record.id < :before AND record.id NOT IN ({CLEARED_CHAT_IDS})"
+            + " ORDER BY record.id DESC LIMIT :limit",
+            {
+                "channel": WEB_CHANNEL_NAME,
+                "account": WEB_USER_ID,
+                "after": 0,
+                "before": before,
+                "limit": limit,
+            },
+        )
+        return tuple(map(_record, rows))
+
     def web_private_window(
         self, after_id: int, limit: int, *, connection: Connection | None = None
     ) -> tuple[TimelineRecord, ...]:

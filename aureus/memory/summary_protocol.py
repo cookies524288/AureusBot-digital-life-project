@@ -104,6 +104,8 @@ class PreviousFact:
     predicate: str
     value: str
     subject: str = ""
+    revision: str = ""
+    time: str = ""
 
 
 @dataclass(frozen=True)
@@ -434,7 +436,7 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
         raise ValueError("摘要为空或复述消息原文")
     material = {item.message_id: item for item in window.messages}
     fact_ids: set[str] = set()
-    claims: set[tuple[str, str, str, str]] = set()
+    claims: set[tuple[str, str, str, str, str, str]] = set()
     replacements: set[int] = set()
     entity_groups: list[set[str]] = []
     retired: set[str] = set()
@@ -447,7 +449,14 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
         if subject and not any(subject in anchor for anchor in anchors):
             raise ValueError("公共事实的主体缺少来源")
         replaced = _validate_corrections(fact, subject, source, parts, window)
-        claim = fact.claim_owner, subject, fact.predicate, fact.value
+        claim = (
+            fact.claim_owner,
+            subject,
+            fact.predicate,
+            fact.value,
+            fact.source.message_id,
+            fact.time,
+        )
         if fact.fact_id in fact_ids or claim in claims or fact.replaces in replacements:
             raise ValueError("重复事实或竞争的更正")
         claims.add(claim)

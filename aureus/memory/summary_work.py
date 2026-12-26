@@ -398,16 +398,26 @@ def invalidate_checkpoint(conn: Connection, work: WorkItem, now: datetime, reaso
 
 
 def discard_checkpoints(
-    conn: Connection, allows: Callable[[SummaryScope], bool], now: datetime, reason: str
+    conn: Connection,
+    allows: Callable[[SummaryScope], bool],
+    now: datetime,
+    reason: str,
+    *,
+    purpose: str | None = None,
 ) -> int:
     """Drop only transient bodies whose input permission has been lost."""
     scopes = conn.execute(
         "SELECT DISTINCT route,visibility FROM memory_summary_work WHERE checkpoint IS NOT NULL"
     )
     stamp = now.timestamp()
-    denied = [(reason, stamp, stamp, r, v) for r, v in scopes if not allows((r, v))]
+    denied = [
+        (reason, stamp, stamp, r, v, purpose, purpose) for r, v in scopes if not allows((r, v))
+    ]
     return conn.executemany(
-        _RESET_CHECKPOINT + " WHERE checkpoint IS NOT NULL AND route=? AND visibility=?", denied
+        _RESET_CHECKPOINT
+        + """ WHERE checkpoint IS NOT NULL AND route=? AND visibility=?
+             AND (? IS NULL OR purpose=?)""",
+        denied,
     ).rowcount
 
 

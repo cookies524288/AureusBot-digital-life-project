@@ -15,7 +15,8 @@ from aureus.heartbeat.inbox_queries import authored_text
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
 from aureus.heartbeat.perception import TrustLevel, VisibilityScope
 from aureus.memory import MemoryIndex, SummaryMessage, SummaryScope, SummaryWindow
-from aureus.memory.summary_protocol import SummaryEvidence
+from aureus.memory.person_work import ReceiptBatch
+from aureus.memory.summary_protocol import SummaryEvidence, source_revision
 from aureus.memory.summary_work import (
     Partition,
     WorkItem,
@@ -109,6 +110,15 @@ def _material(message: InboxMessage) -> SummaryMessage:
         and not item.forward_sender
         and index not in forwarded
     ]
+    mentions = [part for part in perception.components if part.kind == "at"]
+    directed = (
+        mentions[0].target_account_id
+        if len(mentions) == 1
+        and not mentions[0].all_members
+        and message.direction == "outgoing"
+        and perception.sender_id == route.account_id
+        else None
+    )
     return SummaryMessage(
         message.id,
         route.message_id,
@@ -118,6 +128,9 @@ def _material(message: InboxMessage) -> SummaryMessage:
         human,
         quoted_message_id=perception.quoted_message_id,
         images=tuple(map(str, positions)),
+        image_ids=tuple(perception.attachments[index].file_id for index in positions),
+        observed_at=message.timestamp,
+        directed_to=directed,
         image_context=tuple(
             (str(index), perception.attachments[index].file_id, note.value)
             for index in positions
@@ -138,6 +151,8 @@ def _web_material(record: TimelineRecord) -> SummaryMessage:
         "网页用户" if is_human else "助手",
         record.content,
         is_human,
+        observed_at=record.timestamp,
+        directed_to=None if is_human else WEB_USER_ID,
     )
 
 
@@ -321,6 +336,91 @@ class PlatformSummarySource:
             connection.execute("BEGIN")
             return self.current_input(connection, window)
 
+    def original(
+        self, conn: Connection, scope: SummaryScope, sequence: int
+    ) -> SummaryMessage | None:
+        """An ineligible original cannot be replaced by its next eligible neighbor."""
+        messages, _, _ = self._window(scope, sequence - 1, 1, connection=conn)
+        return messages[0] if messages and messages[0].sequence == sequence else None
+
+    def person_targets(self, conn: Connection, batch: ReceiptBatch) -> tuple[SummaryMessage, ...]:
+        """Verify both the adopted source and its originally resolved person."""
+        resolve = self.index.summary_person_for_claim
+        scope = batch.partition.scope
+        return tuple(
+            target
+            for ref in batch.targets
+            if (target := self.original(conn, scope, ref.sequence)) is not None
+            and target.is_human
+            and source_revision(target) == ref.revision
+            and resolve is not None
+            and resolve(conn, scope, target.sender_id) == batch.person_id
+        )
+
+    def _context_message(self, conn: Connection, message: InboxMessage) -> SummaryMessage:
+        """The confirmed QQ part retains the original it was actually sent to."""
+        item = _material(message)
+        if (
+            message.direction != "outgoing"
+            or message.perception.sender_id != message.conversation.account_id
+            or self.store is None
+            or not (target_id := message.perception.source_message_id)
+        ):
+            return item
+        original = self.store.summary_queries.summary_link(
+            conn, message.conversation, message.perception.visibility, message.id, target_id
+        )
+        if original is not None and _material(original).is_human:
+            account = original.perception.sender_id
+            if (
+                any(part.kind == "at" for part in message.perception.components)
+                and item.directed_to != account
+            ):
+                return replace(item, directed_to=None)
+            return replace(item, directed_to=account)
+        return item
+
+    def with_context(
+        self, conn: Connection, scope: SummaryScope, targets: tuple[SummaryMessage, ...]
+    ) -> tuple[SummaryMessage, ...]:
+        """Read up to eight adjacent originals, plus explicit links, without moving a cursor."""
+        adjacent = 8
+        messages = {target.sequence: target for target in targets}
+        for index, target in enumerate(targets):
+            limit = adjacent // (len(targets) - index)
+            if scope == WEB_PRIVATE_SCOPE and self.timeline is not None:
+                context = tuple(
+                    map(
+                        _web_material,
+                        self.timeline.platform_history.web_private_before(
+                            conn, target.sequence, limit
+                        ),
+                    )
+                )
+            elif self.store is not None:
+                key, visibility = (
+                    ConversationKey.from_scope_key(scope[0]),
+                    VisibilityScope(scope[1]),
+                )
+                queries = self.store.summary_queries
+                context = tuple(
+                    self._context_message(conn, row)
+                    for row in queries.summary_before(conn, key, visibility, target.sequence, limit)
+                )
+                if target.quoted_message_id and (
+                    quoted := queries.summary_link(
+                        conn, key, visibility, target.sequence, target.quoted_message_id
+                    )
+                ):
+                    messages[quoted.id] = self._context_message(conn, quoted)
+            else:
+                continue
+            for item in context:
+                if item.sequence not in messages:
+                    messages[item.sequence] = item
+                    adjacent -= 1
+        return tuple(messages[key] for key in sorted(messages))
+
     def current_input(self, connection: Connection, window: SummaryWindow) -> bool:
         """Separate an obsolete model input from a permanent evidence conflict."""
         return self.check_window(connection, window) and self.index.summary_reference(
@@ -331,6 +431,13 @@ class PlatformSummarySource:
         """在提交事务内确认仍是同一批当前获准原件。"""
         # A new arrival during extraction invalidates a quiet tail, even if its prefix survives.
         work = window.work
+        if window.receipts is not None:
+            targets = self.person_targets(connection, window.receipts)
+            return (
+                self.allows_scope(window.scope)
+                and tuple(item.sequence for item in targets) == window.targets
+                and self.with_context(connection, window.scope, targets) == window.messages
+            )
         if work is None and progress(connection, partition_for(window.scope)).scan != window.start:
             return False
         messages, _, _ = self._window(
@@ -354,14 +461,19 @@ class PlatformSummarySource:
         """Check originals together so confirmation can still rely on a previous message."""
         if not self.allows_scope(scope) or not evidence.locations:
             return False
+        resolve = self.index.summary_person_for_claim
+        if evidence.person_id is not None and (
+            resolve is None or resolve(connection, scope, evidence.sender_id) != evidence.person_id
+        ):
+            return False
         if scope == WEB_PRIVATE_SCOPE and self.timeline is not None:
-            return all(
-                message_id == f"web:{sequence}"
-                and not paths
-                and self.timeline.platform_history.web_private_evidence(connection, sequence)
-                is not None
-                for sequence, message_id, paths in evidence.locations
-            )
+            versions = []
+            for sequence, message_id, paths in evidence.locations:
+                row = self.timeline.platform_history.web_private_evidence(connection, sequence)
+                if row is None or message_id != f"web:{sequence}" or paths:
+                    return False
+                versions.append(source_revision(_web_material(row)))
+            return not evidence.revisions or tuple(versions) == evidence.revisions
         if self.store is None:
             return False
         route, visibility = scope
@@ -374,11 +486,13 @@ class PlatformSummarySource:
             )
             if message is None:
                 return False
-            material = _material(message)
+            material = self._context_message(connection, message)
             if not material.content or (
                 paths and (not material.is_human or not set(paths) <= set(material.images))
             ):
                 return False
             changed |= material.content != message.perception.content
             materials.append(material)
+        if evidence.revisions and tuple(map(source_revision, materials)) != evidence.revisions:
+            return False
         return not changed or evidence.supported_by(materials)

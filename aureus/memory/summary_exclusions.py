@@ -18,7 +18,8 @@ def excluded_facts(conn: Connection, window: SummaryWindow, delta: SummaryDelta)
         fact.fact_id
         for fact in delta.facts
         if conn.execute(
-            "SELECT 1 FROM memory_exclusions WHERE kind='summary' AND source_key=?",
+            """SELECT 1 FROM memory_exclusions WHERE kind='summary' AND source_key=?1
+               UNION ALL SELECT 1 FROM memory_support_exclusions WHERE source_key=?1""",
             (message_key(window.scope, [fact.source.message_id]),),
         ).fetchone()
     }
