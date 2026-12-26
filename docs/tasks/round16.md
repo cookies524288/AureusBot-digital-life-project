@@ -227,8 +227,8 @@ Report affected windows and observed operation peaks separately. Preserve [minut
 - [x] R153. Bounded contention and disk observations distinguish a reproduced mechanism from a confirmed project workload. Counterexamples and unavailable traces are recorded.
 - [x] R154. The writer inventory and queue, session, Core, ledger and Inbox checks prove connection reuse, safe standalone behavior, cancellation, priority and shutdown.
 - [ ] R155. Snapshot equivalence, injected failures, receipt ordering and QQ intake tests pass. Evidence identifies the work removed from the gate and its effect.
-- [ ] R156. The identified owner passes result and lifecycle comparisons, or a documented evidence review supports leaving execution unchanged.
-- [ ] R157. Checkpoint observations, current production settings, short recovery cases and any rejected experiment are documented without weakening D405.
+- [x] R156. The identified owner passes result and lifecycle comparisons, or a documented evidence review supports leaving execution unchanged.
+- [x] R157. Checkpoint observations, current production settings, short recovery cases and any rejected experiment are documented without weakening D405.
 - [ ] R158. Focused functional results, A–F receipts, limits, comparison, negative controls and D77 disposition are present. All required short checks pass before marking performance accepted.
 - [ ] R158. Documentation, affected exports, D311, relevant D312 checks, import contracts, local links and Git whitespace pass. No long run was started or scheduled.
 
@@ -328,6 +328,27 @@ Web revision `77fdf27a9` followed Inbox. Ledger tests in `2b27c450f` on that Web
 Parent `2b27c450f`. The [Inbox change](../../aureus/heartbeat/inbox_store.py) prepares independent components and timestamp strings before submission. Empty components use a constant. D77 required preserving exclusion precedence, so a preparation failure is raised at the binding point only when the original transaction would have consumed that input. Replies still resolve against the same conversation and visibility after recall checks. Row conversion stays in the transaction. If it fails the insert and sequence roll back. On a failed publication the committed row remains, the exception reaches the caller and there is no second publication.
 
 The two Inbox suites and QQ intake passed 60 cases in 5.52 s. Component parsing, forward lookup and history plus the three vision identity and forward cases passed 75 in 4.22 s. Both exited 0 with no skips or deselections. Two existing datetime adapter warnings remained. Ruff, Pyright and D312 passed. These cases include backdated clocks, withdrawal after submission, duplicate suppression, images, nested forwards, return values and high-water marks on both ownership paths.
+
+The reviewed Inbox revision is `6bad98242`. The phase comparison below uses the original synthetic snapshot and the unchanged probe.
+
+### R156 · Compute disposition
+
+Keep execution in process. The synthetic loops in R153 have no production role. Connection setup is shared across reads and critical sections and cannot be extracted as a pure calculation. Comparing the busiest plausible list path, `emoji_list_96`, held all inputs fixed. Both schedules produced 40 identical response bodies by digest and 40 committed writes. All 40 writes overlapped requests in the first schedule and none in the second. The measured effect on maximum hold was 0.162 ms. This does not explain the baseline breach.
+
+| Schedule | Work ms | Pairs/s | CPU ms | Peak bytes | Sampled pending age ms | Caller P95 ms | Hold P95 / max ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Concurrent | 285.174 | 140.265 | 171.875 | 121,270,272 | 0.559 | 1.037 | 0.269 / 0.403 |
+| Sequential | 210.483 | 190.039 | 218.750 | 129,585,152 | 0.049 | 0.612 | 0.169 / 0.241 |
+
+The compare command completed in 3.477 s including preparation and teardown. No process or serialization cost was introduced. Do not infer a general scheduling benefit from a single ordered pair. Reopen if independent samples identify a repeatable CPU-bound operation spanning the long holds, and removing redundant work there still leaves contention. Only then compare isolation in both orders and require lifecycle tests.
+
+### R157 · Checkpoint disposition
+
+Keep WAL, NORMAL synchronization, busy timeouts and automatic checkpoints. The largest traced hold spanned 825.323–835.188 ms. Its 9.709 ms body and 0.156 ms exit fell in an approximately 31 ms sampling interval with 972,367 bytes read and 24,816 written across the process. The longest traced transaction exit was 1.281 ms at the beginning of the run, within an interval with 583,732 bytes read and 24,720 written. The observed WAL length remained 4,264,232 bytes. No shared readers were leased at the observation points. Short connections are outside that count.
+
+There was no independently observed increase in copied frames during a long exit. No per-file I/O, scheduler ready time or precise writer CPU interval was available for the B outlier. File size cannot establish checkpoint progress. R153 also reproduced long holds in memory. R157 therefore has no basis for a passive scheduling trial. D405's truncation experiment remains rejected. Reopen when progress and storage waits can be attributed to the same long exit and separated from ordinary writes. A slow interval without copying would argue against this hypothesis.
+
+The [recovery tests](../../tests/common/test_sqlite_recovery.py) observed no checkpoint statement during sampling. A separate forced checkpoint with a reader holding a snapshot returned busy and copied fewer frames than were available. The old reader saw ID 1 until release. A new reader saw 1 and 2. A synthetic process exited 73 mid-transaction with its WAL intact. The unchanged main file recovered IDs 1 and 2. A failed foreign key rolled back the whole batch. Reopening after another commit returned exactly 1, 2 and 5, with integrity and foreign keys clean. No tuning changed.
 
 | Review item | Baseline | Integrated candidate | Result and evidence |
 |---|---|---|---|

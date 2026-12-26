@@ -11,7 +11,7 @@
 | Memo revision, overflow and reviewed reductions | D506–D508 | [Round 15](tasks/round15.md#interfaces) |
 | Scheduler readiness and live warnings | D509–D510 | [Runtime and console](tasks/round15.md#behavioral-details-and-edge-cases) |
 | Supported QQ bridge builds | D511 | [Support evidence](tasks/round15.md#r149--evidence-for-qq-support) |
-| Round 16 write latency and short checks | [D512](#d512--plan-short-checks-for-write-latency-2026-12-25), [D513](#d513--reuse-the-existing-writer-for-intake-and-session-activity-2026-12-25) | [Round 16](tasks/round16.md#goal-and-acceptance) |
+| Round 16 write latency and short checks | [D512](#d512--plan-short-checks-for-write-latency-2026-12-25), [D513](#d513--reuse-the-existing-writer-for-intake-and-session-activity-2026-12-25), [D514](#d514--keep-process-and-checkpoint-policy-unchanged-2026-12-25) | [Round 16](tasks/round16.md#goal-and-acceptance) |
 | Phase 3 performance follow-up | [D505](#d505--limit-phase-3-to-the-current-day-run-2026-12-25) | [Round 14](tasks/round14.md#r142--second-day-run) |
 | Public imports and class bindings | [D504](#d504--document-supported-imports-and-review-bound-functions-2026-12-23) | [Developer guide](11-dev-guide.md#22-dependencies-flow-in-one-direction) |
 | Phase 3 governance | [D502](#d502--plan-phase-3-governance-before-implementation-2026-12-23), [D503](#d503--proceed-with-independent-governance-work-2026-12-23) | [Rounds 9–14](tasks/README.md#phase-3-governance) |
@@ -154,7 +154,7 @@
 
 ## Active Decisions (D501 onward)
 
-The latest decision is [D513](#d513--reuse-the-existing-writer-for-intake-and-session-activity-2026-12-25). The next number is D514. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
+The latest decision is [D514](#d514--keep-process-and-checkpoint-policy-unchanged-2026-12-25). The next number is D515. The [D401–D500 volume](decisions-archive-d401-d500.md) contains the approved design and the earlier [D499 runtime baseline](decisions-archive-d401-d500.md#d499--organize-shared-memory-by-four-time-scales-2026-12-22).
 
 ### D501 · Separate Short-Term Autonomous Thoughts from Long-Term Manual Memos (2026-12-23)
 
@@ -216,3 +216,7 @@ The maintainer requested a [Round 16 plan](tasks/round16.md) before changing cod
 ### D513 · Reuse the existing writer for intake and session activity (2026-12-25)
 
 [Round 16](tasks/round16.md#r154--connection-reuse-review) found 90 extra direct connections in the 30-cycle intake replay. Use the existing foreground queue for read-through and heard records. Keep the empty check and re-evaluate eligibility in the transaction. Web borrows the Core queue at background priority only for its coalesced session UPDATE. Preserve D424's immediate HTTP response, D245's cancellation boundary and standalone use. The borrower drains accepted updates before Core shutdown and surfaces the first unreported failure. A rejected or failed submission cannot cause a second write. Retain D126's separate timeout and retries for accounting.
+
+### D514 · Keep process and checkpoint policy unchanged (2026-12-25)
+
+[Thread competition](tasks/round16.md#r153--diagnostic-results) reproduced long holds in memory. The [matched application work](tasks/round16.md#r156--compute-disposition) changed the maximum by less than a millisecond. There is no demonstrated pure compute owner to isolate. Prepare independent Inbox values outside the gate, retaining quote and snapshot checks inside. [Recovery and timing observations](tasks/round16.md#r157--checkpoint-disposition) did not connect long exits to checkpoint progress. Keep D405 and D505. Reconsider scheduling only with independent evidence from the same interval and a separate decision before production adoption.
