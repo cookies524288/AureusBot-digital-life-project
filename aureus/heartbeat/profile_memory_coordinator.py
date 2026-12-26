@@ -15,7 +15,9 @@ class ProfileMemoryCoordinator:
 
     def __init__(self, clock: Clock, memory: MemoryIndex | None, *, enabled: bool) -> None:
         self._clock = clock
-        self._refresh = ProfileRefresh(memory, clock) if memory is not None and enabled else None
+        self._refresh = (
+            ProfileRefresh(memory, clock, debounce=True) if memory is not None and enabled else None
+        )
         self._next_refresh = clock.now()
 
     async def prepare(

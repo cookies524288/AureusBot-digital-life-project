@@ -290,12 +290,14 @@ class MemoryIndex(MemorySummaryIndex):
                 reinforced = row["last_reinforced_at"]
                 last_seen = max(last_seen, reinforced) if last_seen is not None else reinforced
             if config.reinforcement_enabled and last_seen is not None:
+                # Corroboration grants one bounded half-life step while it remains valid.
+                # It never creates a dispatch, moves the clock or accumulates per index pass.
                 weight *= reinforced_retention_weight(
                     now,
                     last_seen,
                     config.consolidation_half_life_days,
                     config.reinforcement_max_half_life_days,
-                    count,
+                    count + int(hit.has_independent_support),
                 )
             result[key] = weight
         return result
