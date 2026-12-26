@@ -16,7 +16,7 @@ The maintainer accepted all tasks through `13b80d9de`. The latest archived recor
 
 ## Phase 3 · QQ image and sticker context
 
-[3.277](3.277.md) is in progress under [D520–D523](../10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). Start with [the port map](evidence/3.277-maibot.md) and A1. Review A1–A2 before B1–B4. Keep long-term image memory outside this step.
+[3.277](3.277.md) implements [D520–D523](../10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). See the [verified adaptations](evidence/3.277-maibot.md#verified-adaptations), [T1–T8 and integrated results](evidence/3.277-replay.md#b4) and [D77 review](3.277.md#acceptance-review). Live observation is pending. Long-term image memory remains in 3.278.
 
 ## Phase 3 · Long-term memory V2
 

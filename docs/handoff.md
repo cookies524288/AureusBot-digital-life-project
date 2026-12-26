@@ -1,18 +1,18 @@
 # Phase 3 · QQ media and long-term image memory
 
-## Next implementation
+## Current baseline
 
-[3.277](tasks/3.277.md) is in progress under [D520–D523](10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). A1 landed at `86b4bf4bc` with migration 0040. Follow the [review register](tasks/3.277.md#acceptance-review) for later increments. The next decision is D529.
+[3.277](tasks/3.277.md) implements [D520–D523](10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). A1–B3 landed through `7084574f3`. B4 shipped the reproducible console at `4c6b7eab7`. See the [D77 register](tasks/3.277.md#acceptance-review), [offline evidence](tasks/evidence/3.277-replay.md#b4) and [MaiBot 1.4.8 adaptations](tasks/evidence/3.277-maibot.md#verified-adaptations). The next decision is D529.
 
-1. Use the [MaiBot 1.4.8 inventory](tasks/evidence/3.277-maibot.md) and the [A1 replay](tasks/evidence/3.277-replay.md#a1) for the remaining 3.277 work. Follow D112 and review A1–A2 before starting B1–B4. Track T1–T8 in the task. Add source notices and THIRD_PARTY.md entries when porting.
-2. Preserve actual sent identity, original visibility, the independent sticker scene, both tag groups, GIF motion and model order. Do not propagate ambiguous legacy captions. Preserve foreground priority, D519 and the single turn deadline. Never guess old deliveries or run a private backfill.
-3. Use focused offline checks, QQ integration, handbook and console checks for the affected increments. Keep historical processing disabled on upgrade.
+- Migration 0040 binds a confirmed outgoing QQ media segment to its verified original. An unverifiable old send stays unresolved. Project authorized scenes and labels at read time. Never reconstruct a delivery from a placeholder or edit the Timeline.
+- Exact repeats can reuse trusted observations. A similar picture contributes at most an uncertain reference on the first eligible request. It cannot establish a human fact. Check grants and the original again on each upload. Group and private receipts remain independent.
+- One incoming turn shares one wait across attempts, tools, both roles and D519 interruptions. Only an actual text route may wait for admitted work. `vision.text_image_wait_seconds` defaults to 2 seconds in the range 0–5. Zero removes the wait. `vision.similar_caption_hints` and `vision.continue_recognition_on_switch` default to true and can be disabled independently. Monitor separates wait, provider latency, actual images, caption origins, joins and inference attempts.
 
 ## Approved follow-up
 
-[3.278](tasks/3.278.md) covers long-term image memory under [D524–D528](10-decisions.md#d524--connect-image-occurrences-to-long-term-memory-2026-12-26). Design only. Verify [P1–P13](tasks/evidence/3.278-maibot.md), then freeze the C1 comparison after 3.277 passes integrated offline review. Follow C2–C9 in order. Confirm the next free schema revision at that point. Preserve D432 shared knowledge, D428 media restrictions, D517 fitted handoff and confirmed A1 identity. No model call, original download, history run or removal follows from approval. Use T1–T12 for implementation evidence.
+[3.278](tasks/3.278.md) covers long-term image memory under [D524–D528](10-decisions.md#d524--connect-image-occurrences-to-long-term-memory-2026-12-26). Design only. At implementation time verify [P1–P13](tasks/evidence/3.278-maibot.md) and freeze the C1 comparison on the reviewed 3.277 baseline. Confirm the next free schema revision after 0040 and follow C2–C9 in order. Preserve D432 shared knowledge, D428 media restrictions, D517 fitted handoff and confirmed A1 identity. No model call, original download, history run or removal follows from approval. Use T1–T12 for implementation evidence.
 
-## Current baseline
+## Memory baseline
 
 [3.276](tasks/3.276.md) implements [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25) through `ddb31ed64`. M1–M8 have completed [offline review](tasks/3.276.md#acceptance-review). The shipped console at `01fff0a78` passed the independent rebuild and browser checks.
 
@@ -22,10 +22,12 @@ The [frozen comparison](tasks/evidence/3.276-replay.md#candidate-comparison) has
 
 ## Pending acceptance
 
-1. The maintainer restarts the root `Aureus.exe`. Agents must not launch a second instance. Migrations 0034–0039 preserve the Inbox and Timeline boundaries independently. Existing homes should have no automatically started historical job. Verify the conversation window settings, explicit overrides and progress panel.
-2. Inspect a short answer after confirmed delivery and a later ordinary topical mention. Follow the evidence in the memory detail. Check the current person, observation time and correction separately from processing time. Compare the actual Planner and Replyer source IDs in Monitor. A preview cannot prove delivery. Verify that profile changes retain manual edits.
-3. In memory flow, inspect the work panel and read-only history preview. A stale selection requires a fresh preview. Starting historical processing requires explicit confirmation and may cost money. An interrupted job returns paused and requires explicit resume. No real home was migrated, no backlog processed and no provider contacted by this change.
-4. Observe custom extraction templates against the shared JSON column headers. Keep actual token costs, full MaiBot host parity and the repeated-question rate unmeasured until a separately authorized comparison. The 5% target requires at least 40 eligible real replies and a recorded cohort.
+1. Before upgrading, keep a verified stopped backup. The maintainer restarts the root `Aureus.exe`. Agents must not launch another instance. A downgrade over populated 0040 associations is refused. Do not modify the live home to test an upgrade.
+2. Check a sticker-only send after reopening the Inbox and a quote after switching chats. Check one repeated picture with a changed description and a near match with different content. In Monitor inspect the actual text route, caption origin, attachment count, wait and model time. A late caption must not trigger another reply.
+3. Migrations 0034–0039 preserve the Inbox and Timeline boundaries independently. Existing homes should have no automatically started historical job. Verify the conversation window settings, explicit overrides and progress panel.
+4. Inspect a short answer after confirmed delivery and a later ordinary topical mention. Follow the evidence in the memory detail. Check the current person, observation time and correction separately from processing time. Compare the actual Planner and Replyer source IDs in Monitor. A preview cannot prove delivery. Verify that profile changes retain manual edits.
+5. In memory flow, inspect the work panel and read-only history preview. A stale selection requires a fresh preview. Starting historical processing requires explicit confirmation and may cost money. An interrupted job returns paused and requires explicit resume. No real home was migrated, no backlog processed and no provider contacted by this change.
+6. Observe custom extraction templates against the shared JSON column headers. Keep actual token costs, full MaiBot host parity and the repeated-question rate unmeasured until a separately authorized comparison. The 5% target requires at least 40 eligible real replies and a recorded cohort.
 
 ## Evidence and pitfalls
 
