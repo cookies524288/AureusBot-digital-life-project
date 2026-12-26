@@ -113,7 +113,7 @@ class Conversation:
             "message",
             "synthetic",
             ActorType.ME,
-            visibility=VisibilityScope.GROUP,
+            visibility=original.perception.visibility,
             metadata={"channel": "qq", "outbox_internal": True},
         )
         return reply_receipt(
