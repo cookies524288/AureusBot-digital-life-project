@@ -185,7 +185,9 @@ def publish_exact(
             "[]" if fast else json.dumps(delta.entities, ensure_ascii=False),
             "[]"
             if fast
-            else json.dumps([r.model_dump() for r in delta.relations], ensure_ascii=False),
+            else json.dumps(
+                [r.model_dump(exclude_defaults=True) for r in delta.relations], ensure_ascii=False
+            ),
             timestamp.isoformat(),
         ),
     ).fetchone()["id"]

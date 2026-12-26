@@ -13,6 +13,7 @@ import pytest
 from aureus.common.sqlite import open_connection
 from aureus.common.summary_work_schema import open_summary_work
 from aureus.memory import parse_delta
+from aureus.memory.fact_dependencies import PendingFact, SummaryUnit
 from aureus.memory.summary_store import open_summaries
 from aureus.memory.summary_work import (
     Partition,
@@ -22,6 +23,7 @@ from aureus.memory.summary_work import (
     account_empty_history,
     checkpoint_delta,
     discard_checkpoints,
+    discard_sources,
     get_work,
     paused_work,
     prepare_checkpoint,
@@ -31,6 +33,7 @@ from aureus.memory.summary_work import (
     refs_for,
     replace_window,
     reserve_window,
+    restore_checkpoint,
     restore_delta,
     resume_work,
     settle_work,
@@ -184,3 +187,27 @@ def test_partition_page_authorizes_before_pagination(db: sqlite3.Connection) -> 
     assert result.oldest_eligible_at == LATER
     assert page(1).rows[0].key == first.key
     assert page(0, "committed").total == 1 and not page(1, "committed").rows
+
+
+def test_checkpoint_binds_earlier_context_without_advancing_it(db: sqlite3.Connection) -> None:
+    context = _statement(1, "星舟项目在栖松馆演练？", human=False)
+    window = replace(
+        _window(_statement(2, "对的。")),
+        earlier=(context,),
+        protocol=2,
+        units=(SummaryUnit("星舟项目在栖松馆。", ("f1",)),),
+        pending=(PendingFact("f2", "evidence", "facts[1]", False, (4,), 2),),
+    )
+    payload = _delta("栖松馆", 2, "对的。", context=(1, context.content))
+    payload["relations"][0]["supports"] = ["f1"]
+    delta = parse_delta(json.dumps(payload), window)
+    work = reserve_window(db, PART, 0, refs_for(window), NOW)
+    assert [ref.sequence for ref in work.refs] == [2]
+    call = record_dispatch(db, work, NOW, 2)
+    saved = checkpoint_delta(db, call, prepare_checkpoint(call, window, delta), NOW)
+    cleared = replace(window, pending=(), units=(), protocol=1)
+    restored = restore_checkpoint(saved, cleared)
+    assert restored == (replace(window, work=saved), delta)
+    assert restore_checkpoint(saved, replace(cleared, earlier=())) is None
+    assert discard_sources(db, "inbox", (1,), LATER, "withdrawn") == 1
+    assert get_work(db, work.key).checkpoint is None

@@ -176,7 +176,7 @@ def observation(
     timestamp: datetime,
 ) -> Observation:
     """Separate exact source identity from equivalence of the complete assertion."""
-    material = {m.message_id: m for m in window.messages}
+    material = {m.message_id: m for m in (*window.earlier, *window.messages)}
     originals = [material[ref.message_id] for ref in (fact.source, fact.context) if ref is not None]
     source = originals[0]
     locations = tuple(

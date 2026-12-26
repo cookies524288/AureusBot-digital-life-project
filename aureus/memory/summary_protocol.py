@@ -10,9 +10,11 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from aureus.memory.fact_dependencies import PendingFact, SummaryUnit
 from aureus.memory.message_boundary import has_knowledge_text
 
 if TYPE_CHECKING:
+    from aureus.memory.fact_decision import FactDecision
     from aureus.memory.person_work import ReceiptBatch
     from aureus.memory.summary_work import WorkItem
 
@@ -121,6 +123,11 @@ class SummaryWindow:
     work: "WorkItem | None" = None
     targets: tuple[int, ...] = ()
     receipts: "ReceiptBatch | None" = None
+    earlier: tuple[SummaryMessage, ...] = ()
+    decisions: "tuple[FactDecision, ...]" = ()
+    pending: tuple[PendingFact, ...] = ()
+    units: tuple[SummaryUnit, ...] = ()
+    protocol: int = 1
 
 
 class _Strict(BaseModel):
@@ -166,6 +173,7 @@ class SummaryRelation(_Strict):
     subject: Nonempty
     predicate: Nonempty
     object: Nonempty
+    supports: list[Nonempty] = Field(default_factory=list, max_length=_MAX_FACTS)
 
 
 class SummaryDelta(_Strict):
@@ -284,7 +292,7 @@ def _validate_fact(
     if not has_knowledge_text(fact.text):
         raise ValueError("事实缺少可读正文")
     source, parts = _locate(fact.source, material)
-    if window.targets and source.sequence not in window.targets:
+    if source in window.earlier or (window.targets and source.sequence not in window.targets):
         raise ValueError("上下文不能作为新的观察来源")
     if fact.time not in ("", "current") and fact.time not in source.authored_text:
         raise ValueError("时间限定必须来自本人原话")
@@ -297,7 +305,7 @@ def _validate_fact(
             source.quoted_message_id is None
             and context.sequence
             == max(
-                (item.sequence for item in window.messages if item.sequence < source.sequence),
+                (item.sequence for item in material.values() if item.sequence < source.sequence),
                 default=-1,
             )
         )
@@ -318,7 +326,7 @@ def _validate_fact(
             anchors.add(context.sender_name)
     if not grounded_value or fact.value not in fact.text or _NOISE.search(fact.text):
         raise ValueError("事实缺少可定位的人类确认")
-    if any(_is_copy(fact.text, item) for item in window.messages):
+    if any(_is_copy(fact.text, item) for item in material.values()):
         raise ValueError("事实复述了消息原文")
     paths = {(image.message_id, image.component_path) for image in fact.image_evidence}
     if len(paths) != len(fact.image_evidence) or not paths <= {
@@ -431,10 +439,12 @@ def validate_delta(delta: SummaryDelta, window: SummaryWindow) -> list[set[str]]
             raise ValueError("没有事实时只接受四空")
         return []
     if not has_knowledge_text(delta.summary) or any(
-        _is_copy(delta.summary, item) for item in window.messages
+        _is_copy(delta.summary, item) for item in (*window.earlier, *window.messages)
     ):
         raise ValueError("摘要为空或复述消息原文")
-    material = {item.message_id: item for item in window.messages}
+    material = {item.message_id: item for item in (*window.earlier, *window.messages)}
+    if len(material) != len(window.earlier) + len(window.messages):
+        raise ValueError("窗口内消息标识不唯一")
     fact_ids: set[str] = set()
     claims: set[tuple[str, str, str, str, str, str]] = set()
     replacements: set[int] = set()

@@ -16,6 +16,7 @@ from itertools import pairwise
 from sqlite3 import Connection, Row
 from typing import Literal, NamedTuple
 
+from aureus.memory.fact_dependencies import PendingFact, SummaryUnit
 from aureus.memory.summary_protocol import SummaryDelta, SummaryScope, SummaryWindow, validate_delta
 
 type Family = Literal["inbox", "timeline"]
@@ -439,9 +440,11 @@ def discard_sources(
     stamp = now.timestamp()
     return conn.execute(
         _RESET_CHECKPOINT
-        + """ WHERE checkpoint IS NOT NULL AND family=? AND EXISTS (
+        + """ WHERE checkpoint IS NOT NULL AND family=? AND (EXISTS (
                   SELECT 1 FROM json_each(memory_summary_work.refs) ref
-                  WHERE ref.value->>0 IN (SELECT value FROM json_each(?)))""",
+                  WHERE ref.value->>0 IN (SELECT value FROM json_each(?5)))
+               OR EXISTS (SELECT 1 FROM json_each(memory_summary_work.checkpoint,'$.earlier')
+                  WHERE value IN (SELECT value FROM json_each(?5))))""",
         (reason, stamp, stamp, family, json.dumps(sequences)),
     ).rowcount
 
@@ -458,8 +461,9 @@ class PreparedCheckpoint:
 def _input_revision(window: SummaryWindow, refs: tuple[SourceRef, ...]) -> str:
     return _digest(
         (
-            "summary-v1",
+            "summary-v2",
             refs,
+            [asdict(item) for item in window.earlier],
             window.targets,
             window.quiet_tail,
             window.previous_summaries,
@@ -479,7 +483,7 @@ def prepare_checkpoint(
     ):
         raise StaleWorkError("Summary input changed before validation")
     validate_delta(delta, window)
-    authored = {item.message_id: item.authored_text for item in window.messages}
+    authored = {item.message_id: item.authored_text for item in (*window.earlier, *window.messages)}
     proposal = delta.model_dump()
     for fact in proposal["facts"]:
         for key in ("source", "context"):
@@ -487,7 +491,14 @@ def prepare_checkpoint(
                 excerpt = ref.pop("excerpt")
                 start = authored[ref["message_id"]].index(excerpt)
                 ref["offsets"] = (start, start + len(excerpt))
-    payload = {"input": _input_revision(window, work.refs), "proposal": proposal}
+    payload = {
+        "input": _input_revision(window, work.refs),
+        "proposal": proposal,
+        "earlier": [item.sequence for item in window.earlier],
+        "pending": [asdict(p) for p in window.pending],
+        "units": [asdict(unit) for unit in window.units],
+        "protocol": window.protocol,
+    }
     return PreparedCheckpoint(work.key, work.revision, json.dumps(payload, ensure_ascii=False))
 
 
@@ -506,7 +517,9 @@ def checkpoint_delta(
     return get_work(conn, work.key)
 
 
-def restore_delta(work: WorkItem, window: SummaryWindow) -> SummaryDelta | None:
+def restore_checkpoint(
+    work: WorkItem, window: SummaryWindow
+) -> tuple[SummaryWindow, SummaryDelta] | None:
     """Reject a different prompt input and revalidate every source before publication."""
     if (
         work.checkpoint is None
@@ -517,7 +530,16 @@ def restore_delta(work: WorkItem, window: SummaryWindow) -> SummaryDelta | None:
     payload = json.loads(work.checkpoint)
     if payload["input"] != _input_revision(window, refs_for(window)):
         return None
-    authored = {item.message_id: item.authored_text for item in window.messages}
+    window = replace(
+        window,
+        work=work,
+        pending=tuple(
+            PendingFact(**(p | {"disputed": tuple(p["disputed"])})) for p in payload["pending"]
+        ),
+        units=tuple(SummaryUnit(u["text"], tuple(u["supports"])) for u in payload["units"]),
+        protocol=payload["protocol"],
+    )
+    authored = {item.message_id: item.authored_text for item in (*window.earlier, *window.messages)}
     proposal = payload["proposal"]
     for fact in proposal["facts"]:
         for key in ("source", "context"):
@@ -526,7 +548,13 @@ def restore_delta(work: WorkItem, window: SummaryWindow) -> SummaryDelta | None:
                 ref["excerpt"] = authored[ref["message_id"]][start:end]
     delta = SummaryDelta.model_validate(proposal)
     validate_delta(delta, window)
-    return delta
+    return window, delta
+
+
+def restore_delta(work: WorkItem, window: SummaryWindow) -> SummaryDelta | None:
+    """Restore the compatible fact projection when no dependency metadata is needed."""
+    result = restore_checkpoint(work, window)
+    return result[1] if result else None
 
 
 def replace_window(
