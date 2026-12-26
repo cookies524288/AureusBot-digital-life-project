@@ -1,14 +1,21 @@
 """耐久分窗报告复核：只合成报告，不启动压测。"""
 
+import hashlib
 import json
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from aureus.common import SystemClock
 from aureus.common.sqlite import WritePhases, WriteTiming
+from scripts import bench_metrics, check_soak, release_gate
 from scripts import bench_web_load as bench
-from scripts import check_soak, release_gate
 
 _SCALE = bench.Scale(20, 5, 5, 50, 10, 0)
 _OPTIONS = ["--duration", "120", "--window-seconds", "60"]
@@ -65,6 +72,286 @@ def _at_limit() -> tuple[dict[str, Any], dict[str, Any]]:
     first, second = _row(1), _row(1)
     second.update(window=2, duration_seconds=60.5)
     return first, second
+
+
+def _labelled_window(
+    window: int, wiring: str = "runtime", *, failed: str | None = None, over: bool = False
+) -> dict[str, Any]:
+    row = _row(window)
+    environment = Mock(spec=bench.BenchEnvironment)
+    stats = bench.RequestStats()
+    for endpoint in bench._endpoints(environment, [(0, "sample")]):
+        stats.add(endpoint.name, 1, 200)
+    writes = bench.WriteStats()
+    priorities = {
+        "inbox.add": 1,
+        "timeline.write": 1,
+        "memory.emoji.review_catalog": 0,
+        "memory.language.observe_samples": 2,
+    }
+    operations = [
+        *bench_metrics.BACKGROUND_WRITERS,
+        "memory.emoji.review_catalog",
+        "memory.expression_index_begin",
+        "memory.expression_index_stage",
+        "session.touch",
+    ]
+    for index, operation in enumerate(operations, 1):
+        priority = priorities.get(operation) if wiring == "runtime" else None
+        queued = priority is not None
+        held = 0.2501 if operation == "inbox.add" and over else 0.25
+        started = float(window * 10 + index)
+        writes.record(
+            WriteTiming(
+                operation,
+                Path("synthetic.db"),
+                0,
+                held,
+                "committed",
+                queued=queued,
+                priority=priority,
+                sample_id=window * 10 + index,
+                setup_seconds=0 if queued else None,
+                connection_mode="reuse" if queued else "direct",
+                gate_held_seconds=held,
+                caller_seconds=held,
+                caller_result="committed",
+                monotonic_started=started,
+                monotonic_ended=started + held,
+            )
+        )
+    if failed is not None:
+        writes.record(
+            WriteTiming(
+                "inbox.add",
+                Path("synthetic.db"),
+                0,
+                0,
+                failed,
+                sample_id=window * 10 + 9,
+                queued=True,
+                priority=1,
+                setup_seconds=0,
+                connection_mode="reuse",
+                gate_held_seconds=0 if failed == "error" else None,
+                caller_seconds=0,
+                caller_result=failed,
+                monotonic_started=0 if failed == "error" else None,
+                monotonic_ended=0 if failed == "error" else None,
+            )
+        )
+    row.update(bench.report_payload(stats, writes, scale=_SCALE, duration=60, no_writers=False))
+    row.update(
+        wiring=wiring,
+        revision="a" * 40,
+        completed=True,
+        reader_pool_size=8 if wiring == "runtime" else 0,
+        reader_borrows=5 if wiring == "runtime" else None,
+        pending_count=0 if wiring == "runtime" else None,
+        enabled_writers=list(bench_metrics.BACKGROUND_WRITERS),
+        session_activity={
+            "pending": 0,
+            "persisted": 1,
+            "failed": 0,
+            "triggered": 1,
+            "responses": 1,
+            "coalesced": 0,
+        },
+    )
+    return row
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "mode",
+        "duplicate",
+        "revision",
+        "source",
+        "legacy",
+        "missing",
+        "missing-writer",
+        "pool",
+        "borrow",
+        "pending",
+        "committed",
+        "outcome",
+        "path",
+        "scope",
+        "retained",
+        "percentile",
+        "max",
+        "peak",
+        "failures",
+        "incomplete",
+        "priority",
+        "setup",
+    ],
+)
+def test_mixed_wiring_and_incomplete_samples_fail_review(
+    tmp_path: Path, change: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first, second = _labelled_window(1), _labelled_window(2)
+    operation = second["writes"]["inbox.add"]
+    gate = operation["distributions"]["gate_held"]
+    match change:
+        case "mode":
+            second = _labelled_window(2, "standalone")
+        case "legacy":
+            second = _row(2)
+        case "duplicate":
+            second = first
+        case "revision":
+            second["revision"] = "f" * 40
+        case "source":
+            first["aureus_package"] = second["aureus_package"] = "C:/copy/aureus/__init__.py"
+        case "missing":
+            del second["endpoints"]["inbox_conversations"]
+        case "missing-writer":
+            del second["writes"]["timeline.write"]
+        case "pool":
+            second["reader_pool_size"] = 7
+        case "borrow":
+            second["reader_borrows"] = False
+        case "pending":
+            second.update(pending_count=1, oldest_pending_ms=1)
+        case "committed":
+            operation["committed_count"] = False
+        case "outcome":
+            operation["outcome_counts"] = {"cancelled": 1}
+        case "path":
+            operation["path_counts"] = {"direct": 1}
+        case "scope":
+            operation["scope_counts"] = {"gate_acquired_to_release": 1}
+        case "retained":
+            gate["retained_count"] = 0
+        case "percentile":
+            gate["p99_ms"] = 1
+        case "max":
+            gate["max_sample"]["gate_held_ms"] = -1
+        case "peak":
+            operation["max_held_sample"]["sample_id"] = 999
+        case "failures":
+            operation["distributions"]["caller"]["failed_count"] = 1
+        case "incomplete":
+            second["completed"] = False
+        case "priority":
+            operation["priority_counts"] = {"0": 1}
+        case "setup":
+            second = _labelled_window(2, failed="setup_error")
+        case _:
+            pytest.fail(change)
+    path = tmp_path / "invalid.jsonl"
+    path.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(path, "--strict") == 1
+    result = capsys.readouterr()
+    assert "C:/copy" not in result.err
+    assert result.err or json.loads(result.out)["write_performance_passed"] is False
+
+
+@pytest.mark.parametrize("wiring", ["standalone", "runtime"])
+def test_explicit_comparison_requires_matching_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wiring: str
+) -> None:
+    path = tmp_path / "trial.jsonl"
+    options = ("--strict", "--expect-wiring", wiring)
+    monkeypatch.setattr(release_gate, "_git_output", lambda *_: "a" * 40)
+    path.write_text("".join(_line(row) for row in _at_limit()), encoding="utf-8")
+    assert _run(path, *options) == 1
+    first, second = _labelled_window(1, wiring), _labelled_window(2, wiring)
+    path.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(path, *options) == 0
+    monkeypatch.setattr(release_gate, "_git_output", lambda *_: "f" * 40)
+    assert _run(path, *options) == 1
+
+
+@pytest.mark.parametrize("cause", ["nonpeak", "breach", "slow-read"])
+def test_labelled_strict_checks_actual_outcomes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cause: str
+) -> None:
+    first = _labelled_window(1)
+    second = _labelled_window(
+        2, failed="error" if cause == "nonpeak" else None, over=cause == "breach"
+    )
+    if cause == "slow-read":
+        second["endpoints"]["inbox_messages"].update(p95_ms=501, p99_ms=501, max_ms=501)
+    path = tmp_path / "negative.jsonl"
+    path.write_text(_line(first) + _line(second), encoding="utf-8")
+    assert _run(path, "--strict") == 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["write_performance_passed"] is (cause == "slow-read")
+    assert summary["failed_write_windows"] == int(cause == "nonpeak")
+    assert summary["over_limit_windows"] == int(cause == "breach")
+    assert summary["slow_non_list_endpoints"] == (
+        ["inbox_messages"] if cause == "slow-read" else []
+    )
+
+
+def test_short_strict_controls(tmp_path: Path) -> None:
+    """R158 F. Exercise the real checker process, retaining receipts on request."""
+    directory = Path(os.environ.get("AUREUS_STRICT_CONTROL_DIR", tmp_path / "strict-controls"))
+    directory.mkdir(parents=True, exist_ok=False)
+    clock = SystemClock()
+    revision = release_gate._git_output("rev-parse", "HEAD")
+    first, exact = _at_limit()
+    breach = _row(2)
+    for name, windows, expected in (
+        ("exact", [first, exact], 0),
+        ("breach", [first, breach], 1),
+        ("incomplete", [first], 1),
+    ):
+        path = (directory / f"{name}.jsonl").resolve()
+        content = "".join(_line(row) for row in windows).encode("utf-8")
+        path.write_bytes(content)
+        command = [
+            sys.executable,
+            "-X",
+            "utf8",
+            "-m",
+            "scripts.check_soak",
+            str(path),
+            *_OPTIONS,
+            "--strict",
+        ]
+        started = clock.now().isoformat()
+        start = time.perf_counter()
+        child = subprocess.run(
+            command,
+            cwd=release_gate.PROJECT_ROOT,
+            timeout=30,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        receipt = {
+            "command": command,
+            "mode": f"strict-{name}",
+            "revision": revision,
+            "started_at": started,
+            "finished_at": clock.now().isoformat(),
+            "elapsed_seconds": time.perf_counter() - start,
+            "exit": child.returncode,
+            "report": str(path),
+            "sha256": hashlib.sha256(content).hexdigest(),
+            "stdout": child.stdout,
+            "stderr": child.stderr,
+        }
+        release_gate._write_json(directory / f"{name}-receipt.json", receipt)
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == receipt["sha256"]
+        assert child.returncode == expected, receipt
+        if name == "incomplete":
+            assert child.stdout == "" and "只有 1 窗" in child.stderr
+            continue
+        result = json.loads(child.stdout)
+        assert result["sampling_complete"] is True and result["windows"] == 2
+        assert result["write_performance_passed"] is (name == "exact")
+        assert result["over_limit_windows"] == int(name == "breach")
+        assert result["writes"]["review"]["max_held_ms"] == (250 if name == "exact" else 500)
+        if name == "breach":
+            saved = result["writes"]["save"]
+            assert saved["max_held_window"] == 2 and saved["max_held_ms"] == 375
+            assert saved["max_held_sample"] == breach["writes"]["save"]["max_held_sample"]
 
 
 def test_complete_report_summarizes_per_window_peaks_and_distinct_slow_windows(

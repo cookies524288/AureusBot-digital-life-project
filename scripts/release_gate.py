@@ -19,7 +19,7 @@ import traceback
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Never, TypeGuard
+from typing import Any, Never
 
 import httpx
 
@@ -31,6 +31,9 @@ import aureus  # noqa: E402
 from aureus.common import AureusPaths, SystemClock  # noqa: E402
 from aureus.common.statistics import linear_percentile  # noqa: E402
 from aureus.core.migrations import prepare_database  # noqa: E402
+from scripts import bench_evidence  # noqa: E402
+from scripts.bench_evidence import valid_counts as _valid_counts  # noqa: E402
+from scripts.bench_evidence import valid_duration as _valid_duration  # noqa: E402
 
 SCRIPT_PATH = Path(__file__).resolve()
 BENCH_SCRIPT = PROJECT_ROOT / "scripts" / "bench_web_load.py"
@@ -637,18 +640,27 @@ def _is_candidate_package(value: object) -> bool:
         return False
 
 
-def _valid_duration(value: object) -> TypeGuard[int | float]:
-    """耗时必须是有限的非负数字，不接受布尔或字符串。"""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and 0 <= value <= sys.float_info.max
-    )
-
-
-def _valid_counts(count: object, failed: object) -> bool:
-    """真实报告中的请求数和失败数都是整数。"""
-    return type(count) is int and type(failed) is int and count > 0 and 0 <= failed <= count
+def _evaluate_evidence(
+    report: dict[str, Any], mode: str, expected_wiring: str | None
+) -> list[dict[str, str]]:
+    """Retain independent performance findings even if comparison evidence is incomplete."""
+    try:
+        identity = bench_evidence.validate_benchmark(
+            report,
+            serial=mode == "serial",
+            expected_wiring=expected_wiring,
+            limit=BACKEND_WRITE_HELD_MS,
+        )
+        if identity is not None:
+            if expected_wiring is not None and identity[1] != _git_output("rev-parse", "HEAD"):
+                raise ValueError("报告不是当前候选版本")
+            if mode != "serial":
+                bench_evidence.require_writers(
+                    set(report["writes"]), report["duration_seconds"], report["no_writers"]
+                )
+    except ValueError as error:
+        return [{"gate": f"backend.{mode}.evidence", "detail": str(error)}]
+    return []
 
 
 def _evaluate_endpoints(report: dict[str, Any], mode: str) -> list[dict[str, str]]:
@@ -703,9 +715,11 @@ def _evaluate_endpoints(report: dict[str, Any], mode: str) -> list[dict[str, str
     return failures
 
 
-def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, str]]:
+def _evaluate_backend(
+    report: dict[str, Any], *, mode: str, expected_wiring: str | None = None
+) -> list[dict[str, str]]:
     """按 D244/3.134 阈值检查一次后端报告。"""
-    failures: list[dict[str, str]] = []
+    failures = _evaluate_evidence(report, mode, expected_wiring)
     if not _is_candidate_package(report.get("aureus_package")):
         failures.append(
             {
@@ -723,6 +737,12 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
             }
         )
     failures.extend(_evaluate_endpoints(report, mode))
+    failures.extend(_evaluate_writes(report, mode))
+    return failures
+
+
+def _evaluate_writes(report: dict[str, Any], mode: str) -> list[dict[str, str]]:
+    failures: list[dict[str, str]] = []
     writes = report.get("writes")
     if not isinstance(writes, dict) or not writes:
         failures.append(
@@ -787,9 +807,11 @@ def _evaluate_backend(report: dict[str, Any], *, mode: str) -> list[dict[str, st
     return failures
 
 
-def _evaluate_serial(report: dict[str, Any]) -> list[dict[str, str]]:
+def _evaluate_serial(
+    report: dict[str, Any], *, expected_wiring: str | None = None
+) -> list[dict[str, str]]:
     """严格模式用串行列表结果验证 D244 的单用户 150 毫秒目标。"""
-    failures: list[dict[str, str]] = []
+    failures = _evaluate_evidence(report, "serial", expected_wiring)
     if not _is_candidate_package(report.get("aureus_package")):
         failures.append(
             {
@@ -807,6 +829,8 @@ def _evaluate_serial(report: dict[str, Any]) -> list[dict[str, str]]:
             }
         )
     failures.extend(_evaluate_endpoints(report, "serial"))
+    if report.get("writes"):
+        failures.extend(_evaluate_writes(report, "serial"))
     return failures
 
 
@@ -1243,6 +1267,15 @@ def main(arguments: list[str] | None = None) -> int:
                     "detail": "多次压测使用的合成数据规模不一致。",
                 }
             )
+    if any(
+        run.report is not None
+        and (
+            run.report.get("wiring", "standalone") != "standalone"
+            or run.report.get("revision", commit["hash"]) != commit["hash"]
+        )
+        for run in backend_runs
+    ):
+        failures.append({"gate": "backend.identity", "detail": "压测装配或版本与候选不符。"})
 
     if options.no_browser:
         browser: dict[str, object] = {

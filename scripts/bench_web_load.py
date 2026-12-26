@@ -18,6 +18,7 @@ import json
 import logging
 import math
 import random
+import subprocess
 import sys
 import time
 import tracemalloc
@@ -28,8 +29,8 @@ from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from threading import Lock
-from typing import TextIO
+from time import get_clock_info, monotonic
+from typing import Literal, TextIO
 from uuid import uuid4
 
 import httpx
@@ -40,12 +41,14 @@ import aureus
 from aureus.channels import WebChannel
 from aureus.common import AureusPaths, Clock, SystemClock, WebConfig
 from aureus.common.sqlite import (
-    WriteTiming,
     add_write_timing_observer,
+    register_read_pool,
     remove_write_timing_observer,
+    unregister_read_pool,
     write_transaction,
 )
 from aureus.common.statistics import linear_percentile
+from aureus.common.write_queue import DatabaseWriteQueue
 from aureus.heartbeat import (
     MessageRoute,
     Perception,
@@ -78,6 +81,17 @@ from aureus.web.app_context import (
     WebStoreDeps,
 )
 from aureus.web.server import create_app_from_context
+
+if __package__:
+    from .bench_activity import ObservedSessions, ReaderPool
+    from .bench_metrics import BACKGROUND_WRITERS, WriteStats
+else:
+    from bench_activity import ObservedSessions, ReaderPool
+    from bench_metrics import BACKGROUND_WRITERS, WriteStats
+
+type Wiring = Literal["standalone", "runtime"]
+RUNTIME_READER_COUNT = 8
+SERIAL_DEADLINE_SECONDS = 120
 
 # 默认规模按 D207 的证据挑：足够复现写门闩排队，又不至于生成一整天。
 DEFAULT_EXPRESSION_COUNT = 5000
@@ -140,6 +154,9 @@ class RequestStats:
 
     durations: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
     failures: Counter[str] = field(default_factory=Counter)
+    diagnostics: dict[str, object] = field(default_factory=dict)
+    completed: bool = True
+    duration_seconds: float = 0.0
 
     def add(self, name: str, milliseconds: float, status: int) -> None:
         """记录一次请求；2xx 以外只计数，不改变耗时样本。"""
@@ -149,81 +166,13 @@ class RequestStats:
 
 
 @dataclass
-class WriteStats:
-    """写事务的次数、最长等待和最长持有；回调来自工作线程。"""
-
-    counts: Counter[str] = field(default_factory=Counter)
-    failures: Counter[str] = field(default_factory=Counter)
-    max_waited: dict[str, float] = field(default_factory=lambda: defaultdict(float))
-    max_queue_waited: dict[str, float] = field(default_factory=lambda: defaultdict(float))
-    max_held: dict[str, float] = field(default_factory=lambda: defaultdict(float))
-    max_held_sample: dict[str, dict[str, object]] = field(default_factory=dict)
-    _lock: Lock = field(default_factory=Lock)
-
-    def record(self, timing: WriteTiming) -> None:
-        """收到一次写事务的耗时。"""
-        with self._lock:
-            self.counts[timing.operation] += 1
-            if timing.result != "committed":
-                self.failures[timing.operation] += 1
-            self.max_waited[timing.operation] = max(
-                self.max_waited[timing.operation], timing.waited_seconds
-            )
-            self.max_queue_waited[timing.operation] = max(
-                self.max_queue_waited[timing.operation], timing.queue_waited_seconds
-            )
-            previous = self.max_held.get(timing.operation)
-            if previous is None or timing.held_seconds > previous:
-                self.max_held[timing.operation] = timing.held_seconds
-                self.max_held_sample[timing.operation] = _write_sample(timing)
-
-
-def _write_sample(timing: WriteTiming) -> dict[str, object]:
-    """只保留同一次写入的计时证据，不记录库路径。"""
-    phases = timing.phases
-    phases_ms = None
-    if phases is not None:
-        phases_ms = {
-            name: None if value is None else value * 1000.0
-            for name, value in (
-                ("connection", phases.connection_seconds),
-                ("begin", phases.begin_seconds),
-                ("body", phases.body_seconds),
-                ("transaction_exit", phases.transaction_exit_seconds),
-                ("close", phases.close_seconds),
-            )
-        }
-    return {
-        "result": timing.result,
-        "queued": timing.queued,
-        "timing_scope": (
-            "begin_to_transaction_exit" if timing.queued else "gate_acquired_to_release"
-        ),
-        "gate_wait_ms": timing.waited_seconds * 1000.0,
-        "queue_wait_ms": timing.queue_waited_seconds * 1000.0,
-        "writer_cpu_ms": (
-            timing.writer_cpu_seconds * 1000.0 if timing.writer_cpu_seconds is not None else None
-        ),
-        "phases_ms": phases_ms,
-        **(
-            {
-                "monotonic_started": timing.monotonic_started,
-                "monotonic_ended": timing.monotonic_ended,
-            }
-            if timing.monotonic_started is not None and timing.monotonic_ended is not None
-            else {}
-        ),
-    }
-
-
-@dataclass
 class BenchEnvironment:
     """压测用到的一组真实存储和网页应用。"""
 
     paths: AureusPaths
     clock: Clock
     timeline: TimelineDatabase
-    sessions: SessionStore
+    sessions: ObservedSessions
     language: LanguageStore
     emojis: EmojiStore
     inbox: InboxStore
@@ -233,6 +182,11 @@ class BenchEnvironment:
     vector_entries: list[LanguageEntry]
     vector_values: list[tuple[float, ...]]
     first_conversation: ConversationKey
+    wiring: Wiring
+    revision: str | None
+    write_queue: DatabaseWriteQueue | None
+    reader_pool: ReaderPool | None
+    preparation_seconds: float
 
 
 @dataclass(frozen=True)
@@ -253,9 +207,25 @@ class _BenchHeartbeat:
         return True
 
 
+def _revision() -> str | None:
+    """Resolve the harness revision once. An exported tree has no historical identity."""
+    root = Path(__file__).resolve().parents[1]
+    if not (root / ".git").exists():
+        return None
+    return subprocess.check_output(
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, encoding="ascii"
+    ).strip()
+
+
 @contextmanager
-def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
-    """在 workdir 下准备假数据，组装真实存储和网页应用；退出时关闭连接。"""
+def open_environment(
+    workdir: Path, scale: Scale, *, wiring: Wiring = "standalone"
+) -> Iterator[BenchEnvironment]:
+    """Prepare synthetic data, then own the stores and matching runtime dependencies."""
+    if wiring not in ("standalone", "runtime"):
+        raise ValueError("未知的 --wiring 装配模式")
+    prepared = monotonic()
+    revision = _revision()
     paths = AureusPaths(workdir.resolve())
     state_file = paths.home / STATE_FILE_NAME
     reuse = state_file.exists()
@@ -269,20 +239,30 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
         _require_empty_database(paths.database_file)
     paths.ensure_directories()
     clock = SystemClock()
-    with ExitStack() as stack:
-        timeline = TimelineDatabase(paths.database_file, clock)
+    with ExitStack() as stack, ExitStack() as writers, ExitStack() as producers:
+        queue = None
+        pool = None
+        if wiring == "runtime":
+            queue = DatabaseWriteQueue(paths.database_file)
+            writers.callback(queue.close)
+            pool = ReaderPool(paths.database_file, max_connections=RUNTIME_READER_COUNT)
+            pool.open()
+            stack.callback(pool.close)
+            register_read_pool(paths.database_file, pool)
+            stack.callback(unregister_read_pool, paths.database_file, pool)
+        timeline = TimelineDatabase(paths.database_file, clock, write_queue=queue)
         timeline.open()
         stack.callback(timeline.close)
-        sessions = SessionStore(paths.database_file, clock, WebConfig().session_days)
+        sessions = ObservedSessions(paths.database_file, clock, WebConfig().session_days)
         sessions.open()
-        stack.callback(sessions.close)
-        language = LanguageStore(paths.database_file)
+        producers.callback(sessions.close)
+        language = LanguageStore(paths.database_file, write_queue=queue)
         language.open()
-        emojis = EmojiStore(paths.database_file, paths.memory_dir, clock)
-        emojis.open()
+        emojis = EmojiStore(paths.database_file, paths.memory_dir, clock, write_queue=queue)
         stack.callback(emojis.thumbnails.close)
+        emojis.open()
         index = ExpressionVectorIndex(paths.database_file)
-        inbox = InboxStore(paths.database_file, clock)
+        inbox = InboxStore(paths.database_file, clock, write_queue=queue)
 
         first_conversation = _conversation_key(0)
         if reuse:
@@ -322,6 +302,11 @@ def open_environment(workdir: Path, scale: Scale) -> Iterator[BenchEnvironment]:
             vector_entries,
             vector_values,
             first_conversation,
+            wiring,
+            revision,
+            queue,
+            pool,
+            monotonic() - prepared,
         )
 
 
@@ -769,12 +754,12 @@ async def _sleep_until_stop(stop: asyncio.Event, seconds: float) -> None:
 
 
 async def _background_writer(
-    stop: asyncio.Event, interval: float, action: Callable[[], object]
+    stop: asyncio.Event, interval: float, action: Callable[[], object], deadline: float
 ) -> None:
     """按固定间隔在线程里执行一次同步写入，收到停止信号后退出。"""
     while not stop.is_set():
         await _sleep_until_stop(stop, interval)
-        if stop.is_set():
+        if stop.is_set() or time.perf_counter() >= deadline:
             return
         await asyncio.to_thread(action)
 
@@ -940,15 +925,28 @@ class _LoopDelay:
 class WindowReport:
     """每个窗口只保留当窗样本，报告刷盘后复用采样容器。"""
 
-    stream: TextIO
+    stream: TextIO | None
     seconds: int
-    scale: Scale
+    scale: Scale | None
     expected_windows: int
     number: int = 0
     _origin: float = field(init=False)
     _timer: asyncio.TimerHandle | None = field(default=None, init=False)
     _peaks: dict[str, tuple[float, float]] = field(default_factory=dict, init=False)
     _delay: _LoopDelay = field(default_factory=_LoopDelay, init=False)
+
+    _environment: BenchEnvironment | None = field(default=None, init=False)
+    _peak_resident: int | None = field(default=None, init=False)
+    _peak_pending: int = field(default=0, init=False)
+    _peak_age_ms: float | None = field(default=None, init=False)
+    _probe_error: Exception | None = field(default=None, init=False)
+
+    def attach(self, environment: BenchEnvironment) -> None:
+        """Discard warm-up observations before accepting measured work."""
+        self._environment = environment
+        if environment.reader_pool is not None:
+            environment.reader_pool.take_count()
+        environment.sessions.activity_report()
 
     def start(self, origin: float) -> None:
         """请求与调度诊断共用负载起点，不在换窗时重置。"""
@@ -968,7 +966,25 @@ class WindowReport:
             self._delay.max_ms = delay_ms
             self._delay.due_ms = (due - self._origin) * 1000.0
             self._delay.observed_ms = (observed - self._origin) * 1000.0
+        try:
+            self._observe_resources()
+        except Exception as error:
+            # asyncio timer exceptions otherwise only go to the loop exception handler.
+            self._probe_error = error
+            return
         self._schedule_probe(observed)
+
+    def _observe_resources(self) -> tuple[int | None, float | None]:
+        resident = _resident_bytes()
+        if resident is not None:
+            self._peak_resident = max(self._peak_resident or 0, resident)
+        if self._environment is None or self._environment.write_queue is None:
+            return None, None
+        count, age = self._environment.write_queue.pending_snapshot()
+        self._peak_pending = max(self._peak_pending, count)
+        if age is not None:
+            self._peak_age_ms = max(self._peak_age_ms or 0, age * 1000)
+        return count, None if age is None else age * 1000
 
     def stop(self) -> None:
         """停止本轮的调度探针。"""
@@ -978,9 +994,97 @@ class WindowReport:
 
     def record_request(self, name: str, started: float, finished: float) -> None:
         """在请求完成时归窗，保留首个最长请求的完整起止点。"""
+        if self._environment is not None:
+            self._environment.sessions.request_finished(finished)
         peak = self._peaks.get(name)
         if peak is None or finished - started > peak[1] - peak[0]:
             self._peaks[name] = (started, finished)
+
+    def _overlap(self, sample: dict[str, object], field: str) -> None:
+        interval = sample.get(field)
+        if interval is None:
+            write_start = sample.pop("monotonic_started", None)
+            write_end = sample.pop("monotonic_ended", None)
+            if isinstance(write_start, (float, int)) and isinstance(write_end, (float, int)):
+                interval = [(write_start - self._origin) * 1000, (write_end - self._origin) * 1000]
+                sample["interval_ms"] = interval
+        if not isinstance(interval, list):
+            sample.setdefault("interval_ms", None)
+            sample["time_overlap_only_not_causality"] = None
+            return
+        write_start, write_end = interval
+        overlaps: dict[str, object] = {}
+        for name, (request_start, request_end) in self._peaks.items():
+            request_start_ms = (request_start - self._origin) * 1000
+            request_end_ms = (request_end - self._origin) * 1000
+            overlap = min(write_end, request_end_ms) - max(write_start, request_start_ms)
+            if overlap > 0:
+                overlaps[name] = {
+                    "interval_ms": [request_start_ms, request_end_ms],
+                    "overlap_ms": overlap,
+                }
+        loop_interval = self._delay.interval
+        if loop_interval is not None:
+            overlap = min(write_end, loop_interval[1]) - max(write_start, loop_interval[0])
+            if overlap > 0:
+                overlaps["loop_delay"] = {
+                    "interval_ms": list(loop_interval),
+                    "overlap_ms": overlap,
+                }
+        sample["time_overlap_only_not_causality"] = overlaps
+
+    def diagnostics(
+        self, environment: BenchEnvironment, writes: WriteStats, *, reset: bool
+    ) -> dict[str, object]:
+        """Take a completion snapshot for a window or a single JSON pass."""
+        if self._probe_error is not None:
+            raise self._probe_error
+        observed = writes.report(reset=reset)
+        for operation in observed.values():
+            sample = operation["max_held_sample"]
+            if isinstance(sample, dict):
+                self._overlap(sample, "interval_ms")
+            distributions = operation.get("distributions")
+            if isinstance(distributions, dict):
+                for metric, distribution in distributions.items():
+                    interval = {"held": "interval_ms", "gate_held": "gate_interval_ms"}
+                    self._overlap(
+                        distribution["max_sample"], interval.get(metric, f"{metric}_interval_ms")
+                    )
+        count, oldest = self._observe_resources()
+        pool = environment.reader_pool
+        details: dict[str, object] = {
+            "writes": observed,
+            "pending_count": count,
+            "oldest_pending_ms": oldest,
+            "peak_pending_count": None if count is None else self._peak_pending,
+            "peak_pending_age_ms": self._peak_age_ms,
+            "peak_resident_bytes": self._peak_resident,
+            "reader_borrows": pool.take_count() if pool is not None else None,
+            "session_activity": environment.sessions.activity_report(),
+            "peak_requests": {
+                name: {
+                    "start_ms": (started - self._origin) * 1000.0,
+                    "end_ms": (finished - self._origin) * 1000.0,
+                }
+                for name, (started, finished) in self._peaks.items()
+            },
+            "loop_delay": asdict(self._delay),
+            "active_tasks": len(asyncio.all_tasks()),
+            "python_heap_bytes": tracemalloc.get_traced_memory()[0]
+            if tracemalloc.is_tracing()
+            else None,
+            "resident_bytes": _resident_bytes(),
+            "database_bytes": environment.paths.database_file.stat().st_size,
+            "wal_bytes": _sidecar_size(environment.paths.database_file, "-wal"),
+            "shm_bytes": _sidecar_size(environment.paths.database_file, "-shm"),
+        }
+        self._peaks.clear()
+        self._delay = _LoopDelay()
+        self._peak_pending = 0
+        self._peak_age_ms = None
+        self._peak_resident = None
+        return details
 
     def write(
         self,
@@ -991,73 +1095,24 @@ class WindowReport:
         elapsed: float,
         no_writers: bool,
     ) -> None:
-        """每窗单独验收，缺样或请求失败则保留证据并退出。"""
+        """Validate a completed window after retaining evidence for missing requests."""
+        assert self.stream is not None and self.scale is not None
         self.number += 1
         missing = [item.name for item in endpoints if not stats.durations.get(item.name)]
-        with writes._lock:
-            payload = report_payload(
-                stats, writes, scale=self.scale, duration=elapsed, no_writers=no_writers
-            )
-            writes.counts.clear()
-            writes.failures.clear()
-            writes.max_waited.clear()
-            writes.max_queue_waited.clear()
-            writes.max_held.clear()
-            writes.max_held_sample.clear()
-        report_writes = payload["writes"]
-        if not isinstance(report_writes, dict):
-            raise RuntimeError("压测报告 writes 字段不是对象")
-        for operation in report_writes.values():
-            if not isinstance(operation, dict):
-                continue
-            sample = operation["max_held_sample"]
-            write_start = sample.pop("monotonic_started", None)
-            write_end = sample.pop("monotonic_ended", None)
-            if not isinstance(write_start, (float, int)) or not isinstance(write_end, (float, int)):
-                sample["interval_ms"] = None
-                sample["time_overlap_only_not_causality"] = None
-                continue
-            write_start = (write_start - self._origin) * 1000
-            write_end = (write_end - self._origin) * 1000
-            sample["interval_ms"] = [write_start, write_end]
-            overlaps: dict[str, object] = {}
-            for name, (request_start, request_end) in self._peaks.items():
-                request_start_ms = (request_start - self._origin) * 1000
-                request_end_ms = (request_end - self._origin) * 1000
-                overlap = min(write_end, request_end_ms) - max(write_start, request_start_ms)
-                if overlap > 0:
-                    overlaps[name] = {
-                        "interval_ms": [request_start_ms, request_end_ms],
-                        "overlap_ms": overlap,
-                    }
-            loop_interval = self._delay.interval
-            if loop_interval is not None:
-                overlap = min(write_end, loop_interval[1]) - max(write_start, loop_interval[0])
-                if overlap > 0:
-                    overlaps["loop_delay"] = {
-                        "interval_ms": list(loop_interval),
-                        "overlap_ms": overlap,
-                    }
-            sample["time_overlap_only_not_causality"] = overlaps
+        stats.diagnostics.update(self.diagnostics(environment, writes, reset=True))
+        payload = report_payload(
+            stats,
+            writes,
+            scale=self.scale,
+            duration=elapsed,
+            no_writers=no_writers,
+            environment=environment,
+        )
         payload.update(
             window=self.number,
             expected_windows=self.expected_windows,
             window_seconds=self.seconds,
-            peak_requests={
-                name: {
-                    "start_ms": (started - self._origin) * 1000.0,
-                    "end_ms": (finished - self._origin) * 1000.0,
-                }
-                for name, (started, finished) in self._peaks.items()
-            },
-            loop_delay=asdict(self._delay),
             missing_endpoints=missing,
-            active_tasks=len(asyncio.all_tasks()),
-            python_heap_bytes=tracemalloc.get_traced_memory()[0],
-            resident_bytes=_resident_bytes(),
-            database_bytes=environment.paths.database_file.stat().st_size,
-            wal_bytes=_sidecar_size(environment.paths.database_file, "-wal"),
-            shm_bytes=_sidecar_size(environment.paths.database_file, "-shm"),
             ok=bool(endpoints) and not missing and not stats.failures,
         )
         self.stream.write(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n")
@@ -1066,8 +1121,12 @@ class WindowReport:
             raise RuntimeError(f"第 {self.number} 窗缺样 {missing}，请求失败 {stats.failures}")
         stats.durations.clear()
         stats.failures.clear()
-        self._peaks.clear()
-        self._delay = _LoopDelay()
+
+
+async def _flush_sessions(environment: BenchEnvironment) -> None:
+    """Finish posted activity before measuring or detaching the write observer."""
+    if not await asyncio.to_thread(environment.sessions.flush_pending):
+        raise RuntimeError("压测会话写入未能排空")
 
 
 async def run_bench(
@@ -1079,7 +1138,9 @@ async def run_bench(
 ) -> tuple[RequestStats, WriteStats]:
     """同时跑请求和后台写入，收集两张表的数据。"""
     stats = RequestStats()
-    write_stats = WriteStats()
+    warmup = time.perf_counter()
+    write_stats = WriteStats(database=environment.paths.database_file)
+    probe = windows or WindowReport(None, 0, None, 1)
     observing = False
     try:
         transport = httpx.ASGITransport(app=environment.app)
@@ -1100,12 +1161,14 @@ async def run_bench(
                 raise RuntimeError("假数据没有 PNG 格式记录；请换一个 --workdir 重新生成。")
             await asyncio.to_thread(prewarm_hit_thumbnails, environment.emojis, targets)
             endpoints = _endpoints(environment, targets)
+            await _flush_sessions(environment)
+            probe.attach(environment)
             add_write_timing_observer(write_stats.record)
             observing = True
-
             start = time.perf_counter()
-            if windows is not None:
-                windows.start(start)
+            stats.diagnostics["warmup_seconds"] = start - warmup
+            write_stats.origin = start
+            probe.start(start)
             deadline = start + duration
             stop = asyncio.Event()
             background = []
@@ -1127,12 +1190,10 @@ async def run_bench(
                 for endpoint in endpoints:
                     for worker in range(endpoint.concurrency):
                         group.create_task(
-                            _request_worker(
-                                client, endpoint, worker, deadline, stop, stats, windows
-                            )
+                            _request_worker(client, endpoint, worker, deadline, stop, stats, probe)
                         )
                 for interval, action in background:
-                    group.create_task(_background_writer(stop, interval, action))
+                    group.create_task(_background_writer(stop, interval, action, deadline))
                 previous = start
                 if windows is not None:
                     for offset in range(windows.seconds, int(duration), windows.seconds):
@@ -1145,7 +1206,11 @@ async def run_bench(
                 await asyncio.sleep(deadline - time.perf_counter())
                 # 让在途请求自己跑完，避免取消把最后一条误记成 500；写门闩上限保证不会无限等。
                 stop.set()
-            if windows is not None:
+            await _flush_sessions(environment)
+            stats.diagnostics["drain_seconds"] = max(0.0, time.perf_counter() - deadline)
+            if windows is None:
+                stats.diagnostics.update(probe.diagnostics(environment, write_stats, reset=False))
+            else:
                 windows.write(
                     environment,
                     endpoints,
@@ -1155,8 +1220,7 @@ async def run_bench(
                     no_writers,
                 )
     finally:
-        if windows is not None:
-            windows.stop()
+        probe.stop()
         if observing:
             remove_write_timing_observer(write_stats.record)
     return stats, write_stats
@@ -1166,6 +1230,7 @@ async def run_serial_list(
     environment: BenchEnvironment, requests_per_endpoint: int
 ) -> RequestStats:
     """逐个列表接口串行请求，测量单用户延迟；不跑后台写入和其它端点。"""
+    warmup = time.perf_counter()
     stats = RequestStats()
     transport = httpx.ASGITransport(app=environment.app)
     async with httpx.AsyncClient(
@@ -1184,11 +1249,41 @@ async def run_serial_list(
             for endpoint in _endpoints(environment, targets)
             if endpoint.name.startswith(("expression_list_", "jargon_list_", "emoji_list_"))
         ]
-        for endpoint in endpoints:
-            for _ in range(requests_per_endpoint):
-                started = time.perf_counter()
-                status = await endpoint.request(client, 0)
-                stats.add(endpoint.name, (time.perf_counter() - started) * 1000.0, status)
+        await _flush_sessions(environment)
+        probe = WindowReport(None, 0, None, 1)
+        probe.attach(environment)
+        writes = WriteStats(database=environment.paths.database_file)
+        add_write_timing_observer(writes.record)
+        try:
+            origin = time.perf_counter()
+            writes.origin = origin
+            stats.diagnostics["warmup_seconds"] = origin - warmup
+            probe.start(origin)
+            deadline = origin + SERIAL_DEADLINE_SECONDS
+            for endpoint in endpoints:
+                for _ in range(requests_per_endpoint):
+                    started = time.perf_counter()
+                    if started >= deadline:
+                        stats.completed = False
+                        break
+                    status = await endpoint.request(client, 0)
+                    finished = time.perf_counter()
+                    stats.add(endpoint.name, (finished - started) * 1000.0, status)
+                    probe.record_request(endpoint.name, started, finished)
+                    if finished > deadline:
+                        stats.completed = False
+                        break
+                if not stats.completed:
+                    break
+            ended = time.perf_counter()
+            stats.duration_seconds = ended - origin
+            stats.completed = stats.completed and ended <= deadline
+            await _flush_sessions(environment)
+            stats.diagnostics["drain_seconds"] = time.perf_counter() - ended
+            stats.diagnostics.update(probe.diagnostics(environment, writes, reset=False))
+        finally:
+            probe.stop()
+            remove_write_timing_observer(writes.record)
     return stats
 
 
@@ -1232,6 +1327,7 @@ def report_payload(
     scale: Scale,
     duration: float,
     no_writers: bool,
+    environment: BenchEnvironment | None = None,
 ) -> dict[str, object]:
     """把一次压测结果整理成可序列化报告，供发布门禁读取。"""
     endpoints = {
@@ -1245,24 +1341,31 @@ def report_payload(
         }
         for name, samples in stats.durations.items()
     }
-    writes = {
-        operation: {
-            "count": write_stats.counts[operation],
-            "failed_count": write_stats.failures[operation],
-            "max_wait_ms": write_stats.max_waited[operation] * 1000.0,
-            "max_queue_wait_ms": write_stats.max_queue_waited[operation] * 1000.0,
-            "max_held_ms": write_stats.max_held[operation] * 1000.0,
-            "max_held_sample": write_stats.max_held_sample[operation],
-        }
-        for operation in sorted(write_stats.counts)
-    }
+    metadata: dict[str, object] = {}
+    if environment is not None:
+        metadata.update(
+            wiring=environment.wiring,
+            revision=environment.revision,
+            reader_pool_size=RUNTIME_READER_COUNT if environment.reader_pool is not None else 0,
+            enabled_writers=[] if no_writers else list(BACKGROUND_WRITERS),
+            completed=stats.completed,
+            preparation_seconds=environment.preparation_seconds,
+            monotonic_resolution_seconds=get_clock_info("monotonic").resolution,
+            thread_clock_resolution_seconds=(
+                get_clock_info("thread_time").resolution if hasattr(time, "thread_time") else None
+            ),
+        )
     return {
+        **metadata,
+        **stats.diagnostics,
         "aureus_package": str(Path(aureus.__file__).resolve()),
         "scale": asdict(scale),
         "duration_seconds": duration,
         "no_writers": no_writers,
         "endpoints": endpoints,
-        "writes": writes,
+        "writes": stats.diagnostics["writes"]
+        if "writes" in stats.diagnostics
+        else write_stats.report(),
         "totals": {
             "requests": sum(len(samples) for samples in stats.durations.values()),
             "non_2xx": sum(stats.failures.values()),
@@ -1276,6 +1379,7 @@ def parse_args(arguments: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--workdir", type=Path, default=DEFAULT_WORKDIR, help="假数据根目录，默认项目下 .bench/"
     )
+    parser.add_argument("--wiring", choices=["standalone", "runtime"], default="standalone")
     parser.add_argument("--duration", type=float, default=DEFAULT_DURATION_SECONDS, help="压测秒数")
     parser.add_argument("--no-writers", action="store_true", help="不运行后台写入，保留请求负载")
     parser.add_argument(
@@ -1350,7 +1454,7 @@ def main(arguments: list[str] | None = None) -> int:
             windows = WindowReport(
                 stream, args.window_seconds, scale, int(args.duration / args.window_seconds)
             )
-            with open_environment(args.workdir, scale) as environment:
+            with open_environment(args.workdir, scale, wiring=args.wiring) as environment:
                 tracemalloc.start()
                 try:
                     asyncio.run(
@@ -1361,7 +1465,7 @@ def main(arguments: list[str] | None = None) -> int:
                 finally:
                     tracemalloc.stop()
         return 0
-    with open_environment(args.workdir, scale) as environment:
+    with open_environment(args.workdir, scale, wiring=args.wiring) as environment:
         if args.serial:
             print(
                 f"串行列表压测：每个接口 {args.serial_requests} 次，"
@@ -1376,16 +1480,20 @@ def main(arguments: list[str] | None = None) -> int:
                     serial_stats,
                     WriteStats(),
                     scale=scale,
-                    duration=0.0,
+                    duration=serial_stats.duration_seconds,
                     no_writers=True,
+                    environment=environment,
                 )
                 payload["serial"] = True
                 payload["requests_per_endpoint"] = args.serial_requests
                 args.json_report.write_text(
-                    json.dumps(payload, ensure_ascii=False, indent=2),
+                    json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
                     encoding="utf-8",
                     newline="\n",
                 )
+            if not serial_stats.completed:
+                print("串行采样已超时，保留未完成的报告。", file=sys.stderr)
+                return 1
             return 0
         print(
             f"压测 {args.duration:.0f} 秒，workdir={environment.paths.home}，"
@@ -1404,9 +1512,10 @@ def main(arguments: list[str] | None = None) -> int:
             scale=scale,
             duration=args.duration,
             no_writers=args.no_writers,
+            environment=environment,
         )
         args.json_report.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
+            json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
             encoding="utf-8",
             newline="\n",
         )

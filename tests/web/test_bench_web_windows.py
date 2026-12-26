@@ -4,9 +4,11 @@ import asyncio
 import json
 import sqlite3
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict, replace
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from os import stat_result
 from pathlib import Path
@@ -17,7 +19,9 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
+from aureus.common import ManualClock, sqlite
 from aureus.common.sqlite import WritePhases, WriteTiming
+from scripts import bench_metrics
 from scripts import bench_web_load as bench
 
 SCALE = bench.Scale(20, 5, 5, 50, 10, 123)
@@ -244,6 +248,10 @@ def test_window_report_persists_independent_samples(
     assert [row["window"] for row in rows] == [1, 2]
     assert rows[-1]["active_tasks"] == 1
     for row in rows:
+        assert row["wiring"] == "standalone" and row["reader_pool_size"] == 0
+        assert row["revision"] == rows[0]["revision"] and row["completed"]
+        assert row["writes"]["inbox.add"]["priority_counts"]["direct"] > 0
+        assert row["enabled_writers"] == list(bench_metrics.BACKGROUND_WRITERS)
         assert row["ok"] and row["expected_windows"] == 2
         assert row["active_tasks"] and row["database_bytes"] and row["python_heap_bytes"]
         if sys.platform == "win32":
@@ -496,6 +504,12 @@ async def test_window_rejects_missing_or_failed_sample(tmp_path: Path, failure: 
 async def test_window_samples_live_sqlite_sidecars_and_their_removal(tmp_path: Path) -> None:
     environment = Mock(spec=bench.BenchEnvironment)
     environment.paths = bench.AureusPaths(tmp_path)
+    environment.wiring = "standalone"
+    environment.preparation_seconds = 0
+    environment.reader_pool = None
+    environment.revision = None
+    environment.sessions = Mock()
+    environment.sessions.activity_report.return_value = {}
     database = environment.paths.database_file
     database.parent.mkdir(parents=True)
     wal = database.with_name(database.name + "-wal")
@@ -543,3 +557,199 @@ def test_sidecar_permission_error_is_not_reported_as_zero(
     monkeypatch.setattr(Path, "stat", deny_wal)
     with pytest.raises(PermissionError, match="synthetic denial"):
         bench._sidecar_size(database, "-wal")
+
+
+@pytest.mark.asyncio
+async def test_runtime_wiring_reports_actual_writers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(datetime(2026, 12, 25, tzinfo=UTC))
+    monkeypatch.setattr(bench, "SystemClock", lambda: clock)
+    with bench.open_environment(tmp_path, SCALE, wiring="runtime") as env:
+        database = env.paths.database_file
+        queue, pool = env.write_queue, env.reader_pool
+        assert queue is not None and pool is not None
+        assert env.timeline._writer is None
+        with sqlite.read_only_connection(database) as first:
+            assert first.execute("PRAGMA query_only").fetchone()[0] == 1
+        with sqlite.read_only_connection(database) as second:
+            assert first is second
+        assert pool.take_count() >= 2
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=env.app),
+            base_url=bench.BENCH_ORIGIN,
+            headers={"Origin": bench.BENCH_ORIGIN},
+        ) as client:
+            login = await client.post("/api/login", json={"password": bench.BENCH_PASSWORD})
+            assert login.status_code == 200
+            targets = await bench.resolve_emoji_targets(client, SCALE.emojis)
+            approval = next(e for e in bench._endpoints(env, targets) if e.name == "emoji_review")
+            writes = bench.WriteStats(database=database, origin=time.perf_counter())
+            sqlite.add_write_timing_observer(writes.record)
+            try:
+                for action in (
+                    bench._inbox_writer(env.inbox),
+                    bench._language_writer(env.language),
+                    bench._publish_writer(env.index, env.vector_entries, env.vector_values),
+                    bench._timeline_writer(env.timeline),
+                ):
+                    await asyncio.to_thread(action)
+                clock.advance(timedelta(seconds=31))
+                assert await approval.request(client, 0) == 200
+                env.sessions.request_finished(time.perf_counter())
+                assert await asyncio.to_thread(env.inbox.visible_conversation_keys)
+                assert await asyncio.to_thread(env.sessions.flush_pending)
+            finally:
+                sqlite.remove_write_timing_observer(writes.record)
+        evidence = json.loads(json.dumps(writes.report()))
+        assert "session.create" not in evidence
+        assert set(bench_metrics.BACKGROUND_WRITERS) <= evidence.keys()
+        activity = env.sessions.activity_report()
+        assert activity["persisted"] == activity["responses"] == activity["triggered"] == 1
+        assert activity["peak_pending"] == 1 and activity["pending"] == 0
+        assert (
+            activity["max_response_ms"] is not None and activity["max_persistence_ms"] is not None
+        )
+        observed_threads = set()
+        for operation, priority in {
+            "inbox.add": 1,
+            "timeline.write": 1,
+            "memory.emoji.review_catalog": 0,
+            "memory.language.observe_samples": 2,
+        }.items():
+            item = evidence[operation]
+            assert item["path_counts"] == {"queued": 1}
+            assert item["priority_counts"] == {str(priority): 1}
+            assert item["scope_counts"] == {"begin_to_transaction_exit": 1}
+            observed_threads.add(item["max_held_sample"]["writer_thread_id"])
+            assert item["distributions"]["setup"]["count"] == 1
+            assert item["distributions"]["queue_wait"]["count"] == 1
+        assert len(observed_threads) == 1 and None not in observed_threads
+        assert evidence["memory.expression_index_commit"]["path_counts"] == {"direct": 1}
+        assert evidence["timeline.write"]["connection_counts"] == {"reuse": 1}
+        assert queue.pending_snapshot() == (0, None)
+    assert not queue._worker.is_alive()
+    with pytest.raises(sqlite3.ProgrammingError):
+        first.execute("SELECT 1")
+    assert pool.take_count() > 0
+    with sqlite.read_only_connection(database) as outside:
+        assert outside.execute("SELECT 1").fetchone()[0] == 1
+    assert pool.take_count() == 0
+
+
+def test_invalid_wiring_rejected_before_setup(tmp_path: Path) -> None:
+    with (
+        pytest.raises(ValueError, match="--wiring"),
+        bench.open_environment(
+            tmp_path,
+            SCALE,
+            wiring="invalid",  # type: ignore[arg-type]
+        ),
+    ):
+        pytest.fail("Unexpected environment")
+    assert not list(tmp_path.iterdir())
+
+
+def test_failed_runtime_setup_closes_workers_and_readers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workers: list[Thread] = []
+    registered: list[bench.ReaderPool] = []
+
+    def broken(*args: object) -> None:
+        timeline, sessions = args[2:4]
+        assert isinstance(timeline, bench.TimelineDatabase)
+        assert isinstance(sessions, bench.SessionStore)
+        queue = timeline._write_queue
+        assert queue is not None and sessions._flush_thread is not None
+        workers.extend((queue._worker, sessions._flush_thread))
+        raise RuntimeError("fixture failed")
+
+    def track(path: Path, pool: bench.ReaderPool) -> None:
+        registered.append(pool)
+        sqlite.register_read_pool(path, pool)
+
+    monkeypatch.setattr(bench, "_build_app", broken)
+    monkeypatch.setattr(bench, "register_read_pool", track)
+    with (
+        pytest.raises(RuntimeError, match="fixture failed"),
+        bench.open_environment(tmp_path, SCALE, wiring="runtime"),
+    ):
+        pytest.fail("Failed construction must not yield")
+    assert len(workers) == 2 and not any(worker.is_alive() for worker in workers)
+    (pool,) = registered
+    assert not pool._opened and pool._connection_count == 0
+    assert not any(pool in pools for pools in sqlite._shared_read_pools.values())
+
+
+def test_distributions_keep_distinct_peaks_and_exact_counts(tmp_path: Path) -> None:
+    database = tmp_path / "never-export-this.db"
+    writes = bench.WriteStats(database=database, origin=10.0)
+    first = WriteTiming(
+        "op",
+        database,
+        0,
+        0.250,
+        "committed",
+        queued=True,
+        sample_id=1,
+        gate_held_seconds=0.255,
+        caller_seconds=0.4,
+        caller_result="committed",
+        priority=1,
+        setup_seconds=0,
+        connection_mode="reuse",
+        monotonic_submitted=10.75,
+        monotonic_completed=11.15,
+    )
+    writes.record(replace(first, database=tmp_path / "unrelated.db"))
+    assert not writes.report(reset=True)
+    writes.record(first)
+    writes.record(replace(first, sample_id=2, gate_held_seconds=0.301))
+    writes.record(replace(first, sample_id=3, caller_seconds=0.8, caller_result="callback_error"))
+    writes.record(replace(first, sample_id=4, caller_seconds=0.8))
+    snapshot = json.loads(json.dumps(writes.report(reset=True)))
+    assert not writes.report() and database.name not in str(snapshot)
+    item = snapshot["op"]
+    assert item["count"] == item["committed_count"] == 4 and item["failed_count"] == 1
+    assert item["max_held_sample"]["sample_id"] == 1
+    assert item["max_held_sample"]["caller_interval_ms"] == pytest.approx([750, 1150])
+    metrics = item["distributions"]
+    assert metrics["gate_held"]["max_sample"]["sample_id"] == 2
+    assert metrics["caller"]["max_sample"]["sample_id"] == 3
+    assert metrics["caller"]["p50_ms"] == 600 and metrics["caller"]["over_limit_count"] == 4
+    assert metrics["held"]["over_limit_count"] == 0
+    for number in range(1, bench_metrics.SAMPLE_CAPACITY + 9):
+        writes.record(replace(first, sample_id=number, caller_seconds=number / 1000))
+    latencies = json.loads(json.dumps(writes.report()))["op"]["distributions"]["caller"]
+    assert latencies["retained_count"] == bench_metrics.SAMPLE_CAPACITY
+    assert (
+        latencies["count"]
+        == latencies["max_sample"]["sample_id"]
+        == bench_metrics.SAMPLE_CAPACITY + 8
+    )
+    assert latencies["over_limit_count"] == latencies["count"] - 250
+
+
+@pytest.mark.asyncio
+async def test_serial_deadline_stops_admission_but_retains_late_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 10.0
+
+    async def delayed(_client: httpx.AsyncClient, _worker: int) -> int:
+        nonlocal now
+        now += bench.SERIAL_DEADLINE_SECONDS + 1
+        return 200
+
+    with bench.open_environment(tmp_path, SCALE, wiring="runtime") as env:
+        monkeypatch.setattr(bench, "time", SimpleNamespace(perf_counter=lambda: now))
+        monkeypatch.setattr(
+            bench, "_endpoints", lambda *_: [bench.Endpoint("expression_list_24", 1, delayed)]
+        )
+        observers = list(sqlite._write_timing_observers)
+        stats = await bench.run_serial_list(env, 5)
+        assert not stats.completed and stats.duration_seconds == bench.SERIAL_DEADLINE_SECONDS + 1
+        assert len(stats.durations["expression_list_24"]) == 1
+        assert list(sqlite._write_timing_observers) == observers
+        assert stats.diagnostics["pending_count"] == 0

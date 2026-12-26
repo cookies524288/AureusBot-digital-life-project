@@ -16,6 +16,7 @@ from aureus.host.supervisor import WorkerHealth
 from scripts import bench_web_load, release_gate
 from scripts.release_gate import BackendRun, BrowserRun
 from tests.host.test_health import FakeSupervisor
+from tests.test_check_soak import _labelled_window
 
 
 @pytest.mark.parametrize(
@@ -300,6 +301,62 @@ def test_backend_thresholds_pass() -> None:
         )
         == []
     )
+
+
+def test_labelled_backend_checks_writers_and_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release_gate, "_git_output", lambda *_: "a" * 40)
+    evaluate = partial(release_gate._evaluate_backend, mode="default", expected_wiring="runtime")
+    assert evaluate(_labelled_window(1)) == []
+    assert evaluate(_backend_report())[0]["gate"] == "backend.default.evidence"
+    assert evaluate(_labelled_window(1, "standalone"))[0]["gate"] == "backend.default.evidence"
+    report = _labelled_window(1)
+    del report["writes"]["memory.expression_index_commit"]
+    assert evaluate(report)[0]["gate"] == "backend.default.evidence"
+    assert [item["gate"] for item in evaluate(_labelled_window(1, failed="error"))] == [
+        "backend.default.inbox.add.failed_count"
+    ]
+    assert [item["gate"] for item in evaluate(_labelled_window(1, over=True))] == [
+        "backend.default.inbox.add.max_held"
+    ]
+    monkeypatch.setattr(release_gate, "_git_output", lambda *_: "f" * 40)
+    assert evaluate(_labelled_window(1))[0]["gate"] == "backend.default.evidence"
+
+
+def test_serial_comparison_requires_all_lists_and_exact_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(release_gate, "_git_output", lambda *_: "a" * 40)
+    evaluate = partial(release_gate._evaluate_serial, expected_wiring="runtime")
+    report = _labelled_window(1)
+    for key in ("window", "expected_windows", "window_seconds"):
+        del report[key]
+    endpoints = {
+        name: {**stats, "count": 100}
+        for name, stats in report["endpoints"].items()
+        if release_gate._is_list_endpoint(name)
+    }
+    report.update(
+        serial=True,
+        requests_per_endpoint=100,
+        no_writers=True,
+        enabled_writers=[],
+        reader_borrows=0,
+        endpoints=endpoints,
+        totals={"requests": 1200, "non_2xx": 0},
+        writes={},
+    )
+    report["session_activity"].update(triggered=0, responses=0, persisted=0)
+    assert evaluate(report) == []
+    assert evaluate({**report, "duration_seconds": 121})[0]["gate"] == "backend.serial.evidence"
+    assert evaluate({**report, "completed": False})[0]["gate"] == "backend.serial.evidence"
+    for endpoint in endpoints.values():
+        endpoint["count"] = 2
+    report.update(requests_per_endpoint=2, totals={"requests": 24, "non_2xx": 0})
+    assert release_gate._evaluate_serial(report) == []
+    assert evaluate(report)[0]["gate"] == "backend.serial.evidence"
+    del endpoints["expression_list_24"]
+    report["totals"]["requests"] = 22
+    assert release_gate._evaluate_serial(report)[0]["gate"] == "backend.serial.evidence"
 
 
 @pytest.mark.parametrize(

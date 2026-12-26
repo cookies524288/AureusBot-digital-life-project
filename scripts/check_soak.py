@@ -9,10 +9,9 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from aureus.common.sqlite import WritePhases
-from scripts import release_gate
+from scripts import bench_evidence, release_gate
 from scripts.bench_web_load import Scale
 
-_SCALE_KEYS = {item.name for item in fields(Scale)}
 _PHASE_KEYS = {item.name.removesuffix("_seconds") for item in fields(WritePhases)}
 _LATENCIES = ("p50_ms", "p95_ms", "p99_ms", "max_ms")
 _SIDECAR_SIZES = ("wal_bytes", "shm_bytes")
@@ -33,20 +32,11 @@ def _identity(row: dict[str, Any]) -> tuple[str, Scale, bool]:
         or PureWindowsPath(source).parts[-2:] != ("aureus", "__init__.py")
     ):
         raise ValueError("aureus_package 不是绝对包入口路径")
-    scale = row.get("scale")
-    if (
-        not isinstance(scale, dict)
-        or scale.keys() != _SCALE_KEYS
-        or any(type(value) is not int for value in scale.values())
-        or any(scale[key] <= 0 for key in _SCALE_KEYS - {"seed"})
-        or scale["emojis"] < 2
-        or scale["vectors"] > scale["expressions"]
-    ):
-        raise ValueError("scale 无效")
+    bench_evidence.validate_scale(row.get("scale"))
     mode = row.get("no_writers")
     if not isinstance(mode, bool):
         raise ValueError("no_writers 必须为布尔值")
-    return source, Scale(**scale), mode
+    return source, Scale(**row["scale"]), mode
 
 
 def _stats(value: object, field_name: str) -> dict[str, dict[str, Any]]:
@@ -77,7 +67,8 @@ def _peak_sample(stats: dict[str, Any]) -> dict[str, Any] | None:
     scope = "begin_to_transaction_exit" if sample["queued"] else "gate_acquired_to_release"
     if (
         sample.get("timing_scope") != scope
-        or sample.get("result") not in ("committed", "error", "gate_timeout")
+        or sample.get("result")
+        not in ("committed", "error", "gate_timeout", "setup_error", "cancelled")
         or not release_gate._valid_duration(sample.get("queue_wait_ms"))
         or not release_gate._valid_duration(sample.get("gate_wait_ms"))
         or sample["gate_wait_ms"] > stats["max_wait_ms"]
@@ -104,14 +95,30 @@ def _peak_sample(stats: dict[str, Any]) -> dict[str, Any] | None:
         if cpu is not None and not release_gate._valid_duration(cpu):
             raise ValueError("writer_cpu_ms 无效")
         keys = (*keys, "writer_cpu_ms")
-    return {key: sample[key] for key in keys}
+    return {
+        key: sample[key]
+        for key in (
+            *keys,
+            "sample_id",
+            "held_ms",
+            "gate_held_ms",
+            "caller_ms",
+            "setup_ms",
+            "priority",
+            "connection_mode",
+            "caller_result",
+        )
+        if key in sample
+    }
 
 
 def _record_failures(
     peak: dict[str, Any], stats: dict[str, Any], sample: dict[str, Any] | None, window: int
 ) -> bool:
     """Count failed windows even when a legacy report preserved only the slowest result."""
-    sample_failed = sample is not None and sample["result"] != "committed"
+    sample_failed = sample is not None and (
+        sample["result"] != "committed" or sample.get("caller_result", "committed") != "committed"
+    )
     if "failed_count" in stats:
         failed = stats["failed_count"]
         if not release_gate._valid_counts(stats["count"], failed):
@@ -233,11 +240,15 @@ class _Summary:
         self.failed_write_windows += int(failed)
 
 
-def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[str, object]:
+def check_report(
+    report: Path, *, duration: int, window_seconds: int, expected_wiring: str | None = None
+) -> dict[str, object]:
     """复核完整分窗报告；任何一窗不合格都不给出部分结论。"""
     expected = duration // window_seconds
     summary = _Summary()
     identity = None
+    candidate = release_gate._git_output("rev-parse", "HEAD") if expected_wiring else None
+    labels = None
     elapsed = 0.0
     number = 0
     with report.open("rb") as stream:
@@ -260,7 +271,20 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
                 if not release_gate._valid_duration(actual) or actual <= 0:
                     raise ValueError("duration_seconds 必须为有限正数")
                 elapsed += actual
-                current = _identity(row)
+                source, scale, disabled = _identity(row)
+                labels = bench_evidence.validate_benchmark(
+                    row,
+                    serial=False,
+                    expected_wiring=expected_wiring,
+                    limit=release_gate.BACKEND_WRITE_HELD_MS,
+                )
+                if labels is not None:
+                    if not release_gate._is_candidate_package(source):
+                        raise ValueError("报告使用了其他工作树的包")
+                    if expected_wiring and (labels[1] != candidate or disabled):
+                        raise ValueError("报告版本或标准后台写入模式不符")
+                    bench_evidence.require_writers(set(row["writes"]), window_seconds, disabled)
+                current = source, scale, disabled, labels
                 if identity is not None and current != identity:
                     raise ValueError("包来源、规模或写入模式发生变化")
                 identity = current
@@ -272,6 +296,14 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
         raise ValueError(f"文件只有 {number} 窗，预期 {expected} 窗")
     if not math.isfinite(elapsed) or elapsed < duration:
         raise ValueError("文件实际总时长不足或无效")
+    if labels is not None and identity:
+        bench_evidence.require_writers(set(summary.writes), duration, identity[2])
+    slow = [
+        name
+        for name, stats in summary.endpoints.items()
+        if not release_gate._is_list_endpoint(name)
+        and stats["p95_ms"] > release_gate.BACKEND_P95_MS
+    ]
     complete = all(write["failed_count"] is not None for write in summary.writes.values())
     passed = None
     if summary.over_limit_windows or summary.failed_write_windows:
@@ -279,6 +311,9 @@ def check_report(report: Path, *, duration: int, window_seconds: int) -> dict[st
     elif complete:
         passed = True
     return {
+        "wiring": labels[0] if labels else None,
+        "revision": labels[1] if labels else None,
+        "slow_non_list_endpoints": slow,
         "sampling_complete": True,
         "write_performance_passed": passed,
         "write_failures_complete": complete,
@@ -308,6 +343,11 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--duration", required=True, type=int)
     parser.add_argument("--window-seconds", required=True, type=int)
     parser.add_argument(
+        "--expect-wiring",
+        choices=("standalone", "runtime"),
+        help="核对当前候选的标准写入负载与装配，拒绝未标记的历史记录",
+    )
+    parser.add_argument(
         "--strict", action="store_true", help="写入超限、写入失败或缺少失败计数时也返回失败"
     )
     options = parser.parse_args(arguments)
@@ -319,7 +359,10 @@ def main(arguments: list[str] | None = None) -> int:
         parser.error("--duration 和 --window-seconds 必须为正整数，且窗长须整除总时长")
     try:
         summary = check_report(
-            options.report, duration=options.duration, window_seconds=options.window_seconds
+            options.report,
+            duration=options.duration,
+            window_seconds=options.window_seconds,
+            expected_wiring=options.expect_wiring,
         )
     except OSError as error:
         print(f"无法读取报告文件（{type(error).__name__}）", file=sys.stderr)
@@ -328,7 +371,10 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"报告复核失败：{error}", file=sys.stderr)
         return 1
     print(json.dumps(summary, ensure_ascii=False, allow_nan=False))
-    if options.strict and summary["write_performance_passed"] is not True:
+    if options.strict and (
+        summary["write_performance_passed"] is not True
+        or (summary["wiring"] is not None and summary["slow_non_list_endpoints"])
+    ):
         return 1
     return 0
 

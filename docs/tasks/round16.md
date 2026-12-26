@@ -1,10 +1,10 @@
 # Phase 3 · Round 16 · SQLite write latency and short verification
 
-**Status** Planned · R151–R158 · P0 for diagnosis and write safety. Implementation and acceptance are pending.
+**Status** Implementation in progress · R151–R158 · P0 for diagnosis and write safety. See [acceptance review](#acceptance-review) for the tested revisions.
 
-**Baseline** Local main at `2c941eb03`. [R150](round15.md#short-diagnostics) measured `2baa5da4e`. Only documentation changed between those revisions. Record the exact parent of each future implementation increment.
+**Baseline** Local main at `2c941eb03`. [R150](round15.md#short-diagnostics) measured `2baa5da4e`. Only documentation changed between those revisions. The plan was committed as `7d428f597`. The review records the parents of the runnable increments.
 
-**Design** [D512](../10-decisions.md#d512--plan-short-checks-for-write-latency-2026-12-25) scopes this plan. [D505](../10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25) closes Phase 3 day runs. This document specifies future work. It does not authorize changes to the deployed application, user data, durability or release policy.
+**Design** [D512](../10-decisions.md#d512--plan-short-checks-for-write-latency-2026-12-25) scopes this plan. [D505](../10-decisions.md#d505--limit-phase-3-to-the-current-day-run-2026-12-25) closes Phase 3 day runs. The maintainer authorized implementation, short verification and publication to main. Deployment, user data, durability and release policy stay unchanged.
 
 ## Read First
 
@@ -41,7 +41,7 @@ Every over-limit peak in the final R142 report used the standalone timing scope.
 
 ## Change Summary
 
-The following files are targets for later implementation. Update each owner only for the behavior specified below.
+The following owners define the scope of each increment.
 
 | Area | Entry points and ownership |
 |---|---|
@@ -80,7 +80,7 @@ Extend `open_environment(workdir: Path, scale: Scale, *, wiring: Literal["standa
 - `runtime` uses one `DatabaseWriteQueue` and the registered eight-connection `ReadOnlyConnectionPool` for the synthetic database. Match Core injection for Timeline, Inbox, Language and Emoji. Mirror Web session injection when R154 lands. Verify actual operation timing and priorities, including direct writers such as index maintenance where applicable. Avoid a second worker, account, real model or external endpoint.
 - Persist `wiring`, candidate identity, scale, seed, enabled writer set, pool size, operation counts by observed path and timing scope in both JSON and windowed JSONL. Require consistent identity throughout a run. Older unlabelled reports remain historical evidence. Require explicit mode evidence for a new comparison.
 - Preserve endpoint mix, concurrency, approval rotation, write intervals, warm-up, seed generation and sampling boundaries. Keep startup, warm-up, steady work and drain separate. Capture failure during setup, observation and teardown. Stop producers, drain session work and accepted receipts, close owners and unregister the pool even on exceptions. Check for leaked threads, connections and observers.
-- The existing HTTP load does not drive every Inbox intake path. Add `test_runtime_intake_short_replay` to the benchmark smoke suite for sample E. Replay 30 fixed cycles across three synthetic QQ conversations. Each cycle adds two incoming messages, captures the upper ID, admits a later message, reads and clears through the captured ID, records actual intake and verifies the later message stays unread. Advance the manual clock beyond the session throttle. For cycles 1–29, touch and wait for `flush_pending()`. On cycle 30, hold the flush with a synchronization event, revoke, then release it. Compare the same trace across revisions and verify persisted results with an independent reader. Keep the historical control workload unchanged.
+- The existing HTTP load does not drive every Inbox intake path. Add [`test_runtime_intake_short_replay`](../../tests/web/test_bench_web_intake.py) to the benchmark smoke suite for sample E. Replay 30 fixed cycles across three synthetic QQ conversations. Each cycle adds two incoming messages, captures the upper ID, admits a later message, reads and clears through the captured ID, records actual intake and verifies the later message stays unread. Advance the manual clock beyond the session throttle. For cycles 1–29, touch and wait for `flush_pending()`. On cycle 30, pause the flush before gate acquisition, revoke from another caller and release the flush. Compare the same trace across revisions and verify persisted results with an independent reader. Keep the historical control workload unchanged.
 
 ### R154–R155 · Storage contracts
 
@@ -92,7 +92,7 @@ Keep all public Inbox return types, optional `through`, clocks, operation names,
 
 Keep application configuration, `identity.toml`, schema, HTTP contracts and console unchanged. Preserve WAL, `synchronous=NORMAL`, automatic checkpointing, `cache_size=-32000`, `temp_store=MEMORY`, query-only reader enforcement and all timeout values. Use the project clock for application time and monotonic clocks for elapsed durations.
 
-The proposed `--wiring` option is benchmark-only. Keep additional tracing opt-in, bounded and disabled for ordinary runs. Record a trace-off control to quantify measurement overhead. If a production compute option becomes necessary, specify its source, independent off switch, defaults, validation, failure behavior and documentation before adopting it. This plan introduces no persisted setting.
+The `--wiring` option is benchmark-only. Keep additional tracing opt-in, bounded and disabled for ordinary runs. Record a trace-off control to quantify measurement overhead. If a production compute option becomes necessary, specify its source, independent off switch, defaults, validation, failure behavior and documentation before adopting it. This plan introduces no persisted setting.
 
 ## Behavioral Details and Edge Cases
 
@@ -188,18 +188,18 @@ Run the following schedule **once per revision**, sequentially on the same host,
 
 A–E budget at most 390 seconds of measured activity per revision. Stop admitting new work within 120 seconds for each sample. Track preparation, startup and drain separately. R153, R156 and R157 have their own short diagnostic limits. Never concatenate samples into an endurance test, extend a failed sample or run until green. If a deadline expires, stop admission, settle accepted work safely and preserve the incomplete evidence.
 
-After R152, use the following command templates from the repository root. Set `$out` to a fresh local directory outside tracked files. Capture every direct child return code immediately, including failures. Run E and F as part of the focused replay and checker selections above. Count each once. Implement the serial deadline in the test harness so preparation cannot consume the measurement budget.
+After R152, use the following command templates from the repository root. Set `$out` to a fresh local directory outside tracked files. Capture every direct child return code immediately, including failures. Run E by its separate test node and F by `tests/test_check_soak.py::test_short_strict_controls`. Deselect F from the checker group when collecting its receipt separately. Count each once. Implement the serial deadline in the test harness so preparation cannot consume the measurement budget.
 
 ```powershell
 $scale = @('--expressions','5000','--jargons','1000','--emojis','2000','--vectors','5000','--seed','20261129')
 uv run --offline --no-sync python -X utf8 -m scripts.bench_web_load @scale --wiring runtime --workdir "$out/trial" --inbox 20000 --duration 120 --window-seconds 60 --jsonl-report "$out/trial.jsonl"
-uv run --offline --no-sync python -X utf8 -m scripts.check_soak "$out/trial.jsonl" --duration 120 --window-seconds 60 --strict
+uv run --offline --no-sync python -X utf8 -m scripts.check_soak "$out/trial.jsonl" --duration 120 --window-seconds 60 --strict --expect-wiring runtime
 uv run --offline --no-sync python -X utf8 -m scripts.bench_web_load @scale --wiring runtime --workdir "$out/runtime" --inbox 1000000 --duration 60 --json-report "$out/runtime.json"
 uv run --offline --no-sync python -X utf8 -m scripts.bench_web_load @scale --wiring runtime --workdir "$out/runtime" --inbox 1000000 --serial --serial-requests 100 --json-report "$out/serial.json"
 uv run --offline --no-sync python -X utf8 -m scripts.bench_web_load @scale --wiring standalone --workdir "$out/control" --inbox 1000000 --duration 60 --json-report "$out/control.json"
 ```
 
-The proposed `--wiring` flag is unavailable on the Round 15 baseline. Confirm the selected source and `bench-state.json` before reuse. Use a local receipt per invocation with command, revision, mode, timestamps, duration, exit, report location and SHA-256. Verify each digest after reading back the report. Keep the original benchmark receipt, evaluator findings and strict checker receipt separate. Include direct output from the existing evaluators for B, C and D. A benchmark exit of zero confirms measurement completion only.
+The `--wiring` flag requires R152. Confirm the selected source and `bench-state.json` before reuse. Use a local receipt per invocation with command, revision, mode, timestamps, duration, exit, report location and SHA-256. Verify each digest after reading back the report. Keep the original benchmark receipt, evaluator findings and strict checker receipt separate. Include direct output from the existing evaluators for B, C and D. A benchmark exit of zero confirms measurement completion only.
 
 ### Decision rules for R158
 
@@ -222,7 +222,7 @@ Report affected windows and observed operation peaks separately. Preserve [minut
 
 ## Self-Check
 
-- [ ] R151. Deterministic timing tests demonstrate both legacy scopes, full gate occupancy, caller completion, error paths, clock availability and single-sample attribution.
+- [x] R151. Deterministic timing tests demonstrate both legacy scopes, full gate occupancy, caller completion, error paths, clock availability and single-sample attribution.
 - [ ] R152. Smoke and window tests verify both modes, actual queue and reader usage, cleanup, provenance and the recorded baseline before optimization.
 - [ ] R153. Bounded contention and disk observations distinguish a reproduced mechanism from a confirmed project workload. Counterexamples and unavailable traces are recorded.
 - [ ] R154. The writer inventory and queue, session, Core, ledger and Inbox checks prove connection reuse, safe standalone behavior, cancellation, priority and shutdown.
@@ -252,7 +252,31 @@ If a proposed change affects delivery order, cancellation, accounting guarantees
 
 ## Acceptance Review
 
-**Pending.** Planning evidence above predates implementation. No Round 16 candidate has been evaluated.
+### R151 · Timing review
+
+Reviewed `157e0a96e` on `7d428f597`. The original direct and queued measurements disagree by design. A deterministic four-second gate interval retained four seconds of direct hold and one second of queued hold. In another case the callback took five seconds after a one-second transaction. The receipt showed six seconds and a callback error. The committed row survived once. Missing clocks and pre-admission failures stayed distinguishable. The queue rejects same-database nesting and worker self-wait before accepting a receipt.
+
+The first focused command passed 45 cases in 4.37 s. Additional post-commit memo failure, withdrawal observation, claim cancellation and Timeline lifecycle and notification cases passed 13 in 3.55 s. Both exited 0 with no skips or deselections. Ruff, Pyright, whitespace and handbook export checks passed. D77 requested preservation of the original write error when a second observer fails. The tests verify failure ordering and redaction. The write API measures result readiness before the measurement callback. E also times the outer calls.
+
+### R152 · Benchmark review
+
+Parent `157e0a96e`. Only benchmark, validation, tests and documentation changed. The original approval rotation, workload, scale, concurrency, writer intervals and control constructors remain. Both modes now observe activity. Timing and metadata add overhead, so use this baseline for the comparison. Windows and smoke passed 34 cases in 19.46 s. Checker and evaluator passed 252 in 4.16 s, with only F deselected for its separate process receipts. Both commands exited 0 without skips. Ruff, Pyright and handbook export checks passed.
+
+A two-second assembly check returned 318 responses, 19 writes and 20 pooled reads. The strict child accepted the matching runtime evidence. D77 found that the 12 serial lists never borrow Inbox readers. A separate 24-response fixture confirmed this. Serial validation permits an observed zero, while the concurrent replay must actually borrow from the registered pool. Fault cases reject inconsistent revisions, mixed paths, missing writers, duplicate windows, changed counters, non-peak failures and cutoff violations.
+
+### Writer inventory
+
+A test-only timing observer on `157e0a96e` covered priority confirmation and concurrent acknowledgement, ledger lock retries, claim, lease renewal, attempt ownership and refresh, cancellation and publication of read models. Eleven cases passed in 2.56 s, exit 0, no skips or deselections. These are direct writes with no queue priority. Counts and longest phases describe these synthetic cases only.
+
+| Operation | Attempts | Longest hold (ms) and leading phase | D77 disposition |
+|---|---:|---|---|
+| `inbox.mark_read` | 3 | 7.075 exit | Keep the empty precheck and adjacent confirmation separate from reading through an upper bound. No measured need to change this path. |
+| `ledger.record_with_retry` | 2 | 5.976 exit | Keep the dedicated five-second timeout, two lock-only retries 0.5 s apart and a single timestamp per batch. Waiting on the shared worker would also delay unrelated writes. |
+| `background.claim`, `renew` | 9, 9 | 12.290 exit, 11.835 close | Preserve the owner, attempt and lease deadline checks. Empty polls must stay read-only. |
+| `background.enqueue`, `complete` | 7, 8 | 13.593 close, 11.611 close | Preserve key coalescing and settlement under the current lease. |
+| `background.read_model_publish`, `refresh` | 4, 1 | 11.886 close, 10.648 close | Keep building outside the gate and recheck the source revision in the publication transaction. The old snapshot survives a failed build. |
+
+The normal heartbeat uses `asyncio.to_thread` for read-through and `async_note_heard` for intake. Muted QQ also uses these boundaries on a running loop. Its synchronous branch runs only without an active loop. [Timeline](../../aureus/timeline/database.py) schedules notifications after commit. [Language](../../aureus/memory/language.py) observes at background priority and [Emoji](../../aureus/memory/emoji.py) reviews at user priority in Core. [Expression indexing](../../aureus/memory/expression_index.py) prepares rows and labels outside the gate, then rechecks generation and publication under its own state lock. Keep these direct staging and publication writes independent of the queue to avoid introducing a lock dependency. The comparison records their counts and longest phases.
 
 For each increment record ID, owner, parent and reviewed revision, trigger, expected and observed behavior, test selection, duration, direct exit, skips, D77 findings, corrections and remaining observations. Review ownership, dependency direction, unnecessary code, actual behavior under failure and whether a timing change hides work.
 
