@@ -1,8 +1,16 @@
-# Phase 3 · Long-term memory V2
+# Phase 3 · QQ image and sticker context
+
+## Next implementation
+
+[3.277](tasks/3.277.md) is ready for implementation under [D520–D523](10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). Runtime remains at `5dc8afa64`. The next decision is D524. No media code, migration, generated contracts, tests or console changes have landed for this step.
+
+1. Verify the [MaiBot 1.4.8 inventory](tasks/evidence/3.277-maibot.md) and reproduce A1 with synthetic QQ receipts. Follow D112 and review A1–A2 before starting B1–B4. Track T1–T8 in the task. Add source notices and THIRD_PARTY.md entries when porting.
+2. Preserve actual sent identity, original visibility, the independent sticker scene, both tag groups, GIF motion and model order. Do not propagate ambiguous legacy captions. Preserve foreground priority, D519 and the single turn deadline. Never guess old deliveries or run a private backfill.
+3. Use focused offline checks, QQ integration, handbook and console checks for the affected increments. Long-term image memory requires a separate future design.
 
 ## Current baseline
 
-[3.276](tasks/3.276.md) implements [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25) through `ddb31ed64`. M1–M8 have completed [offline review](tasks/3.276.md#acceptance-review). The shipped console at `01fff0a78` passed the independent rebuild and browser checks. The next decision is D520.
+[3.276](tasks/3.276.md) implements [D515–D518](10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25) through `ddb31ed64`. M1–M8 have completed [offline review](tasks/3.276.md#acceptance-review). The shipped console at `01fff0a78` passed the independent rebuild and browser checks.
 
 The [frozen comparison](tasks/evidence/3.276-replay.md#candidate-comparison) has 40 questions and 12 controls. M1 retrieved 26/40 with no automatic facts selected for the Replyer. With stored evidence or original inputs, direct or ready prefetch, both final requests now carry the expected source at rank one for 40/40. No control failed. Group and private fixtures each reopen the runtime twice, correct the answer and process an older statement late. Run the old diagnostic only at `19e019fcf`. Run T9 alone with `PYTHONHASHSEED=0` on the candidate.
 

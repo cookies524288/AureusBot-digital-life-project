@@ -16,6 +16,8 @@
 
 ## Incoming Messages and Delivery
 
+**Implementation boundary.** The media entries below describe the shipped behavior at `5dc8afa64`. [3.277](../tasks/3.277.md) plans verified outgoing media, caption provenance, bounded cross-chat work and a text-only wait. Replace the affected entries as A2, B1, B2 and B3 land. The planned switches are not available in this baseline.
+
 At the first accepted part, [reply receipts](../../aureus/heartbeat/reply_receipts.py) defer [person work](../../aureus/heartbeat/person_fact_writeback.py) with the adopted target. A failed send or unrelated callback cannot enroll a speaker. The optional `utils` call runs in the idle slot under `memory.person_fact_writeback_enabled` and the shared extraction switches. Its admission is independent of daytime summary spacing. Turning it off preserves acquired facts. A missing tool model leaves the work pending. The ordinary window still covers unanswered messages.
 
 [SummaryIdentityContext](../../aureus/memory/summary_proposal.py) binds local labels to verified originals. A confirmed question can supply the topic of an adjacent or explicitly quoted answer. The speaker supplies the value. A bot's guess, machine-generated image description and another member's statement cannot establish a personal fact. The [writer](backend.md#conversation-work) rechecks the evidence before advancing the job.

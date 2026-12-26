@@ -10,6 +10,10 @@ Reviews use the task document, commits, and working tree as evidence, rerunning 
 
 The maintainer accepted all tasks through `13b80d9de`. The latest archived records cover [3.275](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/3.275.md), [thoughts and memos](https://github.com/cookies524288/AureusBot-digital-life-project/blob/09d4d246ec7a45d5b125ef5aec3ef711325c723e/docs/tasks/thoughts-and-memos.md) and the worker startup repair (`git show 13b80d9de:docs/tasks/worker-mpo.md`).
 
+## Phase 3 · QQ image and sticker context
+
+[3.277](3.277.md) is ready for implementation under [D520–D523](../10-decisions.md#d520--preserve-confirmed-qq-media-identity-2026-12-26). Start with [the port map](evidence/3.277-maibot.md) and A1. Review A1–A2 before B1–B4. Keep long-term image memory outside this step.
+
 ## Phase 3 · Long-term memory V2
 
 [3.276](3.276.md) follows [D515–D518](../10-decisions.md#d515--adopt-the-maibot-memory-reference-for-3276-2026-12-25). See the [pinned reference inventory](evidence/3.276-maibot.md), [offline comparison](evidence/3.276-replay.md) and [review register](3.276.md#acceptance-review) for T1–T9 and D77 outcomes. Historical work requires a separate selection and confirmation. The previous governance rounds retain their original scope.

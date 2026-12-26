@@ -8,6 +8,8 @@
 
 | Topic | Key decisions | Location |
 |---|---|---|
+| Confirmed QQ media, shared rendering and source identity | D520, D521 | [3.277](tasks/3.277.md) · [Port map](tasks/evidence/3.277-maibot.md) |
+| Cross-chat recognition and text model wait | D522, D523 | [Worker and dispatch](tasks/3.277.md#interfaces) |
 | Planner restarts and message debounce | D519 | [Priority and batching](handbook/behavior.md#incoming-messages-and-delivery) |
 | Long-term memory V2, source inventory and comparisons | D515, D518 | [3.276](tasks/3.276.md) · [Reference](tasks/evidence/3.276-maibot.md) |
 | Independent fact formation, durable work and scheduling | D516 | [M2](tasks/3.276.md#m2) · [M3](tasks/3.276.md#m3) · [M4](tasks/3.276.md#m4) |
@@ -244,3 +246,19 @@ A brief answer can disappear before a full summary is ready. An invalid window c
 ### D519 · Debounce once per incoming turn (2026-12-26)
 
 An arrival that interrupted the Planner could add a full active wait on every retry. Supersedes D142 only for the wait before a restart. After cancellation settles, merge eligible arrivals with the interrupted batch and resume at the first eligible heartbeat. Apply the same rule to scheduling and debounce timing. Keep the existing per-conversation interruption limit and all permission, freshness, priority and fatigue checks. A message that arrives after the limit stays queued for the next turn with ordinary debounce. A retained interrupt count alone cannot waive that wait.
+
+### D520 · Preserve confirmed QQ media identity (2026-12-26)
+
+The outgoing QQ archive loses the selected sticker even when its scene already exists. [3.277 A1–A2](tasks/3.277.md#interfaces) retains verified source identity atomically with a confirmed Inbox message. Use one permission-checked projection for live history, references, model inputs and console display. Reuse the [MaiBot 1.4.8 component and placeholder rules](tasks/evidence/3.277-maibot.md#port-map). Keep Timeline append-only, generated scenes separate from speech and D490 acquired memory intact. Never infer a missing historical identity or grant new file access.
+
+### D521 · Distinguish identical images from visual similarity (2026-12-26)
+
+Partially supersedes D428 for ordinary picture captions. Similar screenshots can contain opposite outcomes. [3.277 B1](tasks/3.277.md#b1--match-evidence) permits propagation only from verified exact originals with known caption provenance. Label similar results as optional transient references and keep direct recognition eligible. Legacy ambiguous descriptions stay local to the original. Preserve D428 visibility, D483 sticker scenes, D492 maintenance and existing learning evidence. Defer long-term image memory to separate design.
+
+### D522 · Retain authorized recognition across navigation (2026-12-26)
+
+Partially supersedes D185, D366, D399 and D480 only where changing chats cancels valid background work. [3.277 B2](tasks/3.277.md#b2--shared-recognition-and-independent-subscribers) coalesces compatible recognition by content and keeps separate bounded, independently verified subscribers. Navigation can otherwise waste inference and leave a placeholder indefinitely. Allow switching continuation off. Preserve foreground preemption with one permit, explicit cancellation, grant changes, original checks, optional budgets and shutdown drain.
+
+### D523 · Bound text-only recognition waiting per turn (2026-12-26)
+
+Partially supersedes the no-wait clauses of D185, D399, D480, D484 and D485 for actual text attempts only. [3.277 B3](tasks/3.277.md#b3--actual-model-attempt-and-time-budget) allows one wait for current unresolved media already being recognized independently. Default two seconds, zero disables waiting. Refresh the evidence before fitting and dispatch. Visual attempts, serial scheduling and Planner restarts never wait. Preserve D351 admission, D519 debounce, model order, existing deadlines and D517 fitted evidence. Waiting initiates no inference.
