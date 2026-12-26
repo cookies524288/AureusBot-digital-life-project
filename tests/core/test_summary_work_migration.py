@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from aureus.common import AureusPaths, ManualClock
+from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
 from aureus.common.sqlite import open_connection
 from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
 from aureus.core.migration_schema import create_schema, validate_schema
@@ -53,7 +54,7 @@ def test_cutover_ranges(tmp_path: Path, existing: bool) -> None:
         assert cutover(db, "timeline") == (20 if existing else 0)
         assert not db.execute("SELECT * FROM memory_summary_progress").fetchall()
         assert not db.execute("SELECT * FROM memory_summary_work").fetchall()
-        for key in SUMMARY_WORK_OBJECTS:
+        for key in SUMMARY_WORK_OBJECTS | FACT_VERSION_OBJECTS:
             assert db.execute("SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key).fetchone()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -93,3 +94,29 @@ def test_bad_work_definition_restores_previous_database(tmp_path: Path) -> None:
         db.execute("CREATE TABLE memory_summary_work (synthetic INTEGER)")
         with pytest.raises(ValueError, match="memory_summary_work"):
             validate_schema(db)
+
+
+def test_legacy_evidence_survives_fact_version_upgrade(tmp_path: Path) -> None:
+    paths = AureusPaths(tmp_path / "versions")
+    paths.data_dir.mkdir(parents=True)
+    _upgrade_database(paths.database_file, "0035_fact_supports")
+    with closing(open_connection(paths.database_file)) as db, db:
+        db.execute(
+            """INSERT INTO memory_summary_deltas
+            VALUES(1, 'synthetic', 'group', '', '[]', '[]', ?)""",
+            (NOW.isoformat(),),
+        )
+        db.execute("""INSERT INTO memory_summary_facts
+            VALUES(1,1,'F1','synthetic','property','value','actor','[]',2),
+                  (2,1,'F2','replacement','property','value2','actor','[]',NULL)""")
+    result = prepare_database(paths, ManualClock(NOW))
+    assert result.from_version == "0035_fact_supports" and result.backup_path
+    with closing(open_connection(paths.database_file)) as db:
+        assert [
+            tuple(row)
+            for row in db.execute("SELECT id,superseded_by FROM memory_summary_facts ORDER BY id")
+        ] == [(1, 2), (2, None)]
+        for kind, name in FACT_VERSION_OBJECTS:
+            if kind == "table":
+                assert not db.execute(f"SELECT * FROM {name}").fetchall()
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()

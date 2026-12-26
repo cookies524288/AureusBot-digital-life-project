@@ -9,6 +9,7 @@ from sqlite3 import Connection, Cursor, Row
 from typing import Literal
 
 from aureus.common.fact_support_schema import open_fact_supports
+from aureus.common.fact_version_schema import open_fact_versions
 from aureus.common.summary_work_schema import open_summary_work
 from aureus.memory.correction import correction_available
 from aureus.memory.fact_publication import current_targets, plan_exact, publish_exact
@@ -92,6 +93,7 @@ def open_summaries(connection: Connection) -> None:
     with connection:
         open_summary_work(connection)
         open_fact_supports(connection)
+        open_fact_versions(connection)
 
 
 def _current(
