@@ -99,7 +99,9 @@ def open_web(
     check_can_start(config, password_is_default=passwords.is_default())
     with ExitStack() as cleanup:
         cleanup.enter_context(_running_workbench_ids(core))
-        sessions = SessionStore(core.paths.database_file, clock, config.session_days)
+        sessions = SessionStore(
+            core.paths.database_file, clock, config.session_days, write_queue=core.write_queue
+        )
         sessions.open()
         cleanup.callback(sessions.close)
 

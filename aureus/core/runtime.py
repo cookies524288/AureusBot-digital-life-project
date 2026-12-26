@@ -166,6 +166,7 @@ class Core:
     read_models: ReadModelRegistry | None = None
     plugin_backends: PluginBackendHost | None = None
     memos: MemoStore | None = None
+    write_queue: DatabaseWriteQueue | None = None
 
 
 def open_people(
@@ -852,4 +853,5 @@ def open_core(
             read_models,
             plugin_backends,
             memo_store,
+            write_queue=write_queue,
         )

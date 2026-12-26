@@ -5,7 +5,7 @@ import textwrap
 from collections.abc import Iterator
 from concurrent.futures import Future
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -26,6 +26,7 @@ from aureus.common.sqlite import (
     add_write_timing_observer,
     remove_write_timing_observer,
 )
+from aureus.common.write_queue import WritePriority
 from aureus.core.runtime import open_core
 from aureus.heartbeat import EVENT_MESSAGE
 from aureus.memory import (
@@ -44,7 +45,7 @@ from aureus.memory.emoji import ImportedEmoji
 from aureus.organs import CallPurpose, OrganRequest
 from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord
-from aureus.web import PasswordStore, assemble
+from aureus.web import PasswordStore, SessionStore, assemble
 from aureus.web.app_context import WebAppContext
 from aureus.web.assemble import open_web
 from aureus.web.core_bridge import SameLoopBridge
@@ -743,3 +744,79 @@ def test_remote_access_is_allowed_once_the_password_was_changed(paths: AureusPat
         open_web(core, clock) as server,
     ):
         assert isinstance(server, WebServer)
+
+
+def test_borrowers_drain_before_queue_close(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(START)
+    sessions: list[SessionStore] = []
+    build = assemble.create_app_from_context
+
+    def capture(context: WebAppContext) -> FastAPI:
+        session = context.stores.session_store
+        assert session is not None
+        sessions.append(session)
+        return build(context)
+
+    monkeypatch.setattr(assemble, "create_app_from_context", capture)
+    evidence: list[WriteTiming] = []
+    with open_core(paths, fake_organs=True, clock=clock, to_console=False) as core:
+        queue = core.write_queue
+        assert queue is not None
+        add_write_timing_observer(evidence.append)
+        try:
+            with open_web(core, clock, bridge=SameLoopBridge()) as web:
+                assert web is not None
+                (session,) = sessions
+                assert session._write_queue is queue
+                thread = session._flush_thread
+                assert thread is not None
+                token = session.create()
+                clock.advance(timedelta(seconds=31))
+                assert asyncio.run(session.touch(token))
+            assert not thread.is_alive()
+            assert queue.submit("test.still_open", WritePriority.USER, lambda _: 1).result(5) == 1
+        finally:
+            remove_write_timing_observer(evidence.append)
+        (flush,) = [item for item in evidence if item.operation == "session.touch"]
+        assert flush.queued and flush.priority == WritePriority.BACKGROUND
+        assert flush.result == "committed"
+    assert not queue._worker.is_alive()
+    with closing(connect(paths.database_file)) as reader:
+        (row,) = reader.execute("SELECT last_active_at FROM web_sessions").fetchall()
+        assert datetime.fromisoformat(row[0]) == clock.now()
+
+
+def test_failed_web_drain_still_closes_the_core_writer(
+    paths: AureusPaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = ManualClock(START)
+    failure = RuntimeError("synthetic drain failure")
+    producers: list[Thread] = []
+
+    def fail_flush(_: SessionStore, session_id: int, moment: datetime) -> None:
+        producers.append(current_thread())
+        raise failure
+
+    def trigger_flush(context: WebAppContext) -> FastAPI:
+        session = context.stores.session_store
+        assert session is not None
+        token = session.create()
+        clock.advance(timedelta(seconds=31))
+        assert asyncio.run(session.touch(token))
+        return FastAPI()
+
+    monkeypatch.setattr(SessionStore, "_write_last_active", fail_flush)
+    monkeypatch.setattr(assemble, "create_app_from_context", trigger_flush)
+    writer: Thread | None = None
+    with (
+        pytest.raises(RuntimeError, match="synthetic drain failure") as caught,
+        open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
+        open_web(core, clock, bridge=SameLoopBridge()) as server,
+    ):
+        assert server is not None and core.write_queue is not None
+        writer = core.write_queue._worker
+    assert caught.value is failure
+    (producer,) = producers
+    assert writer is not None and not producer.is_alive() and not writer.is_alive()

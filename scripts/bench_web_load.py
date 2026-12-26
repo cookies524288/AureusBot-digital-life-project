@@ -253,7 +253,9 @@ def open_environment(
         timeline = TimelineDatabase(paths.database_file, clock, write_queue=queue)
         timeline.open()
         stack.callback(timeline.close)
-        sessions = ObservedSessions(paths.database_file, clock, WebConfig().session_days)
+        sessions = ObservedSessions(
+            paths.database_file, clock, WebConfig().session_days, write_queue=queue
+        )
         sessions.open()
         producers.callback(sessions.close)
         language = LanguageStore(paths.database_file, write_queue=queue)

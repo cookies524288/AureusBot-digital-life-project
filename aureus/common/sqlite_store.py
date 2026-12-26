@@ -53,13 +53,17 @@ class SqliteStoreBase:
         return self._write_queue.submit(operation, priority, fn, after_commit=after_commit)
 
     def run_queued_write[Result](
-        self, operation: str, fn: Callable[[Connection], Result]
+        self,
+        operation: str,
+        fn: Callable[[Connection], Result],
+        *,
+        priority: WritePriority = WritePriority.FOREGROUND,
     ) -> Result:
-        """同步等待提交结果，配置了写队列时由专用线程执行。"""
+        """Run directly without a queue, otherwise await one receipt at the requested priority."""
         if self._write_queue is None:
             with self.write_tx(operation) as connection:
                 return fn(connection)
         ensure_not_in_write_transaction(self.db_path, operation)
         if self._write_queue.is_worker_thread():
             raise RuntimeError("SQLite 写队列不能等待自身完成写入。")
-        return self._submit_write(operation, WritePriority.FOREGROUND, fn).result()
+        return self._submit_write(operation, priority, fn).result()

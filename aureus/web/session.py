@@ -15,11 +15,13 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Condition, Lock, Thread
+from threading import Condition, Lock, Thread, current_thread
 
 from aureus.common import Clock
 from aureus.common.clock import ensure_aware
-from aureus.common.sqlite import open_connection, write_transaction
+from aureus.common.sqlite import ensure_not_in_write_transaction, open_connection, write_transaction
+from aureus.common.sqlite_store import SqliteStoreBase
+from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +46,19 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-class SessionStore:
+class SessionStore(SqliteStoreBase):
     """登录状态的存取。"""
 
-    def __init__(self, db_path: Path, clock: Clock, session_days: int) -> None:
-        self._db_path = db_path
+    def __init__(
+        self,
+        db_path: Path,
+        clock: Clock,
+        session_days: int,
+        *,
+        write_queue: DatabaseWriteQueue | None = None,
+    ) -> None:
+        super().__init__(db_path, write_queue=write_queue)
+        self._lifecycle = Lock()
         self._clock = clock
         self._lifetime = timedelta(days=session_days)
         self._opened = False
@@ -62,13 +72,19 @@ class SessionStore:
         self._in_flight_session_id: int | None = None
         self._flush_stop = False
         self._flush_thread: Thread | None = None
+        self._flush_error: BaseException | None = None
 
     def open(self) -> None:
-        """打开数据库连接并建表。已经打开时什么也不做。"""
+        """Start one producer after schema setup, even when a prior close was still draining."""
+        self._ensure_can_wait()
+        with self._lifecycle:
+            self._open()
+
+    def _open(self) -> None:
         if self._opened:
             return
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with write_transaction(self._db_path, operation="session.schema") as conn:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with write_transaction(self.db_path, operation="session.schema") as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS web_sessions (
@@ -83,33 +99,48 @@ class SessionStore:
             self._pending_touches.clear()
             self._in_flight_session_id = None
             self._flush_stop = False
-        self._flush_thread = Thread(
-            target=self._flush_loop, name="aureus-session-flush", daemon=True
-        )
-        self._flush_thread.start()
+        thread = Thread(target=self._flush_loop, name="aureus-session-flush", daemon=True)
+        thread.start()
+        self._flush_thread = thread
         self._opened = True
 
+    def _ensure_can_wait(self) -> None:
+        ensure_not_in_write_transaction(self.db_path, "session.flush")
+        if current_thread() is self._flush_thread or (
+            self._write_queue is not None and self._write_queue.is_worker_thread()
+        ):
+            raise RuntimeError("会话续期线程和数据库写队列不能等待自身。")
+
+    def _raise_flush_error(self) -> None:
+        # A failure belongs to the first explicit drain that observes it, including close.
+        if self._flush_error is not None:
+            error, self._flush_error = self._flush_error, None
+            raise error
+
     def close(self) -> None:
-        """排空后台续期写入并关闭数据库连接。"""
-        thread = self._flush_thread
-        if thread is not None:
+        """Reject new activity before joining the producer. Core owns the borrowed queue."""
+        self._ensure_can_wait()
+        with self._lifecycle:
+            thread = self._flush_thread
+            if thread is None:
+                return
+            with self._cache_lock:
+                self._opened = False
+                self._revocation_generation += 1
+                self._touches.clear()
+                self._revoked_tokens.clear()
+                self._revoking_all = False
             with self._flush_condition:
                 self._flush_stop = True
                 self._flush_condition.notify_all()
-            thread.join(timeout=5.0)
-            self._flush_thread = None
-        with self._flush_condition:
-            self._pending_touches.clear()
-            self._in_flight_session_id = None
-            self._flush_stop = False
-        self._touches.clear()
-        self._revoked_tokens.clear()
-        self._revoking_all = False
-        self._revocation_generation = 0
-        self._opened = False
+            thread.join()
+            with self._flush_condition:
+                self._flush_thread = None
+                self._raise_flush_error()
 
     def flush_pending(self, timeout: float = 5.0) -> bool:
-        """Wait for queued background touch writes to finish, up to timeout seconds."""
+        """Wait up to timeout seconds, raising the first unreported persistence failure."""
+        self._ensure_can_wait()
         deadline = time.monotonic() + timeout
         with self._flush_condition:
             while self._pending_touches or self._in_flight_session_id is not None:
@@ -120,14 +151,15 @@ class SessionStore:
                 if remaining <= 0:
                     return False
                 self._flush_condition.wait(timeout=remaining)
+            self._raise_flush_error()
             return True
 
     def _enqueue_touch(self, session_id: int, moment: datetime) -> None:
         """Coalesce dirty session activity timestamps for background persistence."""
         with self._flush_condition:
-            if not self._flush_stop:
-                self._pending_touches[session_id] = moment
-                self._flush_condition.notify_all()
+            self._require_open()
+            self._pending_touches[session_id] = moment
+            self._flush_condition.notify_all()
 
     def _flush_loop(self) -> None:
         """Persist coalesced session activity updates off the HTTP request path."""
@@ -142,8 +174,11 @@ class SessionStore:
                 self._in_flight_session_id = session_id
             try:
                 self._write_last_active(session_id, moment)
-            except sqlite3.Error as error:
-                logger.warning("后台续期会话活动时间失败（%s）", type(error).__name__)
+            except BaseException as error:
+                with self._flush_condition:
+                    if self._flush_error is None:
+                        self._flush_error = error
+                logger.error("后台续期会话活动时间失败（%s）", type(error).__name__)
             finally:
                 with self._flush_condition:
                     self._in_flight_session_id = None
@@ -167,7 +202,7 @@ class SessionStore:
         moment = now.isoformat(timespec="microseconds")
         with self._cache_lock:
             generation = self._revocation_generation
-        with write_transaction(self._db_path, operation="session.create") as conn:
+        with write_transaction(self.db_path, operation="session.create") as conn:
             cursor = conn.execute(
                 "INSERT INTO web_sessions (token_hash, created_at, last_active_at) "
                 "VALUES (?, ?, ?)",
@@ -227,7 +262,7 @@ class SessionStore:
 
     def _read_session(self, digest: str) -> tuple[int, datetime] | None:
         """在工作线程里用独立连接读登录记录，不碰事件循环的数据库连接。"""
-        with closing(open_connection(self._db_path, read_only=True)) as connection:
+        with closing(open_connection(self.db_path, read_only=True)) as connection:
             row = connection.execute(
                 "SELECT id, last_active_at FROM web_sessions WHERE token_hash = ?", (digest,)
             ).fetchone()
@@ -236,16 +271,19 @@ class SessionStore:
         return int(row["id"]), datetime.fromisoformat(row["last_active_at"])
 
     def _write_last_active(self, session_id: int, moment: datetime) -> None:
-        """在工作线程等待同库写门闩并用独立连接续期。"""
-        with write_transaction(self._db_path, operation="session.touch") as connection:
+        """Keep D424 coalescing off the HTTP loop and preserve concurrent deletion."""
+        timestamp = moment.isoformat(timespec="microseconds")
+
+        def persist(connection: sqlite3.Connection) -> None:
             connection.execute(
-                "UPDATE web_sessions SET last_active_at = ? WHERE id = ?",
-                (moment.isoformat(timespec="microseconds"), session_id),
+                "UPDATE web_sessions SET last_active_at = ? WHERE id = ?", (timestamp, session_id)
             )
+
+        self.run_queued_write("session.touch", persist, priority=WritePriority.BACKGROUND)
 
     def _delete_session(self, session_id: int) -> None:
         """过期时在工作线程里删掉记录。"""
-        with write_transaction(self._db_path, operation="session.delete_expired") as connection:
+        with write_transaction(self.db_path, operation="session.delete_expired") as connection:
             connection.execute("DELETE FROM web_sessions WHERE id = ?", (session_id,))
 
     async def touch(self, token: str) -> bool:
@@ -279,6 +317,7 @@ class SessionStore:
                     digest, _SessionTouch(identifier, last_active, last_active)
                 )
         with self._cache_lock:
+            self._require_open()
             if (
                 self._revoking_all
                 or digest in self._revoked_tokens
@@ -287,20 +326,15 @@ class SessionStore:
                 return False
             if now - state.last_active >= self._lifetime:
                 self._touches.pop(digest, None)
-                expired = True
-                write_moment = None
             else:
-                expired = False
                 state.last_active = now
-                write_moment = now if now - state.last_written >= TOUCH_WRITE_INTERVAL else None
-                if write_moment is not None:
+                if now - state.last_written >= TOUCH_WRITE_INTERVAL:
+                    # Serialize admission with revoke and close, never wait for the receipt here.
+                    self._enqueue_touch(state.session_id, now)
                     state.last_written = now
-        if expired:
-            await asyncio.to_thread(self._delete_session, state.session_id)
-            return False
-        if write_moment is not None:
-            self._enqueue_touch(state.session_id, write_moment)
-        return True
+                return True
+        await asyncio.to_thread(self._delete_session, state.session_id)
+        return False
 
     def revoke(self, token: str) -> None:
         """让这个 token 失效（退出这一台设备）。"""
@@ -312,7 +346,8 @@ class SessionStore:
         if removed_state is not None:
             with self._flush_condition:
                 self._pending_touches.pop(removed_state.session_id, None)
-        with write_transaction(self._db_path, operation="session.revoke") as conn:
+                self._flush_condition.notify_all()
+        with write_transaction(self.db_path, operation="session.revoke") as conn:
             conn.execute("DELETE FROM web_sessions WHERE token_hash = ?", (digest,))
 
     def revoke_all(self) -> int:
@@ -324,7 +359,8 @@ class SessionStore:
             self._touches.clear()
         with self._flush_condition:
             self._pending_touches.clear()
-        with write_transaction(self._db_path, operation="session.revoke_all") as conn:
+            self._flush_condition.notify_all()
+        with write_transaction(self.db_path, operation="session.revoke_all") as conn:
             removed = conn.execute("DELETE FROM web_sessions").rowcount
         with self._cache_lock:
             self._revoked_tokens.clear()
@@ -335,7 +371,7 @@ class SessionStore:
         """删掉已经过期的登录状态，返回删掉了几条。"""
         self._require_open()
         cutoff = (self._now() - self._lifetime).isoformat(timespec="microseconds")
-        with write_transaction(self._db_path, operation="session.purge_expired") as conn:
+        with write_transaction(self.db_path, operation="session.purge_expired") as conn:
             return conn.execute(
                 "DELETE FROM web_sessions WHERE last_active_at <= ?", (cutoff,)
             ).rowcount

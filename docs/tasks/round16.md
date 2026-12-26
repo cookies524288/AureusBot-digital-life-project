@@ -223,8 +223,8 @@ Report affected windows and observed operation peaks separately. Preserve [minut
 ## Self-Check
 
 - [x] R151. Deterministic timing tests demonstrate both legacy scopes, full gate occupancy, caller completion, error paths, clock availability and single-sample attribution.
-- [ ] R152. Smoke and window tests verify both modes, actual queue and reader usage, cleanup, provenance and the recorded baseline before optimization.
-- [ ] R153. Bounded contention and disk observations distinguish a reproduced mechanism from a confirmed project workload. Counterexamples and unavailable traces are recorded.
+- [x] R152. Smoke and window tests verify both modes, actual queue and reader usage, cleanup, provenance and the recorded baseline before optimization.
+- [x] R153. Bounded contention and disk observations distinguish a reproduced mechanism from a confirmed project workload. Counterexamples and unavailable traces are recorded.
 - [ ] R154. The writer inventory and queue, session, Core, ledger and Inbox checks prove connection reuse, safe standalone behavior, cancellation, priority and shutdown.
 - [ ] R155. Snapshot equivalence, injected failures, receipt ordering and QQ intake tests pass. Evidence identifies the work removed from the gate and its effect.
 - [ ] R156. The identified owner passes result and lifecycle comparisons, or a documented evidence review supports leaving execution unchanged.
@@ -272,6 +272,33 @@ B contained one real violation at 5,724.824–6,037.112 ms. Sample 64, a reused 
 
 Both A and B also reported zero pooled reads. The [page handler](../../aureus/web/inbox_api.py) requests the first 50 messages plus one lookahead. [InboxStore](../../aureus/heartbeat/inbox_store.py) uses short connections for this page and the conversation list. Only an incomplete page requests older Timeline entries and borrows a reader. The small smoke fixture needed that path. The normal fixtures already had 667 or 33,334 initial rows in group zero. The evaluator now considers seed rotation and completed inserts across windows. It still rejects a missing counter, wrong pool size or no lease when one is required. The counter and the timed workload are unchanged. The independent full-page test also issues an explicit pooled read. No samples were repeated or edited.
 
+### R153 · Diagnostic results
+
+The evaluator fix `4dd02c587` on `533d58bad` passed 262 checker, release and first-page tests in 5.69 s. Only F was deselected. No skips, exit 0. Review on `4aa11f9fb` verified all four baseline hashes and the historical revision, mode and writers before using the corrected evaluator in historical mode. Direct A/B/C/D exits were **0/1/0/0** in 1.569/1.627/1.651/1.592 s. Only B's hold failed. The original results remain in the receipts. No active threshold or measurement changed.
+
+Diagnostic revision `4aa11f9fb` on `4dd02c587` passed six probe cases in 2.92 s, exit 0 without skips or deselections. Ruff and Pyright passed. D77 required real bound plans, cleanup on failure, equivalent starting rows and the same warmed worker connection across arms. The probes use disposable homes only. Reports and receipts are under `D:/p3-results-4aa11f9fb-r16`, with historical evaluation in the sibling directory ending in `-review`.
+
+Memory and phase setup returned 1 before admission because B still had a 201,912-byte WAL. A read-only SQLite backup to a fresh home preserved all 1,000,518 rows and passed integrity and foreign-key checks in 4.716 s. The probes used that closed snapshot. No original WAL was modified or discarded. Measured runs of memory, phases, trace and compare each exited 0 once, in 24.896, 1.991, 9.576 and 3.477 s respectively including setup. The two memory sequences are in execution order. Times in the last three columns are ms. The 4 s limit applies to admission. The last accepted call drained in at most 0.569 s beyond it.
+
+| Competitors | Writes | Competitor iterations | Elapsed s | Process CPU s | Hold P95 | Hold max | Caller P95 |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Idle | 40 | 0 | 0.019 | 0.016 | 0.133 | 0.167 | 0.562 |
+| One Python | 18 | 49,543 | 4.006 | 3.984 | 170.340 | 170.954 | 298.423 |
+| Two Python | 9 | 27,398 + 26,840 | 4.397 | 4.375 | 395.874 | 452.467 | 584.749 |
+| Two native | 40 | 27 + 27 | 0.020 | 0.094 | 0.119 | 0.138 | 0.529 |
+| Idle | 40 | 0 | 0.018 | 0.016 | 0.109 | 0.128 | 0.498 |
+| Idle | 40 | 0 | 0.019 | 0.031 | 0.110 | 0.121 | 0.546 |
+| Two native | 40 | 26 + 26 | 0.019 | 0.047 | 0.145 | 0.170 | 0.562 |
+| Two Python | 9 | 28,341 + 27,342 | 4.569 | 4.578 | 421.967 | 436.141 | 620.034 |
+| One Python | 18 | 50,624 | 4.159 | 4.109 | 198.418 | 278.984 | 311.206 |
+| Idle | 40 | 0 | 0.019 | 0.016 | 0.100 | 0.124 | 0.504 |
+
+Synthetic Python contention can reproduce the breach without disk writes. Reversing order retained the effect. Two compression workers and the closing idle controls did not reproduce it. This supports contention for interpreter access as a mechanism. An equal slowdown under native competition, or a pause with no competing Python activity in an independently timed trace, would weaken that explanation for a particular event. The experiment does not identify a production caller.
+
+Each disk arm completed 320 requests and 16 writes. Trace off/on took 3,306.511/3,356.191 ms (+49.680 ms). CPU rose from 38,796.875 to 41,796.875 process ms and peak resident memory from 132,890,624 to 141,783,040 bytes. Loop peaks were 20.480/15.910 ms. Hold maxima were 10.266/9.865 ms and caller P95 was 12.681/13.250 ms. Sampling can perturb execution. There were 108 intervals. Connection setup was the most frequent shared frame (599 observations). Emoji browsing was the busiest identifiable list implementation (338 observations, 8,593.750 ms of preceding thread CPU deltas). These include blocked threads and work before the sampled frame. The largest unfiltered Emoji page also had the highest P95 of its three sizes. See the [schedule comparison](#r156--compute-disposition).
+
+The million-row bound plans used the exclusion covering index, the conversation/message unique index for replies and integer primary keys for the sequence and message/conversation readback. The upsert returned no extra plan rows. No observed full scan justified a new index. Twelve warmed writes per case separate the small conversion cost from the unexplained 308.487 ms baseline exit.
+
 ### Writer inventory
 
 A test-only timing observer on `157e0a96e` covered priority confirmation and concurrent acknowledgement, ledger lock retries, claim, lease renewal, attempt ownership and refresh, cancellation and publication of read models. Eleven cases passed in 2.56 s, exit 0, no skips or deselections. These are direct writes with no queue priority. Counts and longest phases describe these synthetic cases only.
@@ -286,7 +313,13 @@ A test-only timing observer on `157e0a96e` covered priority confirmation and con
 
 The normal heartbeat uses `asyncio.to_thread` for read-through and `async_note_heard` for intake. Muted QQ also uses these boundaries on a running loop. Its synchronous branch runs only without an active loop. [Timeline](../../aureus/timeline/database.py) schedules notifications after commit. [Language](../../aureus/memory/language.py) observes at background priority and [Emoji](../../aureus/memory/emoji.py) reviews at user priority in Core. [Expression indexing](../../aureus/memory/expression_index.py) prepares rows and labels outside the gate, then rechecks generation and publication under its own state lock. Keep these direct staging and publication writes independent of the queue to avoid introducing a lock dependency. The comparison records their counts and longest phases.
 
-For each increment record ID, owner, parent and reviewed revision, trigger, expected and observed behavior, test selection, duration, direct exit, skips, D77 findings, corrections and remaining observations. Review ownership, dependency direction, unnecessary code, actual behavior under failure and whether a timing change hides work.
+### R154 · Connection reuse review
+
+[Inbox](../../aureus/heartbeat/inbox_store.py) revision `7b9ebafc0` on `4aa11f9fb` moved read-and-clear and heard updates to the foreground worker. E had opened 30 temporary connections for each. The [two-path cases](../../tests/heartbeat/test_inbox_queue.py), existing Inbox store and QQ intake cases passed 53 tests in 5.79 s. Cancellation of the async waiter after acceptance preserved exactly one write. Failed conversions, failed cursor updates and cleanup errors rolled back. A queued read rechecked recalls and preserved later arrivals. The empty case took no write gate.
+
+[Web](../../aureus/web/session.py) on `7b9ebafc0` moved the other 30 temporary updates to the shared background writer. D77 found that a timed join could drop ownership while an update was still in flight. Close now stops admission under the cache lock, releases it and joins the producer before releasing the queue. Startup failure leaves no published worker. Pending touches coalesce. A late UPDATE cannot restore revoked, expired or cleared rows. Worker self-waits and same-database nesting fail before blocking. An unreported failure reaches the next drain or close without replay. The [assembly](../../aureus/web/assemble.py) and benchmark borrow the same dependency. The only change to measured harness code is the matching session constructor argument.
+
+Session tests plus Web drain, workbench shutdown, failed teardown, runtime writer assembly, failed setup cleanup, Core shutdown and store serialization passed 43 tests in 6.05 s. Both selections exited 0 with no skips or deselections. Ruff, Pyright and D312 passed. The ledger cases below retain the independent owner. See [D513](../10-decisions.md#d513--reuse-the-existing-writer-for-intake-and-session-activity-2026-12-25).
 
 | Review item | Baseline | Integrated candidate | Result and evidence |
 |---|---|---|---|

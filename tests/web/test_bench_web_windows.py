@@ -659,6 +659,7 @@ async def test_runtime_wiring_reports_actual_writers(
             "timeline.write": 1,
             "memory.emoji.review_catalog": 0,
             "memory.language.observe_samples": 2,
+            "session.touch": 2,
         }.items():
             item = evidence[operation]
             assert item["path_counts"] == {"queued": 1}
