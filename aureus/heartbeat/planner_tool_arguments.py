@@ -118,8 +118,9 @@ class _QueryArguments(_ToolArguments):
         description="与当前聊天相关的关键词，最多三个；填写字符串数组，"
         "单个字符串也接受，会按逗号、顿号或空白拆分。",
     )
-    kind: Literal["lived"] | None = Field(
-        default=None, description="查我亲历的互动和行动结果填 lived。"
+    kind: Literal["lived", "episode"] | None = Field(
+        default=None,
+        description="亲历的互动和行动结果填 lived，会话中提到的事件和导入经历填 episode。",
     )
     local_date: CivilDate | None = Field(
         default=None,

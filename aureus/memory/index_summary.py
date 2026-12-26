@@ -5,14 +5,10 @@ import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from functools import cache
 from random import Random
 from typing import Any
 
-from aureus.common.sqlite import (
-    open_connection,
-    write_transaction,
-)
+from aureus.common.sqlite import open_connection, write_transaction
 from aureus.common.write_queue import WritePriority
 from aureus.memory.consolidation import (
     CandidateKind,
@@ -60,10 +56,9 @@ from aureus.memory.lifecycle import (
 )
 from aureus.memory.permanent_removal import RemovalTarget, permanently_remove
 from aureus.memory.recall_constraints import RecallConstraints, candidate_observation
-from aureus.memory.resources import (
-    browse_text_resources,
-)
+from aureus.memory.resources import browse_text_resources
 from aureus.memory.summary_protocol import PreviousFact, SummaryDelta, SummaryScope, SummaryWindow
+from aureus.memory.summary_recheck import recheck
 from aureus.memory.summary_store import (
     EvidenceCheck,
     ScopeCheck,
@@ -252,7 +247,9 @@ class MemorySummaryIndex(MemoryIndexStore):
         """只召回所选空间中当前内容和启用状态仍匹配的知识。"""
         if not self._config.knowledge_vector_enabled or limit <= 0:
             return []
-        constraints = RecallConstraints(person_keys, window_person_keys, since, before)
+        constraints = RecallConstraints(
+            person_keys, window_person_keys, since, before, when=self._clock.now()
+        )
         profile_person_ids = constraints.profile_ids()
         with closing(open_connection(self._db_path, read_only=True)) as conn:
             conn.execute("BEGIN")
@@ -373,7 +370,11 @@ class MemorySummaryIndex(MemoryIndexStore):
                 return self.summary_reference(scope, connection=conn)
         check = self.summary_evidence
         cursor = summary_cursor(connection, scope)
-        summaries, facts = previous_summary(connection, scope, check) if check else ((), ())
+        summaries, facts = (
+            previous_summary(connection, scope, check, when=self._clock.now())
+            if check
+            else ((), ())
+        )
         return cursor, summaries, facts
 
     def commit_summary_in_transaction(
@@ -528,7 +529,7 @@ class MemorySummaryIndex(MemoryIndexStore):
         return profile_backfill_page(connection, before, limit, allows, resolve)
 
     def profile_source_withdrawn(
-        self, connection: sqlite3.Connection, fact_ids: tuple[int, ...]
+        self, connection: sqlite3.Connection, fact_ids: tuple[int, ...], person_id: int
     ) -> bool:
         """Inspect only the sources named in one generated profile."""
         allows, check = self.summary_scope_allowed, self.summary_evidence
@@ -536,7 +537,16 @@ class MemorySummaryIndex(MemoryIndexStore):
             self._config.auto_correction_enabled
             and allows is not None
             and check is not None
-            and profile_source_withdrawn(connection, fact_ids, allows, check)
+            and self.summary_person_for_claim is not None
+            and profile_source_withdrawn(
+                connection,
+                fact_ids,
+                allows,
+                check,
+                person_id,
+                self.summary_person_for_claim,
+                self._clock.now(),
+            )
         )
 
     def profile_refresh_facts(
@@ -561,6 +571,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             resolve,
             fact_ids,
             historical=historical,
+            now=self._clock.now(),
             accounts=accounts(connection, person_id) if accounts and fact_ids is None else None,
         )
 
@@ -596,7 +607,7 @@ class MemorySummaryIndex(MemoryIndexStore):
             return None
         with self._read_pool.connection() as conn:
             conn.execute("BEGIN")
-            return summary_detail(conn, source, *access)
+            return summary_detail(conn, source, *access, now=self._clock.now())
 
     def recent_reflection_material(
         self, *, hours: int = 24, encoded: Sequence[str] | None = None
@@ -663,6 +674,7 @@ class MemorySummaryIndex(MemoryIndexStore):
                         check,
                         allows,
                         sources=sources,
+                        constraints=RecallConstraints(when=self._clock.now()),
                         person_for_claim=self.summary_person_for_claim,
                     )
                     if fact.source.encode() in selected
@@ -805,40 +817,16 @@ class MemorySummaryIndex(MemoryIndexStore):
             return [hit for hit in hits if not hit.requires_summary_recheck]
         with closing(open_connection(self._db_path)) as conn:
             conn.execute("BEGIN")
-            # The same scoped proof may support more than one selected unit.
-            verified = cache(check)
-            proofs: dict[tuple[MemoryEvidence, ...], list[MemorySource]] = {}
-            for hit in hits:
-                if hit.requires_summary_recheck and hit.source:
-                    proofs.setdefault(hit.evidence, []).append(hit.source)
-            current = {
-                (item.source.encode(), item.evidence): MemoryHit.from_knowledge(item, 0)
-                for evidence, sources in proofs.items()
-                for _, item in knowledge_summaries(
-                    conn,
-                    verified,
-                    allows,
-                    sources=sources,
-                    person_for_claim=self.summary_person_for_claim,
-                    constraints=RecallConstraints(required=evidence),
-                )
-            }
-            if recall_scope(self.summary_scope_allowed, target) is None:
-                current.clear()
-            return [
-                hit
-                for hit in hits
-                if not hit.requires_summary_recheck
-                or (
-                    hit.source is not None
-                    and (live := current.get((hit.source.encode(), hit.evidence))) is not None
-                    and live.text == hit.text
-                    and live._source_fingerprint == hit._source_fingerprint
-                    and live.owner_key == hit.owner_key
-                    and live.is_shared_fact == hit.is_shared_fact
-                    and live.recorded_at == hit.recorded_at
-                )
-            ]
+            return recheck(
+                conn,
+                hits,
+                check,
+                allows,
+                self.summary_scope_allowed,
+                self.summary_person_for_claim,
+                target,
+                self._clock.now(),
+            )
 
     def search_named_profiles(self, names: dict[str, int]) -> list[MemoryHit]:
         """Read only the profiles of exact name matches, using the vector source identity."""

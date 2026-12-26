@@ -198,6 +198,8 @@ def _observe_thought(self: Heartbeat) -> _ObservedActivity:
         return _ObservedActivity(TASK_WORKING_MEMORY, "工作记忆")
     if name == heartbeat_learning.CONSOLIDATION_TASK:
         return _ObservedActivity(TASK_CONSOLIDATION, "长期记忆")
+    if name == heartbeat_learning.EPISODE_TASK:
+        return _ObservedActivity(TASK_CONSOLIDATION, "会话事件")
     if name == PROFILE_REFRESH_TASK:
         return _ObservedActivity(TASK_PROFILE_REFRESH, "人物画像")
     if name == MEMORY_TASK:

@@ -30,6 +30,7 @@ from aureus.heartbeat.events import (
 )
 from aureus.heartbeat.heartbeat_idle_tasks import initiative_route_allowed
 from aureus.heartbeat.heartbeat_navigation import ENTERED_TASK, LOBBY_TASK
+from aureus.heartbeat.idle_memory import EPISODE_TASK
 from aureus.heartbeat.inbox_attention import (
     SELECTION_TASK,
 )
@@ -485,6 +486,7 @@ def is_background_thought(thought: _Thought) -> bool:
         language_runner.TASK_NAME,
         "aureus-memory-consolidation",
         PROFILE_REFRESH_TASK,
+        EPISODE_TASK,
         WORKING_MEMORY_TASK,
         "aureus-qzone-visit",
         "aureus-associative-thought",

@@ -131,6 +131,7 @@ def export_archive(db_path: Path, output: BinaryIO) -> None:
                 "possible_duplicates",
                 "superseded_by",
                 "is_shared_fact",
+                "has_independent_support",
             ):
                 del values[key]
             values["edited_text"] = row["edited_content"]

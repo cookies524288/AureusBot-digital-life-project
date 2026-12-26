@@ -68,6 +68,7 @@ from aureus.heartbeat.recall import (
 from aureus.heartbeat.recall_impressions import IMPRESSION_PROMPT
 from aureus.identity import Identity
 from aureus.memory import LanguageKind
+from aureus.memory.conversation_episodes import build_episode_prompt
 from aureus.organs import (
     EMPTY_SYSTEM_MESSAGE,
     ModelPreference,
@@ -100,6 +101,7 @@ _CONDITIONAL = {
         "白天按配置的最短间隔整理，夜间不受此限制。"
     ),
     "fact_deduplication": "启用语义去重且处于空闲时，仅比较归属和时间相符、有疑义的事实。",
+    "conversation_episodes": "启用会话事件整理后，空闲时把时间和参与者相关的已核验记录归入事件。",
     "person_fact_writeback": "首次确认送达后，空闲时从实际回复对象的本人陈述中提取事实。",
     "memory_recall_impression": "在可选额度和精力允许时，后台生成的聊天印象只用于搜索。",
     "working_memory_summary": "由 utils 将各来源的短期记忆压缩成一条滚动摘要。",
@@ -586,6 +588,12 @@ def build_prompt_scenes(
         "回复后提取人物事实",
         build_person_prompt("〔合成目标消息、邻近上下文和图片目录 JSON〕"),
         "",
+    )
+    add(
+        "conversation_episodes",
+        "conversation_episodes",
+        "整理会话事件",
+        build_episode_prompt("〔合成消息编号、匿名参与者与时间段 JSON〕"),
     )
     add(
         "fact_deduplication",

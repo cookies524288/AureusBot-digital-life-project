@@ -21,7 +21,7 @@ from aureus.memory.fact_decision import FactDecision
 from aureus.memory.fact_dependencies import PendingFact, SummaryUnit
 from aureus.memory.fact_supports import candidate_facts
 from aureus.memory.person_work import enqueue_receipt, ready_receipts, reserve_receipts
-from aureus.memory.summary_store import knowledge_summaries, profile_refresh_facts
+from aureus.memory.summary_store import knowledge_summaries, previous_summary, profile_refresh_facts
 from aureus.memory.summary_work import (
     Partition,
     checkpoint_delta,
@@ -287,8 +287,10 @@ def test_relative_day_uses_each_source_timestamp(rig: Rig) -> None:
         delta = parse_delta(json.dumps(payload), window)
         rig.clock.advance(timedelta(days=1))
         assert rig.index.commit_summary(window, delta, rig.source.check_window)
-    _, _, facts = rig.index.summary_reference(rig.scope)
+    with closing(open_connection(rig.path)) as conn:
+        _, facts = previous_summary(conn, rig.scope, rig.source.check_evidence)
     assert [fact.time for fact in facts] == ["2026-11-24", "2026-11-23"]
+    assert rig.index.summary_reference(rig.scope)[1:] == ((), ())
 
 
 def _validated(rig: Rig, window: SummaryWindow, delta: SummaryDelta) -> SummaryWindow:

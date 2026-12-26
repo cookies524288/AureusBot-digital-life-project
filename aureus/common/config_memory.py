@@ -358,6 +358,17 @@ class MemoryConfig(BaseModel):
             depends_on="memory.consolidation_extract_enabled",
         ),
     ] = True
+    conversation_episodes_enabled: Annotated[
+        bool,
+        meta_field(
+            "整理会话事件",
+            "空闲时用总结模型将有关联的事实和摘要整理成带时间的会话事件，可能产生费用。"
+            "关闭后保留已有事件，不影响亲历事件的记录。",
+            "memory",
+            order=235,
+            depends_on="memory.consolidation_extract_enabled",
+        ),
+    ] = True
     knowledge_vector_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     knowledge_vector_backfill_batch: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=32, ge=1, le=200

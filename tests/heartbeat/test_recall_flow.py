@@ -96,7 +96,7 @@ class CountingIndex(MemoryIndex):
         summary_scope: tuple[str, str] | ScopeCheck | None = None,
         fact_only: bool | None = None,
         apply_retention: bool = True,
-        kind: Literal["lived"] | None = None,
+        kind: Literal["lived", "episode"] | None = None,
     ) -> list[MemoryHit]:
         self.searches.append((tuple(keywords), tuple(exclude_ids), limit))
         return super().search(

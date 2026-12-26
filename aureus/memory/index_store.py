@@ -32,11 +32,7 @@ from aureus.memory.bundle_sources import (
     register_bundle_source,
 )
 from aureus.memory.bundles import BundlePeople
-from aureus.memory.consolidation import (
-    DerivedCandidate,
-    open_consolidation,
-    read_candidates,
-)
+from aureus.memory.consolidation import DerivedCandidate, open_consolidation, read_candidates
 from aureus.memory.edits import MemoryKind, open_edits, write_edit
 from aureus.memory.flow import MemoryEvent, MemoryEventType, browse_flow, open_flow, publish_events
 from aureus.memory.graph import (
@@ -252,6 +248,7 @@ class MemoryHit:
     requires_resource_recheck: bool = field(default=False, kw_only=True, repr=False)
     owner_key: str | None = field(default=None, kw_only=True, repr=False)
     is_shared_fact: bool = field(default=False, kw_only=True, repr=False)
+    has_independent_support: bool = field(default=False, kw_only=True, repr=False)
 
     @classmethod
     def from_knowledge(
@@ -270,6 +267,7 @@ class MemoryHit:
             sparse_score,
             _source_fingerprint=_clipped_fingerprint(item.text),
             owner_key=item.person_key,
+            has_independent_support=item.has_independent_support,
             is_shared_fact=item.source.table == "summary_facts" and item.is_shared_fact,
             requires_resource_recheck=item.source.table
             in (*KNOWLEDGE_SOURCE_TABLES, "relations", "extracted_facts"),
@@ -505,7 +503,9 @@ class MemoryIndexStore(SqliteStoreBase):
                 max_chars=MAX_HIT_CHARS,
                 check=self.summary_evidence,
                 allows=recall_scope(self.summary_scope_allowed, summary_scope),
-                constraints=RecallConstraints(person_keys, window_person_keys, since, before),
+                constraints=RecallConstraints(
+                    person_keys, window_person_keys, since, before, when=self._clock.now()
+                ),
                 person_for_claim=self.summary_person_for_claim,
                 display_keys=display_keys,
             )

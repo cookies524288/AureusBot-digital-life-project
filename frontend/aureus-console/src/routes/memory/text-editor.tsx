@@ -44,6 +44,8 @@ function SupportGroups({ groups }: { groups: NonNullable<TextMemory['supports']>
 
 function Details({ item }: { item: TextMemory }) {
   const category = item.labels[0]
+  const conversation = category === 'episodes' && item.kind === 'summary_delta'
+  const eventTime = (value?: string | null) => value ? profileTime(value) : '未知'
   const hash = category === 'fact_claims' ? factHash(item.actor_label?.trim()) : null
   const original = readableText(item.original_text, category)
   const evidence = item.supports?.length ? null : item.evidence?.map(entry => [
@@ -52,6 +54,7 @@ function Details({ item }: { item: TextMemory }) {
   return <>
     <p className="console-text-full">{readableText(item.text, category) || '暂无正文'}</p>
     {item.lived_episode && <p>亲历事件记录当时看到的内容或收到的行动结果。知识与事实可以依据后续证据更正。</p>}
+    {conversation && <p>会话事件按原消息的时间顺序整理。对话中的说法不能证明行动已完成，也不能单独确定当前状态。</p>}
     <Inline>
       {item.is_removed && <Badge tone="warn">旧版停用</Badge>}
       <Badge>{item.is_enabled ? '已启用' : '已停用'}</Badge>
@@ -60,11 +63,15 @@ function Details({ item }: { item: TextMemory }) {
     </Inline>
     {item.status === 'conflicted' && <p>不同来源的说法有冲突，核实前不作为当前事实使用。</p>}
     <Fields fields={[
-      ['关联对象', hash ? null : item.actor_label || null], [item.lived_episode ? '事件时间' : '记录时间', profileTime(item.recorded_at)],
+      ['关联对象', hash || conversation ? null : item.actor_label || null],
+      [item.lived_episode ? '事件时间' : '记录时间', conversation ? null : profileTime(item.recorded_at)],
+      ['首条消息时间', conversation ? eventTime(item.valid_from) : null],
+      ['末条消息时间', conversation ? eventTime(item.valid_to) : null],
+      ['整理时间', conversation ? eventTime(item.received_at) : null],
       ['来源', item.lived_episode ? '本地时间线' : sourceLabel(item.source)],
       ['事实标识', category === 'fact_claims' ? [hash, `#${item.entry_id}`].filter(Boolean).join(' · ') : null],
-      ['生效时间', item.valid_from ? profileTime(item.valid_from) : null],
-      ['结束时间', item.valid_to ? profileTime(item.valid_to) : null],
+      ['生效时间', !conversation && item.valid_from ? profileTime(item.valid_from) : null],
+      ['结束时间', !conversation && item.valid_to ? profileTime(item.valid_to) : null],
       ['更正为', item.superseded_by ? `#${item.superseded_by}` : null],
       ['疑似重复', item.possible_duplicates?.map(id => `#${id}`).join('、') || null],
       ['关联证据', evidence || null],

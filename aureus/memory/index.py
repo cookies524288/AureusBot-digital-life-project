@@ -17,6 +17,7 @@ from aureus.memory.consolidation import (
     feedback_weight,
     reinforced_retention_weight,
 )
+from aureus.memory.episode_search import episode_branches
 from aureus.memory.history import (
     MemoryEvidence,
     MemorySource,
@@ -359,7 +360,7 @@ class MemoryIndex(MemorySummaryIndex):
         summary_scope: SummaryScope | ScopeCheck | None = None,
         fact_only: bool | None = None,
         apply_retention: bool = True,
-        kind: Literal["lived"] | None = None,
+        kind: Literal["lived", "episode"] | None = None,
     ) -> list[MemoryHit]:
         """在同一次查询内召回历史与新经历，按稳定人物键和时间过滤。"""
         terms = search_terms(keywords)
@@ -371,7 +372,14 @@ class MemoryIndex(MemorySummaryIndex):
         where: list[str] = []
         where.append("coalesce(edit.is_enabled, 1) = 1 AND NOT coalesce(edit.is_removed, 0)")
         person_keys = (person_key,) if isinstance(person_key, str) else person_key
-        constraints = RecallConstraints(person_keys, window_person_keys, since, before)
+        constraints = RecallConstraints(
+            person_keys,
+            window_person_keys,
+            since,
+            before,
+            when=self._clock.now(),
+            is_history=kind == "episode",
+        )
         if person_keys is not None:
             where.append("person_key IN (" + ",".join("?" for _ in person_keys) + ")")
             parameters.extend(person_keys)
@@ -414,6 +422,22 @@ class MemoryIndex(MemorySummaryIndex):
                     deterministic=True,
                 )
             now = self._clock.now()
+            if kind == "episode":
+                allows = recall_scope(self.summary_scope_allowed, summary_scope)
+                branches = episode_branches(
+                    conn,
+                    terms,
+                    constraints,
+                    candidate_limit,
+                    now=now,
+                    check=self.summary_evidence,
+                    allows=allows,
+                    resolve=self.summary_person_for_claim,
+                    graph_enabled=self._config.graph_recall_enabled,
+                )
+                if allows and recall_scope(self.summary_scope_allowed, summary_scope) is None:
+                    return []
+                return self.fuse_recall(*branches, limit, apply_retention=apply_retention)
             has_timeline = conn.execute(
                 "SELECT 1 FROM sqlite_schema WHERE name = 'timeline' AND type = 'table'"
             ).fetchone()
@@ -486,7 +510,7 @@ class MemoryIndex(MemorySummaryIndex):
                     MemoryHit(
                         None,
                         item.recorded_at,
-                        "会话事实",
+                        "过往会话事实" if constraints.dated else "会话事实",
                         item.text[:MAX_HIT_CHARS],
                         item.source,
                         evidence=item.evidence,
@@ -494,6 +518,7 @@ class MemoryIndex(MemorySummaryIndex):
                         sparse_score=item.sparse_score,
                         owner_key=item.owner_key,
                         is_shared_fact=item.is_shared_fact,
+                        has_independent_support=item.has_independent_support,
                         _source_fingerprint=_clipped_fingerprint(item.text),
                     )
                     for item in facts

@@ -24,6 +24,7 @@ from aureus.heartbeat.heartbeat_lifecycle import (
 from aureus.heartbeat.heartbeat_routing import (
     _debounce_shape,
 )
+from aureus.heartbeat.idle_memory import EPISODE_TASK
 from aureus.heartbeat.inbox_images import InboxImageIndex
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
@@ -51,6 +52,7 @@ from aureus.heartbeat.planner_tools import (
     planner_tools,
 )
 from aureus.heartbeat.platform_history import ForwardResolver
+from aureus.heartbeat.profile_refresh import TASK as PROFILE_REFRESH_TASK
 from aureus.heartbeat.qq_native_tools import QQ_NATIVE_NAMES
 from aureus.heartbeat.qzone_platform import QzonePlatform
 from aureus.heartbeat.reply_strategy import judge_allowed
@@ -299,7 +301,12 @@ def submit(self: Heartbeat, perception: Perception) -> bool:
     if perception.channel == WEB_CHANNEL_NAME and _web_inbound_full(self):
         raise InboundQueueFullError("网页待处理消息已满，这句没有收到。请稍后再发。")
     self._pending.append((perception, None))
-    if self._thought and self._thought.task.get_name() in (CONSOLIDATION_TASK, REFLECTION_TASK):
+    if self._thought and self._thought.task.get_name() in (
+        CONSOLIDATION_TASK,
+        PROFILE_REFRESH_TASK,
+        EPISODE_TASK,
+        REFLECTION_TASK,
+    ):
         thought_slot.cancel(self, self._thought)
     if command is not None:
         self._wake.set()

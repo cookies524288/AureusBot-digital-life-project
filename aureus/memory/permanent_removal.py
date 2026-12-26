@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
+from aureus.memory.episode_changes import affected_events, affected_inputs
 from aureus.memory.history import MemorySource
 from aureus.memory.removal_operations import append_removal_operation
 from aureus.memory.resource_changes import resource_transaction
@@ -101,6 +102,33 @@ def _remove_units(conn: sqlite3.Connection, entry: int, fact: bool) -> None:
         )
 
 
+def _remove_episodes(conn: sqlite3.Connection, kind: str, entry: int) -> None:
+    for event in affected_events(conn, kind, entry):
+        delta = event["delta_id"]
+        conn.execute(
+            "INSERT OR IGNORE INTO memory_exclusions VALUES('episode',?,?,NULL)",
+            (delta, event["episode_key"]),
+        )
+        conn.execute(
+            """UPDATE memory_episode_inputs SET next_check=NULL,reason='excluded'
+            WHERE id IN (SELECT input_id FROM memory_episode_members WHERE delta_id=?)""",
+            (delta,),
+        )
+        conn.execute("DELETE FROM memory_episode_members WHERE delta_id=?", (delta,))
+        conn.execute("DELETE FROM memory_conversation_episodes WHERE delta_id=?", (delta,))
+        conn.execute("UPDATE memory_summary_deltas SET summary='' WHERE id=?", (delta,))
+        _delete_edits(
+            conn,
+            "summary_delta",
+            delta,
+            MemorySource("aureus", "memory", "summary_deltas", (delta,)).encode(),
+        )
+    conn.executemany(
+        "DELETE FROM memory_episode_inputs WHERE id=?",
+        [(key,) for key in affected_inputs(conn, kind, entry)],
+    )
+
+
 def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> None:
     entry = row["entry_id"]
     fact = row["kind"] == "summary"
@@ -116,6 +144,7 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
     )
     # Candidates can depend on any previous fact supplied for this scope.
     scopes = {scope}
+    _remove_episodes(conn, row["kind"], entry)
     _remove_units(conn, entry, fact)
     if fact:
         supports = conn.execute(

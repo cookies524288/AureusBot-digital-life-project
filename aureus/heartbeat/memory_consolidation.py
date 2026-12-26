@@ -17,8 +17,10 @@ from math import ceil
 from aureus.common import Clock, MemoryConfig
 from aureus.common.prompt_text import PromptTemplate
 from aureus.heartbeat import person_fact_writeback
+from aureus.heartbeat.conversation_episodes import ConversationEpisodes
 from aureus.heartbeat.events import EVENT_DAYTIME_CONSOLIDATION
 from aureus.heartbeat.fact_deduplication import deduplicate
+from aureus.heartbeat.idle_memory import Activity, IdleRotation
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource
 from aureus.heartbeat.summary_jobs import SummaryJobs, check_idle
 from aureus.memory import (
@@ -50,7 +52,6 @@ logger = logging.getLogger(__name__)
 ORGAN = "summarizer"
 TASK = "aureus-memory-consolidation"
 _EMPTY_BATCH_INTERVAL = timedelta(minutes=1)
-_BUSY_LIMIT = 3
 _REJECTIONS = {
     "source_changed": "来源授权已变更",
     "commit_rejected": "写入前复核未通过",
@@ -193,9 +194,8 @@ class MemoryConsolidator:
         self._timeline = timeline
         self._daytime_until: datetime | None = None
         self._jobs = SummaryJobs(timeline, clock)
-        self._consecutive_summaries = 0
-        self._profile_first = True
-        self._consecutive_people = 0
+        self.rotation = IdleRotation()
+        self.episodes = ConversationEpisodes(index, config, clock, timeline)
         self.person_check: datetime | None = None
         self.has_person_organ = False
         self.index = index
@@ -216,11 +216,6 @@ class MemoryConsolidator:
         return min(self.config.conversation_batch, self.config.consolidation_batch)
 
     @property
-    def profile_first(self) -> bool:
-        """Rotate waiting profiles and routine work after three busy admissions."""
-        return self._consecutive_summaries >= _BUSY_LIMIT and self._profile_first
-
-    @property
     def person_due(self) -> bool:
         """A reply receipt has its own admission and never spends the ordinary daytime slot."""
         return (
@@ -229,16 +224,6 @@ class MemoryConsolidator:
             and self.source is not None
             and person_fact_writeback.enabled(self.config)
         )
-
-    @property
-    def yield_summary(self) -> bool:
-        """Offer the next admission to an eligible lower class when the burst ends."""
-        return self._consecutive_summaries >= _BUSY_LIMIT
-
-    def profile_admitted(self) -> None:
-        """Next time a class yields, check the oldest unserved class first."""
-        self._consecutive_summaries = 0
-        self._profile_first = False
 
     def restore(self) -> None:
         """Read only the most recent successful daytime advance at startup."""
@@ -386,55 +371,49 @@ class MemoryConsolidator:
             return ConsolidationOutcome(scope=job.partition.scope, reason="source_changed")
         return job, None
 
-    async def prepare(self, *, ordinary: bool = True) -> PreparedBatch | ConsolidationOutcome:
-        """An empty scan must leave the thought slot available to other idle work."""
+    async def prepare(
+        self,
+        *,
+        ordinary: bool = True,
+        auxiliary: Callable[[Activity], Awaitable[bool]] | None = None,
+    ) -> PreparedBatch | ConsolidationOutcome:
+        """One successful claim ends the scan. A lower class cannot bypass its own gates."""
         if not self.config.enabled or not self.config.consolidation_enabled:
             return ConsolidationOutcome(reason="idle")
         source = self.source
-        size = self.config.consolidation_batch
         quiet_until = None
         try:
-            person_enabled = self.has_person_organ and person_fact_writeback.enabled(self.config)
-            person_first = not ordinary or self._consecutive_people < _BUSY_LIMIT
-            if (
-                source is not None
-                and person_enabled
-                and person_first
-                and (person := await self._person(source)) is not None
-            ):
-                return person
-            if not ordinary:
-                return ConsolidationOutcome(reason="idle")
-            routine_first = self.yield_summary
-            if routine_first:
-                routine = await asyncio.to_thread(self.index.consolidation_batch, size)
-                if routine is not None:
-                    return routine, None
-            if self.config.consolidation_extract_enabled and self.has_organ and source is not None:
-                window, quiet_until = await asyncio.to_thread(
-                    source.scan_windows, self.conversation_size, self._write_cooldown.copy()
-                )
-                if window is not None:
-                    return window, None
-            batch = (
-                None
-                if routine_first
-                else await asyncio.to_thread(self.index.consolidation_batch, size)
-            )
-            if (
-                batch is None
-                and source is not None
-                and person_enabled
-                and not person_first
-                and (person := await self._person(source)) is not None
-            ):
-                return person
+            for activity in self.rotation.priorities():
+                if activity == "person":
+                    if (
+                        source is not None
+                        and self.has_person_organ
+                        and person_fact_writeback.enabled(self.config)
+                        and (person := await self._person(source)) is not None
+                    ):
+                        return person
+                elif not ordinary:
+                    continue
+                elif activity == "summary":
+                    if self.config.consolidation_extract_enabled and self.has_organ and source:
+                        window, quiet_until = await asyncio.to_thread(
+                            source.scan_windows, self.conversation_size, self._write_cooldown.copy()
+                        )
+                        if window is not None:
+                            return window, None
+                elif activity == "routine":
+                    batch = await asyncio.to_thread(
+                        self.index.consolidation_batch, self.config.consolidation_batch
+                    )
+                    if batch is not None:
+                        return batch, quiet_until
+                elif auxiliary is not None and await auxiliary(activity):
+                    self.rotation.admit(activity)
+                    return ConsolidationOutcome(reason="idle")
         except (sqlite3.Error, ValueError):
             logger.exception("长期记忆整理取材失败")
             return ConsolidationOutcome(reason="error")
-        if batch is None:
-            return ConsolidationOutcome(reason="idle", quiet_until=quiet_until)
-        return batch, quiet_until
+        return ConsolidationOutcome(reason="idle", quiet_until=quiet_until)
 
     async def run(
         self,
@@ -467,9 +446,7 @@ class MemoryConsolidator:
             check_idle(available)
             if isinstance(batch, SummaryWindow):
                 return await self._summarize(batch, call, preference, bot_name, daytime, available)
-            self._consecutive_summaries = 0
-            self._consecutive_people = 0
-            self._profile_first = True
+            self.rotation.admit("routine")
 
             def advance(conn: sqlite3.Connection) -> int | None:
                 if (
@@ -508,12 +485,11 @@ class MemoryConsolidator:
             return ConsolidationOutcome(scope=window.scope, reason="source_changed")
         check_idle(available)
         if window.receipts is not None:
-            self._consecutive_people += 1
+            self.rotation.admit("person")
             self.person_check = None
         else:
-            self._consecutive_people = 0
+            self.rotation.admit("summary")
             source.admitted(window.scope)
-            self._consecutive_summaries += 1
         request = await asyncio.to_thread(build_summary_request, window, preference, bot_name)
         result = await self._jobs.extract(
             source, window, request, call, self.config.consolidation_attempt_limit, available

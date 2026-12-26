@@ -20,7 +20,7 @@ test.each(['heuristic_topic_enabled', 'replyer_automatic_facts_enabled', 'heuris
   expect(scenarioFor(field)).toEqual({ destination: 'memory', group: '长期记忆召回', advanced: true })
 })
 
-test.each(['conversation_batch', 'consolidation_attempt_limit', 'consolidation_min_interval_seconds', 'person_fact_writeback_enabled', 'semantic_deduplication_enabled'])('整理参数 %s 归入整理与强化', name => {
+test.each(['conversation_batch', 'consolidation_attempt_limit', 'consolidation_min_interval_seconds', 'person_fact_writeback_enabled', 'semantic_deduplication_enabled', 'conversation_episodes_enabled'])('整理参数 %s 归入整理与强化', name => {
   const field = { key: 'memory.' + name, tab: 'memory', field: name } as ConfigField
   expect(scenarioFor(field)).toEqual({ destination: 'memory', group: '整理与强化', advanced: true })
 })

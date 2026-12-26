@@ -183,6 +183,7 @@ def test_memory_diary_defaults_and_example(
         ("memory", "consolidation_attempt_limit", "0"),
         ("memory", "consolidation_attempt_limit", "4"),
         ("memory", "person_fact_writeback_enabled", "1"),
+        ("memory", "conversation_episodes_enabled", "1"),
         ("memory", "heuristic_topic_enabled", "1"),
         ("memory", "replyer_automatic_facts_enabled", "1"),
         ("memory", "unknown", "1"),
@@ -222,6 +223,7 @@ def test_memory_config_defaults() -> None:
     assert memory.consolidation_min_interval_seconds == 60
     assert memory.consolidation_attempt_limit == 2
     assert memory.person_fact_writeback_enabled
+    assert memory.conversation_episodes_enabled
     assert PeopleConfig().history_in_reply_limit == 5
 
 

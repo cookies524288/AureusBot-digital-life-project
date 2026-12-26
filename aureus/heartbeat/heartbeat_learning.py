@@ -17,6 +17,7 @@ from aureus.attention.working_memory import ORGAN as WORKING_MEMORY_ORGAN
 from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
 from aureus.body import EnergyTier
 from aureus.heartbeat import language_runner, thought_slot
+from aureus.heartbeat.idle_memory import EPISODE_TASK, Activity
 from aureus.heartbeat.live import (
     RESOURCE_LANGUAGE,
     TOPIC_RESOURCES,
@@ -313,13 +314,12 @@ async def _maybe_consolidate_memory(self: Heartbeat) -> None:
     ordinary = not _consolidation_gate(self)
     if not ordinary and not consolidator.person_due:
         return
-    if ordinary and consolidator.profile_first:
-        self._maybe_refresh_profiles()
-        if self._thought is not None:
-            return
-    prepared = (
-        await consolidator.prepare() if ordinary else await consolidator.prepare(ordinary=False)
+    prepared = await consolidator.prepare(
+        ordinary=ordinary,
+        auxiliary=partial(_maybe_profile_or_episode, self),
     )
+    if self._thought is not None:
+        return
     if isinstance(prepared, ConsolidationOutcome):
         if ordinary or prepared.reason != "idle":
             consolidator.finish(prepared, self._clock.now())
@@ -327,15 +327,6 @@ async def _maybe_consolidate_memory(self: Heartbeat) -> None:
     person = isinstance(prepared[0], SummaryWindow) and prepared[0].receipts is not None
     if _consolidation_gate(self, person=person):
         return
-    if (
-        consolidator.yield_summary
-        and not consolidator.profile_first
-        and isinstance(prepared[0], SummaryWindow)
-        and not person
-    ):
-        self._maybe_refresh_profiles()
-        if self._thought is not None:
-            return
     assert self._reading is not None
     sleep = self._reading.sleep
     strategy = self._current_strategy()
@@ -374,9 +365,35 @@ def _profile_refresh_allowed(self: Heartbeat) -> bool:
     )
 
 
-def _maybe_refresh_profiles(self: Heartbeat) -> None:
+async def _maybe_profile_or_episode(self: Heartbeat, activity: Activity) -> bool:
+    if activity == "profile":
+        await self._maybe_refresh_profiles()
+        return self._thought is not None
+    consolidator = self._memory_consolidator
+    if consolidator is None or not consolidator.has_organ or not _profile_refresh_allowed(self):
+        return False
+    worker = consolidator.episodes
+    prepared = await worker.prepare()
+    if prepared is None or self._thought is not None or not _profile_refresh_allowed(self):
+        return False
     strategy = self._current_strategy()
-    work = self._profile_memory.prepare(
+    thought_slot.start(
+        self,
+        worker.run(
+            self._call_organ,
+            strategy.model_preference,
+            prepared=prepared,
+            available=lambda: consolidator.has_organ and _profile_refresh_allowed(self),
+        ),
+        name=EPISODE_TASK,
+        strategy=strategy,
+    )
+    return True
+
+
+async def _maybe_refresh_profiles(self: Heartbeat) -> None:
+    strategy = self._current_strategy()
+    work = await self._profile_memory.prepare(
         self._call_organ,
         strategy.model_preference,
         partial(_profile_refresh_allowed, self),
@@ -385,8 +402,6 @@ def _maybe_refresh_profiles(self: Heartbeat) -> None:
     )
     if work is not None:
         thought_slot.start(self, work, name=PROFILE_REFRESH_TASK, strategy=strategy)
-        if self._memory_consolidator is not None:
-            self._memory_consolidator.profile_admitted()
 
 
 def session_learning_enabled(self: Heartbeat, scope: str) -> bool:

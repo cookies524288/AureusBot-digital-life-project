@@ -30,6 +30,8 @@ _STOP = ToolCall("stop", "end", {})
         {"person": " "},
         {"person": "甲" * 65},
         {"person": {"account": "fake"}},
+        {"kind": "episode"},
+        {"kind": "episode", "local_date": "2027-01-01", "keywords": "车展"},
         {"from_date": "2027-02-29"},
         {"from_date": "20261201"},
         {"before_date": "9999-12-31"},
@@ -48,7 +50,10 @@ def test_invalid_constraints_do_not_broaden_the_query(filters: dict[str, Any]) -
 @pytest.mark.asyncio
 @pytest.mark.parametrize("day,hours", [("2027-03-14", 23), ("2027-11-07", 25)])
 @pytest.mark.parametrize("where", ["planner", "delegated", "background"])
-async def test_filtered_query_memory(env: MemoryEnv, day: str, hours: int, where: str) -> None:
+@pytest.mark.parametrize("episode", [False, True])
+async def test_filtered_query_memory(
+    env: MemoryEnv, day: str, hours: int, where: str, episode: bool
+) -> None:
     env.calendar = BudgetCalendar(ZoneInfo("America/New_York"))
     start = datetime.fromisoformat(day).replace(tzinfo=env.calendar.timezone).astimezone(UTC)
     end = start + timedelta(hours=hours)
@@ -58,7 +63,7 @@ async def test_filtered_query_memory(env: MemoryEnv, day: str, hours: int, where
     env.index.publish(
         [
             HistoricalMemory(
-                MemorySource("sample", "memory", "paragraphs", (index,)),
+                MemorySource("sample", "memory", "episodes" if episode else "paragraphs", (index,)),
                 "木卫二" + label,
                 person_key=person,
                 recorded_at=stamp,
@@ -76,6 +81,17 @@ async def test_filtered_query_memory(env: MemoryEnv, day: str, hours: int, where
             )
         ]
     )
+    if episode:
+        env.index.publish(
+            [
+                HistoricalMemory(
+                    MemorySource("sample", "memory", "paragraphs", (7,)),
+                    "木卫二同日其他段落",
+                    person_key=key,
+                    recorded_at=start,
+                )
+            ]
+        )
     background = where == "background"
     heart = env.build(
         heartbeat=HeartbeatConfig(planner_subagent_async_enabled=background),
@@ -88,6 +104,7 @@ async def test_filtered_query_memory(env: MemoryEnv, day: str, hours: int, where
         "filter",
         {
             "person": "合成青",
+            **({"kind": "episode"} if episode else {}),
             "keywords": "木卫二",
             "from_date": day,
             "before_date": end.astimezone(env.calendar.timezone).date().isoformat(),
@@ -123,6 +140,38 @@ async def test_filtered_query_memory(env: MemoryEnv, day: str, hours: int, where
     result = _history(continued)
     assert "零点" in result and "末尾" in result and day in result and "合成青" in result
     assert all(label not in result for label in ("过早", "过晚", "无日期", "竞争者"))
+    if episode:
+        assert "会话事件和导入经历" in result and "同日其他段落" not in result
+
+
+@pytest.mark.asyncio
+async def test_first_person_episode_query_uses_only_the_speaker(env: MemoryEnv) -> None:
+    other = env.people.meet("qq", "friend", "同名")
+    env.index.publish(
+        [
+            HistoricalMemory(
+                MemorySource("sample", "memory", "episodes", (i,)),
+                "木卫二" + label,
+                person_key=f"aureus:{identifier}",
+            )
+            for i, (identifier, label) in enumerate(((1, "本人活动"), (other.id, "旁人活动")), 1)
+        ]
+    )
+    requests: list[OrganRequest] = []
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        action = (
+            _STOP
+            if request.tool_history
+            else ToolCall("query_memory", "scope", {"kind": "episode", "keywords": "木卫二"})
+        )
+        return OrganResponse(request.organ_id, "", tool_calls=(action,))
+
+    env.organs.call = call
+    await env.exchange(env.build(), content="还记得我说过的木卫二吗？")
+    result = _history(requests[1])
+    assert "本人活动" in result and "旁人活动" not in result
 
 
 @pytest.mark.asyncio

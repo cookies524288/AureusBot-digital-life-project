@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from sqlite3 import Connection
 
-from aureus.memory.fact_supports import Observation, PersonForClaim
+from aureus.memory.fact_supports import Observation, PersonForClaim, current_at
 from aureus.memory.history import MemoryEvidence
 from aureus.memory.summary_protocol import SummaryScope
 
@@ -24,9 +24,16 @@ class RecallConstraints:
     since: datetime | None = None
     before: datetime | None = None
     required: tuple[MemoryEvidence, ...] | None = None
+    when: datetime | None = None
+    is_history: bool = False
     _owners: dict[tuple[SummaryScope, str], int | None] = field(
         default_factory=dict, init=False, compare=False, repr=False
     )
+
+    @property
+    def dated(self) -> bool:
+        """An explicit interval can retrieve earlier reports without making them current."""
+        return self.is_history or self.since is not None or self.before is not None
 
     def profile_ids(self) -> tuple[int, ...] | None:
         """Restrict profile lookup to canonical People keys."""
@@ -83,6 +90,8 @@ class RecallConstraints:
         ):
             return False
         if not self.in_interval(observation.observed_at):
+            return False
+        if not self.dated and not current_at(observation, self.when):
             return False
         if self.person_keys is None and self.window_person_keys is None:
             return True

@@ -559,7 +559,7 @@ def planner_tools(
             PlannerTool(
                 "query_memory",
                 "按关键词、人物或当地日期范围查长期记忆，填写多个条件时取交集。"
-                "用 lived 查亲历事件。返回数量有限。",
+                "用 lived 查亲历事件，用 episode 查会话事件和导入经历。返回数量有限。",
                 _QueryArguments,
                 _query,
                 category="memory",

@@ -17,6 +17,7 @@ from aureus.timeline import ActorType, TimelineRecord
 
 type CivilDate = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 type PersonReference = Annotated[str, Field(min_length=1, max_length=64)]
+type MemoryKind = Literal["lived", "episode"]
 _MESSAGE = re.compile(r"(?:候选记录\s*|m)([1-9][0-9]{0,18})")
 
 
@@ -63,7 +64,7 @@ class MemoryQuery:
 
     keywords: tuple[str, ...]
     limit: int | None
-    kind: Literal["lived"] | None
+    kind: MemoryKind | None
     local_date: date | None
     person: str | None
     from_date: date | None
@@ -80,6 +81,8 @@ class MemoryQuery:
         labels = []
         if self.kind == "lived":
             labels.append(f"亲历事件 {self.local_date}" if self.local_date else "亲历事件")
+        elif self.kind == "episode":
+            labels.append("会话事件和导入经历")
         if self.person:
             labels.append(f"人物 {self.person}")
         if self.from_date:
@@ -166,3 +169,15 @@ def resolve_person(
     if not keys:
         raise rejected
     return ResolvedPerson(identifier, keys, speaker, handle)
+
+
+def episode_speaker(
+    people: PeopleDirectory | None, messages: Sequence[TimelineRecord]
+) -> ResolvedPerson | None:
+    """Bind an implicit first-person request to its author before episode lookup."""
+    questions = [row for row in messages if conversation_identity._self_recall(row.content)]
+    if not questions:
+        return None
+    if len({conversation_identity._person_id_of(row) for row in questions}) != 1:
+        raise MemoryQueryRejectedError("多人提问时，请使用对应的候选记录编号。")
+    return resolve_person(people, f"m{reply_handle(questions[-1])}", messages)

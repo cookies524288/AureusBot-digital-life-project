@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 # D80 第 4 条：MaiBot 结果块上限；超过时只丢整条。
 MAX_RECALL_CHARS = 900
 _MEMORY_GUIDANCE = (
-    "只供参考，不要原样念出来。自然用上已确认的细节，不重复追问。"
-    "若信息不确定或有变化，可以澄清。不要透露其他会话的私密内容。"
+    "只供参考，不要原样念出来。自然使用已知细节，别重复追问。"
+    "有疑问或变化时可澄清。不要透露其他会话的私密内容。"
 )
 REPLYER_MEMORY_REFERENCE_MARKER = PromptTemplate(
     "replyer_memory_reference",

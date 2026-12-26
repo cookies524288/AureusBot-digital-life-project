@@ -677,6 +677,8 @@ class Heartbeat:
                 "aureus-qzone-visit",
                 ASSOCIATION_TASK,
                 heartbeat_learning.CONSOLIDATION_TASK,
+                heartbeat_learning.PROFILE_REFRESH_TASK,
+                heartbeat_learning.EPISODE_TASK,
                 REFLECTION_TASK,
             ) or (
                 name == WORKING_MEMORY_TASK
@@ -690,7 +692,7 @@ class Heartbeat:
         # Collecting a reply, diary or lobby result does not constitute an idle beat.
         if not had_thought:
             await self._reflection.maybe_start()
-        self._maybe_refresh_profiles()
+        await self._maybe_refresh_profiles()
         self._associations.maybe_start(self)
         if self._social_observer is not None:
             self._social_observer.tick(

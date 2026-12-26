@@ -100,6 +100,7 @@ class HistoricalMemory:
     possible_duplicates: tuple[int, ...] = ()
     superseded_by: int | None = None
     is_shared_fact: bool = False
+    has_independent_support: bool = False
 
 
 class MemorySnapshotConflictError(ValueError):
@@ -289,6 +290,25 @@ def read_history(conn: sqlite3.Connection, source: MemorySource) -> HistoricalMe
     return decode_history_row(row) if row is not None else None
 
 
+def _valid_episode(table: str, now: str) -> str:
+    """Every declared paragraph must still be current in the same imported collection."""
+    return f"""({table}.source_key->>2!='episodes' OR NOT EXISTS (
+        SELECT 1 FROM json_each({table}.evidence) p
+        LEFT JOIN memory_history h2 ON h2.source_key=json_array(
+            {table}.source_key->>0,{table}.source_key->>1,'paragraphs',p.value->'$.source.key')
+        LEFT JOIN memory_edits e2 ON e2.kind='history' AND e2.entry_id=h2.id
+        WHERE p.value->>'$.kind'='paragraph' AND (
+          p.value->>'$.source.instance' IS NOT {table}.source_key->>0 OR
+          p.value->>'$.source.role' IS NOT {table}.source_key->>1 OR
+          p.value->>'$.source.table' IS NOT 'paragraphs' OR
+          h2.id IS NULL OR h2.status!='active'
+          OR h2.valid_from>{now} OR h2.valid_to<={now}
+          OR NOT coalesce(e2.is_enabled,1) OR coalesce(e2.is_removed,0)
+          OR coalesce(e2.is_bundle_removed,0) OR e2.edited_content IS NOT NULL
+        )
+    ))"""
+
+
 def active_history_knowledge(
     conn: sqlite3.Connection,
     now: datetime,
@@ -308,7 +328,7 @@ def active_history_knowledge(
         FROM memory_history h LEFT JOIN memory_edits edit
             ON edit.kind='history' AND edit.entry_id=h.id
         WHERE h.id >= :start AND {is_knowledge_source("h.source_key")} {source_filter}
-            AND h.status = 'active'
+            AND h.status = 'active' AND {_valid_episode("h", ":now")}
             AND (h.valid_from IS NULL OR h.valid_from <= :now)
             AND (h.valid_to IS NULL OR h.valid_to > :now)
             AND coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)
@@ -421,6 +441,7 @@ def search_history(
     since: datetime | None,
     before: datetime | None,
     fact_only: bool | None = None,
+    episode_only: bool = False,
 ) -> list[tuple[HistoricalMemory, int, float]]:
     """只查当前有效的资料。起始时间包含端点，截止时间排除端点。"""
     matches = ranked_matches(keywords, "history")
@@ -439,7 +460,10 @@ def search_history(
         "has_knowledge_text(coalesce(edit.edited_content, memory_history.content))",
     ]
     point = now.timestamp()
-    parameters: list[str | int | float] = [point, point]
+    parameters: list[str | int | float] = [point, point, point, point]
+    where.append(_valid_episode("memory_history", "?"))
+    if episode_only:
+        where.append("memory_history.source_key->>2='episodes'")
     if fact_only is not None:
         fact_source = "json_extract(memory_history.source_key, '$[2]') = 'fact_claims'"
         where.append(fact_source if fact_only else f"NOT ({fact_source})")

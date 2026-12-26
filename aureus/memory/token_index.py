@@ -13,10 +13,15 @@ from unicodedata import normalize
 from aureus.common.memory_token_schema import TOKEN_OBJECTS
 from aureus.memory.message_boundary import LIVED_SQL, is_knowledge_source, is_non_memory_event
 
-TOKENIZER_REVISION = "d517-v3"
+TOKENIZER_REVISION = "d518-v4"
 REBUILD_BATCH = 32
 _TABLES = {
-    "summary": ("memory_summary_facts", "text", "s.superseded_by IS NULL"),
+    "summary": (
+        "memory_summary_facts",
+        "text",
+        "s.superseded_by IS NULL OR (s.superseded_by<>s.id AND EXISTS(SELECT 1 "
+        "FROM memory_fact_versions v WHERE v.fact_id=s.id AND v.valid_to IS NOT NULL))",
+    ),
     "summary_delta": ("memory_summary_deltas", "summary", "s.summary <> ''"),
     "history": (
         "memory_history",
@@ -56,6 +61,28 @@ def graph_name(name: str) -> str:
 def graph_endpoint(key: str) -> str:
     """Find incident relations by their exact endpoint identity, independently of names."""
     return "e" + sha256(key.encode()).hexdigest()
+
+
+def episode_link(key: str) -> str:
+    """Resolve a linked paragraph to its imported episodes without a reverse JSON scan."""
+    return "p" + sha256(key.encode()).hexdigest()
+
+
+def _episode_markers(conn: sqlite3.Connection, entry: int) -> set[str]:
+    row = conn.execute(
+        """SELECT evidence FROM memory_history
+        WHERE id=? AND source_key->>2='episodes'""",
+        (entry,),
+    ).fetchone()
+    if not row:
+        return set()
+    markers = set()
+    for binding in json.loads(row[0]):
+        source = binding.get("source")
+        if binding.get("kind") == "paragraph" and source and source["table"] == "paragraphs":
+            key = [source[k] for k in ("instance", "role", "table", "key")]
+            markers.add(episode_link(json.dumps(key, ensure_ascii=False, separators=(",", ":"))))
+    return markers
 
 
 def _graph_markers(conn: sqlite3.Connection, entry: int) -> set[str]:
@@ -157,8 +184,8 @@ def refresh_tokens(conn: sqlite3.Connection, kind: str, entry: int) -> None:
         drop_tokens(conn, kind, entry)
         return
     markers: set[str] = set()
-    if kind == "history" and not text:
-        markers = _graph_markers(conn, entry)
+    if kind == "history":
+        markers = _episode_markers(conn, entry) if text else _graph_markers(conn, entry)
     if kind == "summary_delta":
         relations = conn.execute(
             "SELECT relations FROM memory_summary_deltas WHERE id=?", (entry,)

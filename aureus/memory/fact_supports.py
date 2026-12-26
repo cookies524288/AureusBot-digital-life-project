@@ -11,7 +11,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from sqlite3 import Connection, Row
 
@@ -154,6 +154,32 @@ _DAY_OFFSETS = {
     "tomorrow": 1,
 }
 _RELATIVE_DAY = re.compile("|".join(_DAY_OFFSETS))
+_DATE = re.compile(r"(?<!\d)(\d{4})[-年/](\d{1,2})[-月/](\d{1,2})日?(?!\d)")
+
+
+def current_at(group: Observation, when: datetime | None) -> bool:
+    """An explicit civil day constrains current claims, never erases historical evidence."""
+    if when is None or not group.time:
+        return True
+    dates = _DATE.findall(group.time)
+    if not dates:
+        # A relative day without a source timestamp cannot assert current state.
+        return not _RELATIVE_DAY.search(group.time)
+    try:
+        start = date(*map(int, dates[0]))
+        end = date(*map(int, dates[-1]))
+    except ValueError:
+        return False
+    today = (
+        when.astimezone(group.observed_at.tzinfo).date()
+        if group.observed_at and group.observed_at.tzinfo
+        else when.date()
+    )
+    if len(dates) == 1 and ("起" in group.time or "以来" in group.time):
+        return today >= start
+    if len(dates) == 1 and group.time.startswith(("截至", "直到")):
+        return today <= end
+    return start <= today <= end
 
 
 def time_qualifier(fact: SummaryFact, window: SummaryWindow) -> str:
@@ -325,6 +351,7 @@ def valid_groups(
     *,
     include_disputed: bool = False,
     eligible: Callable[[Observation], bool] | None = None,
+    when: datetime | None = None,
 ) -> Iterator[Observation]:
     """A group requires every element, while independent assertions are alternatives."""
     # Check the objection's original authorization, independent of which of
@@ -335,6 +362,7 @@ def valid_groups(
         if (
             allows(group.scope)
             and group.assertion.locations
+            and current_at(group, when)
             and (eligible is None or eligible(group))
             and check(conn, group.scope, group.assertion)
             and allows(group.scope)

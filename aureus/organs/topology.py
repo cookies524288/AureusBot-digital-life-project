@@ -57,7 +57,10 @@ _FALLBACK_ORGANS = {
 
 def resolve_task_organ(primary: str, task: object, available: Collection[str]) -> str:
     """按模型配置选器官，保留专职绑定和旧版记忆整理的默认路线。"""
-    if task in ("memory_consolidation", "fact_deduplication") and "memory" in available:
+    if (
+        task in ("memory_consolidation", "fact_deduplication", "conversation_episodes")
+        and "memory" in available
+    ):
         return "memory"
     if task == "emoji" and "emoji" in available:
         return "emoji"
@@ -88,6 +91,7 @@ def organ_tasks(runtime: RuntimeConfig, available: Collection[str] = ()) -> dict
         "memory_recall_impression": "fast_model",
         "rerank": "reranker",
         "memory_consolidation": "summarizer",
+        "conversation_episodes": "summarizer",
         "fact_deduplication": "summarizer",
         "person_fact_writeback": "utils",
         "working_memory_summary": "utils",

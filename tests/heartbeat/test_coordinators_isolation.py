@@ -230,14 +230,17 @@ async def test_profile_refresh_uses_manual_clock_interval(
 ) -> None:
     call = AsyncMock(return_value=OrganResponse("summarizer", '{"summary":"合成画像"}'))
 
-    async def refresh(call, preference, allowed) -> bool:
+    async def refresh(call, preference, allowed, *, prepared) -> bool:
         assert preference is ModelPreference.PREFERRED
+        assert prepared == "verified"
         assert allowed()
         await call(OrganRequest("summarizer", "合成事实", context={"task": "profile_refresh"}))
         return True
 
     monkeypatch.setattr(
-        profile_memory_coordinator, "ProfileRefresh", Mock(return_value=Mock(run=refresh))
+        profile_memory_coordinator,
+        "ProfileRefresh",
+        Mock(return_value=Mock(run=refresh, prepare=AsyncMock(return_value="verified"))),
     )
     profiles = ProfileMemoryCoordinator(clock, Mock(spec=MemoryIndex), enabled=True)
 
@@ -246,11 +249,11 @@ async def test_profile_refresh_uses_manual_clock_interval(
             call, ModelPreference.PREFERRED, lambda: True, busy=False, has_organ=True
         )
 
-    first = prepare()
+    first = await prepare()
     assert first is not None and await first
     clock.advance(timedelta(seconds=59))
-    assert prepare() is None
+    assert await prepare() is None
     clock.advance(timedelta(seconds=1))
-    next_work = prepare()
+    next_work = await prepare()
     assert next_work is not None and await next_work
     assert call.await_count == 2

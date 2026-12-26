@@ -649,6 +649,7 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.consolidation_half_life_days` | `number` | `30.0` | exclusiveMinimum=0 | Editable / Restart | Base Memory Half-Life (Days) For a memory not yet recalled, its time weight halves every this many days. Lower-weight memories rank lower during retrieval. |
 | `memory.consolidation_min_interval_seconds` | `integer` | `60` | minimum=1, maximum=3600 | Editable / Restart | 白天整理最短间隔（秒） 白天或关闭睡眠节律时，从上一次成功整理开始计时。重启后继续计时，设为 3600 可恢复每小时一批。 Depends on `memory.consolidation_enabled`. |
 | `memory.conversation_batch` | `integer` | `36` | minimum=1, maximum=500 | Editable / Restart | 会话整理批量条数 同一会话积累到此条数即可整理，最多取记忆整理批量条数。不足时，连续 1 小时没有新消息后也可整理。 Depends on `memory.consolidation_extract_enabled`. |
+| `memory.conversation_episodes_enabled` | `boolean` | `true` | — | Editable / Restart | 整理会话事件 空闲时用总结模型将有关联的事实和摘要整理成带时间的会话事件，可能产生费用。关闭后保留已有事件，不影响亲历事件的记录。 Depends on `memory.consolidation_extract_enabled`. |
 | `memory.enabled` | `boolean` | `true` | — | Editable / Restart | Memory Index Whether to maintain a searchable index for memories. |
 | `memory.graph_recall_enabled` | `boolean` | `true` | — | Editable / Restart | Relationship-graph retrieval Allow people and relationship evidence from the graph to be retrieved as reply context. |
 | `memory.heuristic_impression_enabled` | `boolean` | `true` | — | Hidden / Restart | — |

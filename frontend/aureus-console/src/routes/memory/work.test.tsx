@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { queryKeys } from '../../lib/query'
 import { auditPageSize } from './audit-data'
 import { profileTime } from './profile-data'
-import { sourceKey, textMemoryKey, type TextMemory } from './text-data'
+import { memoryLabel, sourceKey, textMemoryKey, type TextMemory } from './text-data'
 import { TextEditor } from './text-editor'
 import { MemoryWork, readWork, resumeWork, WorkList } from './work'
 
@@ -120,4 +120,23 @@ it('复核后的事实显示更正区间、疑似重复与争议，过时字段�
     expect(disputed).toContain(text)
   }
   expect(disputed).not.toContain('更正为')
+})
+
+it('会话事件区分原件时间范围和整理时间，与导入经历和亲历事件保持分开', () => {
+  const start = '2026-01-01T00:00:00Z', end = '2026-01-03T01:00:00Z', processed = '2026-02-04T13:00:00Z'
+  const item: TextMemory = {
+    kind: 'summary_delta', entry_id: 9, labels: ['episodes'], text: '合成事件',
+    source: { instance: 'aureus', role: 'memory', table: 'summary_deltas', key: [9] },
+    recorded_at: start, valid_from: start, valid_to: end, received_at: processed,
+    evidence: [{ kind: 'platform_message', reference: '合成定位' }],
+    status: 'active', is_recallable: true, is_enabled: true, is_removed: false,
+  }
+  expect(memoryLabel({ ...item, kind: 'history' })).toBe('导入经历')
+  expect(memoryLabel({ ...item, kind: 'live', lived_episode: true })).toBe('亲历事件')
+  const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
+    <TextEditor action="detail" item={item} changed={vi.fn()} close={vi.fn()} remove={vi.fn()} />
+  </QueryClientProvider>)
+  for (const text of ['会话事件', '首条消息时间', '末条消息时间', '整理时间', '合成定位',
+    '不能证明行动已完成', profileTime(start), profileTime(end), profileTime(processed)]) expect(html).toContain(text)
+  expect(html).not.toContain('生效时间')
 })

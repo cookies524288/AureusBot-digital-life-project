@@ -17,7 +17,7 @@ from aureus.heartbeat.conversation_round import (
     _RoundTrace,
     _time_phase,
 )
-from aureus.heartbeat.memory_query import MemoryQuery, resolve_person
+from aureus.heartbeat.memory_query import MemoryQuery, episode_speaker, resolve_person
 from aureus.heartbeat.planner_continuation import QueryBudget
 from aureus.heartbeat.prompt_sources import _sections, visible_prompt_hits
 from aureus.heartbeat.tool_result_store import MemoryToolText
@@ -138,14 +138,18 @@ class ExplicitQueries:
                 person = await asyncio.to_thread(
                     resolve_person, self.service._people, query.person, job.messages
                 )
-                if query.kind is None:
+                if query.kind != "lived":
                     person.check_questions(job.messages)
+            elif query and query.kind == "episode":
+                person = await asyncio.to_thread(
+                    episode_speaker, self.service._people, job.messages
+                )
             hits = await self.service._retrieve(
                 job,
                 words,
                 self.config.query_default_limit if limit is None else limit,
                 explicit=True,
-                lived=bool(query and query.kind == "lived"),
+                kind=query.kind if query else None,
                 person=person,
                 since=since,
                 before=before,

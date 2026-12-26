@@ -715,6 +715,8 @@ config_version = 1
 # person_fact_writeback_enabled = true
 # Compare ambiguous claims through the optional summarizer. Exact checks remain independent.
 # semantic_deduplication_enabled = true
+# 空闲时将相关事实和摘要整理成会话事件，不影响亲历事件的记录。
+# conversation_episodes_enabled = true
 # knowledge_vector_enabled = true
 # knowledge_vector_backfill_batch = 32
 # rrf_k = 60

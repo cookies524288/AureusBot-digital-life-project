@@ -6,6 +6,7 @@ from datetime import datetime
 from hashlib import sha256
 from sqlite3 import Connection, Row
 
+from aureus.memory.episode_changes import affected_events
 from aureus.memory.fact_dependencies import PendingFact
 from aureus.memory.fact_supports import (
     RESOURCE_ROWS,
@@ -256,6 +257,8 @@ def dependent_revision(conn: Connection, kind: str, entry: int) -> str | None:
     digest = sha256()
     for row in rows:
         digest.update(json.dumps(tuple(row), ensure_ascii=False).encode())
+    for episode in affected_events(conn, kind, entry):
+        digest.update(json.dumps(tuple(episode), ensure_ascii=False).encode())
     return digest.hexdigest()
 
 

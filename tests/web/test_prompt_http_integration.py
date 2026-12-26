@@ -68,6 +68,7 @@ from aureus.memory import (
     SummaryMessage,
     SummaryWindow,
 )
+from aureus.memory.conversation_episodes import EpisodeBatch, EpisodeSource
 from aureus.memory.fact_candidates import CandidateBatch
 from aureus.memory.fact_deduplication import Claim, compare, comparison_payload
 from aureus.memory.person_work import ReceiptBatch
@@ -336,6 +337,42 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
             {
                 "〔合成会话近期发言、时间和引用 JSON〕": impression_material(key, messages),
             },
+        )
+        episode = next(scene for scene in preview if scene["id"] == "conversation_episodes")
+        source = EpisodeSource(
+            1,
+            window.scope,
+            "paragraph",
+            1,
+            "proof",
+            "revision",
+            narrative,
+            NOW,
+            NOW,
+            ("private-actor",),
+            (),
+        )
+        await adapter.process(
+            OrganRequest(
+                "summarizer",
+                EpisodeBatch((source,)).prompt(),
+                purpose=CallPurpose.OPTIONAL,
+                model_preference=ModelPreference.CHEAPEST,
+                context={"task": "conversation_episodes"},
+            )
+        )
+        material = [
+            {
+                "index": 1,
+                "text": narrative,
+                "participants": ["U1"],
+                "start": NOW.isoformat(),
+                "end": NOW.isoformat(),
+            }
+        ]
+        assert captured[4]["messages"] == _expanded_messages(
+            episode["messages"],
+            {"〔合成消息编号、匿名参与者与时间段 JSON〕": json.dumps(material, ensure_ascii=False)},
         )
         litellm.in_memory_llm_clients_cache.flush_cache()
 
@@ -1135,8 +1172,8 @@ async def test_live_chat_http_uses_fixed_maibot_prompt_fragments(
             assert group_history in reply[3]["content"] and question in reply[4]["content"]
             assert diary_text in reply[1]["content"]
             assert "只供参考，不要原样念出来。" in reply[1]["content"]
-            assert "自然用上已确认的细节，不重复追问。" in reply[1]["content"]
-            assert "若信息不确定或有变化，可以澄清。" in reply[1]["content"]
+            assert "自然使用已知细节，别重复追问。" in reply[1]["content"]
+            assert "有疑问或变化时可澄清。" in reply[1]["content"]
             assert "不要透露其他会话的私密内容。" in reply[1]["content"]
             assert all(private_text not in message["content"] for message in reply)
             sent = env.records("message")[-1]
@@ -1391,7 +1428,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         reply_plain = preview_by_organ["replyer"]["reply"]["messages"][-1]["content"]
         projected_reply = preview_by_organ["replyer"]["reply_context"]["messages"][1]["content"]
         assert "已发给规划器并经核验的相关事实" in projected_reply
-        assert "自然用上已确认的细节，不重复追问。" in projected_reply
+        assert "自然使用已知细节，别重复追问。" in projected_reply
         reply_rich_messages = preview_by_organ["replyer"]["reply_references"]["messages"]
         reply_rich_system = reply_rich_messages[0]["content"]
         reply_rich = reply_rich_messages[-1]["content"]
@@ -1764,7 +1801,7 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         assert "已编辑人物资料：动态人物资料样例" in edited["reply_references"]
         assert "已编辑按需召回标题" in edited["reply_references"]
         assert "已编辑启发式标题" in edited["plan_references"]
-        assert "自然用上已确认的细节，不重复追问。" not in edited["plan_references"]
+        assert "自然使用已知细节，别重复追问。" not in edited["plan_references"]
         assert "已编辑学习提示" in edited["language_learning"]
         assert not rig.client.delete("/api/prompts/people_context").json()["customized"]
         restored = await compare()

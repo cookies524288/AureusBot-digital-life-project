@@ -11,6 +11,7 @@ from aureus.heartbeat import language_runner
 from aureus.heartbeat.conversation_round import _Thought, _ThoughtOutcome
 from aureus.heartbeat.diary_runner import DiaryOutcome
 from aureus.heartbeat.exploration_runner import ExplorationOutcome
+from aureus.heartbeat.idle_memory import EPISODE_TASK
 from aureus.heartbeat.inbox_attention import InboxSelection
 from aureus.heartbeat.live import RESOURCE_MEMORY, TOPIC_CONSOLE, TOPIC_RESOURCES, LiveEvent
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
@@ -35,6 +36,10 @@ async def collect_activity(host: Heartbeat, thought: _Thought) -> _ThoughtOutcom
         # The language learner's done callback owns its batch and observes its error.
         return None
     outcome = thought.task.result()
+    if kind == EPISODE_TASK:
+        if outcome:
+            host.live_events.publish(LiveEvent(TOPIC_RESOURCES, {"resource": RESOURCE_MEMORY}))
+        return None
     if kind == PROFILE_REFRESH_TASK:
         if outcome:
             host.live_events.publish(LiveEvent(TOPIC_CONSOLE, {"section": "people"}))

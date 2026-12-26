@@ -26,6 +26,7 @@ export interface TextMemory extends MemoryState {
   actor_label?: string | null
   person_key?: string | null
   recorded_at?: string | null
+  received_at?: string | null
   source?: MemorySource | null
   status?: FactDetail['status']
   evidence?: Evidence[]
@@ -41,6 +42,7 @@ export interface TextMemory extends MemoryState {
 export function memoryLabel(item: TextMemory) {
   if (item.labels[0] !== 'episodes') return categories[item.labels[0]]
   if (item.kind === 'history') return '导入经历'
+  if (item.kind === 'summary_delta') return '会话事件'
   return item.lived_episode ? '亲历事件' : '本地经历'
 }
 

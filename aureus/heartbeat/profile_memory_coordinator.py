@@ -18,7 +18,7 @@ class ProfileMemoryCoordinator:
         self._refresh = ProfileRefresh(memory, clock) if memory is not None and enabled else None
         self._next_refresh = clock.now()
 
-    def prepare(
+    async def prepare(
         self,
         call: Callable[[OrganRequest], Awaitable[OrganResponse]],
         preference: ModelPreference,
@@ -38,4 +38,7 @@ class ProfileMemoryCoordinator:
         ):
             return None
         self._next_refresh = now + timedelta(minutes=1)
-        return self._refresh.run(call, preference, allowed)
+        material = await self._refresh.prepare(allowed)
+        if material is None or not allowed():
+            return None
+        return self._refresh.run(call, preference, allowed, prepared=material)

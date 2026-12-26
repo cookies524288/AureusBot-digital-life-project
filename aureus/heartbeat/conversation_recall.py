@@ -34,7 +34,7 @@ from aureus.heartbeat.heuristic_recall import (
 from aureus.heartbeat.inbox_projection import record_source_kind
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.language_runner import speaker_key
-from aureus.heartbeat.memory_query import ResolvedPerson
+from aureus.heartbeat.memory_query import MemoryKind, ResolvedPerson
 from aureus.heartbeat.memory_summary_source import summary_scope_for
 from aureus.heartbeat.planner_continuation import (
     PlannerContinuation,
@@ -655,12 +655,12 @@ class ConversationRecall:
         fact_only: bool | None = None,
         semantic: bool = True,
         explicit: bool = False,
-        lived: bool = False,
+        kind: MemoryKind | None = None,
         person: ResolvedPerson | None = None,
         since: datetime | None = None,
         before: datetime | None = None,
     ) -> list[MemoryHit] | None:
-        if lived:
+        if kind:
             if not self._can_recall() or self._memory is None:
                 return None
             try:
@@ -669,14 +669,15 @@ class ConversationRecall:
                     words,
                     job.history_ids,
                     limit,
-                    kind="lived",
+                    kind=kind,
+                    summary_scope=job.summary_scope,
                     since=since,
                     before=before,
                     person_key=person.keys if person else None,
                 )
                 return person.bind(hits) if person else hits
             except Exception as error:
-                logger.warning("亲历事件检索失败，原因类型：%s", type(error).__name__)
+                logger.warning("事件检索失败，原因类型：%s", type(error).__name__)
                 return None
         return await self._search_memory(
             words,

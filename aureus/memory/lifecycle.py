@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from aureus.common.sqlite import write_transaction
 from aureus.memory.edits import MAX_MEMORY_TEXT
+from aureus.memory.episode_changes import requeue_changed
 from aureus.memory.fact_versions import dependent_revision
 from aureus.memory.history import MemorySource
 from aureus.memory.resource_changes import resource_transaction
@@ -350,6 +351,8 @@ def change_plan(
             raise LifecycleConflictError("原件、权限或版本已变化，请重新预览；未覆盖当前资料。")
         state = LifecycleState(**json.loads(plan["previous" if undo else "proposed"]))
         _write(connection, source, target, state)
+        if state.edited_content != target.state.edited_content:
+            requeue_changed(connection, target.kind, target.entry_id, now)
         timestamp = "undone_at" if undo else "applied_at"
         connection.execute(
             f"UPDATE memory_lifecycle_plans SET {timestamp}=? WHERE id=?",

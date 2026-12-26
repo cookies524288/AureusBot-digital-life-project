@@ -87,13 +87,17 @@ WITH catalog AS (
     LEFT JOIN memory_edits edit ON edit.kind = 'live' AND edit.entry_id = live.rowid
     WHERE NOT ({is_non_memory_event("event.event_type")}) AND {{eligible_event}}
     UNION ALL
-    SELECT 'summary_delta', d.id, d.summary, '会话摘要', unixepoch(d.recorded_at, 'subsec'),
-           json_array('aureus', 'memory', 'summary_deltas', json_array(d.id)), 'paragraphs',
+    SELECT 'summary_delta', d.id, d.summary,
+           CASE WHEN ep.delta_id IS NULL THEN '会话摘要' ELSE '会话事件' END,
+           coalesce(ep.starts_at,unixepoch(d.recorded_at, 'subsec')),
+           json_array('aureus', 'memory', 'summary_deltas', json_array(d.id)),
+           CASE WHEN ep.delta_id IS NULL THEN 'paragraphs' ELSE 'episodes' END,
            'active', edit.edited_content, coalesce(edit.is_enabled, 1),
            coalesce(edit.is_removed, 0),
            NULL, (coalesce(edit.is_enabled, 1) AND NOT coalesce(edit.is_removed, 0)), 0
     FROM json_each(:paragraphs) current JOIN memory_summary_deltas d ON d.id=current.value
     LEFT JOIN memory_edits edit ON edit.kind='summary_delta' AND edit.entry_id=d.id
+    LEFT JOIN memory_conversation_episodes ep ON ep.delta_id=d.id
     UNION ALL
     SELECT 'summary', fact.id,
            CASE WHEN current.value ->> '$[1]' = 'active' THEN fact.text ELSE '' END,
@@ -103,7 +107,8 @@ WITH catalog AS (
            CASE WHEN current.value ->> '$[1]' = 'active' THEN edit.edited_content END,
            coalesce(edit.is_enabled, 1), coalesce(edit.is_removed, 0), NULL,
            (current.value ->> '$[1]' = 'active' AND coalesce(edit.is_enabled, 1)
-            AND NOT coalesce(edit.is_removed, 0)), 0
+            AND NOT coalesce(edit.is_removed, 0)
+            AND fact.id NOT IN (SELECT value FROM json_each(:historical))), 0
     FROM json_each(:summaries) current JOIN memory_summary_facts fact
         ON fact.id = current.value ->> '$[0]'
     JOIN memory_summary_deltas delta ON delta.id = fact.delta_id
@@ -194,10 +199,20 @@ def browse_text_resources(
     }
     with connection:
         connection.execute("BEGIN")
-        access = summary_access if category in ("", "paragraphs", "fact_claims") else None
+        access = (
+            summary_access if category in ("", "paragraphs", "fact_claims", "episodes") else None
+        )
         scopes = authorized_summary_scopes(connection, access[0]) if access else set()
+        historical: set[int] = set()
         summaries = (
-            summary_catalog(connection, scopes, access[1], recallable_only=summary_only)
+            summary_catalog(
+                connection,
+                scopes,
+                access[1],
+                recallable_only=summary_only,
+                now=now,
+                historical=historical,
+            )
             if access
             else []
         )
@@ -217,6 +232,7 @@ def browse_text_resources(
         matching = _MATCHING.format(eligible_event=eligible_event(connection))
         params["paragraphs"] = json.dumps(paragraphs)
         params["summaries"] = json.dumps(summaries)
+        params["historical"] = json.dumps(tuple(historical))
         # Only advertise old-client removals that still qualify for restoration.
         # Keep their text off ordinary pages and exclude them from category totals.
         counts = dict(
@@ -243,7 +259,7 @@ def browse_text_resources(
             or authorized_summary_scopes(connection, access[0]) != scopes
             or (
                 summary_only
-                and summary_catalog(connection, scopes, access[1], recallable_only=True)
+                and summary_catalog(connection, scopes, access[1], recallable_only=True, now=now)
                 != summaries
             )
         ):
@@ -292,7 +308,13 @@ def _text_resource(
             **({"lived_episode": True} if row["lived_episode"] else {}),
         }
     # Evidence groups belong to the authorized detail endpoint only.
-    for key in ("supports", "possible_duplicates", "superseded_by"):
+    for key in (
+        "supports",
+        "possible_duplicates",
+        "superseded_by",
+        "has_independent_support",
+        "is_shared_fact",
+    ):
         resource.pop(key, None)
     revision = connection.execute(
         "SELECT revision FROM memory_edits WHERE kind=? AND entry_id=?", (row["kind"], entry_id)
@@ -334,6 +356,7 @@ def set_resources_removed(
         "now": now.timestamp(),
         "prior": not removed,
         "summaries": "[]",
+        "historical": "[]",
         "paragraphs": "[]",
     }
     for index, (kind, entry_id) in enumerate(targets):
@@ -375,6 +398,12 @@ def confirmed_resource(
     access: tuple[ScopeCheck, EvidenceCheck] | None,
 ) -> sqlite3.Row | None:
     """Recheck the displayed record, permissions and protection inside the write lock."""
+    historical = []
+    if kind == "summary" and access:
+        source = MemorySource("aureus", "memory", "summary_facts", (entry_id,))
+        detail = summary_detail(conn, source, *access, now=now)
+        if detail and not detail.is_recallable:
+            historical.append(entry_id)
     row = conn.execute(
         _TEXT_CATALOG.format(eligible_event=eligible_event(conn))
         + """
@@ -389,6 +418,7 @@ def confirmed_resource(
             "kind": kind,
             "entry": entry_id,
             "now": now.timestamp(),
+            "historical": json.dumps(historical),
             "paragraphs": json.dumps([entry_id]) if kind == "summary_delta" else "[]",
             "summaries": json.dumps([[entry_id, "active"]]) if kind == "summary" else "[]",
         },
