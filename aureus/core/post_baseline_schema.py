@@ -6,6 +6,7 @@ from aureus.common.conversation_episode_schema import EPISODE_OBJECTS
 from aureus.common.fact_support_schema import FACT_SUPPORT_OBJECTS
 from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
 from aureus.common.feedback_response_schema import FEEDBACK_RESPONSE_SCHEMA
+from aureus.common.history_job_schema import HISTORY_JOB_OBJECTS
 from aureus.common.inbox_media_schema import MEDIA_OBJECTS
 from aureus.common.inbox_message_schema import (
     CREATE_VISIBLE_INCOMING_INDEX,
@@ -40,6 +41,7 @@ POST_BASELINE_OBJECTS: dict[tuple[str, str], str] = {
     **FACT_SUPPORT_OBJECTS,
     **FACT_VERSION_OBJECTS,
     **EPISODE_OBJECTS,
+    **HISTORY_JOB_OBJECTS,
     **TOKEN_OBJECTS,
     **TOKEN_SHADOWS,
     **HEARD_OBJECTS,

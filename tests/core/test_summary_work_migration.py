@@ -10,6 +10,7 @@ from alembic import command
 from aureus.common import AureusPaths, ManualClock
 from aureus.common.conversation_episode_schema import EPISODE_OBJECTS
 from aureus.common.fact_version_schema import FACT_VERSION_OBJECTS
+from aureus.common.history_job_schema import HISTORY_JOB_OBJECTS
 from aureus.common.sqlite import open_connection
 from aureus.common.summary_work_schema import SUMMARY_WORK_OBJECTS
 from aureus.core.migration_schema import create_schema, validate_schema
@@ -57,7 +58,9 @@ def test_cutover_ranges(tmp_path: Path, existing: bool) -> None:
         assert cutover(db, "timeline") == (20 if existing else 0)
         assert not db.execute("SELECT * FROM memory_summary_progress").fetchall()
         assert not db.execute("SELECT * FROM memory_summary_work").fetchall()
-        for key in SUMMARY_WORK_OBJECTS | FACT_VERSION_OBJECTS | EPISODE_OBJECTS:
+        for key in (
+            SUMMARY_WORK_OBJECTS | FACT_VERSION_OBJECTS | EPISODE_OBJECTS | HISTORY_JOB_OBJECTS
+        ):
             assert db.execute("SELECT 1 FROM sqlite_master WHERE type=? AND name=?", key).fetchone()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
