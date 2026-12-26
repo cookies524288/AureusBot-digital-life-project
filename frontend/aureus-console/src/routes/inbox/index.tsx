@@ -7,10 +7,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useConsoleLive } from '../../lib/console-live'
 import InboxCatalog from './InboxCatalog'
 import { InboxActivity } from './inbox-activity'
-import { catalogKey, conversationId, initialThreadKeys, queryErrorMessage, scopeId, threadMessageKey } from './inbox-data'
+import { catalogKey, conversationId, entryMatches, initialThreadKeys, queryErrorMessage, scopeId, threadMessageKey } from './inbox-data'
 import type { ConversationEntry, MessageComponent, ThreadMessage } from './inbox-data'
 import { groupTitle, inboxTime } from './inbox-display'
-import { InboxAvatar, InboxMedia, inboxMediaSession, mediaPath, type MediaSession } from './inbox-media'
+import { InboxAvatar, InboxMedia, inboxMediaSession, mediaPath, SentMediaDescription, type MediaSession } from './inbox-media'
 import { InboxRetention } from './inbox-retention'
 import { useInboxThread } from './use-inbox-thread'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
@@ -32,13 +32,15 @@ function PokeText({ message, part }: { message: ThreadMessage; part: MessageComp
   return <><strong>{text.slice(0, actionIndex)}</strong>{action}<strong>{target}</strong>{text.slice(targetEnd)}</>
 }
 
-export function MessageRow({ message, entry, media, onDenied }: {
-  message: ThreadMessage; entry: ConversationEntry; media: MediaSession; onDenied: (error: unknown) => void
+export function MessageRow({ message, entry, media, onDenied, mediaRevision }: {
+  message: ThreadMessage; entry: ConversationEntry; media: MediaSession; onDenied: (error: unknown) => void; mediaRevision?: number
 }) {
+  const sentImages = message.direction === 'outgoing' && message.source === 'inbox' &&
+    (message.sent_media !== undefined || !message.attachments.length)
   function renderImage(position: number | undefined, key: number, label: string) {
     const path = mediaPath(entry, message, 'image', position)
     return path && position !== undefined ? <InboxMedia key={key} path={path} kind="image" label={`${label} ${position + 1}`}
-      media={media} onDenied={onDenied} /> : <span key={key}>{label}原件未保存</span>
+      revision={mediaRevision} media={media} onDenied={onDenied} /> : <span key={key}>{label}原件未保存</span>
   }
   function renderPart(part: MessageComponent, index: number) {
     const recipient = part.target_account_id ? `QQ ${part.target_account_id}` : '未知'
@@ -46,7 +48,14 @@ export function MessageRow({ message, entry, media, onDenied }: {
     if (part.kind === 'at') return <span key={index}>{part.all_members ? '@全体成员' : `@${recipient}`}</span>
     if (part.kind === 'reply') return <span key={index}>引用消息 {part.target_message_id || '编号未知'} · 原发件人：{recipient}</span>
     if (part.kind === 'poke') return <PokeText key={index} message={message} part={part} />
-    if (part.kind === 'image') return renderImage(part.attachment_index ?? undefined, index, '图片')
+    if (part.kind === 'image') {
+      if (sentImages) {
+        const item = entryMatches(entry, message.conversation)
+          ? message.sent_media?.find(media => media.position === part.position) : undefined
+        return <SentMediaDescription key={index} item={item} />
+      }
+      return renderImage(part.attachment_index ?? undefined, index, '图片')
+    }
     if (part.kind === 'forward') {
       return <Fragment key={index}>
         <span>{part.text || '[合并转发]'}</span>
@@ -76,7 +85,7 @@ export function MessageRow({ message, entry, media, onDenied }: {
         {!message.direction && <span>方向未知</span>}
         {message.source !== 'inbox' && <span>{message.source === 'timeline' ? '旧收件' : '迁入原件'}</span>}
       </header>
-      <div className="inbox-message-bubble" data-image-only={parts.length === 1 && parts[0].kind === 'image'}>{parts.map(renderPart)}</div>
+      <div className="inbox-message-bubble" data-image-only={!sentImages && parts.length === 1 && parts[0].kind === 'image'}>{parts.map(renderPart)}</div>
     </div>
   </article>
 }
@@ -176,7 +185,7 @@ export function InboxThread({ entry, backToList, live }: {
           const separator = Number.isFinite(time) && (index === 0 || (Number.isFinite(previous) && time - previous > 300_000))
           return <Fragment key={threadMessageKey(message)}>
             {separator && <time className="inbox-time-separator" dateTime={message.timestamp}>{inboxTime(message.timestamp)}</time>}
-            <MessageRow message={message} entry={entry} media={media} onDenied={onDenied} />
+            <MessageRow message={message} entry={entry} media={media} onDenied={onDenied} mediaRevision={thread.mediaRevision} />
           </Fragment>
         })}
         {typing && !replaced && <p role="status" className="ui-anim-shimmer-text">正在输入…</p>}

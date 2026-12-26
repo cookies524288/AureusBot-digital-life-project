@@ -655,11 +655,12 @@ async def test_single_space_vector_hit_embeds_once_and_skips_vlm(
     assert request_organs == ["image_embedding"] and indexed == [] and deferred == []
     assert saved is not None and saved[2] == InboxImageNote("emoji_catalog", digest)
     incoming_digest = sha256(incoming).hexdigest()
-    assert flow.unresolved_sticker(saved[2], incoming_digest) is legacy
+    assert flow.unresolved_sticker(saved[2], incoming_digest)
+    assert "相似候选，未确认" in enriched.content
     assert flow.sticker_visible(saved[2], incoming_digest)
     original = inbox_message_to_record(message)
     [before] = await flow.cached_descriptions([original], message.conversation)
-    assert description in before.content
+    assert description in before.content and "相似候选，未确认" in before.content
     [entry] = emoji_store.browse("", 0, 10)
     assert entry.digest == digest and entry.description == description
     assert emoji_store.update_catalog(digest, is_registered=False)

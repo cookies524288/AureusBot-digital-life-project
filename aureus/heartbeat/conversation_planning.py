@@ -29,8 +29,10 @@ from aureus.heartbeat.conversation_round import (
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.events import EVENT_TOOL_CALLED
+from aureus.heartbeat.focus_media import focus_witnesses
 from aureus.heartbeat.history_retention import CleanupPreview
 from aureus.heartbeat.interaction_page import ViewedPage, current_page_request
+from aureus.heartbeat.media_context import MediaWitness
 from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.packed_recall import ExplicitQueries
 from aureus.heartbeat.planner_budget import PlannerBudget
@@ -80,6 +82,7 @@ def _has_delegated_evidence(current: _RoundRecall) -> bool:
         or current.jargon
         or current.history_ids
         or current.local_ids
+        or current.media
     )
 
 
@@ -94,7 +97,13 @@ def _delegated_result(
         or any(hits for _, hits in result.recalled)
         or (
             previous
-            and (previous.recall or previous.jargon or previous.history_ids or previous.local_ids)
+            and (
+                previous.recall
+                or previous.jargon
+                or previous.history_ids
+                or previous.local_ids
+                or previous.media
+            )
         )
         or parent_has_evidence
     ):
@@ -375,7 +384,9 @@ class ConversationPlanning:
             nonlocal continuation
             assert continuation is not None
             checked = replace(
-                continuation, recall=continuation.queries.visible(current, continuation.recall)
+                continuation,
+                recall=continuation.queries.visible(current, continuation.recall),
+                media=continuation.media.union(focus_witnesses((current.prompt,))),
             )
             await self._recall.require_continuation(checked)
             if not allowed():
@@ -504,12 +515,14 @@ class ConversationPlanning:
         async def read_scoped_history(query: HistoryQuery, *, target: _RoundRecall = recall) -> str:
             assert history is not None and key is not None
             inbox_ids: set[int] = set()
+            media: set[MediaWitness] = set()
             if query.forward:
                 page = await history.read_forward(
                     key,
                     visibility,
                     query.forward,
                     inbox_ids=inbox_ids,
+                    media_witnesses=media,
                     current_ids=frozenset(
                         identifier
                         for record in job.messages
@@ -519,9 +532,15 @@ class ConversationPlanning:
                 )
             else:
                 page = await asyncio.to_thread(
-                    history.read, key, visibility, query, inbox_ids=inbox_ids
+                    history.read,
+                    key,
+                    visibility,
+                    query,
+                    inbox_ids=inbox_ids,
+                    media_witnesses=media,
                 )
             target.history_ids.update(inbox_ids)
+            target.media.update(media)
             return page
 
         async def chat_lookup(query: ChatRequest) -> str:

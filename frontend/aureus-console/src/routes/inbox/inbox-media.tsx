@@ -4,6 +4,7 @@ import { getAuth, subscribeAuth } from '../../lib/auth'
 import { Button, Dialog } from '../../ui'
 
 import { apiData, apiFile, ApiError } from '../../lib/api'
+import type { components } from '../../lib/generated/api-types'
 import { ShellIcon } from '../../shell-icons'
 import { conversationScope, entryMatches, queryErrorMessage } from './inbox-data'
 import type { ConversationEntry, ConversationKey, ThreadMessage } from './inbox-data'
@@ -11,8 +12,34 @@ import type { ConversationEntry, ConversationKey, ThreadMessage } from './inbox-
 const mediaLifetime = 30_000
 const mediaBudgets = { image: [40, 32 * 1024 * 1024] } as const
 type MediaKind = keyof typeof mediaBudgets
-type Description = { description: string | null; source: 'vlm' | 'emoji_catalog' | null; reason: string | null; vlm_available?: boolean }
+type Description = components['schemas']['InboxImageDescriptionResponse']
+type SentMedia = components['schemas']['InboxSentMediaResponse']
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+const origins: Record<SentMedia['origin'], string> = {
+  catalog: '表情资料库', direct: '视觉模型识别', exact: '相同原图的说明',
+  legacy: '历史说明（来源未核实）', labels: '仅有标签', none: '暂无说明',
+}
+
+export function SentMediaDescription({ item }: { item?: SentMedia }) {
+  const kind = item?.kind === 'sticker' ? '表情包' : '图片'
+  const available = item?.availability === 'ready' && item.origin !== 'none' && item.description
+  const source = available ? origins[item.origin] : item?.availability === 'unavailable' ? '说明不可用' : '暂无说明'
+  return <span className="inbox-sent-media">
+    <span className="inbox-image-description">已发送{kind} · {source}</span>
+    {available && <span>{item.description}</span>}
+  </span>
+}
+
+export function imageDescription(result: Description | Error | null): string {
+  if (result instanceof Error) return result.message
+  if (!result) return '正在读取说明…'
+  if (!result.description || !result.source || result.origin === 'none') {
+    return result.reason === 'failed' ? '图片说明不可用。' : '没有已保存的图片说明。'
+  }
+  const label = result.origin ? origins[result.origin] : result.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'
+  return `${label}\n${result.description}`
+}
 
 // 全页面共享单个 IntersectionObserver，避免每张头像/图片各自创建观察器。
 const visibilityCallbacks = new WeakMap<Element, (visible: boolean) => void>()
@@ -159,8 +186,8 @@ subscribeAuth(() => {
   if (getAuth().mode !== 'ready') inboxMediaSession.clear()
 })
 
-export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial = '•' }: {
-  path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void; avatarInitial?: string
+export function InboxMedia({ path, kind, label, media, onDenied, revision = 0 }: {
+  path: string; kind: MediaKind; label: string; media: MediaSession; onDenied: (error: unknown) => void; revision?: number
 }) {
   const target = useRef<HTMLElement>(null)
   const [near, setNear] = useState(false)
@@ -202,6 +229,7 @@ export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial =
 
   useEffect(() => {
     if (!showDescription) return
+    setDescription(null)
     const controller = new AbortController()
     apiData<Description>(`${path}&view=description`, { signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) setDescription(result)
@@ -211,7 +239,7 @@ export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial =
       setDescription(new Error(queryErrorMessage(reason)))
     })
     return () => controller.abort()
-  }, [showDescription, path, onDenied])
+  }, [showDescription, path, onDenied, revision])
 
   return <figure className="inbox-private-image" ref={target} aria-label={label}>
     <div className="inbox-image-preview">{url && !error ? <button type="button" onClick={() => setPreviewOpen(true)} aria-label={`查看${label}`}>
@@ -220,10 +248,7 @@ export function InboxMedia({ path, kind, label, media, onDenied, avatarInitial =
     {error && <Button onClick={() => { setError(''); setAttempt(previous => previous + 1) }}>重试图片</Button>}</div>
     <Button size="sm" aria-expanded={showDescription} onClick={() => { setDescription(null); setShowDescription(value => !value) }}>
       {showDescription ? '收起图片说明' : '查看图片说明'}</Button>
-    {showDescription && <p className="inbox-image-description ui-anim-reveal" role="status">{description instanceof Error ? description.message : !description ? '正在读取说明…' :
-      description.description && description.source && ['vlm', 'emoji_catalog'].includes(description.source)
-        ? `来源：${description.source === 'vlm' ? '视觉模型（VLM）' : '表情资料库'}\n${description.description}`
-        : '没有已保存的图片说明。'}</p>}
+    {showDescription && <p className="inbox-image-description ui-anim-reveal" role="status">{imageDescription(description)}</p>}
     {(url || previewOpen) && <Dialog className="inbox-picture-dialog" open={previewOpen} onOpenChange={setPreviewOpen} title={label}
       headerAction={<Button iconOnly onClick={() => setPreviewOpen(false)} aria-label="关闭图片预览"><ShellIcon name="close" /></Button>}>
       <div className="inbox-picture-body">{url && <img src={url} alt={label} />}</div>

@@ -5571,6 +5571,9 @@
             ],
             "title": "Description"
           },
+          "origin": {
+            "$ref": "#/components/schemas/MediaOrigin"
+          },
           "reason": {
             "anyOf": [
               {
@@ -5769,6 +5772,52 @@
         "title": "InboxPokeResponse",
         "type": "object"
       },
+      "InboxSentMediaResponse": {
+        "additionalProperties": false,
+        "description": "Current meaning of a confirmed image. Its source identity stays inside Inbox.",
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/MediaAvailability"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "kind": {
+            "enum": [
+              "sticker",
+              "image"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/MediaOrigin"
+          },
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "kind",
+          "description",
+          "origin",
+          "availability"
+        ],
+        "title": "InboxSentMediaResponse",
+        "type": "object"
+      },
       "InboxTextResponse": {
         "description": "Platform receipt for an operator message.",
         "properties": {
@@ -5816,6 +5865,13 @@
               }
             ],
             "title": "Sender Group Title"
+          },
+          "sent_media": {
+            "items": {
+              "$ref": "#/components/schemas/InboxSentMediaResponse"
+            },
+            "title": "Sent Media",
+            "type": "array"
           },
           "source": {
             "enum": [
@@ -9139,6 +9195,14 @@
         "title": "MarketplaceUninstallResponse",
         "type": "object"
       },
+      "MediaAvailability": {
+        "enum": [
+          "ready",
+          "pending",
+          "unavailable"
+        ],
+        "type": "string"
+      },
       "MediaCatalogResponse": {
         "anyOf": [
           {
@@ -9148,6 +9212,17 @@
             "$ref": "#/components/schemas/ImageAssetsResponse"
           }
         ]
+      },
+      "MediaOrigin": {
+        "enum": [
+          "catalog",
+          "direct",
+          "exact",
+          "legacy",
+          "labels",
+          "none"
+        ],
+        "type": "string"
       },
       "MemeImportResponse": {
         "description": "Number of imported JSON or CSV entries.",

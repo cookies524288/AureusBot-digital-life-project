@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import ExitStack, suppress
+from dataclasses import asdict
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -14,7 +15,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from aureus.channels import WebChannel
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat import InboundQueueFullError, OutgoingMessage
-from aureus.heartbeat.inbox_store import ConversationKey
+from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.live import (
     TOPIC_INBOX,
     TOPIC_PING,
@@ -342,6 +343,7 @@ def register_chat_socket(
     allows_conversation: Callable[[ConversationKey], bool] | None,
     *,
     password_is_default: Callable[[], bool],
+    inbox: InboxStore | None = None,
 ) -> None:
     """注册网页实时连接路由，并为每条连接管理订阅生命周期。"""
 
@@ -359,12 +361,22 @@ def register_chat_socket(
         chat_delivery = _CrossThreadDelivery(web_loop, chat.enqueue, name="聊天")
         unsubscribe = channel.subscribe(chat_delivery)
         chat_delivery.set_unsubscribe(unsubscribe)
-        unsubscribe_live: Callable[[], None] | None = None
+        subscriptions = ExitStack()
         events_subscribed = socket.query_params.get("events") == "1"
         if events_subscribed:
             live_delivery = _CrossThreadDelivery(web_loop, live_outbox.enqueue, name="实时事件")
-            unsubscribe_live = live.subscribe(live_delivery)
-            live_delivery.set_unsubscribe(unsubscribe_live)
+            subscriptions.callback(live.subscribe(live_delivery))
+
+            def media_changed(key: ConversationKey) -> None:
+                # _push checks the current session and route again just before transmission.
+                if not live.paused and allows_conversation is not None and allows_conversation(key):
+                    live_delivery(
+                        LiveEvent(TOPIC_INBOX, {"conversation": asdict(key), "media_changed": True})
+                    )
+
+            if inbox is not None and allows_conversation is not None:
+                subscriptions.callback(inbox.media_changes.subscribe(media_changed))
+            live_delivery.set_unsubscribe(subscriptions.close)
         pusher = asyncio.create_task(
             _push(
                 socket,
@@ -385,8 +397,7 @@ def register_chat_socket(
             pass
         finally:
             unsubscribe()
-            if unsubscribe_live is not None:
-                unsubscribe_live()
+            subscriptions.close()
             pusher.cancel()
             with suppress(asyncio.CancelledError):
                 await pusher

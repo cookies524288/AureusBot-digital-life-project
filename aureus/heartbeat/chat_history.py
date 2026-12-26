@@ -18,11 +18,17 @@ from aureus.heartbeat.events import (
     EVENT_WOKE_UP,
 )
 from aureus.heartbeat.inbox_projection import inbox_message_to_record, sender_fields
-from aureus.heartbeat.inbox_queries import (
-    attachment_placeholders,
-    legacy_attachment_placeholders,
-)
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.media_context import (
+    MediaContext,
+    MediaPage,
+    MediaPart,
+    MediaWitness,
+    media_witnesses,
+    project_media_record,
+    render_media,
+    with_witnesses,
+)
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.heartbeat.reply_records import (
     INTERNAL_REPLY_RECORD,
@@ -41,8 +47,6 @@ from aureus.timeline import (
 )
 
 CHAT_EVENTS = (EVENT_MESSAGE, *REPLY_DELIVERY_EVENTS)
-# Per-record attachment positions, never inferred from human-authored text.
-RENDERED_ATTACHMENTS = "rendered_attachment_positions"
 type _Originals = dict[tuple[ConversationKey, str], InboxMessage]
 _LOCAL_CHANNELS = (WEB_CHANNEL_NAME, "terminal")
 
@@ -109,6 +113,7 @@ class ChatHistory:
     ) -> None:
         self.timeline, self.store, self.allows = timeline, store, allows
         self.people = people
+        self.media = MediaContext(store, None, allows) if store else None
         self.findings: FindingStore | None = None
         self.include_downtime = True
 
@@ -117,7 +122,11 @@ class ChatHistory:
         return self.store.working_memory_revision() if self.store is not None else None
 
     @staticmethod
-    def _excerpt(row: InboxMessage) -> str:
+    def _excerpt(
+        row: InboxMessage,
+        parts: Sequence[MediaPart] = (),
+        witnesses: set[MediaWitness] | None = None,
+    ) -> str:
         who = (
             "你"
             if row.direction == "outgoing"
@@ -127,7 +136,10 @@ class ChatHistory:
                 account=row.perception.sender_id,
             )
         )
-        return json.dumps({"作者": who, "原话": row.perception.content[:400]}, ensure_ascii=False)
+        view = render_media(row, parts, purpose="live")
+        if witnesses is not None:
+            witnesses.update(view.visible(0, 400))
+        return json.dumps({"作者": who, "原话": view.text[:400]}, ensure_ascii=False)
 
     def reaction_target(self, record: TimelineRecord) -> InboxMessage | None:
         """反应指向同会话仍可见的己方消息；收据撤回后不再呈现。"""
@@ -138,68 +150,100 @@ class ChatHistory:
         return target if _is_reaction_target(record, key, target) else None
 
     def references(self, record: TimelineRecord, known: set[int]) -> TimelineRecord:
-        """在读取时附上仍可见的原作者、原话和不重复的邻句。"""
-        if record.metadata.get("qq_social_notice") == "reaction":
-            target = self.reaction_target(record)
-            if target is not None:
-                reference = "表情回应的原件：" + self._excerpt(target)
-                return record.model_copy(
-                    update={
-                        "metadata": {
-                            **record.metadata,
-                            "chat_references": [reference],
-                            "chat_reference_ids": [target.id],
-                        }
-                    }
-                )
-            return record
+        """Resolve a single record using the same authorization as a full page."""
+        return self.referenced_records((record,), known)[0]
+
+    def referenced_records(
+        self, records: Sequence[TimelineRecord], known: set[int]
+    ) -> list[TimelineRecord]:
+        """Read authorized quotes and their media by page, omitting duplicate scenes."""
+        if not self.store:
+            return list(records)
+        sources = self.store.find_platform_messages(
+            (key, record.metadata.get("message_id", ""))
+            for record in records
+            if record.metadata.get("inbox_message_id")
+            and (key := record_route(record))
+            and self.allows(key)
+        )
+        targets = self.store.find_platform_messages(
+            (key, quote)
+            for record in records
+            if (key := record_route(record))
+            and self.allows(key)
+            and (quote := self._target_id(record, key, sources))
+        )
+        references = [self._references(record, known, sources, targets) for record in records]
+        extra = {row.id: row for items in references for _, row in items if row.id not in known}
+        page = self.media.resolve(tuple(extra.values()), purpose="live") if self.media else {}
+        return [
+            self._attach(record, items, page)
+            for record, items in zip(records, references, strict=True)
+        ]
+
+    @staticmethod
+    def _target_id(record: TimelineRecord, key: ConversationKey, sources: _Originals) -> str | None:
+        meta = record.metadata
+        if meta.get("qq_social_notice") == "reaction":
+            return meta.get("quoted_message_id")
+        source = sources.get((key, meta.get("message_id", "")))
+        if source and source.id == meta.get("inbox_message_id"):
+            return source.perception.quoted_message_id
+        return None
+
+    def _references(
+        self, record: TimelineRecord, known: set[int], sources: _Originals, targets: _Originals
+    ) -> list[tuple[str, InboxMessage]]:
         key = record_route(record)
-        store = self.store
-        if (
-            key is None
-            or store is None
-            or not self.allows(key)
-            or not record.metadata.get("inbox_message_id")
-        ):
-            return record
-        source = store.find_platform_message(key, record.metadata.get("message_id", ""))
+        if not key or not self.store or not self.allows(key):
+            return []
+        meta = record.metadata
+        quote = self._target_id(record, key, sources)
+        original = targets.get((key, quote)) if quote else None
+        if meta.get("qq_social_notice") == "reaction":
+            if original and _is_reaction_target(record, key, original):
+                return [("表情回应的原件：", original)]
+            return []
+        source = sources.get((key, meta.get("message_id", "")))
         if (
             source is None
-            or source.id != record.metadata["inbox_message_id"]
+            or source.id != meta.get("inbox_message_id")
             or source.perception.visibility is not record.visibility
         ):
-            return record
-        quote = source.perception.quoted_message_id
+            return []
         references = []
-        reference_ids = []
-        original = store.find_platform_message(key, quote) if quote else None
         if (
             original is not None
             and original.perception.visibility is record.visibility
             and original.perception.trust is not TrustLevel.UNVERIFIED
         ):
-            references.append("引用原件（并非本条发言者）：" + self._excerpt(original))
-            reference_ids.append(original.id)
+            references.append(("引用原件（并非本条发言者）：", original))
         if source.perception.mentioned or (
             original is not None
             and original.direction == "outgoing"
             and original.perception.sender_id == key.account_id
         ):
-            for row in store.nearby_before(source, 3):
+            for row in self.store.nearby_before(source, 3):
                 if row.id not in known and row != original:
-                    references.append("此前邻句（仅作背景，不是回复候选）：" + self._excerpt(row))
-                    reference_ids.append(row.id)
-        if not references:
+                    references.append(("此前邻句（仅作背景，不是回复候选）：", row))
+        return references
+
+    def _attach(
+        self, record: TimelineRecord, items: list[tuple[str, InboxMessage]], page: MediaPage
+    ) -> TimelineRecord:
+        if not items and "chat_references" not in record.metadata:
             return record
-        return record.model_copy(
-            update={
-                "metadata": {
-                    **record.metadata,
-                    "chat_references": references,
-                    "chat_reference_ids": reference_ids,
-                }
-            }
-        )
+        meta = dict(record.metadata)
+        previous = set(meta.pop("chat_reference_ids", ()))
+        meta.pop("chat_references", None)
+        witnesses = {w for w in media_witnesses(record) if w.row_id not in previous}
+        if items:
+            meta["chat_references"] = [
+                prefix + self._excerpt(row, page.get(row.id, ()), witnesses)
+                for prefix, row in items
+            ]
+            meta["chat_reference_ids"] = [row.id for _, row in items]
+        return with_witnesses(record.model_copy(update={"metadata": meta}), witnesses)
 
     def inbox_page(
         self, key: ConversationKey, before_id: int | None, limit: int
@@ -215,41 +259,13 @@ class ChatHistory:
             if self.people is not None
             else {}
         )
+        page = self.media.resolve(rows, purpose="live") if self.media else {}
         records = []
         for row in rows:
             person = people.get(row.perception.sender_id) if row.direction == "incoming" else None
-            record = self.references(inbox_message_to_record(row, person=person), known)
-            live_notes = row.live_media_notes()
-            note_by_pos = dict(live_notes)
-            placeholders = attachment_placeholders(row.perception)
-            legacy = legacy_attachment_placeholders(row.perception)
-            is_bare = bool(row.perception.attachments) and record.content in (
-                " ".join(placeholders),
-                " ".join(legacy),
-            )
-            if is_bare:
-                rendered = [
-                    note_by_pos.get(position, placeholder)
-                    for position, placeholder in enumerate(placeholders)
-                ]
-                content = " ".join(rendered)
-                metadata = dict(record.metadata)
-                if live_notes:
-                    metadata[RENDERED_ATTACHMENTS] = [pos for pos, _ in live_notes]
-                if content != record.content or live_notes:
-                    record = record.model_copy(update={"content": content, "metadata": metadata})
-            elif live_notes:
-                record = record.model_copy(
-                    update={
-                        "content": "\n".join((record.content, *(text for _, text in live_notes))),
-                        "metadata": {
-                            **record.metadata,
-                            RENDERED_ATTACHMENTS: [pos for pos, _ in live_notes],
-                        },
-                    }
-                )
-            records.append(record)
-        return records, has_older
+            record = inbox_message_to_record(row, person=person)
+            records.append(project_media_record(record, row, page.get(row.id, ())))
+        return self.referenced_records(records, known), has_older
 
     async def project(self, record: TimelineRecord) -> TimelineRecord | None:
         """把成功段投影为发言，未确认段仅提示状态，撤回的原件不可见。"""
@@ -299,7 +315,12 @@ class ChatHistory:
         return projected
 
     async def project_focus(
-        self, records: Sequence[TimelineRecord], public: bool, cleared: frozenset[int] = frozenset()
+        self,
+        records: Sequence[TimelineRecord],
+        public: bool,
+        cleared: frozenset[int] = frozenset(),
+        *,
+        include_media: bool = True,
     ) -> list[TimelineRecord]:
         """Only previously selected private working memory can retain a withdrawn original."""
         results = [
@@ -354,14 +375,23 @@ class ChatHistory:
                     originals = {
                         key: row for key, row in originals.items() if row.id not in cleared
                     }
+        page: MediaPage = {}
+        if include_media and self.media and originals:
+            page = await self.timeline.async_read(
+                self.media.resolve, tuple(originals.values()), purpose="live"
+            )
         return [
             projected
             for record, key in candidates
-            if (projected := await self._project(record, key, originals)) is not None
+            if (projected := await self._project(record, key, originals, page)) is not None
         ]
 
     async def _project(
-        self, record: TimelineRecord, key: ConversationKey | None, originals: _Originals
+        self,
+        record: TimelineRecord,
+        key: ConversationKey | None,
+        originals: _Originals,
+        page: MediaPage,
     ) -> TimelineRecord | None:
         if record.event_type in (EVENT_INNER_MONOLOGUE, EVENT_SESSION_NOTE_CHANGED):
             return None
@@ -415,10 +445,11 @@ class ChatHistory:
             ):
                 return None
             if outgoing:
+                record = project_media_record(record, original, page.get(original.id, ()))
                 return record.model_copy(
                     update={
                         "event_type": EVENT_MESSAGE,
-                        "metadata": {**meta, "verified_inbox_id": original.id},
+                        "metadata": {**record.metadata, "verified_inbox_id": original.id},
                     }
                 )
             if original.direction not in ("incoming", "recalled") or original.id != meta.get(
@@ -439,7 +470,8 @@ class ChatHistory:
             metadata.update(sender_fields(original.perception, original.bot_sender_name))
             if original.conversation_name:
                 metadata["conversation_name"] = original.conversation_name
-            return record.model_copy(update={"metadata": metadata})
+            record = record.model_copy(update={"metadata": metadata})
+            return project_media_record(record, original, page.get(original.id, ()))
         return record.model_copy(update={"event_type": EVENT_MESSAGE}) if outgoing else record
 
     async def pending(

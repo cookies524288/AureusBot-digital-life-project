@@ -914,6 +914,7 @@ export interface components {
     };
     "InboxImageDescriptionResponse": {
       "description": (string) | (null);
+      "origin"?: components["schemas"]["MediaOrigin"];
       "reason": ("missing" | "failed") | (null);
       "source": ("vlm" | "emoji_catalog") | (null);
       "vlm_available"?: boolean;
@@ -944,6 +945,13 @@ export interface components {
     "InboxPokeResponse": {
       "accepted": boolean;
     };
+    "InboxSentMediaResponse": {
+      "availability": components["schemas"]["MediaAvailability"];
+      "description": (string) | (null);
+      "kind": "sticker" | "image";
+      "origin": components["schemas"]["MediaOrigin"];
+      "position": number;
+    };
     "InboxTextResponse": {
       "message_id": string;
     };
@@ -952,6 +960,7 @@ export interface components {
       "id": number;
       "sender_group_level"?: (string) | (null);
       "sender_group_title"?: (string) | (null);
+      "sent_media"?: Array<components["schemas"]["InboxSentMediaResponse"]>;
       "source": "inbox" | "timeline";
     } & Record<string, unknown>;
     "InboxThreadResponse": {
@@ -1483,7 +1492,9 @@ export interface components {
       "plugin_id": string;
       "uninstalled": boolean;
     };
+    "MediaAvailability": "ready" | "pending" | "unavailable";
     "MediaCatalogResponse": (components["schemas"]["EmojiCatalogResponse"]) | (components["schemas"]["ImageAssetsResponse"]);
+    "MediaOrigin": "catalog" | "direct" | "exact" | "legacy" | "labels" | "none";
     "MemeImportResponse": {
       "imported": number;
     };

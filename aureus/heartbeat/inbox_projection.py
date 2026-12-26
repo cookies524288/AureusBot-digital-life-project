@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from aureus.heartbeat.inbox_store import InboxMessage
+from aureus.heartbeat.media_context import with_media_source
 from aureus.heartbeat.perception import Perception, TrustLevel
 from aureus.people import Person
 from aureus.timeline import ActorType, TimelineRecord
@@ -109,7 +110,7 @@ def inbox_message_to_record(
     if person is not None:
         metadata["person_id"] = person.id
         metadata["person_name"] = person.name
-    return TimelineRecord(
+    record = TimelineRecord(
         id=message.id,
         timestamp=timestamp,
         actor_type=(
@@ -129,3 +130,4 @@ def inbox_message_to_record(
         visibility=perception.visibility,
         metadata=metadata,
     )
+    return with_media_source(record, perception)

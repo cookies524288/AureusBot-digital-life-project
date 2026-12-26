@@ -322,6 +322,7 @@ def apply_forward_data(
                 item,
                 text=layer.text,
                 forward_children=layer.children,
+                forward_media_slots=layer.media_slots,
                 forward_preview=forward_preview(nodes),
                 attachment_indices=indices,
             )

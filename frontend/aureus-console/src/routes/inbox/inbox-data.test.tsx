@@ -261,6 +261,7 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
       description: string | null
       source: 'vlm' | 'emoji_catalog' | null
       reason: 'missing' | 'failed' | null
+      origin?: 'catalog' | 'direct' | 'exact' | 'legacy' | 'labels' | 'none'
       vlm_available?: boolean
     }>()
     const entry = conversation('peer', 'private')

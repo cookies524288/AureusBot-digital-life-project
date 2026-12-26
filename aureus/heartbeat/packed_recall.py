@@ -17,6 +17,7 @@ from aureus.heartbeat.conversation_round import (
     _RoundTrace,
     _time_phase,
 )
+from aureus.heartbeat.focus_media import focus_witnesses
 from aureus.heartbeat.memory_query import MemoryQuery, episode_speaker, resolve_person
 from aureus.heartbeat.planner_continuation import QueryBudget
 from aureus.heartbeat.prompt_sources import _sections, visible_prompt_hits
@@ -39,6 +40,7 @@ class PackedRecall:
         """Retain all dispatched sources but report exposure for this request only."""
         if trace is not None:
             trace.planner_dispatched = True
+        self.draft.media.update(self.checked.media)
         self.draft.seen = self.checked.seen
         self.draft.jargon = self.checked.jargon
         self.draft.retained = self.checked.retained
@@ -77,6 +79,7 @@ class PlannerMaterial:
         checked = replace(
             draft,
             seen=draft.seen.copy(),
+            media=draft.media.union(focus_witnesses((prompt,))),
             jargon=draft.jargon.copy(),
         )
         referenced = 0

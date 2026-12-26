@@ -61,6 +61,7 @@ export type CursorSource = Exclude<MessageSource, 'imported'>
 
 export interface MessageComponent {
   kind: string
+  position?: number
   text?: string
   attachment_index?: number | null
   attachment_indices?: number[]
@@ -93,6 +94,7 @@ export interface ThreadMessage {
   content: string
   attachments: { kind: string; is_emoji?: boolean }[]
   components: MessageComponent[]
+  sent_media?: components['schemas']['InboxSentMediaResponse'][]
 }
 
 export interface ThreadPage {
@@ -179,9 +181,18 @@ export function removeConversationQueries(client: QueryClient, identity: string,
 
 export function threadChanges(entry: ConversationEntry, event: LiveEvent): boolean {
   if (event.topic === 'resync') return true
+  if (event.topic === 'resources') return mediaChanges(entry, event)
   const data = event.data as { conversation?: unknown; event_type?: string } | undefined
   if (event.topic === 'inbox') return !data?.conversation || entryMatches(entry, data.conversation)
   return !('archive' in entry) && event.topic === 'timeline' && data?.event_type === 'reply_delivered'
+}
+
+export function mediaChanges(entry: ConversationEntry, event: LiveEvent): boolean {
+  if ('archive' in entry || entry.key.platform !== 'qq') return false
+  if (event.topic === 'resync') return true
+  const data = event.data as { conversation?: unknown; media_changed?: boolean; resource?: string } | undefined
+  if (event.topic === 'resources') return data?.resource === 'emoji' || data?.resource === 'images'
+  return event.topic === 'inbox' && data?.media_changed === true && entryMatches(entry, data.conversation)
 }
 
 export function initialThreadOptions(entry: ConversationEntry) {
@@ -209,11 +220,20 @@ export function initialThreadOptions(entry: ConversationEntry) {
         if (!messages.has(key)) messages.set(key, message)
       }
       const last = secondPage ?? firstPage
-      return {
+      let refreshed: InitialThread = {
         messages: [...messages.values()].reverse(),
         older: threadCursor(last),
         secondPageError: second.status === 'rejected' ? new Error(queryErrorMessage(second.reason), { cause: second.reason }) : null,
       }
+      // A note or catalog update can affect a resend anywhere in the open history.
+      // Reuse the authorized cursor, bounded by the number of pages already loaded.
+      const previous = client.getQueryData<InitialThread>(queryKey)
+      const loaded = previous?.messages.length ?? 0
+      for (let offset = 2 * pageSize; offset < loaded && refreshed.older; offset += pageSize) {
+        const path = threadPagePath(entry, refreshed.older)
+        refreshed = mergeOlder(refreshed, await apiData<ThreadPage>(path, { signal }))
+      }
+      return refreshed
     },
   })
 }

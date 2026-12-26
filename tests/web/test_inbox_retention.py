@@ -238,6 +238,7 @@ def test_confirmed_cleanup_removes_caption_and_discards_late_write(rig: Retentio
     params = {**SCOPE, "view": "description"}
     assert rig.client.get(endpoint, params=params).json() == {
         "source": "vlm",
+        "origin": "legacy",
         "description": caption.value,
         "reason": None,
     }

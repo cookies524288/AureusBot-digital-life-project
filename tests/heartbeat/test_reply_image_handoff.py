@@ -9,7 +9,11 @@ import pytest
 
 from aureus.common import HeartbeatConfig, ManualClock, VisionConfig
 from aureus.heartbeat import Heartbeat, MediaReference, MessageComponent, Perception, TrustLevel
-from aureus.heartbeat.events import EVENT_INNER_MONOLOGUE
+from aureus.heartbeat.events import (
+    EVENT_INNER_MONOLOGUE,
+    EVENT_PLANNING_INTERRUPTED,
+    EVENT_REPLY_DELIVERED,
+)
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
 from aureus.heartbeat.perception import MessageRoute
 from aureus.identity import Identity
@@ -125,7 +129,8 @@ async def test_reply_tool_hands_off_visual_facts_and_only_completed_scenes(
         emoji_store=catalog,
         vision=VisionConfig(background_descriptions=True),
     )
-    heart.attach_channel("qq", lambda _: None)
+    sent = []
+    heart.attach_channel("qq", sent.append)
     heart.set_inbox_route_filter(lambda key: allowed and key.recipient_id == "room")
     available = {"planner", "replyer"} | ({"vlm"} if expect_vlm else set())
     routes = {"planner", "replyer"} if case == "mixed-route" else {"planner"}
@@ -189,6 +194,17 @@ async def test_reply_tool_hands_off_visual_facts_and_only_completed_scenes(
         replies = [req for req in organs.requests if req.context.get("task") == "reply"]
         if case in ("withdrawn", "denied"):
             assert all(scene not in dialogue_text(req) for req in replies)
+            return
+        if case in ("banned", "history-banned"):
+            assert "【表情包】平静，绿色" in dialogue_text(plan)
+            await heart.flush_channel_records()
+            [interruption] = timeline.query(TimelineQuery(event_type=EVENT_PLANNING_INTERRUPTED))
+            assert any(
+                action.get("reason") == "已读媒体说明或来源已变化"
+                for action in interruption.metadata["actions"]
+            )
+            assert not replies and not sent
+            assert not timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERED))
             return
         [reply] = replies
         text = dialogue_text(reply)

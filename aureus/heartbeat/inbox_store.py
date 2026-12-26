@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from collections.abc import Callable, Iterable, Sequence
+import logging
+from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -12,8 +13,9 @@ from sqlite3 import Row as Row
 from threading import Lock
 
 from aureus.common import Clock, SqliteStoreBase
-from aureus.common.inbox_message_schema import VISIBLE_INCOMING_INDEX
+from aureus.common.inbox_message_schema import USER_VISIBLE_MESSAGE, VISIBLE_INCOMING_INDEX
 from aureus.common.sqlite import open_connection, read_only_connection, write_transaction
+from aureus.common.subscriptions import Subscriptions
 from aureus.common.write_queue import DatabaseWriteQueue, WritePriority
 from aureus.memory.summary_work import discard_sources
 
@@ -51,8 +53,8 @@ from .inbox_queries import (
     InboxMessage as InboxMessage,
 )
 from .inbox_schema import initialize_inbox_schema
+from .inbox_sent_media import InboxMediaQueries, insert_sent_media
 from .inbox_sent_media import SentMedia as SentMedia
-from .inbox_sent_media import insert_sent_media, read_sent_media
 from .inbox_summary_queries import InboxSummaryQueries
 from .perception import (
     MediaReference,
@@ -64,10 +66,27 @@ from .perception import (
 )
 
 
+def _notify_media_change(
+    subscribers: Subscriptions[Callable[[ConversationKey], None]], conversation: ConversationKey
+) -> None:
+    """A broken live viewer must not change the result of an already committed note."""
+    for notify in subscribers.snapshot():
+        try:
+            notify(conversation)
+        except Exception as error:
+            logging.getLogger(__name__).warning(
+                "收件箱媒体更新通知失败（%s）", type(error).__name__
+            )
+
+
 def _component_json(components: Iterable[MessageComponent]) -> str:
+    def fields(entries: list[tuple[str, object]]) -> dict[str, object]:
+        # Preserve the prior JSON shape for nested layers without generated image slots.
+        return {k: v for k, v in entries if k not in ("media_slots", "forward_media_slots") or v}
+
     return json.dumps(
         [
-            {key: value for key, value in asdict(item).items() if value is not None}
+            {k: v for k, v in asdict(item, dict_factory=fields).items() if v is not None}
             for item in components
         ],
         ensure_ascii=False,
@@ -126,7 +145,7 @@ def _advance_read_range(database: Connection, conversation_id: int, confirmed: s
         )
 
 
-class InboxStore(SqliteStoreBase, InboxQueries):
+class InboxStore(SqliteStoreBase, InboxQueries, InboxMediaQueries):
     """Add, read-and-clear and heard writes share the optional foreground writer."""
 
     def __init__(
@@ -137,6 +156,7 @@ class InboxStore(SqliteStoreBase, InboxQueries):
         self._clock = clock
         self.summary_queries = InboxSummaryQueries(path)
         self.attention_queries = InboxAttentionQueries(path)
+        self.media_changes = Subscriptions[Callable[[ConversationKey], None]]()
         with write_transaction(path, operation="inbox.schema") as database:
             initialize_inbox_schema(database)
             self.exclusions = ExclusionWatermark(database)
@@ -170,14 +190,6 @@ class InboxStore(SqliteStoreBase, InboxQueries):
     ) -> InboxMessage | None:
         """Store confirmed outgoing messages and selected media without adding unread work."""
         return self._add(perception, sender_name, "", "outgoing", sent_media, media_source)
-
-    def sent_media_for(self, rows: Sequence[InboxMessage]) -> dict[int, tuple[SentMedia, ...]]:
-        """Batch current associations for an already authorized page of outgoing messages."""
-        owners = {row.id: row for row in rows if row.direction == "outgoing"}
-        if not owners:
-            return {}
-        with read_only_connection(self._path) as database:
-            return read_sent_media(database, owners)
 
     @staticmethod
     def archive_chat_window(
@@ -273,14 +285,16 @@ class InboxStore(SqliteStoreBase, InboxQueries):
             rows = database.execute(
                 f"""UPDATE inbox_messages SET direction = 'recalled' WHERE conversation_id IN
                     (SELECT id FROM inbox_conversations WHERE {_KEY}) AND message_id = ?
-                    RETURNING id""",
+                    RETURNING id, {USER_VISIBLE_MESSAGE} AS visible""",
                 (*conversation.parameters(), platform_message_id),
-            )
+            ).fetchall()
             discard_sources(
                 database, "inbox", [row[0] for row in rows], self._clock.now(), "withdrawn"
             )
             revision = self.exclusions.read(database)
         self.exclusions.committed(revision)
+        if any(row["visible"] for row in rows):
+            _notify_media_change(self.media_changes, conversation)
 
     def archive(
         self, perception: Perception, *, sender_name: str, conversation_name: str, notice: bool
@@ -631,7 +645,13 @@ class InboxStore(SqliteStoreBase, InboxQueries):
                     AND (? IS NULL OR instr(lower(m.content), lower(?)) > 0 OR EXISTS (
                         SELECT 1 FROM json_each(m.image_notes) n
                         WHERE n.value ->> '$[0]' IN ('vlm','voice','document','video')
-                        AND instr(lower(n.value ->> '$[1]'), lower(?)) > 0))
+                        AND instr(lower(n.value ->> '$[1]'), lower(?)) > 0
+                        AND NOT EXISTS (
+                            SELECT 1 FROM json_each(m.attachments) a
+                            WHERE CAST(a.key AS TEXT) = n.key
+                            AND coalesce(a.value->>'$[4]', '') != ''
+                            AND EXISTS (SELECT 1 FROM json_each(m.components) p
+                                        WHERE p.value->>'$.kind' IN ('forward','card')))))
                     ORDER BY m.id DESC LIMIT ?""",
                 (
                     *conversation.parameters(),
@@ -691,6 +711,7 @@ class InboxStore(SqliteStoreBase, InboxQueries):
             return False
         # Older catalog notes can also be similarity matches and still require registration.
         kind = "emoji_exact" if note.source == "emoji_catalog" and note.exact_emoji else note.source
+        conversation = ConversationKey.from_perception(source)
         with write_transaction(self._path, operation="inbox.image_note") as database:
             result = database.execute(
                 f"""UPDATE inbox_messages AS m
@@ -704,12 +725,15 @@ class InboxStore(SqliteStoreBase, InboxQueries):
                     json.dumps((kind, note.value), ensure_ascii=False),
                     identifier,
                     source.route.message_id,
-                    *ConversationKey.from_perception(source).parameters(),
+                    *conversation.parameters(),
                     f"$[{position}]",
                     json.dumps(_attachment_data(attachment)),
                 ),
             )
-            return result.rowcount > 0
+            saved = result.rowcount > 0
+        if saved:
+            _notify_media_change(self.media_changes, conversation)
+        return saved
 
     def list_unread(self, conversation: ConversationKey, *, limit: int = 50) -> list[InboxMessage]:
         """从最早的未读开始读取一批。"""

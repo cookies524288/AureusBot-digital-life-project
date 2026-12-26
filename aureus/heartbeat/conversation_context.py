@@ -36,6 +36,7 @@ from aureus.heartbeat.conversation_round import _Heard, _ReplyJob, _RoundRecall,
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_selection import EMOJI_CONTEXT_LIMIT, EmojiSelector
 from aureus.heartbeat.events import EVENT_MESSAGE
+from aureus.heartbeat.focus_media import request_focus
 from aureus.heartbeat.inbox_media import InboxMedia
 from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
@@ -130,6 +131,11 @@ class ConversationContext:
         self.inbox_media = inbox_media
         self.inbox_store = channels.inbox_store
         self.platform_history = channels.platform_history
+        if inbox_media.media:
+            self.chat_history.media = inbox_media.media
+            inbox_media.media.allows = self._route_allowed
+            if self.platform_history:
+                self.platform_history.media = inbox_media.media
         self.vision = vision
         self._feedback = feedback
         self._capabilities = capabilities
@@ -605,16 +611,16 @@ class ConversationContext:
         )
         if frozen_history is None and self._focus_memory is not None:
             revision = await self.working_revision()
-            summary, curated = await self._focus_memory.context(
-                self._config.focus_activity_retain, reflection_text=reflection_text
+            summary, curated = await request_focus(
+                self._focus_memory,
+                self._config.focus_activity_retain,
+                reflection_text,
+                self.chat_history.media,
             )
             slow_context = curated.with_prefix(
                 job.working_context, summary, separator="\n", timezone=self._timezone
             )
-            job = replace(
-                job,
-                working_context=slow_context,
-            )
+            job = replace(job, working_context=slow_context)
         if job.working_context or job.activity_context:
             job = replace(job, working_revision=revision, reflection_id=reflection_id)
         focus_timeline_active = self._focus_memory is not None

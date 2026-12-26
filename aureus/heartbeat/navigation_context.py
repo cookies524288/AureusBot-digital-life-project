@@ -6,14 +6,20 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from aureus.heartbeat.context import build_identity_context
+from aureus.heartbeat.focus_media import request_focus
 from aureus.heartbeat.reply_strategy import ReplyStrategy
 
 if TYPE_CHECKING:
     from aureus.heartbeat.main_loop import Heartbeat
+    from aureus.heartbeat.media_context import MediaContext
 
 
 async def lobby_context(
-    host: Heartbeat, now: datetime, *, reflection: tuple[int | None, str] | None = None
+    host: Heartbeat,
+    now: datetime,
+    *,
+    reflection: tuple[int | None, str] | None = None,
+    media: MediaContext | None = None,
 ) -> tuple[str, str, int | None]:
     """沿用普通会话的身份、Focus 记忆与动态状态来源构造大厅上下文。"""
     navigation = host._navigation
@@ -21,8 +27,8 @@ async def lobby_context(
     revision = await navigation.conversation.context.working_revision()
     if reflection is None:
         reflection = await host._reflection.snapshot()
-    layer2, layer3 = await navigation.focus_memory.context(
-        host._config.focus_activity_retain, reflection_text=reflection[1]
+    layer2, layer3 = await request_focus(
+        navigation.focus_memory, host._config.focus_activity_retain, reflection[1], media
     )
     memories = layer3.with_prefix(layer2, separator="\n\n", timezone=navigation.timezone)
     return stable, memories, revision

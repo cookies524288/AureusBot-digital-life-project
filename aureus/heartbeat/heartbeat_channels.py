@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Literal
 
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.sqlite import WriteGateTimeoutError
 from aureus.common.web_identity import WEB_CHANNEL_NAME
 from aureus.heartbeat import (
@@ -17,6 +18,7 @@ from aureus.heartbeat import (
     language_runner,
     thought_slot,
 )
+from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.chat_plugins import AssetNames, GroupReader
 from aureus.heartbeat.heartbeat_lifecycle import (
     _Phase,
@@ -399,9 +401,17 @@ def enable_qq_actions(self: Heartbeat, enabled: bool) -> None:
     self._conversation.qq_actions_enabled = enabled
 
 
-def set_inbox_attachment_reader(self: Heartbeat, reader: AttachmentReader) -> None:
+def set_inbox_attachment_reader(
+    self: Heartbeat,
+    reader: AttachmentReader,
+    *,
+    files: InboxMediaFiles | None = None,
+    assets: ApprovedAssets | None = None,
+) -> None:
     """接上通道提供的后台收件箱附件读取器。"""
     self._conversation.inbox_media.read = reader
+    if media := self._conversation.inbox_media.media:
+        media.files, media.assets = files, assets
 
 
 def set_inbox_image_indexer(self: Heartbeat, indexer: InboxImageIndex) -> None:

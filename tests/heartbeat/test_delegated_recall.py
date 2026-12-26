@@ -326,6 +326,9 @@ async def test_background_queries_keep_separate_budgets_and_original_destination
 ) -> None:
     terms = ("Parent", "Silver", "Copper")
     texts = {term: term + " " + "x" * 160 for term in terms}
+    # The 3.276 heading and provenance bring a single complete result to 308 characters.
+    budget = 320
+    assert budget < 2 * min(map(len, texts.values()))
     env.index.publish(
         [
             HistoricalMemory(MemorySource("fixture", "memory", "paragraphs", (i,)), text)
@@ -333,12 +336,17 @@ async def test_background_queries_keep_separate_budgets_and_original_destination
         ]
     )
     heart = env.build(
-        MemoryConfig(heuristic_recall_enabled=False, max_recall_chars=300),
+        MemoryConfig(heuristic_recall_enabled=False, max_recall_chars=budget),
         HeartbeatConfig(planner_subagent_async_enabled=True),
         subagent=True,
     )
     release = asyncio.Event()
     phase = "initial"
+
+    def check_only(request: OrganRequest, term: str) -> None:
+        history = _history(request)
+        assert len(history) <= budget
+        assert {key for key, text in texts.items() if text in history} == {term}
 
     async def call(request: OrganRequest) -> OrganResponse:
         if request.context["task"] == "reply":
@@ -347,12 +355,12 @@ async def test_background_queries_keep_separate_budgets_and_original_destination
             await release.wait()
             term = json.loads(request.prompt)["task"]
             if request.tool_history:
-                assert texts[term] in _history(request)
+                check_only(request, term)
                 return OrganResponse(request.organ_id, f"Result for {term}")
             action = ToolCall("query_memory", "lookup", {"keywords": [term]})
         elif phase == "initial":
             if request.tool_history:
-                assert texts["Parent"] in _history(request)
+                check_only(request, "Parent")
                 children = tuple(ToolCall("subagent", t, {"task": t}) for t in terms[1:])
                 return OrganResponse(request.organ_id, "", tool_calls=(*children, _STOP))
             action = ToolCall("query_memory", "parent", {"keywords": ["Parent"]})

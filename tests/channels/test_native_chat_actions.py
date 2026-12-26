@@ -211,6 +211,15 @@ async def native_step(
             },
         ]
         return interruption.content
+    if status == "revoked":
+        [interruption] = interrupted
+        assert not references and not results and len(requests) == 1
+        assert interruption.metadata["actions"] == [
+            {"action": tool_name, "status": "requested"},
+            {"action": tool_name, "status": "failed", "reason": "此表情已失去登记或外发资格"},
+            {"action": "planner", "status": "rejected", "reason": "已读媒体说明或来源已变化"},
+        ]
+        return interruption.content
     if status == "withdrawn":
         [interruption] = interrupted
         assert not references and not results and len(requests) == 1
@@ -809,7 +818,11 @@ async def test_resending_sticker_original_rechecks_the_same_catalog_entry_at_sen
         detail = await native_step(
             replay,
             "qq_resend_image",
-            {"approved": "completed", "withdrawn_after_read": "withdrawn"}.get(status, "failed"),
+            {
+                "approved": "completed",
+                "revoked_after_read": "revoked",
+                "withdrawn_after_read": "withdrawn",
+            }.get(status, "failed"),
             target_record_id=replay.incoming("7420").id,
         )
         if status == "approved":
@@ -1195,7 +1208,11 @@ async def test_unknown_qq_sticker_reaches_first_plan_without_vlm(
         plan = replay.planner.calls[0][1]
         assert plan.context["task"] == "plan" and question in dialogue_text(plan)
         if not visual:
-            assert not plan.vision_images and f"{question} 【表情包】" in dialogue_text(plan)
+            dialogue = dialogue_text(plan)
+            assert not plan.vision_images and not plan.media_bytes
+            [line] = [line for line in dialogue.splitlines() if "消息 7688]" in line]
+            assert f"【表情包】{question}" in line and line.count("【表情包】") == 1
+            assert "base64" not in dialogue and not replay.replyer.calls
             return
         [sticker] = plan.vision_images
         assert sticker.record_id == incoming.id and "表情包" in sticker.source_label

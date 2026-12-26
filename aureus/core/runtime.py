@@ -56,6 +56,7 @@ from aureus.common import (
     load_runtime_config,
     shutdown_logging,
 )
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.common.logging_setup import hide_secrets
 from aureus.common.sqlite import (
     ReadOnlyConnectionPool,
@@ -766,6 +767,7 @@ def open_core(
             )
             heartbeat.enable_qq_actions(runtime.qq.chat_actions_enabled)
             heartbeat.set_chat_group_reader(qq.list_groups, is_owner=is_qq_owner)
+            assets = None
             if heartbeat_config.chat_assets_enabled:
                 assets = ApprovedAssets(paths.chat_assets_dir)
                 heartbeat.set_chat_asset_names(assets.names)
@@ -781,7 +783,13 @@ def open_core(
                 image_compression_threshold_mb=runtime.vision.image_compression_threshold_mb,
             )
             heartbeat.set_inbox_image_indexer(inbox_images)
-            heartbeat.set_inbox_attachment_reader(qq.read_inbox_attachment)
+            heartbeat.set_inbox_attachment_reader(
+                qq.read_inbox_attachment,
+                files=InboxMediaFiles(paths.inbox_media_dir, runtime.qq.inbox_media_max_bytes)
+                if runtime.qq.inbox_media_enabled
+                else None,
+                assets=assets,
+            )
             heartbeat.attach_channel(
                 QQ_CHANNEL_NAME, qq.show, can_quote=qq.can_quote_reply, confirms_delivery=True
             )

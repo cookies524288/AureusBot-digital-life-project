@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -11,14 +10,32 @@ from itertools import pairwise
 from pathlib import Path
 from sqlite3 import Connection, Row
 from threading import Lock
-from typing import TYPE_CHECKING, Literal, TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
 from aureus.common.inbox_message_schema import INCOMING_MESSAGE, USER_VISIBLE_MESSAGE
 from aureus.common.qq_names import normalize_qq_name
 from aureus.common.sqlite import read_only_connection
 
+from .inbox_notes import (
+    InboxImageNote as InboxImageNote,
+)
+from .inbox_notes import (
+    _attachment_data as _attachment_data,
+)
+from .inbox_notes import (
+    _note_matches as _note_matches,
+)
+from .inbox_notes import (
+    attachment_notes as _history_notes,
+)
+from .inbox_notes import (
+    read_attachment_note as read_attachment_note,
+)
+from .media_description import EMOJI_PLACEHOLDER as EMOJI_PLACEHOLDER
+from .media_description import media_marker, scoped_description
 from .perception import (
     ForwardLayer,
+    ForwardMediaSlot,
     MediaReference,
     MessageComponent,
     MessageRoute,
@@ -30,8 +47,6 @@ from .perception import (
 
 if TYPE_CHECKING:
     from aureus.timeline import TimelineRecord
-
-logger = logging.getLogger(__name__)
 
 _KEY = (
     "platform = ? AND account_id = ? AND kind = ? AND recipient_id = ? AND temporary_group_id = ?"
@@ -46,7 +61,6 @@ _AFFINITY_GAP = timedelta(minutes=30)
 _AFFINITY_PER_TURN = 5
 _AFFINITY_MAX = 100
 _MEDIA_LABELS = {"image": "图片", "record": "语音", "file": "文件", "video": "视频"}
-EMOJI_PLACEHOLDER = "【表情包】"
 _MESSAGE_COLUMNS = f"""
 m.*, c.platform, c.account_id, c.kind, c.recipient_id, c.temporary_group_id, c.name,
        NOT ({_UNREAD}) AS is_read
@@ -167,36 +181,29 @@ class InboxMessage:
 
     @property
     def media_notes(self) -> tuple[str, ...]:
-        """Render visible descriptions without losing positions or forward attribution."""
-        result: list[str] = []
-        for position, note in enumerate(self.attachment_notes):
-            item = self.perception.attachments[position]
-            if item.forward_sender and self.perception.has_shared_content:
-                continue
-            label = "表情包" if item.is_emoji else _MEDIA_LABELS[item.kind]
-            text = note.value if note else "没有已取得的说明"
-            if item.forward_sender:
-                text = f"[转发引文 · {item.forward_sender}] {text}"
-            result.append(f"[附件 {position + 1} · {label}] {text}")
-        return tuple(result)
+        """Return locally resolved, position-aware notes and explicit missing markers."""
+        live = dict(self.live_media_notes())
+        return tuple(
+            live.get(
+                position, f"[附件 {position + 1} · {_MEDIA_LABELS[item.kind]}] 没有已取得的说明"
+            )
+            for position, item in enumerate(self.perception.attachments)
+            if not (item.forward_sender and self.perception.has_shared_content)
+        )
 
     def live_media_notes(self) -> tuple[tuple[int, str], ...]:
-        """Render only resolved attachment notes for live chat and viewport context."""
+        """Only MediaContext can resolve catalog references against current permissions."""
         result: list[tuple[int, str]] = []
         for position, note in enumerate(self.attachment_notes):
-            if note is None or not note.value.strip():
-                continue
             item = self.perception.attachments[position]
             if item.forward_sender and self.perception.has_shared_content:
                 continue
-            prefix = f"[转发引文 · {item.forward_sender}] " if item.forward_sender else ""
-            if item.is_emoji:
-                text = f"{prefix}{EMOJI_PLACEHOLDER}{note.value}"
-            elif item.kind == "image":
-                text = f"{prefix}[图片：{note.value}]"
-            else:
-                text = f"{prefix}[附件 {position + 1} · {_MEDIA_LABELS[item.kind]}] {note.value}"
-            result.append((position, text))
+            text, origin = scoped_description(item, note)
+            if text:
+                kind = "sticker" if item.is_emoji else item.kind
+                marker = media_marker(kind, position, text, origin)
+                prefix = f"[转发引文 · {item.forward_sender}] " if item.forward_sender else ""
+                result.append((position, prefix + marker))
         return tuple(result)
 
 
@@ -246,15 +253,6 @@ _SHARED_MARKERS = (
 )
 
 
-@dataclass(frozen=True)
-class InboxImageNote:
-    """原件某一位置已经取得的说明，或只能用于查询表情库的摘要。"""
-
-    source: Literal["vlm", "emoji_catalog", "voice", "document", "video"]
-    value: str
-    exact_emoji: bool = False
-
-
 type AttachmentSnapshot = tuple[Perception, MediaReference, InboxImageNote | None]
 
 
@@ -267,81 +265,6 @@ def matches_attachment_snapshot(
         and snapshot[1] == attachment
         and same_image_source(snapshot[0], source, allow_renames=True)
     )
-
-
-def _parse_notes(raw: str) -> dict[str, object]:
-    try:
-        notes = json.loads(raw)
-        if not isinstance(notes, dict):
-            raise ValueError("image_notes 不是对象")
-        return notes
-    except (TypeError, ValueError):
-        logger.warning("收件箱图片说明格式损坏，按无说明处理")
-        return {}
-
-
-def read_attachment_note(raw: str | dict[str, object], position: int) -> InboxImageNote | None:
-    """Read a saved note at its original position after validating its source and shape."""
-    try:
-        notes = _parse_notes(raw) if isinstance(raw, str) else raw
-        note = notes.get(str(position))
-        if note is None:
-            return None
-        if (
-            isinstance(note, list)
-            and len(note) == 2
-            and note[0] in {"vlm", "emoji_catalog", "emoji_exact", "voice", "document", "video"}
-            and isinstance(note[1], str)
-        ):
-            if note[0] == "emoji_exact":
-                return InboxImageNote("emoji_catalog", note[1], exact_emoji=True)
-            return InboxImageNote(note[0], note[1])
-        raise ValueError("image_notes 条目格式不对")
-    except (TypeError, ValueError):
-        logger.warning("收件箱图片说明格式损坏，按无说明处理")
-        return None
-
-
-def _attachment_data(item: MediaReference) -> tuple[str | bool, ...]:
-    base = (item.kind, item.file_id, item.is_emoji)
-    if item.forward_sender:
-        return (*base, item.name, item.forward_sender)
-    return (*base, item.name) if item.name else base
-
-
-def _note_source(item: MediaReference) -> str:
-    return {
-        "image": "emoji_catalog" if item.is_emoji else "vlm",
-        "record": "voice",
-        "file": "document",
-        "video": "video",
-    }[item.kind]
-
-
-def _note_matches(item: MediaReference, source: str) -> bool:
-    return (
-        source == _note_source(item)
-        or (item.kind == "image" and item.is_emoji and source == "vlm")
-        or (item.kind == "file" and source in ("voice", "vlm", "video"))
-    )
-
-
-def _history_notes(perception: Perception, raw: str) -> tuple[InboxImageNote | None, ...]:
-    if not perception.attachments:
-        return ()
-    notes = _parse_notes(raw)
-    result: list[InboxImageNote | None] = []
-    for position, item in enumerate(perception.attachments):
-        note = read_attachment_note(notes, position)
-        if (
-            note is None
-            or note.source == "emoji_catalog"
-            or not note.value.strip()
-            or not _note_matches(item, note.source)
-        ):
-            note = None
-        result.append(note)
-    return tuple(result)
 
 
 def _conversation(row: Row) -> ConversationKey:
@@ -383,6 +306,10 @@ def _message(row: Row, *, history_notes: bool = False) -> InboxMessage:
         if component.get("forward_children") is not None:
             component["forward_children"] = ForwardLayer.from_children(
                 component["forward_children"]
+            )
+        if component.get("forward_media_slots") is not None:
+            component["forward_media_slots"] = ForwardMediaSlot.decode(
+                component["forward_media_slots"]
             )
         if component.get("attachment_indices") is not None:
             component["attachment_indices"] = tuple(component["attachment_indices"])

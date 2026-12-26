@@ -359,6 +359,7 @@ def read_message_segments(
                         text=layer.text,
                         forward_id=layer.forward_id,
                         forward_children=layer.children or None,
+                        forward_media_slots=layer.media_slots,
                         forward_preview=forward_preview(source[1]),
                         attachment_indices=tuple(range(start, len(attachments))),
                     )

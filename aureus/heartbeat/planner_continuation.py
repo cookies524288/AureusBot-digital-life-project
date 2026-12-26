@@ -6,6 +6,7 @@ from datetime import tzinfo
 
 from aureus.attention.experience import FocusChangedError
 from aureus.heartbeat.heuristic_recall import PersonProfileSummary, PrefetchKey
+from aureus.heartbeat.media_context import MediaWitness
 from aureus.heartbeat.recall import format_recall_hits
 from aureus.heartbeat.tool_result_store import MemoryToolText, ToolResultStore
 from aureus.memory import MemoryHit, SummaryScope
@@ -132,6 +133,7 @@ class PlannerContinuation:
     history_ids: frozenset[int] = field(default=frozenset(), repr=False)
     tool_seconds: float = 0.0
     local_ids: frozenset[int] = field(default=frozenset(), repr=False)
+    media: frozenset[MediaWitness] = field(default=frozenset(), repr=False, kw_only=True)
     reply_delivered: bool = field(default=False, kw_only=True)
 
     def can_resume(self, max_rounds: int, max_calls: int) -> bool:

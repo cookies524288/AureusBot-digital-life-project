@@ -48,6 +48,8 @@ When adding a static page, register its lazy component in the route tree, add it
 
 ## Requests and Caching
 
+The [QQ Inbox](../../frontend/aureus-console/src/routes/inbox/inbox-media.tsx) can receive an ordered `sent_media` array on a message in either page format. Each entry carries a segment position, public kind, optional description, origin and availability. Keep the marker when details are absent or unavailable. Resolve current incoming descriptions through the existing description view. Treat these private reads as non-cacheable. The Inbox shows what is available now. Use the dispatched request in Monitor to see what a particular model received.
+
 [Graph](../../frontend/aureus-console/src/routes/memory/graph-data.ts) reads retain the grant revision and nullable relation confidence. [Pictures](../../frontend/aureus-console/src/routes/memory/picture-data.ts) accept null conversation columns for archived originals. [Transfers](../../frontend/aureus-console/src/routes/memory/transfer-data.ts) use `0 | 1` in the installation list and a boolean on an installation receipt. An empty `restore_blocked` string means no blocking reason.
 
 The [contract exporter](../../scripts/export_openapi.py) generates `never` when no successful status exists. An explicit empty 202 uses `void` and a null content marker. Keep it out of the JSON decoder. A 202 with JSON keeps its model. Empty 204 and 205 responses use `void`. A successful response missing a body declaration remains `unknown`. Download ZIP and JSONL through the [transfer reader](../../frontend/aureus-console/src/routes/memory/transfer-data.ts).

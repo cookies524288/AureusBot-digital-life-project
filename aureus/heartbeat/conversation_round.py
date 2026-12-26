@@ -38,6 +38,7 @@ from aureus.heartbeat.inbox_projection import record_source_kind, reply_handle
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
 from aureus.heartbeat.judging import Judgment
 from aureus.heartbeat.lobby_motives import LobbyMotive
+from aureus.heartbeat.media_context import MediaWitness, media_witnesses
 from aureus.heartbeat.memo_runtime import MemoOperation
 from aureus.heartbeat.memory_consolidation import ConsolidationOutcome
 from aureus.heartbeat.nightly_reflection import NightlyReflection
@@ -112,6 +113,7 @@ class _DelegatedRecall:
     working_revision: int | None = None
     history_ids: set[int] = field(default_factory=set, repr=False)
     local_ids: set[int] = field(default_factory=set, repr=False)
+    media: set[MediaWitness] = field(default_factory=set, repr=False)
 
     @property
     def recall(self) -> tuple[RecallEvidence, ...]:
@@ -148,10 +150,12 @@ class _RoundRecall:
     remembered: set[str] = field(default_factory=set)
     history_ids: set[int] = field(default_factory=set, repr=False)
     local_ids: set[int] = field(default_factory=set, repr=False)
+    media: set[MediaWitness] = field(default_factory=set, repr=False)
 
     def track_messages(self, messages: Sequence[TimelineRecord]) -> None:
         """Keep retained chat sources distinct even when their integer IDs collide."""
         for row in messages:
+            self.media.update(media_witnesses(row))
             self.history_ids.update(row.metadata.get("chat_reference_ids", ()))
             if row.id <= 0:
                 continue
@@ -184,12 +188,14 @@ class _RoundRecall:
             retained=self.retained,
             history_ids=self.history_ids.copy(),
             local_ids=self.local_ids.copy(),
+            media=self.media.copy(),
         )
         child.track_input(job)
         previous = job.planner_continuation
         if previous is not None:
             child.history_ids.update(previous.history_ids)
             child.local_ids.update(previous.local_ids)
+            child.media.update(previous.media)
         return child, _DelegatedRecall(
             job.session_scope,
             job.summary_scope,
@@ -199,6 +205,7 @@ class _RoundRecall:
             job.original_revision(),
             child.history_ids,
             child.local_ids,
+            child.media,
         )
 
     def include(self, source: _DelegatedRecall | None) -> None:
@@ -210,6 +217,7 @@ class _RoundRecall:
             self.jargon.extend(entry for entry in source.jargon if entry not in self.jargon)
             self.history_ids.update(source.history_ids)
             self.local_ids.update(source.local_ids)
+            self.media.update(source.media)
 
     def for_adoption(self, job: "_ReplyJob") -> "_RoundRecall | None":
         """Keep only the sources selected for the draft, without the job or tool history."""
@@ -221,15 +229,18 @@ class _RoundRecall:
         jargon = [*previous.jargon, *self.jargon] if previous else self.jargon.copy()
         local_ids = self.local_ids.copy()
         history_ids = self.history_ids.copy()
+        media = self.media.copy()
         if previous:
             history_ids.update(previous.history_ids)
             local_ids.update(previous.local_ids)
+            media.update(previous.media)
         if not (
             retained
             or jargon
             or self.expressions
             or history_ids
             or local_ids
+            or media
             or self.reply_profile
             or self.social_hint
         ):
@@ -242,6 +253,7 @@ class _RoundRecall:
             expressions=self.expressions.copy(),
             history_ids=history_ids,
             local_ids=local_ids,
+            media=media,
         )
 
 
@@ -267,11 +279,13 @@ def _carry_recall(
     jargon = previous.jargon if previous else ()
     history_ids = previous.history_ids if previous else frozenset()
     local_ids = previous.local_ids if previous else frozenset()
+    media = previous.media if previous else frozenset()
     if recall is not None:
         evidence = (*evidence, *recall.retained)
         jargon = tuple(dict.fromkeys((*jargon, *recall.jargon)))
         history_ids = history_ids.union(recall.history_ids)
         local_ids = local_ids.union(recall.local_ids)
+        media = media.union(recall.media)
     if job is not None:
         # The live turn already has a route stamp. Only the continuation can
         # outlive it, so keep its page proof separate from foreground tools.
@@ -279,12 +293,14 @@ def _carry_recall(
         screen.track_input(job)
         history_ids = history_ids.union(screen.history_ids)
         local_ids = local_ids.union(screen.local_ids)
+        media = media.union(screen.media)
     continuation = replace(
         plan.continuation,
         recall=evidence,
         jargon=jargon,
         history_ids=history_ids,
         local_ids=local_ids,
+        media=media,
         working_revision=job.original_revision()
         if job
         else (previous.working_revision if previous else None),

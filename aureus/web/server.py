@@ -25,7 +25,9 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 
 from aureus.common import SystemClock
+from aureus.common.inbox_media_files import InboxMediaFiles
 from aureus.heartbeat import EVENT_MESSAGE
+from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.events import EVENT_REPLY_DELIVERED
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.live import (
@@ -332,6 +334,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         live,
         bridge,
         allows_inbox_conversation,
+        inbox=inbox_store,
         password_is_default=lambda: auth.password_is_default,
     )
 
@@ -343,6 +346,17 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
     def is_replying_to(conversation: ConversationKey) -> bool:
         assert heartbeat is not None
         return heartbeat.is_replying_to(conversation=conversation)
+
+    files = None
+    assets = None
+    if config_files is not None:
+        runtime = config_files.runtime
+        if runtime.qq.inbox_media_enabled:
+            files = InboxMediaFiles(
+                config_files.paths.inbox_media_dir, runtime.qq.inbox_media_max_bytes
+            )
+        if runtime.heartbeat.chat_assets_enabled:
+            assets = ApprovedAssets(config_files.paths.chat_assets_dir)
 
     register_inbox_routes(
         app,
@@ -360,6 +374,8 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
             read_attachment=read_inbox_attachment,
             emojis=resource_emojis,
             avatars=qq_avatars,
+            files=files,
+            assets=assets,
         ),
         is_active=sessions.is_active,
         callbacks=InboxLiveCallbacks(

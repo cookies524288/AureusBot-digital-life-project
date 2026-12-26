@@ -4,6 +4,7 @@ from dataclasses import asdict
 from typing import Any
 
 from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage, InboxStore
+from aureus.heartbeat.media_context import MediaPart
 from aureus.memory import HistoricalMemory
 from aureus.timeline import TimelineRecord
 from aureus.timeline.platform_history import LegacyPlatformHistory
@@ -12,8 +13,29 @@ LEGACY_SCAN_SIZE = 100
 # 一次请求最多扫这么多批旧记录；超出时返回继续游标，避免超大历史把请求拖住（D121）。
 LEGACY_SCAN_BATCHES = 20
 
+# Only public rendering fields. Forward tickets, nested records and media slots stay local.
+_COMPONENT_FIELDS = (
+    "kind",
+    "position",
+    "text",
+    "attachment_index",
+    "target_account_id",
+    "target_name",
+    "target_message_id",
+    "all_members",
+    "poke_type",
+    "action",
+    "suffix",
+    "emoji_id",
+    "count",
+    "attachment_indices",
+    "forward_preview",
+)
 
-def inbox_message(message: InboxMessage, *, include_attachment_ids: bool = True) -> dict[str, Any]:
+
+def inbox_message(
+    message: InboxMessage, *, include_attachment_ids: bool = True, parts: tuple[MediaPart, ...] = ()
+) -> dict[str, Any]:
     """返回有规范回址的收发原件。"""
     perception = message.perception
     notice = message.direction == "notice"
@@ -22,7 +44,7 @@ def inbox_message(message: InboxMessage, *, include_attachment_ids: bool = True)
         from_self = perception.sender_id == message.conversation.account_id
         direction = "outgoing" if from_self else "incoming"
     identifier = perception.route.message_id if perception.route and not notice else None
-    return {
+    result: dict[str, Any] = {
         "id": message.id,
         "source": "inbox",
         "platform": message.conversation.platform,
@@ -38,18 +60,36 @@ def inbox_message(message: InboxMessage, *, include_attachment_ids: bool = True)
         "quoted_message_id": perception.quoted_message_id,
         "mentioned": perception.mentioned,
         "components": [
-            {key: value for key, value in vars(item).items() if key != "forward_children"}
-            for item in perception.components
+            {key: getattr(item, key) for key in _COMPONENT_FIELDS} for item in perception.components
         ],
         "attachments": [
-            asdict(item)
-            if include_attachment_ids
-            else {"kind": item.kind, "is_emoji": item.is_emoji}
+            {
+                "kind": item.kind,
+                "is_emoji": item.is_emoji,
+                **(
+                    {"file_id": item.file_id}
+                    if include_attachment_ids and direction == "incoming"
+                    else {}
+                ),
+            }
             for item in perception.attachments
         ],
         "timestamp": message.timestamp,
         "content": perception.content,
     }
+    if message.direction == "outgoing" and parts:
+        result["sent_media"] = [
+            {
+                "position": part.position,
+                "kind": part.kind,
+                "description": part.text,
+                "origin": part.origin,
+                "availability": part.availability,
+            }
+            for part in parts
+            if part.sent and part.row_id == message.id
+        ]
+    return result
 
 
 def timeline_message(record: TimelineRecord) -> dict[str, Any]:

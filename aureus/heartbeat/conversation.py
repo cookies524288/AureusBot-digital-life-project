@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable
 from contextlib import AsyncExitStack, suppress
 from dataclasses import replace
+from functools import partial
 
 from aureus.common import (
     LanguageConfig,
@@ -52,6 +53,7 @@ from aureus.heartbeat.heuristic_recall import (
     HeuristicRecallPrefetch,
 )
 from aureus.heartbeat.inbox_media import InboxMedia, with_image_placeholders
+from aureus.heartbeat.media_context import media_witnesses
 from aureus.heartbeat.planner_tools import (
     PlannerAction,
 )
@@ -220,7 +222,10 @@ class ConversationFlow:
         self.context._focus_memory = deps.memory.focus_memory
         self.chat_history = self.context.chat_history
         if deps.memory.focus_memory is not None:
-            deps.memory.focus_memory.project_many = self.chat_history.project_focus
+            # Backlog and compaction must never resolve unbounded media pages (D490).
+            deps.memory.focus_memory.project_many = partial(
+                self.chat_history.project_focus, include_media=False
+            )
         if working_memory is not None:
             working_memory.project = self.chat_history.project
             working_memory.project_many = self.chat_history.project_many
@@ -441,7 +446,9 @@ class ConversationFlow:
                 job = replace(
                     job,
                     messages=tuple(
-                        self.chat_history.references(row, known) for row in job.messages
+                        await asyncio.to_thread(
+                            self.chat_history.referenced_records, job.messages, known
+                        )
                     ),
                 )
             vision_selection: asyncio.Task[tuple[SelectedImage, ...]] | None = None
@@ -530,6 +537,8 @@ class ConversationFlow:
                         )
                         job.viewport.page = page
                 recall = _RoundRecall()
+                for row in (*job.window_records(), *job.messages):
+                    recall.media.update(media_witnesses(row))
                 for source in job.subagent_sources:
                     recall.include(source)
                 if not job.subagent_callback_text:

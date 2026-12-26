@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiData } from '../../lib/api'
 import type { ConsoleLive } from '../../lib/console-live'
 import { runActiveRequest, useInitialReadWait } from '../../lib/wait'
-import { initialThreadKeys, initialThreadOptions, isAccessDenied, mergeLatest, mergeOlder, removeConversationQueries, threadChanges, threadPagePath } from './inbox-data'
+import { initialThreadKeys, initialThreadOptions, isAccessDenied, mediaChanges, mergeLatest, mergeOlder, removeConversationQueries, threadChanges, threadPagePath } from './inbox-data'
 import type { ConversationEntry, InitialThread, ThreadPage } from './inbox-data'
 
 const refreshDelay = 180
@@ -21,6 +21,7 @@ export function useInboxThread(entry: ConversationEntry, live: ConsoleLive) {
   const [denied, setDenied] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [olderFailed, setOlderFailed] = useState(false)
+  const [mediaRevision, setMediaRevision] = useState(0)
   const epoch = useRef(0)
   const oldRequest = useRef<AbortController>(null)
   const liveRequest = useRef<AbortController>(null)
@@ -117,6 +118,7 @@ export function useInboxThread(entry: ConversationEntry, live: ConsoleLive) {
     let timer: ReturnType<typeof setTimeout> | undefined
     let queuedAt = 0
     let reconnect = false
+    let refreshMedia = false
     let waiting = false
     const threadKey = initialThreadOptions(entry).queryKey
     async function refreshLatest() {
@@ -130,6 +132,12 @@ export function useInboxThread(entry: ConversationEntry, live: ConsoleLive) {
       liveRequest.current = controller
       const generation = epoch.current
       try {
+        if (refreshMedia) {
+          refreshMedia = false
+          setMediaRevision(value => value + 1)
+          await client.refetchQueries({ queryKey: threadKey, exact: true, type: 'active' })
+          return
+        }
         const latest = await apiData<ThreadPage>(threadPagePath(entry), { signal: controller.signal })
         const current = client.getQueryData<InitialThread>(threadKey)
         if (controller.signal.aborted || epoch.current !== generation ||
@@ -167,10 +175,16 @@ export function useInboxThread(entry: ConversationEntry, live: ConsoleLive) {
     const unsubscribe = live.subscribe({
       onConnection(connected) {
         if (!connected) reconnect = true
-        else if (reconnect) queue()
+        else if (reconnect) { refreshMedia = true; reconnect = false; queue() }
       },
       onEvent(event) {
         if (!threadChanges(entry, event)) return
+        if (mediaChanges(entry, event)) {
+          refreshMedia = true
+          oldRequest.current?.abort()
+          oldRequest.current = null
+          setLoadingOlder(false)
+        }
         warmed.current.clear(); warmRequest.current?.abort(); queue()
       },
     })
@@ -192,6 +206,6 @@ export function useInboxThread(entry: ConversationEntry, live: ConsoleLive) {
     else if (!result.error) setDenied(false)
   }
 
-  return { data, error: error ?? query.error ?? data?.secondPageError, refreshing: query.isFetching,
+  return { data, mediaRevision, error: error ?? query.error ?? data?.secondPageError, refreshing: query.isFetching,
     loading: query.isPending, loadingOlder, olderFailed, accessDenied, refresh, readOlder, warmOlder, rejectAccess }
 }

@@ -12,8 +12,12 @@ from fastapi.responses import JSONResponse
 
 from aureus.channels import QQAvatars
 from aureus.common import Clock, SystemClock
+from aureus.common.inbox_media_files import InboxMediaFiles
+from aureus.heartbeat.chat_assets import ApprovedAssets
 from aureus.heartbeat.inbox_media import AttachmentReader
 from aureus.heartbeat.inbox_store import ConversationKey, InboxStore
+from aureus.heartbeat.media_context import MediaContext
+from aureus.heartbeat.media_description import clean_description
 from aureus.memory import EmojiStore
 from aureus.memory.imported_messages import ImportedPlatformHistory
 from aureus.timeline.platform_history import LegacyPlatformHistory, LegacyRoute
@@ -72,6 +76,8 @@ class InboxMediaServices:
     read_attachment: AttachmentReader | None = None
     emojis: EmojiStore | None = None
     avatars: QQAvatars | None = None
+    files: InboxMediaFiles | None = None
+    assets: ApprovedAssets | None = None
 
 
 def register_inbox_routes(
@@ -95,7 +101,17 @@ def register_inbox_routes(
     is_replying = callbacks.is_replying
     vlm_configured = callbacks.vlm_configured
     read_attachment = media_services.read_attachment
-    emojis = media_services.emojis
+    media = (
+        MediaContext(
+            store,
+            media_services.emojis,
+            allows_conversation,
+            files=media_services.files,
+            assets=media_services.assets,
+        )
+        if store is not None and allows_conversation is not None
+        else None
+    )
     avatars = media_services.avatars
     route_clock = clock or SystemClock()
     route_cache: tuple[datetime, RouteList] | None = None
@@ -193,16 +209,18 @@ def register_inbox_routes(
         response_model_exclude_unset=True,
     )
     async def list_messages(
-        _token: Annotated[str, Depends(require_ready)],
+        response: Response,
+        token: Annotated[str, Depends(require_ready)],
         key: Annotated[ConversationKey, Depends(conversation_key)],
         before_id: Annotated[int | None, Query(gt=0)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
         before_source: Literal["inbox", "timeline"] = "inbox",
         page: Annotated[int | None, Query(ge=1, le=MAX_PAGE_NUMBER)] = None,
     ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
         if page is not None and (before_id is not None or before_source != "inbox"):
             raise HTTPException(422, "页码不能与历史游标同时使用。")
-        if store is None or allows_conversation is None or not allows_conversation(key):
+        if store is None or media is None or not media.allows(key):
             return _response([], limit)
         messages: list[dict[str, Any]] = []
         offset = ((page or 1) - 1) * limit
@@ -215,10 +233,15 @@ def register_inbox_routes(
                 offset=offset,
                 visible_to_user=True,
             )
-            messages.extend(inbox_message(row, include_attachment_ids=page is None) for row in rows)
+            sent = [row for row in rows[:limit] if row.direction == "outgoing"]
+            parts = await asyncio.to_thread(media.resolve, sent, purpose="console") if sent else {}
+            messages.extend(
+                inbox_message(row, include_attachment_ids=page is None, parts=parts.get(row.id, ()))
+                for row in rows
+            )
         remaining = limit + 1 - len(messages)
         if remaining > 0:
-            if not allows_conversation(key):
+            if not media.allows(key):
                 return _response([], limit)
             skip = 0
             if offset and not messages:
@@ -236,12 +259,15 @@ def register_inbox_routes(
             messages.extend(map(timeline_message, old))
         else:
             next_before = None
-        allowed = allows_conversation(key)
-        response = _response(messages if allowed else [], limit)
-        if allowed and response["next_before_id"] is None and next_before is not None:
-            response["next_before_id"] = next_before
-            response["next_before_source"] = "timeline"
-        return response
+        if is_active is not None and not await asyncio.to_thread(is_active, token):
+            raise HTTPException(401, "请先登录。", headers=_MEDIA_UNAVAILABLE)
+        if not media.allows(key):
+            return _response([], limit)
+        result = _response(messages, limit)
+        if result["next_before_id"] is None and next_before is not None:
+            result["next_before_id"] = next_before
+            result["next_before_source"] = "timeline"
+        return result
 
     @app.get(
         "/api/inbox/messages/{identifier}/images/{position}",
@@ -265,54 +291,47 @@ def register_inbox_routes(
             )
 
         unavailable = HTTPException(404, "这个会话中的图片暂不可读取。", headers=_MEDIA_UNAVAILABLE)
-        if store is None or not await authorized():
+        if store is None or media is None or not await authorized():
             raise unavailable
         image = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
         if image is None or not await authorized():
             raise unavailable
         perception, attachment, note = image
         if view == "description":
-            description = None
-            source = None
-            reason = "missing"
-            if note is not None and note.source == "vlm":
-                description = note.value
-                source = note.source
-                reason = None
-            elif note is not None and note.source == "emoji_catalog" and emojis is not None:
-                match = await asyncio.to_thread(
-                    emojis.read_incoming_catalog_match, note.value, exact=note.exact_emoji
-                )
-                if match is not None:
-                    text, tags = match
-                    description = text or "，".join((*tags.emotion, *tags.content))
-                    source = note.source
-                reason = None if description else "failed"
-            current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
-            if current != image or not await authorized():
-                raise unavailable
+            part = await asyncio.to_thread(
+                media.describe_attachment, identifier, perception, position, note
+            )
             result: InboxImageDescriptionResponse = {
-                "description": description,
-                "source": source if description else None,
-                "reason": reason,
+                "description": part.text,
+                "source": None,
+                "reason": "failed" if note else "missing",
             }
-            if description is None and vlm_configured is not None:
+            if part.text and note:
+                if part.similar:
+                    result["description"] = clean_description(f"（相似候选，未确认）{part.text}")
+                result["source"] = "emoji_catalog" if note.source == "emoji_catalog" else "vlm"
+                result["origin"] = part.origin
+                result["reason"] = None
+            elif vlm_configured is not None:
                 result["vlm_available"] = await bridge.run(
                     vlm_configured, name="model_runtime.vlm_configured"
                 )
+            current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
+            if current != image or not await authorized():
+                raise unavailable
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
         if read_attachment is None:
             raise unavailable
         attachment_reader = read_attachment
-        media = await bridge.call(
+        original = await bridge.call(
             lambda: attachment_reader(perception, attachment), name="qq.read_attachment"
         )
-        if media is None or media[1] not in IMAGE_TYPES or not await authorized():
+        if original is None or original[1] not in IMAGE_TYPES or not await authorized():
             raise unavailable
         current = await asyncio.to_thread(store.get_visible_image, key, identifier, position)
         if current is None or current[:2] != image[:2] or not await authorized():
             raise unavailable
-        return Response(media[0], media_type=media[1], headers=_MEDIA_HEADERS)
+        return Response(original[0], media_type=original[1], headers=_MEDIA_HEADERS)
 
     @app.get(
         "/api/inbox/messages/{identifier}/avatar",

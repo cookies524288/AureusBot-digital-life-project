@@ -1,0 +1,70 @@
+"""Read scoped, untrusted media descriptions without interpreting a catalog key as text.
+
+Adapted from MaiBot 1.4.8, src/maisaka/builtin_tool/context.py (GPL-3.0).
+"""
+
+from typing import Literal
+
+from aureus.memory import MAX_EMOJI_RECOGNITION_TAGS
+from aureus.memory.emoji import MAX_EMOJI_DESCRIPTION
+from aureus.memory.emoji_recognition_store import short_sticker_labels
+
+from .inbox_notes import InboxImageNote
+from .perception import MediaReference
+
+type MediaOrigin = Literal["catalog", "direct", "exact", "legacy", "labels", "none"]
+type MediaKind = Literal["image", "sticker", "record", "video", "file"]
+EMOJI_PLACEHOLDER = "【表情包】"
+_BRACKETS = str.maketrans("[]【】", "［］〔〕")
+
+
+def clean_description(text: str) -> str:
+    """Keep untrusted descriptions inside one marker and one logical line."""
+    text = " ".join(text.split()).translate(_BRACKETS)
+    if len(text) > MAX_EMOJI_DESCRIPTION:
+        return text[: MAX_EMOJI_DESCRIPTION - 1] + "…"
+    return text
+
+
+def scoped_description(
+    item: MediaReference, note: InboxImageNote | None
+) -> tuple[str, MediaOrigin]:
+    """A pre-D483 scoped sticker may contain both tag groups joined by Chinese commas."""
+    if not note or note.source == "emoji_catalog":
+        return "", "none"
+    if note.source != "vlm":
+        return note.value.strip(), "direct"
+    if not item.is_emoji:
+        return clean_description(note.value), "legacy"
+    labels = short_sticker_labels(note.value.split("，"), max_count=2 * MAX_EMOJI_RECOGNITION_TAGS)
+    return clean_description(note.value), "labels" if labels else "direct"
+
+
+def marker_suffix(kind: MediaKind, origin: MediaOrigin, *, sent: bool) -> str:
+    """Keep the suffix outside the generated description when tracking partial views."""
+    if kind == "sticker" and origin == "labels":
+        return "（标签）"
+    if kind == "image":
+        return "]（历史说明）" if sent and origin == "legacy" else "]"
+    return ""
+
+
+def media_marker(
+    kind: MediaKind,
+    position: int,
+    text: str,
+    origin: MediaOrigin,
+    *,
+    sent: bool = False,
+    similar: bool = False,
+) -> str:
+    """Keep labels distinct from scenes and preserve attachment positions."""
+    if kind == "sticker":
+        prefix = "（相似候选，未确认）" if similar else ""
+        return f"{prefix}{EMOJI_PLACEHOLDER}{text}" + marker_suffix(kind, origin, sent=sent)
+    if kind == "image":
+        if not text:
+            return "[图片]"
+        return f"[图片：{text}" + marker_suffix(kind, origin, sent=sent)
+    label = {"record": "语音", "file": "文件", "video": "视频"}[kind]
+    return f"[附件 {position + 1} · {label}] {text}".rstrip()

@@ -817,7 +817,8 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
         assert description.headers["Cache-Control"] == "no-store"
         assert description.json() == {
             "source": "emoji_catalog",
-            "description": "编造描述",
+            "origin": "catalog",
+            "description": "（相似候选，未确认）编造描述",
             "reason": None,
         }
         assert emojis.update_catalog(digest, is_registered=False)
@@ -829,7 +830,10 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
             2,
             InboxImageNote("emoji_catalog", digest, exact_emoji=True),
         )
-        assert rig.client.get(f"{endpoint}/2", params=params).json() == description.json()
+        assert rig.client.get(f"{endpoint}/2", params=params).json() == {
+            **description.json(),
+            "description": "编造描述",
+        }
         assert emojis.update_catalog(digest, is_banned=True)
         assert rig.client.get(f"{endpoint}/2", params=params).json()["reason"] == "failed"
         assert emojis.update_catalog(digest, is_banned=False)
@@ -849,7 +853,8 @@ def test_inbox_image_requires_visible_message_exact_scope_and_component(tmp_path
         tag_description = rig.client.get(f"{endpoint}/2", params={**GROUP, "view": "description"})
         assert tag_description.json() == {
             "source": "emoji_catalog",
-            "description": "庆祝",
+            "origin": "labels",
+            "description": "（相似候选，未确认）庆祝",
             "reason": None,
         }
         emojis.set_removed([f"asset:{digest}"], True)
@@ -980,11 +985,11 @@ def test_captions_follow_attachment_positions_and_complete_conversations(tmp_pat
         assert no_reader.headers["Cache-Control"] == "no-store"
         assert caption(first.id, 0, "2") == (
             200,
-            {"description": "甲", "source": "vlm", "reason": None},
+            {"description": "甲", "source": "vlm", "origin": "legacy", "reason": None},
         )
         assert caption(first.id, 1, "2") == (
             200,
-            {"description": "乙", "source": "vlm", "reason": None},
+            {"description": "乙", "source": "vlm", "origin": "legacy", "reason": None},
         )
         assert caption(other.id, 0, "3")[1]["description"] == "另一群的甲"
         assert caption(other.id, 1, "3")[1]["description"] is None

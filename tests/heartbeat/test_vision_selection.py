@@ -1,9 +1,11 @@
 """同会话选图只读原件，使用合成 PNG，不接真实 QQ。"""
 
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from sqlite3 import Connection
 
 import pytest
 from PIL import Image
@@ -468,11 +470,8 @@ async def test_caption_read_across_forward_resolution(
     else:
         original = row = await _mixed_message(store)
     assert store.save_image_note(original.id, original.perception, 0, note)
-    lookup = store.get_visible_message
 
-    def change_after_lookup(key: ConversationKey, identifier: int) -> InboxMessage | None:
-        snapshot = lookup(key, identifier)
-        assert snapshot
+    def change_after_lookup(snapshot: InboxMessage) -> InboxMessage:
         if case == "rename":
             return replace(
                 snapshot, perception=replace(snapshot.perception, sender_nickname="新昵称")
@@ -480,7 +479,30 @@ async def test_caption_read_across_forward_resolution(
         _resolve(store, row, case)
         return snapshot
 
-    monkeypatch.setattr(store, "get_visible_message", change_after_lookup)
+    if pathway == "cached":
+        batch = store.get_messages_by_ids
+
+        def change_after_page(
+            identifiers: Iterable[int],
+            *,
+            connection: Connection | None = None,
+            include_archived: bool = False,
+        ) -> dict[int, InboxMessage]:
+            page = batch(identifiers, connection=connection, include_archived=include_archived)
+            if connection is None:
+                page[row.id] = change_after_lookup(page[row.id])
+            return page
+
+        monkeypatch.setattr(store, "get_messages_by_ids", change_after_page)
+    else:
+        lookup = store.get_visible_message
+
+        def change_after_one(key: ConversationKey, identifier: int) -> InboxMessage:
+            snapshot = lookup(key, identifier)
+            assert snapshot
+            return change_after_lookup(snapshot)
+
+        monkeypatch.setattr(store, "get_visible_message", change_after_one)
     records = [inbox_message_to_record(row)]
     if pathway == "cached":
         [rendered] = await media.cached_descriptions(records, row.conversation)

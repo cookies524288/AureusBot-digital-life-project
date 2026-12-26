@@ -766,17 +766,22 @@ class ConversationRecall:
         revision = None
         if any(source.working_revision is not None for source in sources.values()):
             revision = await self._context.working_revision()
+        witnesses = {w for source in sources.values() for w in source.media}
+        invalid_media = witnesses
+        if witnesses and (media := self._context.inbox_media.media):
+            invalid_media = await asyncio.to_thread(media.invalid, witnesses)
         invalid: set[str] = set()
         for key, source in sources.items():
             if (
                 not missing.isdisjoint(source.history_ids)
                 or not hidden.isdisjoint(source.local_ids)
+                or not invalid_media.isdisjoint(source.media)
                 or (source.working_revision is not None and source.working_revision != revision)
             ):
                 invalid.add(key)
             elif source.recall or source.jargon:
                 evidence = replace(
-                    source, history_ids=set(), local_ids=set(), working_revision=None
+                    source, history_ids=set(), local_ids=set(), media=set(), working_revision=None
                 )
                 try:
                     await self.require_continuation(evidence)
@@ -814,11 +819,13 @@ class ConversationRecall:
         jargon = continuation.jargon if continuation else ()
         history_ids = set(continuation.history_ids) if continuation else set()
         local_ids = set(continuation.local_ids) if continuation else set()
+        witnesses = set(continuation.media) if continuation else set()
         if current is not None:
             batches = (*batches, *current.retained)
             jargon = (*jargon, *current.jargon)
             history_ids.update(current.history_ids)
             local_ids.update(current.local_ids)
+            witnesses.update(current.media)
             if current.reply_profile is not None:
                 profile = current.reply_profile
                 if profile.rendered != await self._context.reply_people_history(
@@ -833,6 +840,10 @@ class ConversationRecall:
                 ledger.social_current, tuple(topics), hint
             ):
                 raise _SummaryRecallChangedError("话题或关系来源已变化")
+        if witnesses:
+            media = self._context.inbox_media.media
+            if not media or await asyncio.to_thread(media.invalid, witnesses):
+                raise _SummaryRecallChangedError("已读媒体说明或来源已变化")
         if (history_ids or local_ids) and any(
             await self.invalid_chat_sources(history_ids, local_ids)
         ):
@@ -880,9 +891,9 @@ class ConversationRecall:
             if proof not in recall.retained:
                 recall.retained = (*recall.retained, proof)
         await self._require_sources(job.session_scope, job.summary_scope, recall.seen)
-        await self.require_continuation(job.planner_continuation, recall)
         revision = job.original_revision()
         if revision is not None and revision != await self._context.working_revision():
             raise _SummaryRecallChangedError("工作记忆来源已变化")
         if not self._context.history_current(job.round_trace):
             raise _SummaryRecallChangedError("会话记录或读取权限已变化")
+        await self.require_continuation(job.planner_continuation, recall)

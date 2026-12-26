@@ -23,6 +23,7 @@ __all__ = [
     "FORWARD_UNSUPPORTED",
     "MAX_FORWARD_DEPTH",
     "ForwardLayer",
+    "ForwardMediaSlot",
     "InboundQueueFullError",
     "MediaReference",
     "MessageComponent",
@@ -35,6 +36,7 @@ __all__ = [
     "TrustLevel",
     "VisibilityScope",
     "mentions_bot",
+    "qq_component_text",
     "qq_message_text",
     "same_image_source",
     "select_forward_layer",
@@ -86,18 +88,38 @@ FORWARD_UNSUPPORTED = "[合并转发：不支持的内容]"
 
 
 @dataclass(frozen=True)
+class ForwardMediaSlot:
+    """A generated span within one quotation, pointing to the original attachment."""
+
+    start: int
+    end: int
+    attachment_index: int
+
+    @classmethod
+    def decode(cls, slots: list[dict[str, int]] | None) -> tuple["ForwardMediaSlot", ...] | None:
+        """Old quotations have no reliable correspondence between text and images."""
+        return tuple(cls(**slot) for slot in slots) if slots else None
+
+
+@dataclass(frozen=True)
 class ForwardLayer:
     """Private quotation with child cards in encounter order (D496)."""
 
     text: str
     forward_id: str | None = None
     children: tuple["ForwardLayer", ...] = ()
+    media_slots: tuple[ForwardMediaSlot, ...] | None = None
 
     @classmethod
     def from_children(cls, values: list[dict[str, Any]]) -> tuple["ForwardLayer", ...]:
         """Restore nested immutable tuples from the inbox JSON representation."""
         return tuple(
-            cls(item["text"], item.get("forward_id"), cls.from_children(item.get("children", [])))
+            cls(
+                item["text"],
+                item.get("forward_id"),
+                cls.from_children(item.get("children", [])),
+                ForwardMediaSlot.decode(item.get("media_slots")),
+            )
             for item in values
         )
 
@@ -138,11 +160,15 @@ class MessageComponent:
     attachment_indices: tuple[int, ...] | None = None
     forward_preview: str | None = None
     forward_children: tuple[ForwardLayer, ...] | None = None
+    forward_media_slots: tuple[ForwardMediaSlot, ...] | None = None
 
 
 def _root_layer(card: MessageComponent) -> ForwardLayer:
     return ForwardLayer(
-        card.text or FORWARD_UNAVAILABLE, card.forward_id, card.forward_children or ()
+        card.text or FORWARD_UNAVAILABLE,
+        card.forward_id,
+        card.forward_children or (),
+        card.forward_media_slots,
     )
 
 
@@ -199,20 +225,23 @@ class Perception:
             raise ValueError("感知的内容不能是空的")
 
 
+def qq_component_text(item: MessageComponent) -> str:
+    """Preserve the exact spacing of a segment inside a mixed message."""
+    if item.kind == "at":
+        if item.all_members:
+            return "@全体成员 "
+        if item.target_account_id is not None:
+            return f"@{item.target_account_id} "
+    if item.kind == "forward":
+        return item.forward_preview or FORWARD_UNAVAILABLE
+    if item.kind in ("text", "face", "card") and item.text:
+        return item.text
+    return ""
+
+
 def qq_message_text(components: tuple[MessageComponent, ...]) -> str:
     """Project each component exactly once, including after resource resolution."""
-    parts: list[str] = []
-    for item in components:
-        if item.kind == "at":
-            if item.all_members:
-                parts.append("@全体成员 ")
-            elif item.target_account_id is not None:
-                parts.append(f"@{item.target_account_id} ")
-        elif item.kind == "forward":
-            parts.append(item.forward_preview or FORWARD_UNAVAILABLE)
-        elif item.kind in ("text", "face", "card") and item.text:
-            parts.append(item.text)
-    return "".join(parts).strip()
+    return "".join(qq_component_text(item) for item in components).strip()
 
 
 def _resolved_layer(before: ForwardLayer, after: ForwardLayer) -> bool:
@@ -222,6 +251,7 @@ def _resolved_layer(before: ForwardLayer, after: ForwardLayer) -> bool:
         return bool(before.forward_id and not before.children and after.text not in FORWARD_PENDING)
     return (
         before.text == after.text
+        and before.media_slots == after.media_slots
         and len(before.children) == len(after.children)
         and all(
             left == right or _resolved_layer(left, right)
@@ -249,6 +279,7 @@ def _resolved_card(before: MessageComponent, after: MessageComponent) -> bool:
             if before.text in FORWARD_PENDING
             else before.forward_preview,
             forward_children=after.forward_children,
+            forward_media_slots=after.forward_media_slots,
             attachment_indices=after.attachment_indices,
         )
     )

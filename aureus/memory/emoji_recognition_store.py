@@ -188,6 +188,22 @@ class EmojiRecognitionStore(EmojiVectorStore):
             return entry if entry.emotion_tags or entry.content_tags or entry.tags else None
         return entry if _placeholder(entry, row) else None
 
+    def visible_meanings(self, digests: set[str]) -> dict[str, tuple[EmojiRecord, bool]]:
+        """Resolve visible catalog rows and the label-only flag in a single read snapshot."""
+        if not digests:
+            return {}
+        with closing(open_connection(self._database_file, read_only=True)) as connection:
+            rows = connection.execute(
+                f"{_RECOGNITION_ROWS} AND digest IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(digests)),),
+            )
+            result = {}
+            for row in rows:
+                entry = self._record(row, has_file=False)
+                labels = not entry.description.strip() or _placeholder(entry, row)
+                result[row["digest"]] = entry, labels
+            return result
+
     def needs_scene(self, digest: str) -> bool:
         """Check one exact incoming sticker without scanning or reading the media library."""
         with closing(open_connection(self._database_file, read_only=True)) as connection:

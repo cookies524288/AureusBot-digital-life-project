@@ -18,7 +18,7 @@ from aureus.organs import CallPurpose, ModelPreference, OrganCallError, OrganReq
 from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineRecord, VisibilityScope
 
-from .chat_history import RENDERED_ATTACHMENTS, record_route
+from .chat_history import record_route
 from .emoji_match import EmojiMatch
 from .emoji_recognition import (
     build_emoji_analysis_request,
@@ -31,7 +31,16 @@ from .inbox_queries import (
     legacy_attachment_placeholders,
     matches_attachment_snapshot,
 )
-from .inbox_store import ConversationKey, InboxImageNote, InboxStore
+from .inbox_store import ConversationKey, InboxImageNote, InboxMessage, InboxStore
+from .media_context import (
+    INLINE_PLACEHOLDERS,
+    RENDERED_ATTACHMENTS,
+    MediaContext,
+    MediaWitness,
+    matches_media_source,
+    project_media_record,
+)
+from .media_description import clean_description, media_marker
 from .media_extract import document_excerpt, requested_second, sample_clip
 from .perception import MediaReference, Perception
 from .vision_image import DEFAULT_IMAGE_SIDE, DEFAULT_IMAGE_THRESHOLD_MB, prepare_vision_image
@@ -61,7 +70,8 @@ def with_image_placeholders(
             " ".join(placeholders),
             " ".join(legacy_attachment_placeholders(source)),
         ):
-            shown = record.metadata.get(RENDERED_ATTACHMENTS, ())
+            shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
+            shown.update(record.metadata.get(INLINE_PLACEHOLDERS, ()))
             missing = [
                 placeholders[position]
                 for position, item in enumerate(source.attachments)
@@ -285,6 +295,9 @@ class InboxMedia:
         self._call = call
         self._emoji_store = emoji_store
         self._inbox_store = inbox_store
+        self.media = (
+            MediaContext(inbox_store, emoji_store, lambda key: True) if inbox_store else None
+        )
         self._robot_sender = robot_sender
         self.image_matcher = image_matcher
         self.image_match_enabled = image_match_enabled
@@ -308,7 +321,8 @@ class InboxMedia:
             )
         ):
             return False
-        return self._sticker_allowed(note, digest, unresolved=True)
+        approximate = bool(note and note.source == "emoji_catalog" and not note.exact_emoji)
+        return self._sticker_allowed(note, digest, unresolved=not approximate)
 
     def sticker_visible(self, note: InboxImageNote | None, digest: str) -> bool:
         """A scene acquired after selection is absent from the already prepared prompt."""
@@ -321,26 +335,24 @@ class InboxMedia:
         source: Perception,
         position: int,
         digest: str | None,
+        witnesses: set[MediaWitness] | None = None,
     ) -> str:
         """Read a completed description without starting or waiting for recognition."""
-        if self._inbox_store is None:
+        if not self._inbox_store or not self.media or not self.media.allows(key):
             return ""
         item = source.attachments[position]
         snapshot = self._inbox_store.get_visible_attachment(key, identifier, position)
         if not matches_attachment_snapshot(snapshot, source, item):
             return ""
         note = snapshot[2]
-        if not note or not note.value.strip():
+        if item.is_emoji and (not digest or not self.sticker_visible(note, digest)):
             return ""
-        if item.is_emoji:
-            if not digest or not self.sticker_visible(note, digest):
-                return ""
-            if self.unresolved_sticker(note, digest):
-                return ""
-            if note.source == "emoji_catalog" and self._emoji_store:
-                match = exact_emoji_match(self._emoji_store, note.value, exact=note.exact_emoji)
-                return match.description.strip() if match else ""
-        return note.value.strip() if note.source == "vlm" else ""
+        part = self.media.describe_attachment(identifier, source, position, note)
+        if part.similar or part.origin == "labels":
+            return ""
+        if witnesses is not None and part.text:
+            witnesses.add(part.witness)
+        return part.text or ""
 
     def _sticker_allowed(
         self, note: InboxImageNote | None, digest: str | None, *, unresolved: bool
@@ -381,83 +393,38 @@ class InboxMedia:
         conversation: ConversationKey,
         direct_vision: Collection[tuple[int, int]] = (),
     ) -> Sequence[TimelineRecord]:
-        result = []
-        for record in records:
-            identifier = record.metadata.get("inbox_message_id")
-            if type(identifier) is not int or record_route(record) != conversation:
-                result.append(record)
-                continue
-            source = store.get_visible_message(conversation, identifier)
+        if not self.media or not self.media.allows(conversation):
+            return records
+        wanted = {
+            identifier
+            for record in records
+            if record_route(record) == conversation
+            and type(identifier := record.metadata.get("inbox_message_id")) is int
+        }
+        rows = store.get_messages_by_ids(wanted)
+
+        def verify(record: TimelineRecord) -> InboxMessage | None:
+            row = rows.get(record.metadata.get("inbox_message_id", -1))
             if (
-                source is None
-                or source.direction != "incoming"
-                or source.perception.visibility is not record.visibility
-                or source.perception.route is None
-                or source.perception.route.message_id != record.metadata.get("message_id")
+                row
+                and row.conversation == conversation
+                and record_route(record) == conversation
+                and row.perception.visibility is record.visibility
+                and row.perception.route
+                and row.perception.route.message_id == record.metadata.get("message_id")
+                and matches_media_source(record, row.perception)
             ):
-                result.append(record)
-                continue
-            attachments = source.perception.attachments
-            placeholders = attachment_placeholders(source.perception)
-            legacy = legacy_attachment_placeholders(source.perception)
-            is_bare = bool(attachments) and record.content in (
-                " ".join(placeholders),
-                " ".join(legacy),
-            )
-            rendered = list(placeholders)
-            shown = set(record.metadata.get(RENDERED_ATTACHMENTS, ()))
-            additions: list[str] = []
-            for position, item in enumerate(attachments):
-                if item.forward_sender and source.perception.has_shared_content:
-                    continue
-                if position in shown or item.kind not in ("image", "file"):
-                    continue
-                if (
-                    item.kind == "image"
-                    and not item.is_emoji
-                    and (identifier, position) in direct_vision
-                ):
-                    continue
-                snapshot = store.get_visible_attachment(conversation, identifier, position)
-                if not matches_attachment_snapshot(snapshot, source.perception, item):
-                    continue
-                note = snapshot[2]
-                if note is None or not note.value:
-                    continue
-                if note.source == "vlm":
-                    text = (
-                        f"{EMOJI_PLACEHOLDER}{note.value}"
-                        if item.is_emoji
-                        else f"[图片：{note.value}]"
-                    )
-                elif note.source == "emoji_catalog" and item.is_emoji and self._emoji_store:
-                    match = exact_emoji_match(self._emoji_store, note.value, exact=note.exact_emoji)
-                    if match is None:
-                        continue
-                    text = f"{EMOJI_PLACEHOLDER}{match.text}"
-                else:
-                    continue
-                if item.forward_sender:
-                    text = f"[转发引文 · {item.forward_sender} · 附件 {position + 1}] {text}"
-                shown.add(position)
-                rendered[position] = text
-                additions.append(text)
-            if not additions:
-                if is_bare and " ".join(placeholders) != record.content:
-                    result.append(record.model_copy(update={"content": " ".join(placeholders)}))
-                else:
-                    result.append(record)
-                continue
-            content = " ".join(rendered) if is_bare else "\n".join((record.content, *additions))
-            result.append(
-                record.model_copy(
-                    update={
-                        "content": content,
-                        "metadata": {**record.metadata, RENDERED_ATTACHMENTS: sorted(shown)},
-                    }
-                )
-            )
-        return result
+                return row
+            return None
+
+        verified = [verify(record) for record in records]
+        page = self.media.resolve(
+            [row for row in verified if row], purpose="live", direct_vision=direct_vision
+        )
+        return [
+            project_media_record(record, row, page.get(row.id, ())) if row else record
+            for record, row in zip(records, verified, strict=True)
+        ]
 
     async def recall_earlier_images(
         self,
@@ -737,7 +704,15 @@ class InboxMedia:
                                 robot_sender=self._robot_sender,
                             )
                         )
-                    notes.append(f"{EMOJI_PLACEHOLDER}{match.text}")
+                    notes.append(
+                        media_marker(
+                            "sticker",
+                            position,
+                            clean_description(match.text),
+                            "catalog",
+                            similar=not exact,
+                        )
+                    )
                     rendered_positions.append(position)
                     continue
                 if robot:

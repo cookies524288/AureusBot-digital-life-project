@@ -9,6 +9,13 @@ from typing import Literal, Protocol
 
 from aureus.common.clock import Clock
 from aureus.common.qq_names import qq_sender_label
+from aureus.heartbeat.media_context import (
+    MediaContext,
+    MediaWitness,
+    RenderedMedia,
+    render_forward_media,
+    render_media,
+)
 from aureus.timeline import VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 
@@ -101,11 +108,19 @@ def _result(
     limit: int,
     more: HistoryBoundary | None,
     inbox_ids: set[int] | None,
+    views: dict[int, RenderedMedia],
+    media_witnesses: set[MediaWitness] | None,
 ) -> str:
     def page(shown: list[dict[str, object]], boundary: HistoryBoundary | None) -> str:
         # The lookahead row and legacy IDs must never invalidate a result on a chat clear.
         if inbox_ids is not None:
             inbox_ids.update(row.id for row in rows[: len(shown)] if row.source == "inbox")
+        if media_witnesses is not None:
+            for row, detail in zip(rows, shown, strict=False):
+                if row.source == "inbox" and row.id in views:
+                    displayed = str(detail["content"])
+                    end = len(displayed) if displayed == row.content else len(displayed) - 1
+                    media_witnesses.update(views[row.id].visible(0, end))
         return _encode(shown, boundary)
 
     messages: list[dict[str, object]] = []
@@ -149,6 +164,7 @@ class PlatformHistory:
         self._clock = clock
         self.allows: Callable[[ConversationKey], bool] | None = None
         self.resolve_forward: ForwardResolver | None = None
+        self.media = MediaContext(store, None, self.permits)
 
     def permits(self, key: ConversationKey) -> bool:
         """每次都复验当前通道的账号及会话范围。"""
@@ -162,6 +178,7 @@ class PlatformHistory:
         inbox_ids: set[int] | None,
         current_ids: frozenset[int],
         preview_chars: int,
+        media_witnesses: set[MediaWitness] | None = None,
     ) -> str:
         """Join any outstanding resource lookup and recheck the original on return."""
         unavailable = ForwardFailure("无法读取这条合并转发，原件不可用或无权访问。")
@@ -212,8 +229,24 @@ class PlatformHistory:
             selected = select_forward_layer(current[query.card - 1], query.path)
             if isinstance(selected, str) or selected.forward_id != layer.forward_id:
                 return unavailable
-            layer = selected
-        text = layer.text
+            layer, row, card = selected, refreshed, current[query.card - 1]
+        parts = ()
+        if layer.media_slots:
+            indices = {slot.attachment_index for slot in layer.media_slots}
+            if not indices.issubset(card.attachment_indices or ()):
+                return unavailable
+            positions = {(row.id, position) for position in indices}
+            page = await asyncio.to_thread(
+                self.media.resolve, [row], purpose="forward", positions=positions
+            )
+            refreshed = await original()
+            if refreshed is None or not same_image_source(
+                refreshed.perception, row.perception, allow_renames=True
+            ):
+                return unavailable
+            parts = page.get(row.id, ())
+        view = render_forward_media(layer, parts)
+        text = view.text
         if text in FORWARD_PENDING or not text.strip():
             return ForwardFailure("无法读取合并转发，平台未返回消息。")
         if text == FORWARD_UNSUPPORTED:
@@ -236,6 +269,8 @@ class PlatformHistory:
         more = f"\n继续读取请用 offset={end}" if end < len(text) else ""
         if inbox_ids is not None:
             inbox_ids.add(row.id)
+        if media_witnesses is not None:
+            media_witnesses.update(view.visible(query.offset, end))
         return f"{opening}\n{body}\n{closing}{more}"
 
     def read(
@@ -245,24 +280,40 @@ class PlatformHistory:
         query: HistoryQuery,
         *,
         inbox_ids: set[int] | None = None,
+        media_witnesses: set[MediaWitness] | None = None,
     ) -> str:
         """Return one bounded page and optionally collect its exact inbox source IDs."""
         if query.forward is not None:
             raise ValueError("合并转发必须通过授权的异步入口读取")
+        if self.allows is not None and not self.permits(key):
+            return _encode([], None)
         rows: list[_HistoryRow] = []
+        views: dict[int, RenderedMedia] = {}
         limit = min(query.limit, MAX_HISTORY_ROWS)
+
+        def page(more: HistoryBoundary | None) -> str:
+            if self.allows is not None and not self.permits(key):
+                return _encode([], None)
+            return _result(rows, limit, more, inbox_ids, views, media_witnesses)
+
         before = query.before
         since = self._clock.now() - timedelta(days=query.days) if query.days else None
         if before is None or before.source == "inbox":
-            for message in self.store.list_read_history(
+            messages = self.store.list_read_history(
                 key,
                 visibility,
                 before_id=before.id if before else None,
                 keyword=query.keyword,
                 since=since,
                 limit=limit + 1,
-            ):
+            )
+            media = self.media.resolve(messages[:limit], purpose="history")
+            for message in messages:
                 perception = message.perception
+                parts = media.get(message.id, ())
+                view = render_media(message, parts, purpose="history")
+                if view.spans:
+                    views[message.id] = view
                 rows.append(
                     _HistoryRow(
                         "inbox",
@@ -273,11 +324,11 @@ class PlatformHistory:
                         or None,
                         message.direction,
                         perception.route.message_id if perception.route else None,
-                        "\n".join((perception.content, *message.media_notes)),
+                        view.text,
                     )
                 )
         if len(rows) > limit:
-            return _result(rows, limit, None, inbox_ids)
+            return page(None)
         legacy_before = before.id if before and before.source == "timeline" else None
         old = self.legacy.page(
             (key.platform, key.account_id, key.kind, key.recipient_id, key.temporary_group_id),
@@ -316,4 +367,4 @@ class PlatformHistory:
                 )
             )
         more = HistoryBoundary("timeline", old[-1].id) if len(old) == _LEGACY_SCAN_SIZE else None
-        return _result(rows, limit, more, inbox_ids)
+        return page(more)

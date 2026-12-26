@@ -11,6 +11,9 @@ from aureus.agenda.thoughts import ThoughtKind
 from aureus.core.crash_report import CrashSummary
 from aureus.core.embedding_progress import ProgressKind, ProgressState
 from aureus.heartbeat.impulse_arbiter import ImpulseKind
+from aureus.heartbeat.media_context import MediaAvailability
+from aureus.heartbeat.media_description import MediaOrigin
+from aureus.memory.emoji import MAX_EMOJI_DESCRIPTION
 
 from .auth import MAX_PASSWORD_LENGTH
 from .theme_packs import InvalidThemePack, ThemeIcon
@@ -83,6 +86,18 @@ class InboxCatalogResponse(BaseModel):
     archives: list[InboxArchiveResponse] = Field(default_factory=list)
 
 
+class InboxSentMediaResponse(BaseModel):
+    """Current meaning of a confirmed image. Its source identity stays inside Inbox."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    position: int = Field(ge=0)
+    kind: Literal["sticker", "image"]
+    description: str | None = Field(max_length=MAX_EMOJI_DESCRIPTION)
+    origin: MediaOrigin
+    availability: MediaAvailability
+
+
 class InboxThreadMessageResponse(BaseModel):
     """会话页中的平台原件或旧时间线消息。"""
 
@@ -93,6 +108,7 @@ class InboxThreadMessageResponse(BaseModel):
     content: str
     sender_group_title: str | None = None
     sender_group_level: str | None = None
+    sent_media: list[InboxSentMediaResponse] = Field(default_factory=list)
 
 
 class InboxThreadResponse(BaseModel):
@@ -110,6 +126,7 @@ class InboxImageDescriptionResponse(TypedDict):
     source: Literal["vlm", "emoji_catalog"] | None
     reason: Literal["missing", "failed"] | None
     vlm_available: NotRequired[bool]
+    origin: NotRequired[MediaOrigin]
 
 
 class SessionStatusResponse(LoginResponse):

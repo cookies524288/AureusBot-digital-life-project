@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
@@ -18,6 +19,7 @@ from aureus.heartbeat.perception import (
     FORWARD_UNSUPPORTED,
     MAX_FORWARD_DEPTH,
     ForwardLayer,
+    ForwardMediaSlot,
     MediaReference,
 )
 
@@ -303,7 +305,7 @@ def inline_forward(
     layer = forward_layer(nodes, attachments, depth=depth)
     if ticket and layer.text == FORWARD_UNSUPPORTED:
         return ForwardLayer(FORWARD_UNAVAILABLE, ticket)
-    return ForwardLayer(layer.text, ticket, layer.children)
+    return replace(layer, forward_id=ticket)
 
 
 def _quoted_part(
@@ -312,7 +314,7 @@ def _quoted_part(
     attachments: list[MediaReference],
     children: list[ForwardLayer],
     depth: int,
-) -> str | None:
+) -> str | MediaReference | None:
     if not isinstance(part, dict) or not isinstance(body := part.get("data"), dict):
         return None
     kind = part.get("type")
@@ -332,11 +334,7 @@ def _quoted_part(
     if kind == "face" and (identifier := emoji_id(body.get("id"))) is not None:
         return face_label(identifier)
     if kind == "image":
-        image = image_reference(body, label)
-        if image is None:
-            return "[图片·原件不可用]"
-        attachments.append(image)
-        return f"[图片·附件 {len(attachments)}]"
+        return image_reference(body, label) or "[图片·原件不可用]"
     if kind == "at" and body.get("qq"):
         return "[提及全体成员]" if body["qq"] == "all" else "[提及他人]"
     if kind == "reply" and body.get("id"):
@@ -354,22 +352,36 @@ def forward_layer(
         return ForwardLayer(FORWARD_UNSUPPORTED)
     lines: list[str] = []
     children: list[ForwardLayer] = []
+    slots: list[ForwardMediaSlot] = []
+    offset = 0
     supported = False
     for node in nodes:
         item = _node(node)
         label = _author(item)
         content = item.get("message", item.get("content"))
         if isinstance(content, list):
-            parts = [_quoted_part(part, label, attachments, children, depth) for part in content]
-            supported |= any(part and part.strip() for part in parts)
-            text = "".join(part if part is not None else "[不支持的内容]" for part in parts)
+            parts: list[str] = []
+            start = offset + len(label) + 1
+            for part in content:
+                value = _quoted_part(part, label, attachments, children, depth)
+                if isinstance(value, MediaReference):
+                    attachments.append(value)
+                    value = f"[图片·附件 {len(attachments)}]"
+                    slots.append(ForwardMediaSlot(start, start + len(value), len(attachments) - 1))
+                supported |= bool(value and value.strip())
+                parts.append(value if value is not None else "[不支持的内容]")
+                start += len(parts[-1])
+            text = "".join(parts)
         else:
             text = content if isinstance(content, str) else ""
             supported |= bool(text.strip())
         if text.strip():
             lines.append(f"{label}：{text}")
+            offset += len(lines[-1]) + 1
     return ForwardLayer(
-        "\n".join(lines) if supported else FORWARD_UNSUPPORTED, children=tuple(children)
+        "\n".join(lines) if supported else FORWARD_UNSUPPORTED,
+        children=tuple(children),
+        media_slots=tuple(slots) or None,
     )
 
 

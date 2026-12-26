@@ -50,7 +50,9 @@ async def start_lobby(navigation: PlannerNavigation, reason: str, now: datetime)
     continuation = navigation.take_continuation() or PlannerContinuation()
     snapshot = await navigation.render_lobby(continuation=continuation)
     reflection = await host._reflection.snapshot()
-    system_context, memories, revision = await lobby_context(host, now, reflection=reflection)
+    system_context, memories, revision = await lobby_context(
+        host, now, reflection=reflection, media=navigation.conversation.chat_history.media
+    )
     if (
         navigation.has_pending_input(include_priority=True)
         or generation != navigation.window_generation

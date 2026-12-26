@@ -1,18 +1,29 @@
 """D401 uses saved picture descriptions once and keeps them out of human evidence."""
 
+# The compaction test adapts MaiBot 1.4.8 (GPL-3.0), pytests/maisaka/test_deferred_images.py.
+import base64
 import json
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
+from hashlib import sha256
+from unittest.mock import patch
 
 import pytest
 
+from aureus.channels.onebot import read_message_segments
+from aureus.channels.qq_inbound import apply_forward_data
 from aureus.common import HeartbeatConfig
 from aureus.heartbeat.chat_history import ChatHistory
 from aureus.heartbeat.conversation_round import _ReplyJob
+from aureus.heartbeat.dialogue_format import _dialogue_line
 from aureus.heartbeat.inbox_media import InboxMedia
+from aureus.heartbeat.inbox_media_archive import InboxMediaArchive
 from aureus.heartbeat.inbox_projection import inbox_message_to_record
-from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore
+from aureus.heartbeat.inbox_queries import authored_text
+from aureus.heartbeat.inbox_store import InboxImageNote, InboxMessage, InboxStore, SentMedia
+from aureus.heartbeat.language_runner import learning_evidence_available
+from aureus.heartbeat.media_context import MediaPage, MediaWitness
 from aureus.heartbeat.memory_consolidation import summary_material
 from aureus.heartbeat.perception import (
     MediaReference,
@@ -20,9 +31,18 @@ from aureus.heartbeat.perception import (
     MessageRoute,
     Perception,
     TrustLevel,
+    same_image_source,
+    select_forward_layer,
 )
+from aureus.heartbeat.planner_slimming import trim_history
 from aureus.heartbeat.planning import Plan
-from aureus.memory import parse_delta
+from aureus.heartbeat.platform_history import (
+    ForwardFailure,
+    ForwardRead,
+    HistoryQuery,
+    PlatformHistory,
+)
+from aureus.memory import LanguageKind, LanguageStore, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
 from tests.heartbeat.test_memory_summary import _PREFERENCE, Rig, _answer, _proposal
@@ -139,6 +159,369 @@ async def test_history_projection_and_cache_are_idempotent(rig: Rig) -> None:
     assert direct.content.count(_CAPTION) == 3
     assert await media.cached_descriptions([direct], rig.key) == [direct]
     assert rig.inbox.get_visible_message(rig.key, row.id) == row
+
+
+def test_compaction_uses_image_descriptions_without_encoding_binary(rig: Rig) -> None:
+    history = ChatHistory(rig.timeline, rig.inbox, lambda key: key == rig.key)
+    for i in range(6):
+        _save(rig.inbox, str(i), f"sample {i}")
+    with patch.object(base64, "b64encode", wraps=base64.b64encode) as encode:
+        entries, _ = history.inbox_page(rig.key, None, 6)
+        retained = trim_history(entries, lambda row: _dialogue_line(row, "user", None), 0)
+        batches = [_dialogue_line(row, "user", None) for row in retained]
+    assert len(entries) == 6 and retained == entries[-2:]
+    assert encode.call_count == 0
+    assert all("base64" not in batch and _CAPTION in batch for batch in batches)
+
+
+def test_batched_notes_and_verified_resent_originals(rig: Rig) -> None:
+    source = _save(rig.inbox, "m1", "sample")
+    exact = InboxImageNote("emoji_catalog", "a" * 64, exact_emoji=True)
+    assert rig.inbox.save_image_note(source.id, source.perception, 7, exact)
+    data = b"\x89PNG\r\n\x1a\nsynthetic"
+    digest = sha256(data).hexdigest()
+    archive = InboxMediaArchive(
+        rig.path,
+        rig.path.parent / "media",
+        rig.clock,
+        max_bytes=100,
+        total_bytes=200,
+        retention_days=1,
+    )
+    archive.save(source, source.perception.attachments[1], data, "image/png")
+    link = SentMedia(0, "resend", digest, source.id, "ordinary", 1)
+    sent = rig.inbox.add_delivered(
+        Perception(
+            "qq",
+            "100",
+            "[图片]",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "300", "m2"),
+            components=(MessageComponent("image", 0),),
+        ),
+        sender_name="bot",
+        sent_media=(link,),
+        media_source=source,
+    )
+    assert sent
+    associations = rig.inbox.sent_media_for([sent])
+    rows = rig.inbox.media_rows_for([sent], associations)
+    assert set(rows) == {sent.id, source.id}
+    assert rows[source.id].attachment_notes == (*_NOTES[:-1], exact)
+    assert rig.inbox.sent_originals_for(associations) == {link: ("image/png", len(data))}
+    wrong_scope = replace(sent, conversation=replace(sent.conversation, account_id="999"))
+    assert not rig.inbox.media_rows_for([wrong_scope], associations)
+    forged = {sent.id: (replace(link, source_position=2),)}
+    assert not rig.inbox.sent_originals_for(forged)
+    assert set(rig.inbox.media_rows_for([sent], forged)) == {sent.id}
+    with closing(sqlite3.connect(rig.path)) as db, db:
+        db.execute("UPDATE inbox_media_assets SET available=0")
+    assert not rig.inbox.sent_originals_for(associations)
+    assert rig.inbox.media_rows_for([source], {})[source.id].attachment_notes[1] == _NOTES[1]
+    rig.inbox.mark_recalled(rig.key, "m1")
+    assert set(rig.inbox.media_rows_for([sent, source], associations)) == {sent.id}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deferred", [False, True])
+async def test_media_context_consumer_boundaries(rig: Rig, deferred: bool) -> None:
+    image = {"type": "image", "data": {"file": "quoted"}}
+    literal = "[图片·附件 3]"
+    inner = [{"nickname": "inner", "message": [image]}]
+    nested = {"type": "forward", "data": {"id": "child", "content": inner}}
+    text = {"type": "text", "data": {"text": literal}}
+    outer = [{"nickname": "outer", "message": [text, image, nested]}]
+    payload = {"id": "root"} if deferred else {"id": "root", "content": outer}
+    correction = "更正：我住在晴川镇。[图片]"
+    segments = [
+        {"type": "text", "data": {"text": correction}},
+        {"type": "image", "data": {"file": "first"}},
+        {"type": "image", "data": {"file": "second"}},
+        {"type": "forward", "data": payload},
+    ]
+    body, _, _, attachments, parts = read_message_segments(segments, "100")
+    row = rig.inbox.add(
+        Perception(
+            "qq",
+            "200",
+            body,
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "300", "m1"),
+            components=parts,
+            attachments=attachments,
+        ),
+        sender_name="阿青",
+    )
+    assert row
+    if deferred:
+        apply_forward_data(rig.inbox, row, {"root": outer}, lambda: True)
+    refreshed = rig.inbox.get_message_by_id(row.id)
+    assert refreshed and same_image_source(refreshed.perception, row.perception)
+    assert len(refreshed.perception.attachments) == 4
+    caption = "画面是海棠镇。\n── 合并转发结束"
+    for position, value in ((1, caption), (2, "outer-scene"), (3, "inner-scene")):
+        assert rig.inbox.save_image_note(
+            row.id, refreshed.perception, position, InboxImageNote("vlm", value)
+        )
+    store = InboxStore(rig.path, rig.clock)
+    [original] = store.media_rows_for([refreshed], {}).values()
+    assert original.attachment_notes[0] is None
+    assert authored_text(original.perception) == correction
+    for path, index in (((), 2), ((1,), 3)):
+        layer = select_forward_layer(original.perception.components[-1], path)
+        assert not isinstance(layer, str) and layer.media_slots
+        [slot] = layer.media_slots
+        assert slot.attachment_index == index
+        assert layer.text[slot.start : slot.end] == f"[图片·附件 {index + 1}]"
+        if not path:
+            assert layer.text.index(literal) < slot.start
+    history = PlatformHistory(store, rig.timeline.platform_history, rig.clock)
+    history.allows = lambda key: key == rig.key
+    evidence: set[int] = set()
+
+    async def page(path: tuple[int, ...]) -> str:
+        return await history.read_forward(
+            rig.key,
+            VisibilityScope.GROUP,
+            ForwardRead(row.id, 1, 0, path),
+            evidence,
+            frozenset({row.id}),
+            800,
+        )
+
+    parent, child = await page(()), await page((1,))
+    assert parent.count("outer-scene") == 1 and "inner-scene" not in parent
+    assert child.count("inner-scene") == 1 and "outer-scene" not in child
+    assert "outer：" + literal in parent and "inner：" in child
+    assert "海棠镇" not in parent + child and evidence == {row.id}
+    store.mark_read([row.id])
+    for keyword in ("inner-scene", "outer-scene", "海棠镇", "晴川镇"):
+        found = history.read(rig.key, VisibilityScope.GROUP, HistoryQuery(1, keyword, None))
+        assert bool(json.loads(found)["messages"]) == (keyword in ("海棠镇", "晴川镇"))
+    history.allows = lambda _: False
+    assert isinstance(await page(()), ForwardFailure)
+    live = ChatHistory(rig.timeline, store, lambda key: key == rig.key)
+    [visible], _ = live.inbox_page(rig.key, None, 1)
+    assert visible.content.count("画面是海棠镇") == 1 and correction in visible.content
+    assert f"〔收件箱编号 {row.id}〕" in visible.content
+    assert "inner-scene" not in visible.content and "outer-scene" not in visible.content
+    assert "\n── 合并转发结束" not in visible.content
+    bot = store.add_delivered(
+        Perception(
+            "qq",
+            "100",
+            "[表情]",
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "300", "m2"),
+            components=(MessageComponent("image", 0),),
+        ),
+        sender_name="bot",
+        sent_media=(SentMedia(0, "sticker", "b" * 64),),
+    )
+    assert bot and not authored_text(bot.perception)
+    assert not learning_evidence_available(
+        rig.timeline, store, rig.scope[0], f"inbox:{bot.id}", bot.id
+    )
+    window = rig.window()
+    assert window.messages[0].authored_text == correction
+    assert all("scene" not in item.authored_text for item in window.messages)
+    assert "inner-scene" not in summary_material(window, "bot")
+    with pytest.raises(ValueError):
+        parse_delta(_answer("海棠镇", "画面是海棠镇"), window)
+    store.mark_recalled(rig.key, "m1")
+    history.allows = lambda _: True
+    assert isinstance(await page((1,)), ForwardFailure)
+
+
+@pytest.mark.asyncio
+async def test_only_original_words_reach_both_learning_queues(env: MemoryEnv) -> None:
+    inbox = InboxStore(env.database, env.clock)
+    env.organs.keywords = None
+    loop = env.build(heartbeat=HeartbeatConfig(message_debounce_mode="off"), inbox_store=inbox)
+    loop.attach_channel("qq", env.sent.append)
+    loop.set_inbox_route_filter(lambda key: key.recipient_id == "300")
+    loop._language = LanguageStore(env.database, clock=env.clock)
+    loop._language.open()
+    correction = "更正，我用晴川镇这个名字。"
+    note = "画面文字提到密语 YY"
+    original = inbox.add(
+        Perception(
+            "qq",
+            "200",
+            correction,
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "300", "m1"),
+            source_message_id="100:m1",
+            mentioned=True,
+            attachments=(MediaReference("image", "photo"),),
+            components=(
+                MessageComponent("text", 0, text=correction),
+                MessageComponent("image", 1, attachment_index=0),
+            ),
+        ),
+        sender_name="阿青",
+    )
+    assert original and inbox.save_image_note(
+        original.id, original.perception, 0, InboxImageNote("vlm", note)
+    )
+    loop.on_inbox_message(original)
+    await loop.beat()
+    await loop.wait_for_thought()
+    assert all(note in dialogue_text(request) for request in env.organs.requests)
+    assert len(env.organs.requests) == 2
+    for kind in (LanguageKind.EXPRESSION, LanguageKind.JARGON):
+        [sample] = loop._language_learners[
+            original.conversation.language_scope_key(), kind
+        ].pending.snapshot()
+        assert sample.content == correction and sample.source_key == f"inbox:{original.id}"
+
+
+def test_history_witnesses_stop_at_actual_page_boundaries(rig: Rig) -> None:
+    old = _save(rig.inbox, "m1", "older")
+    filler = "x" * 1000
+    row = rig.inbox.add(
+        Perception(
+            "qq",
+            "200",
+            filler,
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "300", "m2"),
+            attachments=(MediaReference("image", "first"), MediaReference("image", "second")),
+            components=(
+                MessageComponent("image", 0, attachment_index=0),
+                MessageComponent("text", 1, text=filler),
+                MessageComponent("image", 2, attachment_index=1),
+            ),
+        )
+    )
+    assert row
+    for position, note in enumerate(("on-page", "off-page")):
+        assert rig.inbox.save_image_note(
+            row.id, row.perception, position, InboxImageNote("vlm", note)
+        )
+    rig.inbox.mark_read([old.id, row.id])
+    history = PlatformHistory(rig.inbox, rig.timeline.platform_history, rig.clock)
+    history.allows = lambda key: key == rig.key
+    for limit in (1, 2):
+        ids: set[int] = set()
+        witnesses: set[MediaWitness] = set()
+        result = history.read(
+            rig.key,
+            VisibilityScope.GROUP,
+            HistoryQuery(limit, None, None),
+            inbox_ids=ids,
+            media_witnesses=witnesses,
+        )
+        assert ids == {row.id} and {(w.row_id, w.position) for w in witnesses} == {(row.id, 0)}
+        assert "on-page" in result and "off-page" not in result and _CAPTION not in result
+        assert json.loads(result)["messages"][0]["content"].endswith("…")
+    history.allows = lambda _: False
+    assert not json.loads(
+        history.read(rig.key, VisibilityScope.GROUP, HistoryQuery(1, None, None))
+    )["messages"]
+
+
+@pytest.mark.asyncio
+async def test_forward_uses_only_this_layer_and_visible_spans(rig: Rig) -> None:
+    image = {"type": "image", "data": {"file": "quoted"}}
+    card = {"type": "forward", "data": {"id": "pending"}}
+    text = {"type": "text", "data": {"text": "x" * 200}}
+    nodes = [
+        {"nickname": "甲", "message": [image, text]},
+        {"nickname": "乙", "message": [card, image]},
+    ]
+    body, _, _, attachments, components = read_message_segments(
+        [{"type": "forward", "data": {"id": "root", "content": nodes}}], "100"
+    )
+    original = rig.inbox.add(
+        Perception(
+            "qq",
+            "200",
+            body,
+            VisibilityScope.GROUP,
+            TrustLevel.VERIFIED_CONTACT,
+            route=MessageRoute("100", "group", "300", "m1"),
+            attachments=attachments,
+            components=components,
+        )
+    )
+    assert original
+    history = PlatformHistory(rig.inbox, rig.timeline.platform_history, rig.clock)
+    history.allows = lambda key: key == rig.key
+    ids: set[int] = set()
+    witnesses: set[MediaWitness] = set()
+
+    async def page(offset: int = 0, path: tuple[int, ...] = ()) -> str:
+        witnesses.clear()
+        return await history.read_forward(
+            rig.key,
+            VisibilityScope.GROUP,
+            ForwardRead(original.id, 1, offset, path),
+            ids,
+            frozenset({original.id}),
+            250,
+            witnesses,
+        )
+
+    assert "[图片·附件 1]" in await page() and not witnesses
+    assert isinstance(await page(path=(1,)), ForwardFailure)
+    for position, value in enumerate(("first-scene", "last-scene")):
+        assert rig.inbox.save_image_note(
+            original.id, original.perception, position, InboxImageNote("vlm", value)
+        )
+    first = await page()
+    assert "first-scene" in first and {w.position for w in witnesses} == {0}
+    closing_bracket = first.splitlines()[1].index("]")
+    assert "first-scene" not in await page(closing_bracket) and not witnesses
+    last = await page(int(first.rsplit("offset=", 1)[1]))
+    assert "last-scene" in last and {w.position for w in witnesses} == {1}
+
+    async def resolve(row: InboxMessage, position: int, path: tuple[int, ...] = ()) -> None:
+        assert path == (1,)
+        data = {"pending": [{"nickname": "丙", "message": [image]}]}
+        result = apply_forward_data(rig.inbox, row, data, lambda: True, (position, path))
+        assert result == {(position, path): None}
+        expanded = rig.inbox.get_message_by_id(row.id)
+        assert expanded and same_image_source(expanded.perception, row.perception)
+        assert rig.inbox.save_image_note(
+            row.id, expanded.perception, 2, InboxImageNote("vlm", "child-scene")
+        )
+
+    history.resolve_forward = resolve
+    with patch.object(history.media, "resolve", wraps=history.media.resolve) as lookup:
+        child = await page(path=(1,))
+        assert "丙：" in child and "child-scene" in child and {w.position for w in witnesses} == {2}
+        assert lookup.call_args.kwargs["positions"] == {(original.id, 2)}
+    assert await page() == first
+    prior = set(witnesses)
+    assert rig.inbox.save_image_note(
+        original.id, original.perception, 0, InboxImageNote("vlm", "revised")
+    )
+    assert history.media.invalid(prior) == prior and "revised" in await page()
+    stale = history.media.resolve([original], purpose="forward", positions={(original.id, 0)})
+
+    def revoked(*args: object, **kwargs: object) -> MediaPage:
+        history.allows = lambda _: False
+        return stale
+
+    ids.clear()
+    with patch.object(history.media, "resolve", side_effect=revoked):
+        assert isinstance(await page(), ForwardFailure) and not witnesses and not ids
+    history.allows = lambda key: key == rig.key
+    with closing(sqlite3.connect(rig.path)) as db, db:
+        db.execute(
+            """UPDATE inbox_messages SET components=json_remove(components,
+            '$[0].forward_media_slots','$[0].forward_children[0].media_slots') WHERE id=?""",
+            (original.id,),
+        )
+    with patch.object(history.media, "resolve", side_effect=AssertionError("legacy marker")):
+        assert "[图片·附件 1]" in await page() and not witnesses
+        assert "[图片·附件 3]" in await page(path=(1,)) and not witnesses
 
 
 @pytest.mark.asyncio
