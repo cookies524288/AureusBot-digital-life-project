@@ -22,6 +22,8 @@ const reasons: Record<string, string> = {
   LedgerUnavailableError: '用量账本不可用', CallRejectedError: '模型调用被拒绝', ValueError: '请求无效',
   dispatched: '已发出请求，等待核对结果', cancelled: '上次处理被中断', reviewed: '已确认再尝试一次',
   error: '存储或校验失败', source_changed: '来源已变更', commit_rejected: '写入前复核未通过',
+  no_summarizer: '语义去重需要启用总结器官', TimeoutError: '模型调用超时',
+  conflict: '更正内容存在争议', disabled: '整理已关闭',
 }
 
 export function readWork(page: number, state: Filter, signal: AbortSignal) {

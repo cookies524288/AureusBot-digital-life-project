@@ -3,6 +3,7 @@
 import json
 from base64 import b64decode
 from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import replace
 from datetime import UTC
 from hashlib import sha256
 from io import BytesIO
@@ -45,6 +46,7 @@ from aureus.heartbeat.context import (
     build_reply_request,
 )
 from aureus.heartbeat.emoji_selection import EmojiSelector
+from aureus.heartbeat.fact_deduplication import comparison_request
 from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
 from aureus.heartbeat.inbox_media import DeferredImage, InboxMedia, describe_ordinary_image
 from aureus.heartbeat.inbox_store import InboxImageNote, InboxStore
@@ -63,8 +65,13 @@ from aureus.memory import (
     SummaryDelta,
     SummaryMessage,
     SummaryWindow,
-    parse_delta,
 )
+from aureus.memory.fact_candidates import CandidateBatch
+from aureus.memory.fact_deduplication import Claim, compare, comparison_payload
+from aureus.memory.person_work import ReceiptBatch
+from aureus.memory.summary_candidates import validate_candidates
+from aureus.memory.summary_proposal import SummaryIdentityContext
+from aureus.memory.summary_work import Partition, refs_for
 from aureus.organs import (
     BUILTIN_ORGANS,
     CallPurpose,
@@ -188,28 +195,32 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
         0,
         (SummaryMessage(1, "m1", "p1", "甲", "星舟项目演练定在海桐馆，已经确认。", True),),
     )
-    narrative = "演练方案确定下来，星舟项目将在海桐馆开展活动。"
+    narrative = "星舟项目计划前往海桐馆演练。"
 
     def provider_reply(request: httpx.Request) -> httpx.Response:
         assert request.url.host == "prompt-test.invalid"
         captured.append(json.loads(request.content))
         suggestion = json.dumps(
             {
-                "summary": narrative,
+                "summary": [{"text": narrative, "supports": ["F1"]}],
                 "entities": ["星舟项目", "海桐馆"],
-                "relations": [{"subject": "星舟项目", "predicate": "演练地点", "object": "海桐馆"}],
+                "relations": [
+                    {
+                        "subject": "星舟项目",
+                        "predicate": "演练地点",
+                        "object": "海桐馆",
+                        "supports": ["F1"],
+                    }
+                ],
                 "facts": [
                     {
-                        "fact_id": "f1",
-                        "text": "星舟项目计划前往海桐馆演练。",
+                        "id": "F1",
+                        "text": narrative,
                         "predicate": "演练地点",
                         "value": "海桐馆",
                         "shared": True,
-                        "source": {
-                            "message_id": "m1",
-                            "sender_id": "p1",
-                            "excerpt": "星舟项目演练定在海桐馆",
-                        },
+                        "subject": "星舟项目",
+                        "evidence": ["M1"],
                         "image_evidence": [],
                     }
                 ],
@@ -249,13 +260,58 @@ async def test_memory_summary_preview_and_fake_organ_share_narrative_protocol(
             transport=transport,
         )
         response = await adapter.process(build_summary_request(window, ModelPreference.CHEAPEST))
-        result = parse_delta(response.suggestion, window)
+        verified, result = validate_candidates(response.suggestion, window)
         assert isinstance(result, SummaryDelta)
-        assert result.summary == narrative != result.facts[0].text
+        assert not verified.pending and verified.units[0].supports == ("F1",)
+        assert result.summary == narrative == result.facts[0].text
         assert captured[0]["messages"] == _expanded_messages(
             summary["messages"],
             {
                 "〔合成会话窗口、历史摘要和图片目录 JSON〕": summary_material(window, ""),
+            },
+        )
+        comparison = next(scene for scene in preview if scene["id"] == "fact_deduplication")
+        claim = Claim("F1", "local-person", "", "喜好", "绿茶", "甲偏爱绿茶。", "")
+        previous = replace(claim, identifier=23, text="甲喜欢绿茶。")
+        batch = CandidateBatch((compare(claim, [previous], [], []),), ((),))
+        request = comparison_request(batch, ModelPreference.CHEAPEST, None)
+        assert request and "local-person" not in request.prompt
+        await adapter.process(request)
+        assert captured[1]["messages"] == _expanded_messages(
+            comparison["messages"],
+            {
+                "〔合成事实及其可比较的候选 JSON〕": json.dumps(
+                    comparison_payload(batch.comparisons), ensure_ascii=False
+                ),
+            },
+        )
+        scenes = rig.client.get("/api/organs/utils/prompt-preview").json()["scenes"]
+        person = next(scene for scene in scenes if scene["id"] == "person_fact_writeback")
+        assert all(scene["id"] != "fact_deduplication" for scene in scenes)
+        assert all(scene["id"] != "person_fact_writeback" for scene in preview)
+        assert len(captured) == 2
+        fast = replace(
+            window,
+            targets=(1,),
+            receipts=ReceiptBatch(
+                Partition("inbox", window.scope), 1, refs_for(window), ("adopted",), None
+            ),
+        )
+        utils = LLMOrgan(
+            "utils",
+            mock_models().routes_for("utils"),
+            KeyResolver(rig.paths.home / "unused", environ={"AUREUS_KEY_PROMPT_HTTP_TEST": "mock"}),
+            token_counter=lambda _messages: 12,
+            prompts=rig.models.prompts,
+            transport=transport,
+        )
+        await utils.process(build_summary_request(fast, ModelPreference.CHEAPEST))
+        assert captured[2]["messages"] == _expanded_messages(
+            person["messages"],
+            {
+                "〔合成目标消息、邻近上下文和图片目录 JSON〕": SummaryIdentityContext(
+                    fast
+                ).render(),
             },
         )
         litellm.in_memory_llm_clients_cache.flush_cache()

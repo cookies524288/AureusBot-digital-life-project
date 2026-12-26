@@ -14,7 +14,7 @@ from aureus.heartbeat.memory_summary_source import WEB_PRIVATE_SCOPE
 from aureus.memory import LifecycleAction, MemorySource, parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE, Rig, _answer
+from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE, Rig, _answer, _proposal
 from tests.heartbeat.test_memory_summary import rig as rig
 
 
@@ -338,20 +338,24 @@ async def test_duplicate_facts_advance_once_and_only_new_evidence_is_published(
         _seed_fact(rig, index)
     rig.add("repeat", "I live in City00.")
     rig.add("other", "I live in NewTown.", sender="201", name="小花")
-    answer = json.loads(_answer("City00", "City00", message="repeat"))
+    answer = json.loads(_proposal("City00"))
     if mixed:
-        answer["summary"] = "阿青住在City00，小花则住在NewTown。"
-        answer["entities"].extend(["小花", "NewTown"])
+        answer["summary"] = [
+            {"text": "U1：居住地点是City00。", "supports": ["F1"]},
+            {"text": "U2居住在NewTown。", "supports": ["F2"]},
+        ]
+        answer["entities"].extend(["U2", "NewTown"])
         answer["relations"].append(
-            {"subject": "小花", "predicate": "居住地点", "object": "NewTown"}
+            {"subject": "U2", "predicate": "居住地点", "object": "NewTown", "supports": ["F2"]}
         )
         answer["facts"].append(
             {
-                "fact_id": "f2",
-                "text": "小花居住在NewTown。",
+                "id": "F2",
+                "subject": "U2",
+                "text": "U2居住在NewTown。",
                 "predicate": "居住地点",
                 "value": "NewTown",
-                "source": {"message_id": "other", "sender_id": "201", "excerpt": "NewTown"},
+                "evidence": ["M2"],
                 "image_evidence": [],
             }
         )
@@ -376,14 +380,22 @@ async def test_duplicate_facts_advance_once_and_only_new_evidence_is_published(
         deltas = connection.execute(
             "SELECT summary, entities, relations FROM memory_summary_deltas ORDER BY id"
         ).fetchall()
-    assert len(facts) == len(deltas) == existing + int(mixed)
+        dependencies = connection.execute(
+            "SELECT fact_id FROM memory_fact_dependencies ORDER BY delta_id"
+        ).fetchall()
+    # A v2 relation has its own revision-bound projection. A verbatim copy
+    # of its sole fact must not add a searchable paragraph.
+    assert len(facts) == existing + int(mixed)
+    assert len(deltas) == existing + 2 * int(mixed)
+    assert dependencies == ([(existing + 1,)] if mixed else [])
     assert json.loads(facts[0][1]) == [[1, "m0", []]]
     if mixed:
         assert facts[-1][0] == "NewTown"
         assert json.loads(facts[-1][1]) == [[2 * existing + 2, "other", []]]
-        assert "NewTown" in deltas[-1][0] and "City00" not in deltas[-1][0]
-        assert json.loads(deltas[-1][1]) == ["小花", "NewTown"]
-        assert json.loads(deltas[-1][2]) == [answer["relations"][1]]
+        assert all(not item[0] for item in deltas[existing:])
+        assert json.loads(deltas[-1][2]) == [
+            {"subject": "小花", "predicate": "居住地点", "object": "NewTown"}
+        ]
 
 
 def test_repeated_claim_still_needs_current_evidence_and_cannot_replace_itself(rig: Rig) -> None:
@@ -451,11 +463,38 @@ async def test_old_duplicate_cannot_consume_an_unresolved_correction(
     assert not any(fact.sender_id == "200" for fact in window.previous_facts)
 
     async def propose(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, _answer("City00", "City00", message="repeat"))
+        return OrganResponse(request.organ_id, _proposal("City00", "M2"))
 
     outcome = await rig.runner.run(propose, _PREFERENCE)
     assert not outcome.completed
     assert rig.index.summary_reference(rig.scope)[0] == window.start
+
+
+@pytest.mark.asyncio
+async def test_old_revision_beyond_sixteen_is_corrected_from_the_original(rig: Rig) -> None:
+    _seed_fact(rig, 0)
+    for index in range(1, 17):
+        _seed_fact(rig, index, sender="201")
+    rig.clock.advance(timedelta(days=32))
+    rig.add("change", "我的居住地点换成NewTown了。")
+    rig.add("context", "知道了。")
+
+    async def propose(request: OrganRequest) -> OrganResponse:
+        assert "City00" not in request.prompt
+        assert request.context["task"] == "memory_consolidation"
+        return OrganResponse(request.organ_id, _proposal("NewTown"))
+
+    outcome = await rig.runner.run(propose, _PREFERENCE)
+    assert outcome.completed and outcome.facts_written == 1
+    assert not rig.index.search(["City00"], (), 5, summary_scope=rig.scope)
+    assert rig.index.search(["NewTown"], (), 5, summary_scope=rig.scope)
+    with rig.index.read_connection() as connection:
+        assert (
+            connection.execute(
+                "SELECT superseded_by FROM memory_summary_facts WHERE id=1"
+            ).fetchone()[0]
+            == 18
+        )
 
 
 @pytest.mark.asyncio
@@ -483,7 +522,7 @@ async def test_new_arrival_while_summarizing_invalidates_a_quiet_tail(rig: Rig) 
 
     async def propose(request: OrganRequest) -> OrganResponse:
         rig.add("latest", "我搬到NewTown。")
-        return OrganResponse(request.organ_id, _answer("City00", "City00", message="earlier"))
+        return OrganResponse(request.organ_id, _proposal("City00"))
 
     outcome = await rig.runner.run(propose, _PREFERENCE)
     assert not outcome.completed

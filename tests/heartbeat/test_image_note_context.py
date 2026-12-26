@@ -25,7 +25,7 @@ from aureus.heartbeat.planning import Plan
 from aureus.memory import parse_delta
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import VisibilityScope
-from tests.heartbeat.test_memory_summary import _PREFERENCE, Rig, _answer
+from tests.heartbeat.test_memory_summary import _PREFERENCE, Rig, _answer, _proposal
 from tests.heartbeat.test_memory_summary import rig as rig
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
@@ -154,10 +154,10 @@ async def test_untrusted_captions_are_scoped_context_only(rig: Rig) -> None:
     raw = summary_material(window, "模拟助手")
     material = json.loads(raw)
     assert material["messages"][0]["content"] == row.perception.content
-    assert material["image_evidence_catalog"] == [{"message_id": "m1", "component_path": "1"}]
+    assert material["image_evidence_catalog"] == [{"message_id": "M1", "component_path": "1"}]
     assert material["image_context"] == [
         {
-            "message_id": "m1",
+            "message_id": "M1",
             "component_path": "1",
             "untrusted_description": _CAPTION,
             "can_be_evidence": False,
@@ -174,7 +174,7 @@ async def test_untrusted_captions_are_scoped_context_only(rig: Rig) -> None:
 
     async def propose(request: OrganRequest) -> OrganResponse:
         requests.append(request)
-        return OrganResponse(request.organ_id, _answer("晴桂巷", "我住在晴桂巷", image=("m1", "1")))
+        return OrganResponse(request.organ_id, _proposal("晴桂巷", image="1"))
 
     assert (await rig.runner.run(propose, _PREFERENCE)).completed
     [request] = requests
@@ -194,7 +194,7 @@ async def test_changed_caption_prevents_a_stale_commit(rig: Rig) -> None:
 
     async def propose(request: OrganRequest) -> OrganResponse:
         assert rig.inbox.save_image_note(row.id, row.perception, 1, InboxImageNote("vlm", "更新"))
-        return OrganResponse(request.organ_id, _answer("晴桂巷", "我住在晴桂巷", image=("m1", "1")))
+        return OrganResponse(request.organ_id, _proposal("晴桂巷", image="1"))
 
     outcome = await rig.runner.run(propose, _PREFERENCE)
     assert not outcome.completed

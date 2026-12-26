@@ -16,9 +16,9 @@ from pydantic import ValidationError
 from aureus.common import Clock
 from aureus.common.write_queue import WritePriority
 from aureus.heartbeat.memory_summary_source import PlatformSummarySource, partition_for
-from aureus.memory import SummaryDelta, SummaryWindow, parse_delta
+from aureus.memory import SummaryDelta, SummaryWindow
 from aureus.memory.person_work import reserve_receipts
-from aureus.memory.summary_proposal import parse_person_delta
+from aureus.memory.summary_candidates import PROTOCOL, validate_candidates
 from aureus.memory.summary_protocol import SummaryEvidenceError
 from aureus.memory.summary_work import (
     WorkItem,
@@ -30,7 +30,7 @@ from aureus.memory.summary_work import (
     refs_for,
     replace_window,
     reserve_window,
-    restore_delta,
+    restore_checkpoint,
     settle_work,
 )
 from aureus.organs import OrganCallCancelled, OrganCallError, OrganRequest, OrganResponse
@@ -48,13 +48,14 @@ def check_idle(available: Callable[[], bool]) -> None:
         raise asyncio.CancelledError
 
 
-def _validate(response: OrganResponse, window: SummaryWindow) -> SummaryDelta | WorkOutcome:
+def _validate(
+    response: OrganResponse, window: SummaryWindow
+) -> tuple[SummaryWindow, SummaryDelta] | WorkOutcome:
     """Expose only schema-defined paths. Unknown JSON keys may contain personal text."""
     if response.tool_calls:
         return WorkOutcome(reason="unexpected_tools", field="tools")
     try:
-        parser = parse_person_delta if window.receipts else parse_delta
-        return parser(response.suggestion, window)
+        return validate_candidates(response.suggestion, window)
     except SummaryEvidenceError:
         return WorkOutcome(reason="evidence", field="facts", pause=True)
     except ValidationError as error:
@@ -101,7 +102,8 @@ class SummaryJobs:
         result, _ = await asyncio.wrap_future(receipt)
         return result
 
-    async def _reject(self, work: WorkItem, outcome: WorkOutcome) -> str:
+    async def reject(self, work: WorkItem, outcome: WorkOutcome) -> str:
+        """Retain the affected stage for a bounded retry or explicit review."""
         await self.update(
             lambda conn: settle_work(conn, work.key, work.revision, outcome, self._clock.now())
         )
@@ -122,7 +124,7 @@ class SummaryJobs:
             work = window.work
             if window.receipts is not None:
                 work = reserve_receipts(conn, window.receipts, window, now)
-                if work.stage == "validated":
+                if work.stage in ("validated", "deduplicated"):
                     work = invalidate_checkpoint(conn, work, now, "source_changed")
             elif work is None:
                 partition = partition_for(window.scope)
@@ -132,7 +134,7 @@ class SummaryJobs:
                 )
             elif work.refs != refs or work.quiet_tail != window.quiet_tail:
                 work = replace_window(conn, work, window if refs else None, now, "source_changed")
-            elif work.stage == "validated":
+            elif work.stage in ("validated", "deduplicated"):
                 work = invalidate_checkpoint(conn, work, now, "source_changed")
             if work is None or work.state == "paused":
                 return None, []
@@ -140,6 +142,12 @@ class SummaryJobs:
             source.index.active_summary_work = dispatched.key
             return dispatched, []
 
+        return await self.admit(change)
+
+    async def admit(
+        self, change: Callable[[Connection], tuple[WorkItem | None, list[PrivateEvent]]]
+    ) -> WorkItem | None:
+        """Share admission and cancellation of a provisional dispatch across stages."""
         receipt = self.submit(change)
         try:
             work, _ = await asyncio.wrap_future(receipt)
@@ -148,7 +156,7 @@ class SummaryJobs:
             if not receipt.cancel():
                 work, _ = await asyncio.wrap_future(receipt)
                 if work is not None:
-                    await self._reject(work, WorkOutcome(reason="cancelled", dispatched=False))
+                    await self.reject(work, WorkOutcome(reason="cancelled", dispatched=False))
             raise
         return work
 
@@ -163,10 +171,10 @@ class SummaryJobs:
     ) -> tuple[SummaryWindow, SummaryDelta] | str:
         """Resume a compatible checkpoint or admit one attempt under the idle slot."""
         work = window.work
-        if work is not None and work.stage == "validated":
-            restored = await asyncio.to_thread(restore_delta, work, window)
-            if restored is not None:
-                return window, restored
+        if work is not None and work.stage in ("validated", "deduplicated"):
+            restored = await asyncio.to_thread(restore_checkpoint, work, window)
+            if restored is not None and restored[0].protocol == PROTOCOL:
+                return restored
         check_idle(available)
         try:
             work = await self._admit(source, window, limit)
@@ -188,7 +196,7 @@ class SummaryJobs:
         available: Callable[[], bool],
     ) -> tuple[SummaryWindow, SummaryDelta] | str:
         if not source.allows_scope(window.scope):
-            return await self._reject(work, WorkOutcome(reason="source_changed", dispatched=False))
+            return await self.reject(work, WorkOutcome(reason="source_changed", dispatched=False))
         sent = False
         try:
             check_idle(available)
@@ -197,14 +205,14 @@ class SummaryJobs:
             check_idle(available)
             result = await asyncio.to_thread(_validate, response, window)
             prepared = (
-                await asyncio.to_thread(prepare_checkpoint, work, window, result)
-                if isinstance(result, SummaryDelta)
+                await asyncio.to_thread(prepare_checkpoint, work, *result)
+                if isinstance(result, tuple)
                 else None
             )
             check_idle(available)
         except asyncio.CancelledError as error:
             sent = sent or (isinstance(error, OrganCallCancelled) and bool(error.attempts))
-            await self._reject(work, WorkOutcome(reason="cancelled", dispatched=sent))
+            await self.reject(work, WorkOutcome(reason="cancelled", dispatched=sent))
             raise
         except (
             CallRejectedError,
@@ -220,14 +228,15 @@ class SummaryJobs:
                 or (isinstance(error, CallRejectedError) and error.sent)
                 or (isinstance(error, OrganCallError) and bool(error.attempts))
             )
-            return await self._reject(
+            return await self.reject(
                 work, WorkOutcome(reason=type(error).__name__, dispatched=sent)
             )
 
         # After submission the receipt alone owns the transition. Never issue a
         # second settlement if a queued write raises or outlives this coroutine.
         if isinstance(result, WorkOutcome):
-            return await self._reject(work, result)
+            return await self.reject(work, result)
+        window, delta = result
         assert prepared is not None
 
         def checkpoint(conn: Connection) -> WorkItem | None:
@@ -240,4 +249,4 @@ class SummaryJobs:
         validated = await self.update(checkpoint)
         if validated is None:
             return "source_changed"
-        return replace(window, work=validated), result
+        return replace(window, work=validated), delta

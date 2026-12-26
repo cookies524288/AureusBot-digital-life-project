@@ -711,6 +711,8 @@ config_version = 1
 # consolidation_extract_enabled = true
 # Admit person facts only after a confirmed reply, using the extraction permission above.
 # person_fact_writeback_enabled = true
+# Compare ambiguous claims through the optional summarizer. Exact checks remain independent.
+# semantic_deduplication_enabled = true
 # knowledge_vector_enabled = true
 # knowledge_vector_backfill_batch = 32
 # rrf_k = 60

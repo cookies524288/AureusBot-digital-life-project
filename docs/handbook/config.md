@@ -674,6 +674,7 @@ Declared by [MemoryConfig](../../aureus/common/config_memory.py).
 | `memory.rrf_k` | `integer` | `60` | minimum=1, maximum=200 | Hidden / Restart | — |
 | `memory.rrf_sparse_weight` | `number` | `0.4` | minimum=0, maximum=1 | Hidden / Restart | — |
 | `memory.rrf_vector_weight` | `number` | `0.45` | minimum=0, maximum=1 | Hidden / Restart | — |
+| `memory.semantic_deduplication_enabled` | `boolean` | `true` | — | Editable / Restart | 比较含义相近的事实 空闲时可使用总结模型和已配置的向量模型比较相近说法，可能产生费用。关闭后仍会核对来源、完全相同的事实和明确更正。 Depends on `memory.consolidation_extract_enabled`. |
 
 ## language
 

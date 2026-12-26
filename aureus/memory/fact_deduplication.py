@@ -198,16 +198,20 @@ def _aliases(batch: Sequence[Comparison]) -> dict[int | str, str]:
 def comparison_payload(batch: Sequence[Comparison]) -> dict[str, object]:
     """Send only unresolved claims and short references. No account, evidence or revision."""
     aliases = _aliases(batch)
+
+    def projection(row: Claim) -> dict[str, str]:
+        # A relative date without a source clock has an internal revision suffix.
+        return {"text": row.text, "time": re.sub(r"@[0-9a-f]{64}$", "", row.time)}
+
     return {
         "facts": [
-            {"fact_id": entry.fact.identifier, "text": entry.fact.text, "time": entry.fact.time}
+            {"fact_id": entry.fact.identifier, **projection(entry.fact)}
             for entry in batch
             if entry.fixed is None
         ],
         "candidates": {
             entry.fact.identifier: [
-                {"id": aliases[row.identifier], "text": row.text, "time": row.time}
-                for row in entry.options
+                {"id": aliases[row.identifier], **projection(row)} for row in entry.options
             ]
             for entry in batch
             if entry.fixed is None

@@ -306,6 +306,17 @@ class MemoryConfig(BaseModel):
             depends_on="memory.consolidation_extract_enabled",
         ),
     ] = True
+    semantic_deduplication_enabled: Annotated[
+        bool,
+        meta_field(
+            "比较含义相近的事实",
+            "空闲时可使用总结模型和已配置的向量模型比较相近说法，可能产生费用。"
+            "关闭后仍会核对来源、完全相同的事实和明确更正。",
+            "memory",
+            order=235,
+            depends_on="memory.consolidation_extract_enabled",
+        ),
+    ] = True
     knowledge_vector_enabled: Annotated[bool, FILE_ONLY_FIELD] = True
     knowledge_vector_backfill_batch: Annotated[int, FILE_ONLY_FIELD] = Field(
         default=32, ge=1, le=200

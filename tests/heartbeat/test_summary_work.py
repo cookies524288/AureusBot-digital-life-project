@@ -33,7 +33,7 @@ from aureus.memory.summary_work import (
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.safety import BudgetExceededError
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE, Rig, _answer
+from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE, Rig, _proposal
 from tests.heartbeat.test_memory_summary import rig as rig
 
 pytestmark = pytest.mark.asyncio
@@ -46,9 +46,9 @@ def _restart(rig: Rig) -> None:
     rig.runner.restore()
 
 
-def _ids(request: OrganRequest) -> list[str]:
+def _originals(request: OrganRequest) -> list[str]:
     material = json.loads(request.prompt.rsplit("目录：\n", 1)[1])
-    return [message["message_id"] for message in material["messages"]]
+    return [message["content"] for message in material["messages"] if message["can_be_evidence"]]
 
 
 async def _empty(request: OrganRequest) -> OrganResponse:
@@ -89,7 +89,7 @@ async def test_cutover_ranges(rig: Rig) -> None:
     sent = []
 
     async def answer(request: OrganRequest) -> OrganResponse:
-        sent.append(_ids(request))
+        sent.append(_originals(request))
         return await _empty(request)
 
     for _ in range(2):
@@ -97,7 +97,7 @@ async def test_cutover_ranges(rig: Rig) -> None:
     _restart(rig)
     rig.clock.advance(timedelta(days=1))
     assert not (await rig.runner.run(answer, _PREFERENCE)).completed
-    assert sorted(sent) == [["new1", "new2"], ["web:4", "web:5"]]
+    assert sent == [["new answer", "new context"]] * 2
     with rig.index.read_connection() as conn:
         for scope, end in ((rig.scope, 3), (WEB_PRIVATE_SCOPE, 5)):
             state = progress(conn, partition_for(scope))
@@ -109,6 +109,57 @@ async def test_cutover_ranges(rig: Rig) -> None:
                 ).fetchone()[0]
                 == 0
             )
+
+
+async def test_partial_delta_does_not_consume_a_daytime_slot(rig: Rig) -> None:
+    rig.runner.config = MemoryConfig(conversation_batch=10, semantic_deduplication_enabled=False)
+    for i in range(1, 11):
+        rig.add(f"source-{i}", f"我参加了活动{i}号。")
+    attempts = 0
+
+    async def propose(request: OrganRequest) -> OrganResponse:
+        nonlocal attempts
+        assert request.context["task"] == "memory_consolidation"
+        attempts += 1
+        facts = [
+            {
+                "id": f"F{i}",
+                "subject": "U1",
+                "predicate": "活动",
+                "value": f"活动{i}号",
+                "text": f"U1 参加活动{i}号",
+                "evidence": [f"M{i}"],
+                "time": "current",
+            }
+            for i in range(1, 11)
+        ]
+        if attempts == 1:
+            for row in facts[-2:]:
+                del row["predicate"]
+        return OrganResponse(
+            request.organ_id,
+            json.dumps({"facts": facts, "summary": [], "entities": [], "relations": []}),
+        )
+
+    partial = await rig.runner.run(propose, _PREFERENCE, daytime=True)
+    assert (
+        not partial.completed
+        and partial.facts_written == 8
+        and not rig.runner.daytime_gate(rig.clock.now())
+    )
+    assert rig.index.summary_reference(rig.scope)[0] == 0
+    with rig.index.read_connection() as conn:
+        row = conn.execute(
+            "SELECT pending_count,accepted_count FROM memory_summary_work"
+        ).fetchone()
+        assert tuple(row) == (2, 8)
+    _restart(rig)
+    rig.clock.advance(timedelta(seconds=60))
+    success = await rig.runner.run(propose, _PREFERENCE, daytime=True)
+    assert success.completed and success.facts_written == 2 and attempts == 2
+    with rig.index.read_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM memory_fact_supports").fetchone()[0] == 10
+    assert rig.index.summary_reference(rig.scope)[0] == 10
 
 
 @pytest.mark.parametrize("size", [35, 36, 37])
@@ -133,7 +184,7 @@ async def test_middle_hole(rig: Rig) -> None:
     seen = []
 
     async def answer(request: OrganRequest) -> OrganResponse:
-        seen.append(_ids(request)[0])
+        seen.append(_originals(request)[0].removeprefix("synthetic "))
         if seen == ["1", "37"]:
             return OrganResponse(request.organ_id, "{}")
         return await _empty(request)
@@ -202,10 +253,10 @@ async def test_budget_wait_does_not_exhaust_attempts(rig: Rig) -> None:
 async def test_fair_admission(rig: Rig) -> None:
     rig.source.allows = lambda _: True
     for i in range(10):
-        rig.add(f"busy-{i}", "busy")
+        rig.add(f"busy-{i}", f"busy-{i}")
     rig.clock.advance(timedelta(seconds=1))
     for i in range(2):
-        rig.add(f"other-{i}", "other", recipient="301")
+        rig.add(f"other-{i}", f"other-{i}", recipient="301")
     rig.index.publish(
         [
             HistoricalMemory(MemorySource("fixture", "memory", "paragraphs", (i,)), f"diary {i}")
@@ -216,7 +267,7 @@ async def test_fair_admission(rig: Rig) -> None:
     seen = []
 
     async def answer(request: OrganRequest) -> OrganResponse:
-        seen.append(_ids(request)[0])
+        seen.append(_originals(request)[0])
         return await _empty(request)
 
     for _ in range(4):
@@ -232,7 +283,7 @@ async def test_revoke_one_original_in_paused_window(rig: Rig) -> None:
     rig.add("m2", "I live in New Town.")
 
     async def invalid(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, _answer("wrong", "wrong", message="m2"))
+        return OrganResponse(request.organ_id, _proposal("wrong", "M2"))
 
     assert (await rig.runner.run(invalid, _PREFERENCE)).reason == "evidence"
     partition = Partition("inbox", rig.scope)
@@ -242,8 +293,8 @@ async def test_revoke_one_original_in_paused_window(rig: Rig) -> None:
     rig.inbox.mark_recalled(rig.key, "m1")
 
     async def valid(request: OrganRequest) -> OrganResponse:
-        assert _ids(request) == ["m2"]
-        return OrganResponse(request.organ_id, _answer("New Town", "New Town", message="m2"))
+        assert _originals(request) == ["I live in New Town."]
+        return OrganResponse(request.organ_id, _proposal("New Town"))
 
     _restart(rig)
     assert (await rig.runner.run(valid, _PREFERENCE)).facts_written == 1
@@ -271,7 +322,7 @@ async def test_cancel_during_commit(rig: Rig, monkeypatch: pytest.MonkeyPatch) -
         return original(conn, window, delta, check)
 
     async def answer(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, _answer("New Town", "New Town"))
+        return OrganResponse(request.organ_id, _proposal("New Town"))
 
     monkeypatch.setattr(rig.index, "commit_summary_in_transaction", wait)
     try:
@@ -363,7 +414,7 @@ async def test_discard_pending_only(
     rig.add("m2", "context")
 
     async def answer(request: OrganRequest) -> OrganResponse:
-        return OrganResponse(request.organ_id, _answer("New Town", "New Town"))
+        return OrganResponse(request.organ_id, _proposal("New Town"))
 
     assert (await rig.runner.run(answer, _PREFERENCE)).facts_written == 1
     rig.add("m3", "synthetic")

@@ -258,7 +258,25 @@ async def test_new_user_activities_refresh_across_group_and_verified_web(
     other = people.meet("qq", "201", "阿青")
     stop = EmergencyStop(rig.path.with_suffix(".halt"), rig.clock)
     organs = ScriptedOrgans(
-        _activities(_activity("m1", "200", "双拼"), _activity("m2", "201", "毛笔字")),
+        json.dumps(
+            {
+                "facts": [
+                    {
+                        "id": f"F{i}",
+                        "subject": f"U{i}",
+                        "predicate": "近期练习",
+                        "value": value,
+                        "text": f"U{i}最近正在练习{value}。",
+                        "time": "current",
+                        "evidence": [f"M{i}"],
+                    }
+                    for i, value in enumerate(("双拼", "毛笔字"), 1)
+                ],
+                "summary": [],
+                "entities": [],
+                "relations": [],
+            }
+        ),
         "无效输出",
         '{"summary":"最近在练毛笔字。"}',
         '{"summary":"最近在练双拼。"}',
@@ -294,7 +312,7 @@ async def test_new_user_activities_refresh_across_group_and_verified_web(
         for person, value in ((other, "毛笔字"), (user, "双拼")):
             assert await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
             assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == [
-                f"最近正在练习{value}。"
+                f"阿青最近正在练习{value}。"
             ]
             assert people.profile_recall.visible_profile_sections(person.id) == [
                 f"最近在练{value}。"
@@ -316,13 +334,15 @@ async def test_new_user_activities_refresh_across_group_and_verified_web(
         assert await refresh.run(organs.call, ModelPreference.CHEAPEST, lambda: True)
         assert json.loads(organs.requests[-1].prompt.split("\n", 1)[1]) == [
             "最近正在练习速算。",
-            "最近正在练习双拼。",
+            "阿青最近正在练习双拼。",
         ]
         assert people.profile_recall.visible_profile_sections(user.id) == ["近期练习速算和双拼。"]
         rig.add("m3", "我在练双拼。")
         rig.add("m4", "大家一起练球。")
         repeat = rig.window()
-        repeated = parse_delta(_activities(_activity("m3", "200", "双拼")), repeat)
+        repeated = parse_delta(
+            _activities(_activity("m3", "200", "双拼") | {"text": "阿青最近正在练习双拼。"}), repeat
+        )
         assert (
             await rig.index.async_commit_summary_count(repeat, repeated, source.check_window) == 0
         )

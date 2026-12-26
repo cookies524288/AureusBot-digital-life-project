@@ -31,7 +31,7 @@ from aureus.memory.summary_proposal import parse_person_delta
 from aureus.memory.summary_protocol import SummaryEvidenceError
 from aureus.organs import OrganRequest, OrganResponse
 from aureus.timeline import ActorType, VisibilityScope
-from tests.heartbeat.test_memory_summary import _PREFERENCE
+from tests.heartbeat.test_memory_summary import _EMPTY, _PREFERENCE
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
 
@@ -250,6 +250,62 @@ async def test_short_answer_owner(chat: Conversation, kind: str) -> None:
     assert [(fact.sender_id, fact.value) for fact in facts] == [("200", "公路车")]
     assert not (await chat.runner.run(extract, _PREFERENCE)).completed
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("order", ["ordinary_only", "receipt_first", "ordinary_first"])
+@pytest.mark.parametrize("quote", [True, False])
+async def test_earlier_question_without_a_followup(
+    chat: Conversation, order: str, quote: bool
+) -> None:
+    chat.runner.config = MemoryConfig(conversation_batch=2)
+    chat.heart.update_available_organs(frozenset({"summarizer", "utils"}))
+    chat.add("before", "周末去骑车。")
+    chat.add("question", "你骑什么车？", "100", link="before")
+
+    async def first_window(request: OrganRequest) -> OrganResponse:
+        assert request.organ_id == "summarizer"
+        return OrganResponse(request.organ_id, _EMPTY)
+
+    assert (await chat.runner.run(first_window, _PREFERENCE)).completed
+    if quote:
+        chat.add("intervening", "我在看书。", "201")
+        chat.env.clock.advance(timedelta(hours=2))
+    answer = chat.add("answer", "公路车", quote="question" if quote else None)
+    if not quote:
+        chat.add("later", "好。", "201")
+
+    async def extract(request: OrganRequest) -> OrganResponse:
+        rows = json.loads(request.prompt.rsplit("目录：\n", 1)[1])["messages"]
+        [question] = [row for row in rows if "你骑什么车" in row["content"]]
+        [target] = [row for row in rows if row["content"] == "公路车"]
+        assert target["sender_id"] == question["directed_to"]
+        assert target["can_be_evidence"] and not question["can_be_evidence"]
+        value = json.loads(
+            _fact(
+                target["message_id"],
+                question["message_id"],
+                target["sender_id"],
+                text=target["sender_id"] + " 目前骑公路车",
+            )
+        )
+        if request.organ_id == "summarizer":
+            value.update(summary=[], relations=[], entities=[])
+        return OrganResponse(request.organ_id, json.dumps(value))
+
+    if order == "receipt_first":
+        await chat.confirm(answer)
+    assert (await chat.runner.run(extract, _PREFERENCE)).facts_written == 1
+    if order == "ordinary_first":
+        await chat.confirm(answer)
+    if order != "ordinary_only":
+        second = await chat.runner.run(extract, _PREFERENCE)
+        assert second.completed and second.duplicates == 1
+    cursor, summaries, facts = chat.env.index.summary_reference(_SCOPE)
+    assert cursor == 4 and not summaries and len(facts) == 1 and facts[0].sender_id == "200"
+    with chat.env.index.read_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM memory_fact_supports").fetchone()[0] == 1
+    chat.store.mark_recalled(_GROUP, "question")
+    assert not chat.env.index.summary_reference(_SCOPE)[2]
 
 
 @pytest.mark.parametrize("case", ["different", "competitor", "late", "topic", "echo", "guess"])

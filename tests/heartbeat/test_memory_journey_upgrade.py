@@ -137,26 +137,28 @@ async def _extract(zone: Rover | MemoryEnv, inbox: InboxStore, index: MemoryInde
     window = source.next_window(5)
     assert window is not None and window.quiet_tail
     assert [row.message_id for row in window.messages] == ["first", "correction"]
-    text = "Lin：小车改到周日测试。"
+    text = "U1：小车改到周日测试。"
 
     async def summarize(request: OrganRequest) -> OrganResponse:
         assert request.context["task"] == "memory_consolidation"
         assert "小车周六测试" in request.prompt and "小车改到周日测试" in request.prompt
         assert "点赞" not in request.prompt and "旧版私有参数" not in request.prompt
         fact = {
-            "fact_id": "f1",
+            "id": "F1",
+            "subject": "U1",
             "text": text,
             "predicate": "小车测试日",
             "value": "周日",
-            "source": {
-                "message_id": "correction",
-                "sender_id": "2000",
-                "excerpt": "小车改到周日测试",
-            },
+            "evidence": ["M2"],
             "image_evidence": [],
             "replaces": None,
         }
-        answer = {"summary": text, "entities": ["Lin", "周日"], "relations": [], "facts": [fact]}
+        answer = {
+            "summary": [{"text": text, "supports": ["F1"]}],
+            "entities": ["U1", "周日"],
+            "relations": [],
+            "facts": [fact],
+        }
         return OrganResponse(request.organ_id, json.dumps(answer, ensure_ascii=False))
 
     result = await runner.run(summarize, ModelPreference.PREFERRED)

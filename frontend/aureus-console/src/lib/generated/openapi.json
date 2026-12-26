@@ -15861,6 +15861,13 @@
             ],
             "title": "Person Key"
           },
+          "possible_duplicates": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Possible Duplicates",
+            "type": "array"
+          },
           "received_at": {
             "anyOf": [
               {
@@ -15890,6 +15897,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
           },
           "supports": {
             "items": {
@@ -15955,7 +15973,9 @@
           "received_at",
           "entry_id",
           "is_removed",
-          "supports"
+          "supports",
+          "possible_duplicates",
+          "superseded_by"
         ],
         "title": "SummaryFactDetail",
         "type": "object"

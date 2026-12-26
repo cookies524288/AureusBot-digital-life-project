@@ -45,6 +45,8 @@ it('显示经授权的范围、失败位置、真实状态和页数，仅可维�
   const person = render({ ...page, rows: [{ ...row, purpose: 'person' }], person_status: '等待空闲' })
   expect(person).toContain('回复后提取 · 等待空闲')
   expect(person).toContain('QQ 群聊 · 合成会话 · 回复后提取')
+  const blocked = render({ ...page, rows: [{ ...row, reason: 'no_summarizer', field: '' }] })
+  expect(blocked).toContain('语义去重需要启用总结器官')
 })
 
 it('分页携带筛选条件，续跑必须绑定版本并核对回执', async () => {
@@ -93,4 +95,29 @@ it('事实详情区分观察、整理和可用状态，只显示有效组的消�
     '整理时间', profileTime(observed), profileTime(processed), '未知', '编辑', '纠错历史', '永久移除']) expect(html).toContain(label)
   expect(html).not.toContain('过期定位')
   expect(html.match(/消息编号/g)).toHaveLength(1)
+})
+
+it('复核后的事实显示更正区间、疑似重复与争议，过时字段不沿用', () => {
+  const source = { instance: 'aureus', role: 'memory', table: 'summary_facts', key: [9] }
+  const item: TextMemory = {
+    kind: 'summary', entry_id: 9, labels: ['fact_claims'], source, text: '合成事实',
+    status: 'active', is_recallable: true, is_enabled: true, is_removed: false,
+  }
+  function detail(fields: Partial<TextMemory>) {
+    const client = new QueryClient()
+    client.setQueryData([...textMemoryKey, 'fact', sourceKey(source)], { ...item, ...fields, is_recallable: false })
+    return renderToStaticMarkup(<QueryClientProvider client={client}>
+      <TextEditor action="detail" item={item} changed={vi.fn()} close={vi.fn()} remove={vi.fn()} />
+    </QueryClientProvider>)
+  }
+  const start = '2026-01-01T00:00:00Z', end = '2026-01-03T01:00:00Z'
+  const history = detail({ status: 'superseded', superseded_by: 10, valid_from: start, valid_to: end })
+  for (const text of ['已更正', '更正为', '#10', '生效时间', '结束时间', profileTime(start), profileTime(end)]) {
+    expect(history).toContain(text)
+  }
+  const disputed = detail({ status: 'conflicted', possible_duplicates: [14, 27] })
+  for (const text of ['存在争议', '核实前不作为当前事实使用', '未参与召回', '疑似重复', '#14、#27']) {
+    expect(disputed).toContain(text)
+  }
+  expect(disputed).not.toContain('更正为')
 })

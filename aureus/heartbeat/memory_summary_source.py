@@ -236,7 +236,12 @@ class PlatformSummarySource:
                 window = earliest[1]
                 _, summaries, facts = self.index.summary_reference(window.scope)
                 if self.check_window(connection, window):
-                    return replace(window, previous_summaries=summaries, previous_facts=facts), None
+                    return replace(
+                        window,
+                        previous_summaries=summaries,
+                        previous_facts=facts,
+                        earlier=self.earlier_context(connection, window),
+                    ), None
         return None, quiet_until
 
     def _candidate(
@@ -328,7 +333,11 @@ class PlatformSummarySource:
             return (), None, None
         # Backfilled platform timestamps can predate the last real arrival by days.
         last = messages[-1].received_at or messages[-1].timestamp
-        return tuple(map(_material, messages)), messages[0].timestamp, last
+        material = tuple(
+            self._context_message(connection, row) if connection is not None else _material(row)
+            for row in messages
+        )
+        return material, messages[0].timestamp, last
 
     def current_window(self, window: SummaryWindow) -> bool:
         """Recheck current messages and the selected background in one snapshot."""
@@ -427,6 +436,43 @@ class PlatformSummarySource:
             window.scope, connection=connection
         )[1:] == (window.previous_summaries, window.previous_facts)
 
+    def earlier_context(
+        self, conn: Connection, window: SummaryWindow
+    ) -> tuple[SummaryMessage, ...]:
+        """Only the immediately preceding exchange and explicit quotes can cross a boundary."""
+        if not window.messages or not window.start:
+            return ()
+        first = window.messages[0]
+        recent = self.with_context(conn, window.scope, (first,))
+        previous = next((item for item in reversed(recent) if item.sequence < first.sequence), None)
+        earlier: dict[int, SummaryMessage] = {}
+        if (
+            previous
+            and first.is_human
+            and (
+                "？" in previous.authored_text
+                or "?" in previous.authored_text
+                or (previous.sender_id == first.sender_id and len(first.content.strip()) <= 8)
+            )
+        ):
+            earlier[previous.sequence] = previous
+        if self.store is not None and window.scope != WEB_PRIVATE_SCOPE:
+            quoted = dict.fromkeys(
+                item.quoted_message_id for item in window.messages if item.quoted_message_id
+            )
+            known = {item.message_id for item in window.messages}
+            for identifier in [key for key in quoted if key not in known][:8]:
+                row = self.store.summary_queries.summary_link(
+                    conn,
+                    ConversationKey.from_scope_key(window.scope[0]),
+                    VisibilityScope(window.scope[1]),
+                    first.sequence,
+                    identifier,
+                )
+                if row:
+                    earlier[row.id] = self._context_message(conn, row)
+        return tuple(earlier[key] for key in sorted(earlier))
+
     def check_window(self, connection: Connection, window: SummaryWindow) -> bool:
         """在提交事务内确认仍是同一批当前获准原件。"""
         # A new arrival during extraction invalidates a quiet tail, even if its prefix survives.
@@ -450,7 +496,11 @@ class PlatformSummarySource:
             return self.allows_scope(window.scope) and (
                 not messages or messages[0].sequence > work.end
             )
-        return window.messages == messages and self.allows_scope(window.scope)
+        return (
+            window.messages == messages
+            and (not window.earlier or self.earlier_context(connection, window) == window.earlier)
+            and self.allows_scope(window.scope)
+        )
 
     def check_evidence(
         self,

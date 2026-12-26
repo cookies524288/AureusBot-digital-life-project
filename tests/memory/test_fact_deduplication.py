@@ -49,6 +49,13 @@ def test_semantic_reuse_guards() -> None:
             plan_facts([entry], reuse)
 
 
+def test_unresolved_source_time_keeps_its_revision_private() -> None:
+    qualifier = "昨天@" + "a" * 64
+    batch = [compare(replace(NEW, time=qualifier), [replace(OLD, time=qualifier)], [], [])]
+    payload = json.dumps(comparison_payload(batch), ensure_ascii=False)
+    assert payload.count("昨天") == 2 and "@" not in payload
+
+
 @pytest.mark.parametrize(
     "text",
     [

@@ -30,6 +30,10 @@ export interface TextMemory extends MemoryState {
   status?: FactDetail['status']
   evidence?: Evidence[]
   supports?: FactDetail['supports']
+  possible_duplicates?: FactDetail['possible_duplicates']
+  superseded_by?: FactDetail['superseded_by']
+  valid_from?: FactDetail['valid_from']
+  valid_to?: FactDetail['valid_to']
   is_recallable: boolean
   lived_episode?: boolean
 }

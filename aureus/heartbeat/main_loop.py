@@ -328,6 +328,8 @@ class Heartbeat:
                 web_enabled=lambda: WEB_CHANNEL_NAME in self._sinks,
             )
         )
+        if self._memory_consolidator is not None:
+            self._memory_consolidator.knowledge_space = lambda: self._conversation.knowledge_space
         self._diary = diary
         self._persona_growth = heartbeat_assembly.build_persona_growth(
             deps.core, deps.memory, deps.social, deps.options

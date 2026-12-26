@@ -42,6 +42,7 @@ from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.emoji_recognition import EMOJI_GROUPED_TAGS, build_emoji_analysis_request
 from aureus.heartbeat.emoji_selection import build_text_selection_request
 from aureus.heartbeat.emoji_visual_selection import build_visual_selection_request
+from aureus.heartbeat.fact_deduplication import COMPARISON_PROMPT
 from aureus.heartbeat.inbox_media import build_image_description_request
 from aureus.heartbeat.language_requests import (
     build_comparison,
@@ -56,6 +57,7 @@ from aureus.heartbeat.memory_consolidation import (
     build_extraction_prompt,
 )
 from aureus.heartbeat.people_context import PEOPLE_CONTEXT_TEMPLATE
+from aureus.heartbeat.person_fact_writeback import build_person_prompt
 from aureus.heartbeat.persona_growth import REVIEW_TEMPLATES, build_prompt
 from aureus.heartbeat.planner_tools import PlannerToolOptions, planner_tools
 from aureus.heartbeat.recall import (
@@ -93,8 +95,10 @@ _CONDITIONAL = {
     "expression_quality": "开启独立质检后，每批最多单独检查 10 个表达；只附一组情境与说法。",
     "memory_consolidation": (
         "空闲时，获准的同会话消息满一批或静默 1 小时后，可由已启用的总结器官提取。"
-        "白天整理成功后至少间隔 1 小时，夜间不受此限制。"
+        "白天按配置的最短间隔整理，夜间不受此限制。"
     ),
+    "fact_deduplication": "启用语义去重且处于空闲时，仅比较归属和时间相符、有疑义的事实。",
+    "person_fact_writeback": "首次确认送达后，空闲时从实际回复对象的本人陈述中提取事实。",
     "working_memory_summary": "由 utils 将各来源的短期记忆压缩成一条滚动摘要。",
     "initiative_plan": "有历史时附对话，没有历史时显示首次联系提示。",
     "initiative_reply": "仅在主动规划决定开口时使用；无长度设置时使用短回复。",
@@ -149,6 +153,7 @@ def registered_templates() -> tuple[PromptTemplate, ...]:
         *LANGUAGE_TEMPLATES,
         EXTRACTION_PROMPT,
         EXTRACTION_FORMAT,
+        COMPARISON_PROMPT,
         PEOPLE_CONTEXT_TEMPLATE,
         HEURISTIC_MEMORY_REFERENCE_MARKER,
         REPLYER_MEMORY_REFERENCE_MARKER,
@@ -564,6 +569,19 @@ def build_prompt_scenes(
         "长期记忆增量总结",
         build_extraction_prompt("〔合成会话窗口、历史摘要和图片目录 JSON〕"),
         "",
+    )
+    add(
+        "person_fact_writeback",
+        "person_fact_writeback",
+        "回复后提取人物事实",
+        build_person_prompt("〔合成目标消息、邻近上下文和图片目录 JSON〕"),
+        "",
+    )
+    add(
+        "fact_deduplication",
+        "fact_deduplication",
+        "会话事实语义去重",
+        COMPARISON_PROMPT.fill(payload="〔合成事实及其可比较的候选 JSON〕"),
     )
     if "working_memory_summary" in tasks:
         add(

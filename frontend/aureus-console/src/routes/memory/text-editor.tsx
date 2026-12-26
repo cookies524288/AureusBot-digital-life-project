@@ -58,10 +58,15 @@ function Details({ item }: { item: TextMemory }) {
       <Badge tone={item.is_recallable ? 'ok' : 'neutral'}>{item.is_recallable ? '参与召回' : '未参与召回'}</Badge>
       {item.status && (category === 'fact_claims' || item.status === 'superseded') && <Badge>{validity[item.status]}</Badge>}
     </Inline>
+    {item.status === 'conflicted' && <p>不同来源的说法有冲突，核实前不作为当前事实使用。</p>}
     <Fields fields={[
       ['关联对象', hash ? null : item.actor_label || null], [item.lived_episode ? '事件时间' : '记录时间', profileTime(item.recorded_at)],
       ['来源', item.lived_episode ? '本地时间线' : sourceLabel(item.source)],
       ['事实标识', category === 'fact_claims' ? [hash, `#${item.entry_id}`].filter(Boolean).join(' · ') : null],
+      ['生效时间', item.valid_from ? profileTime(item.valid_from) : null],
+      ['结束时间', item.valid_to ? profileTime(item.valid_to) : null],
+      ['更正为', item.superseded_by ? `#${item.superseded_by}` : null],
+      ['疑似重复', item.possible_duplicates?.map(id => `#${id}`).join('、') || null],
       ['关联证据', evidence || null],
       ['关系状态', item.source?.table === 'relations' ? item.is_frozen ? '已冻结' : item.is_protected ? '受保护' : '正常' : null],
     ]} />

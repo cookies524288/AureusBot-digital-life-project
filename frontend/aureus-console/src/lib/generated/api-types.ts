@@ -2579,10 +2579,12 @@ export interface components {
       "is_removed": boolean;
       "original_text": (string) | (null);
       "person_key": (string) | (null);
+      "possible_duplicates": Array<number>;
       "received_at": (string) | (null);
       "recorded_at": (string) | (null);
       "source": components["schemas"]["MemorySource"];
       "status": components["schemas"]["MemoryStatus"];
+      "superseded_by": (number) | (null);
       "supports": Array<components["schemas"]["SupportGroup"]>;
       "text": string;
       "time_precision": (string) | (null);

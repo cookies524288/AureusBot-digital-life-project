@@ -9,7 +9,7 @@ from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
 from aureus.memory import SummaryScope, parse_delta
 from aureus.memory.summary_protocol import SummaryEvidence
 from aureus.timeline import VisibilityScope
-from tests.heartbeat.test_memory_summary import _EMPTY, Rig, _answer
+from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
 
 _SECOND = ConversationKey("qq", "100", "group", "301")
@@ -121,7 +121,11 @@ def test_scan_discards_a_window_that_changed_during_selection(
             changed = True
             if change == "cursor":
                 assert rig.index.commit_summary(
-                    candidate, parse_delta(_EMPTY, candidate), rig.source.check_window
+                    candidate,
+                    parse_delta(
+                        '{"summary":"","entities":[],"relations":[],"facts":[]}', candidate
+                    ),
+                    rig.source.check_window,
                 )
             elif change == "withdrawal":
                 rig.inbox.mark_recalled(rig.key, "first")

@@ -49,7 +49,7 @@ from aureus.web.session import SessionStore
 from tests.web.app_builder import build_web_app
 from tests.web.test_server import FAST_HASHER, GOOD, FakeHeartbeat
 
-_EMPTY = '{"summary":"","entities":[],"relations":[],"facts":[]}'
+_EMPTY = '{"summary":[],"entities":[],"relations":[],"facts":[]}'
 _SCOPE = VisibilityScope.GROUP
 _PREFERENCE = ModelPreference.CHEAPEST
 
@@ -135,6 +135,34 @@ def rig(
     finally:
         index.close()
         timeline.close()
+
+
+def _proposal(value: str, message: str = "M1", *, image: str | None = None) -> str:
+    """Produce a v2 answer carrying only disposable, per-window labels."""
+    return json.dumps(
+        {
+            "summary": [],
+            "entities": ["U1", value],
+            "relations": [
+                {"subject": "U1", "predicate": "居住地点", "object": value, "supports": ["F1"]}
+            ],
+            "facts": [
+                {
+                    "id": "F1",
+                    "subject": "U1",
+                    "predicate": "居住地点",
+                    "value": value,
+                    "text": f"U1：居住地点是{value}。",
+                    "time": "current",
+                    "evidence": [message],
+                    "image_evidence": [{"message_id": message, "component_path": image}]
+                    if image
+                    else [],
+                }
+            ],
+        },
+        ensure_ascii=False,
+    )
 
 
 def _answer(
@@ -352,10 +380,10 @@ async def test_same_window_once_and_image_not_interchangeable(rig: Rig) -> None:
     rig.add("narrower", "我住在私下地点。", visibility=VisibilityScope.USER_ONLY)
     window = rig.window()
     materials = json.loads(summary_material(window, "模拟助手"))
-    assert [entry["message_id"] for entry in materials["messages"]] == ["m1", "m2"]
+    assert [entry["message_id"] for entry in materials["messages"]] == ["M1", "M2"]
     assert materials["image_evidence_catalog"] == [
-        {"message_id": "m1", "component_path": "0"},
-        {"message_id": "m2", "component_path": "0"},
+        {"message_id": "M1", "component_path": "0"},
+        {"message_id": "M2", "component_path": "0"},
     ]
     for image in [("m2", "0"), ("outside", "0"), ("m1", "1")]:
         with pytest.raises(ValueError):
@@ -441,7 +469,10 @@ def test_authorized_cross_scope_recall_keeps_platform_text_private(rig: Rig) -> 
         [fact] = client.get(endpoint, params={"category": "fact_claims"}).json()["items"]
         assert fact["source"]["table"] == "summary_facts"
         assert "supports" not in fact
+        assert "possible_duplicates" not in fact and "superseded_by" not in fact
         response = client.get(detail, params=location)
+        assert response.json()["possible_duplicates"] == []
+        assert response.json()["superseded_by"] is None
         assert response.json()["text"] == hits[0].text
         assert response.json()["evidence"][0]["reference"] == "m1"
         [group] = response.json()["supports"]
@@ -1098,7 +1129,7 @@ async def test_failed_cursor_write_rolls_back_accepted_facts(rig: Rig) -> None:
 
     async def answer(request: OrganRequest) -> OrganResponse:
         assert excerpt in request.prompt
-        return OrganResponse(request.organ_id, _answer("晴桂巷", excerpt))
+        return OrganResponse(request.organ_id, _proposal("晴桂巷"))
 
     with sqlite3.connect(rig.path) as connection:
         connection.execute("""CREATE TRIGGER synthetic_write_error

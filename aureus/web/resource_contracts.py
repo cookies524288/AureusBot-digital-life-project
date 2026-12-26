@@ -202,6 +202,8 @@ class SummaryFactDetail(HistoricalResource):
     """Keep support groups on the revalidated detail request only."""
 
     supports: list[SupportGroup]
+    possible_duplicates: list[int]
+    superseded_by: int | None
 
 
 class LegacyLiveResource(ResourceText):
