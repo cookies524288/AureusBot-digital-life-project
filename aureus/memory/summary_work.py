@@ -381,11 +381,17 @@ def record_dispatch(conn: Connection, work: WorkItem, now: datetime, limit: int)
     return get_work(conn, work.key)
 
 
-_RESET_CHECKPOINT = """UPDATE memory_summary_work
+# A comparison owns its own counter. Returning to extraction must restore the
+# original input's charges, even if the comparison just completed successfully.
+_EXTRACTION_ATTEMPTS = "coalesce(checkpoint->>'$.extraction_attempts[0]',stage_attempts)"
+_EXTRACTION_LIMIT = "coalesce(checkpoint->>'$.extraction_attempts[1]',attempt_limit)"
+_EXHAUSTED = f"{_EXTRACTION_ATTEMPTS}>={_EXTRACTION_LIMIT}"
+_RESET_CHECKPOINT = f"""UPDATE memory_summary_work
     SET checkpoint=NULL, stage='pending', revision=revision+1, reason=?,
         field='', updated_at=?,
-        state=CASE WHEN stage_attempts>=attempt_limit THEN 'paused' ELSE 'pending' END,
-        next_check=CASE WHEN stage_attempts>=attempt_limit THEN NULL ELSE ? END"""
+        stage_attempts={_EXTRACTION_ATTEMPTS}, attempt_limit={_EXTRACTION_LIMIT},
+        state=CASE WHEN {_EXHAUSTED} THEN 'paused' ELSE 'pending' END,
+        next_check=CASE WHEN {_EXHAUSTED} THEN NULL ELSE ? END"""
 
 
 def invalidate_checkpoint(conn: Connection, work: WorkItem, now: datetime, reason: str) -> WorkItem:
@@ -586,7 +592,8 @@ def replace_window(
             end = refs[-1].sequence
             _save_progress(conn, partition, end, position.resolved)
     conn.execute(
-        """UPDATE memory_summary_work SET state='invalidated', checkpoint=NULL, reason=?,
+        f"""UPDATE memory_summary_work SET state='invalidated', checkpoint=NULL, reason=?,
+           stage_attempts={_EXTRACTION_ATTEMPTS}, attempt_limit={_EXTRACTION_LIMIT},
            pending_count=0, updated_at=?, next_check=NULL, revision=revision+1 WHERE work_key=?""",
         (reason, now.timestamp(), current.key),
     )
@@ -605,6 +612,31 @@ def replace_window(
     if restored.rowcount:
         return get_work(conn, key)
     return _create(conn, key, partition, current.start, end, refs, now, window.quiet_tail)
+
+
+def settle_partial(
+    conn: Connection, work: WorkItem, pending: tuple[PendingFact, ...], accepted: int, now: datetime
+) -> None:
+    """Retain the unresolved range and publish only a safe reason and field."""
+    _require(conn, work.key, work.revision)
+    first = next((p for p in pending if not p.repairable), pending[0])
+    conn.execute(
+        _RESET_CHECKPOINT + ", pending_count=?, accepted_count=accepted_count+? WHERE work_key=?",
+        (
+            first.reason,
+            now.timestamp(),
+            (now + _RETRY_INTERVAL).timestamp(),
+            len(pending),
+            accepted,
+            work.key,
+        ),
+    )
+    conn.execute(
+        """UPDATE memory_summary_work SET field=?,
+           state=CASE WHEN ? THEN state ELSE 'paused' END,
+           next_check=CASE WHEN ? THEN next_check END WHERE work_key=?""",
+        (first.field, first.repairable, first.repairable, work.key),
+    )
 
 
 def settle_work(

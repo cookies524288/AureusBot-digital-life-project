@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from aureus.common.sqlite import write_transaction
 from aureus.memory.edits import MAX_MEMORY_TEXT
+from aureus.memory.fact_versions import dependent_revision
 from aureus.memory.history import MemorySource
 from aureus.memory.resource_changes import resource_transaction
 from aureus.memory.summary_store import EvidenceCheck, ScopeCheck, summary_detail
@@ -143,9 +144,10 @@ def _target(
     # 版本只取原件、生效状态和旧入口写入计数；不含计划行，撤销较新的计划后才能还原较早计划的版本。
     # 计数只由旧入口递增，用来识别改回同一个值；应用与撤销不改它（3.15 自检）。
     legacy_writes = edit["revision"] if edit is not None else 0
-    version = sha256(
-        _json([list(original), legacy_writes, asdict(state), current]).encode()
-    ).hexdigest()
+    inputs: list[object] = [list(original), legacy_writes, asdict(state), current]
+    if linked := dependent_revision(connection, kind, entry_id):
+        inputs.append(linked)
+    version = sha256(_json(inputs).encode()).hexdigest()
     text = original["text"] if kind in ("summary", "summary_delta") else original["content"]
     return LifecycleTarget(kind, entry_id, state, version, text, current)
 

@@ -22,6 +22,7 @@ from aureus.memory.fact_supports import (
 )
 from aureus.memory.fact_supports import (
     Observation,
+    disputed,
     observations,
     previous_fact,
     valid_groups,
@@ -35,6 +36,7 @@ from aureus.memory.fact_supports import (
 from aureus.memory.fact_supports import (
     scope_of as _scope,
 )
+from aureus.memory.fact_versions import update_disputes, visible_links
 from aureus.memory.history import HistoricalMemory, MemoryEvidence, MemorySource
 from aureus.memory.summary_protocol import (
     PreviousFact,
@@ -46,7 +48,13 @@ from aureus.memory.summary_protocol import (
     resolve_corrections,
     validate_delta,
 )
-from aureus.memory.summary_work import WorkOutcome, require_window, settle_work, summary_cursor
+from aureus.memory.summary_work import (
+    WorkOutcome,
+    require_window,
+    settle_partial,
+    settle_work,
+    summary_cursor,
+)
 
 _REFERENCE_LIMIT = 16
 type WindowCheck = Callable[[Connection, SummaryWindow], bool]
@@ -333,6 +341,8 @@ def summary_catalog(
             continue
         if row["superseded_by"] is not None:
             status = "superseded"
+        elif disputed(connection, row, check, scopes.__contains__):
+            status = "conflicted"
         else:
             group = next(valid_groups(connection, row, check, scopes.__contains__), None)
             status = "active" if group else "missing"
@@ -474,11 +484,14 @@ def summary_detail(
     if row is None:
         return None
     supports = []
+    conflict = disputed(connection, row, check, allow_scope)
     for group in observations(connection, row):
         if not allow_scope(group.scope):
             continue
         if row["superseded_by"] is not None:
             supports.append(group.detail("superseded"))
+        elif conflict:
+            supports.append(group.detail("conflicted"))
         elif group.assertion.locations and check(connection, group.scope, group.assertion):
             supports.append(group.detail("active"))
         else:
@@ -489,14 +502,25 @@ def summary_detail(
         return None
     evidence = tuple(dict.fromkeys(e for support in supports for e in support.evidence))
     status = (
-        "superseded" if row["superseded_by"] is not None else ("active" if evidence else "missing")
+        "conflicted"
+        if conflict
+        else (
+            "superseded"
+            if row["superseded_by"] is not None
+            else ("active" if evidence else "missing")
+        )
     )
+    possible, successor = visible_links(connection, row, allow_scope)
     return HistoricalMemory(
         source,
         (row["edited_content"] or row["text"]) if status == "active" else "",
         "会话事实",
         recorded_at=datetime.fromisoformat(row["recorded_at"]),
         status=status,
+        valid_from=datetime.fromisoformat(row["valid_from"]) if row["valid_from"] else None,
+        valid_to=datetime.fromisoformat(row["valid_to"]) if row["valid_to"] else None,
+        possible_duplicates=possible,
+        superseded_by=successor,
         evidence=evidence,
         supports=tuple(supports),
         entry_id=row["id"],
@@ -577,7 +601,14 @@ def _correction_history(
         and row["is_enabled"]
         and not row["is_removed"]
         and not row["is_bundle_removed"]
-        and (group := _current(connection, window.scope, row, check))
+        and (
+            group := next(
+                valid_groups(
+                    connection, row, check, lambda s: s == window.scope, include_disputed=True
+                ),
+                None,
+            )
+        )
     )
     return replace(window, previous_facts=window.previous_facts + history)
 
@@ -596,6 +627,7 @@ def save_summary(
     """Return a count only after atomically validating sources and advancing the cursor."""
     if (
         not window.messages
+        or (window.pending and window.work is None)
         or (window.work is None and summary_cursor(connection, window.scope) != window.start)
         or not check_window(connection, window)
         or not current_targets(connection, window, person_for_claim)
@@ -635,12 +667,15 @@ def save_summary(
         timestamp,
         audit_corrections and correction_available(connection),
     )
+    update_disputes(connection, window, person_for_claim)
     if window.work is None:
         connection.execute(
             """INSERT INTO memory_summary_cursors VALUES (?, ?, ?)
             ON CONFLICT(route, visibility) DO UPDATE SET sequence=excluded.sequence""",
             (*window.scope, window.messages[-1].sequence),
         )
+    elif window.pending:
+        settle_partial(connection, window.work, window.pending, len(identifiers), timestamp)
     else:
         settle_work(
             connection,

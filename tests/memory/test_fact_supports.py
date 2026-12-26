@@ -9,15 +9,27 @@ from datetime import timedelta
 import pytest
 
 from aureus.common.sqlite import open_connection
-from aureus.memory import LifecycleAction, MemorySource, SummaryWindow, parse_delta
+from aureus.memory import (
+    LifecycleAction,
+    LifecycleConflictError,
+    MemorySource,
+    SummaryDelta,
+    SummaryWindow,
+    parse_delta,
+)
+from aureus.memory.fact_dependencies import PendingFact
 from aureus.memory.fact_supports import candidate_facts
 from aureus.memory.person_work import enqueue_receipt, ready_receipts, reserve_receipts
 from aureus.memory.summary_store import knowledge_summaries, profile_refresh_facts
 from aureus.memory.summary_work import (
     Partition,
     checkpoint_delta,
+    get_work,
     prepare_checkpoint,
     record_dispatch,
+    refs_for,
+    reserve_window,
+    restore_checkpoint,
 )
 from tests.heartbeat.test_memory_summary import Rig, _answer
 from tests.heartbeat.test_memory_summary import rig as rig
@@ -276,3 +288,114 @@ def test_relative_day_uses_each_source_timestamp(rig: Rig) -> None:
         assert rig.index.commit_summary(window, delta, rig.source.check_window)
     _, _, facts = rig.index.summary_reference(rig.scope)
     assert [fact.time for fact in facts] == ["2026-11-24", "2026-11-23"]
+
+
+def _validated(rig: Rig, window: SummaryWindow, delta: SummaryDelta) -> SummaryWindow:
+    now = rig.clock.now()
+    with closing(open_connection(rig.path)) as conn, conn:
+        work = window.work or reserve_window(
+            conn, Partition("inbox", window.scope), window.start, refs_for(window), now
+        )
+        call = record_dispatch(conn, work, now, 2)
+        saved = checkpoint_delta(conn, call, prepare_checkpoint(call, window, delta), now)
+        return replace(window, work=saved)
+
+
+def test_partial_delta_restart(rig: Rig) -> None:
+    facts = []
+    for index in range(10):
+        message = f"m{index}"
+        value = f"日程{index}"
+        text = f"我参加了{value}。"
+        rig.add(message, text)
+        [fact] = json.loads(_answer(value, text, message=message))["facts"]
+        fact.update(fact_id=f"F{index}", text=f"阿青参加了{value}。", predicate="活动")
+        facts.append(fact)
+    initial = rig.source.next_window(10)
+    assert initial
+    partial = replace(
+        initial,
+        protocol=2,
+        pending=tuple(PendingFact(f"F{i}", "format", "facts", True) for i in (8, 9)),
+    )
+    delta = SummaryDelta(summary=facts[0]["text"], facts=facts[:8], entities=[], relations=[])
+    selected = _validated(rig, partial, delta)
+    assert selected.work
+    key = selected.work.key
+    rig.index.close()
+    rig.index.open()
+    with closing(open_connection(rig.path)) as conn, conn:
+        restored = restore_checkpoint(get_work(conn, key), initial)
+        assert restored and restored == (selected, delta)
+        replay, proposal = restored
+        assert (
+            rig.index.commit_summary_in_transaction(conn, replay, proposal, rig.source.check_window)
+            == 8
+        )
+        work = get_work(conn, key)
+        assert (work.accepted_count, work.pending_count, work.attempts) == (8, 2, 1)
+        assert (work.state, work.stage, work.checkpoint) == ("pending", "pending", None)
+    rig.index.close()
+    rig.index.open()
+    cursor, _, previous = rig.index.summary_reference(rig.scope)
+    assert cursor == 0 and len(previous) == 8
+    rig.clock.advance(timedelta(minutes=1))
+    retry = rig.source.next_window(10)
+    assert retry and retry.work == work
+    full = SummaryDelta(summary=delta.summary, facts=facts, entities=[], relations=[])
+    ready = _validated(rig, replace(retry, protocol=2), full)
+    with closing(open_connection(rig.path)) as conn, conn:
+        assert (
+            rig.index.commit_summary_in_transaction(conn, ready, full, rig.source.check_window) == 2
+        )
+        done = get_work(conn, key)
+        assert (done.accepted_count, done.pending_count, done.attempts) == (10, 0, 2)
+        assert conn.execute("SELECT count(*) FROM memory_fact_supports").fetchone()[0] == 10
+    assert rig.index.summary_reference(rig.scope)[0] == 10
+
+
+def test_conflict_suppressed_until_objection_withdrawn(rig: Rig) -> None:
+    assert _publish(rig, "first") == 1
+    rig.add("change", "更正，我搬到南山路。")
+    rig.add("other", "上下文")
+    window = rig.window()
+    partial = replace(
+        window,
+        protocol=2,
+        pending=(PendingFact("F1", "conflict", "facts", False, (1,), window.messages[0].sequence),),
+    )
+    empty = SummaryDelta(summary="", facts=[], entities=[], relations=[])
+    selected = _validated(rig, partial, empty)
+    assert selected.work
+    with closing(open_connection(rig.path)) as conn, conn:
+        assert (
+            rig.index.commit_summary_in_transaction(conn, selected, empty, rig.source.check_window)
+            == 0
+        )
+        assert get_work(conn, selected.work.key).state == "paused"
+        assert not list(
+            knowledge_summaries(conn, rig.source.check_evidence, rig.source.allows_scope)
+        )
+    detail = rig.index.summary_resource(_FACT, rig.source.allows_scope)
+    assert detail and detail.status == "conflicted" and not detail.is_recallable
+    assert not rig.index.search([_VALUE], (), 4, summary_scope=rig.scope)
+    assert not rig.index.search_graph_recall(("阿青",), 3, summary_scope=rig.scope)
+    rig.inbox.mark_recalled(rig.key, "change")
+    detail = rig.index.summary_resource(_FACT, rig.source.allows_scope)
+    assert detail and detail.status == "active" and detail.is_recallable
+
+
+def test_new_support_invalidates_existing_confirmation(rig: Rig) -> None:
+    assert _publish(rig, "first") == 1
+    allows = rig.source.allows_scope
+    [item], _, _ = rig.index.browse_text_resources(
+        "", "fact_claims", "", "", 0, 10, can_show_summary=allows
+    )
+    plan = rig.index.preview_lifecycle(_FACT, "disable", None, allows, lambda: True)
+    assert plan
+    assert _publish(rig, "second") == 0
+    with pytest.raises(LifecycleConflictError):
+        rig.index.apply_lifecycle(str(plan["plan_id"]), allows, lambda: True, undo=False)
+    assert not rig.index.permanently_remove([("summary", 1, item["removal_version"])], allows)
+    detail = rig.index.summary_resource(_FACT, allows)
+    assert detail and len(detail.supports) == 2 and detail.is_recallable

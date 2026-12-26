@@ -11,6 +11,7 @@ from typing import Any
 
 from aureus.memory.bundle_sources import MIGRATED_RECORD_SIGNATURE
 from aureus.memory.edits import MemoryKind
+from aureus.memory.fact_versions import dependent_revision
 from aureus.memory.history import MemorySource, decode_history_row
 from aureus.memory.message_boundary import (
     LIVED_SQL,
@@ -290,27 +291,18 @@ def _text_resource(
             **({"lived_episode": True} if row["lived_episode"] else {}),
         }
     # Evidence groups belong to the authorized detail endpoint only.
-    resource.pop("supports", None)
+    for key in ("supports", "possible_duplicates", "superseded_by"):
+        resource.pop(key, None)
     revision = connection.execute(
         "SELECT revision FROM memory_edits WHERE kind=? AND entry_id=?", (row["kind"], entry_id)
     ).fetchone()
-    parent = None
-    if row["kind"] == "summary":
-        # A fact confirmation also authorizes clearing its dependent paragraph.
-        parent = connection.execute(
-            """SELECT d.id, d.summary, e.revision
-               FROM memory_summary_facts f JOIN memory_summary_deltas d ON d.id=f.delta_id
-               LEFT JOIN memory_edits e ON e.kind='summary_delta' AND e.entry_id=d.id
-               WHERE f.id=?""",
-            (entry_id,),
-        ).fetchone()
     version = sha256(
         json.dumps(
             [
                 dict(row),
                 resource,
                 revision[0] if revision else None,
-                tuple(parent) if parent else None,
+                dependent_revision(connection, row["kind"], entry_id),
             ],
             default=str,
             sort_keys=True,

@@ -98,6 +98,7 @@ def _delete_summary(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -
             [(message_key((r, v), [json.loads(data)[0][1]]),) for r, v, data in supports],
         )
         conn.execute("DELETE FROM memory_fact_supports WHERE fact_id=?", (entry,))
+        conn.execute("DELETE FROM memory_fact_disputes WHERE fact_id=?", (entry,))
     discard_checkpoints(conn, lambda other: other not in scopes, now, "excluded")
     evidence = {
         item["id"]: json.loads(item["evidence"])[0][1]

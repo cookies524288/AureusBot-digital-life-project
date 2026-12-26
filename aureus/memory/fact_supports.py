@@ -40,6 +40,7 @@ type PersonForClaim = Callable[[Connection, SummaryScope, str], int | None]
 
 RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_at,
     delta.relations, delta.entities, delta.summary,
+    version.subject AS verified_subject, version.valid_from, version.valid_to,
     edit.edited_content, coalesce(edit.is_enabled, 1) AS is_enabled,
     coalesce(edit.is_removed, 0) AS is_removed,
     coalesce(edit.is_bundle_removed, 0) AS is_bundle_removed,
@@ -49,6 +50,7 @@ RESOURCE_ROWS = """SELECT fact.*, delta.route, delta.visibility, delta.recorded_
     coalesce(delta_edit.is_removed, 0) AS summary_is_removed,
     coalesce(delta_edit.is_bundle_removed, 0) AS summary_is_bundle_removed
     FROM memory_summary_facts fact JOIN memory_summary_deltas delta ON delta.id=fact.delta_id
+    LEFT JOIN memory_fact_versions version ON version.fact_id=fact.id
     LEFT JOIN memory_edits edit ON edit.kind='summary' AND edit.entry_id=fact.id
     LEFT JOIN memory_edits delta_edit
       ON delta_edit.kind='summary_delta' AND delta_edit.entry_id=delta.id"""
@@ -72,6 +74,8 @@ def subject_of(row: Row) -> str:
     """Identify a shared subject independently from its reporter."""
     if row["sender_id"]:
         return ""
+    if row["verified_subject"] is not None:
+        return row["verified_subject"]
     return shared_subject(
         row["text"],
         row["value"],
@@ -281,13 +285,47 @@ def observations(conn: Connection, row: Row) -> Iterator[Observation]:
         yield legacy_observation(row)
 
 
+def fact_revision(row: Row) -> str:
+    """A second independent source neither changes the text nor breaks a paragraph."""
+    return _digest((row["id"], row["text"], row["edit_revision"], row["superseded_by"]))
+
+
+def disputed(conn: Connection, row: Row, check: EvidenceCheck, allows: ScopeCheck) -> bool:
+    """Only an unresolved, unmodified, still authorized correction can suppress a fact."""
+    if row["superseded_by"] is not None or row["edited_content"] is not None:
+        return False
+    for source in conn.execute(
+        """SELECT d.*,w.route,w.visibility FROM memory_fact_disputes d
+           JOIN memory_summary_work w USING(work_key)
+           WHERE d.fact_id=? AND w.state IN ('pending','paused')""",
+        (row["id"],),
+    ):
+        scope = scope_of(source)
+        if not allows(scope) or source["fact_revision"] != fact_revision(row):
+            continue
+        evidence = SummaryEvidence(
+            ((source["sequence"], source["message_id"], ()),),
+            "",
+            source["sender_id"],
+            (source["revision"],),
+            source["person_id"],
+        )
+        if check(conn, scope, evidence) and allows(scope):
+            return True
+    return False
+
+
 def valid_groups(
     conn: Connection,
     row: Row,
     check: EvidenceCheck,
     allows: ScopeCheck,
+    *,
+    include_disputed: bool = False,
 ) -> Iterator[Observation]:
     """A group requires every element, while independent assertions are alternatives."""
+    if not include_disputed and disputed(conn, row, check, allows):
+        return
     for group in observations(conn, row):
         if (
             allows(group.scope)
@@ -331,6 +369,7 @@ def candidate_facts(
     if sender_id and owner is None:
         return
     where = """ WHERE fact.superseded_by IS NULL AND coalesce(edit.is_enabled,1)
+               AND edit.edited_content IS NULL
                AND NOT coalesce(edit.is_removed,0) AND NOT coalesce(edit.is_bundle_removed,0)
                AND (fact.sender_id=? OR fact.id IN (
                    SELECT fact_id FROM memory_fact_supports WHERE person_id=?))"""

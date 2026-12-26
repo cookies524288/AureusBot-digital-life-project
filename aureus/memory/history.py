@@ -97,6 +97,8 @@ class HistoricalMemory:
     original_text: str | None = None
     is_removed: bool = False
     supports: tuple[FactSupport, ...] = ()
+    possible_duplicates: tuple[int, ...] = ()
+    superseded_by: int | None = None
 
 
 class MemorySnapshotConflictError(ValueError):
