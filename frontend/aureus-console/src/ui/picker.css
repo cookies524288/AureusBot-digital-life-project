@@ -1,0 +1,38 @@
+.ui-picker { min-width: 0; max-width: 100%; }
+.ui-picker > .ui-btn, .ui-picker [role='option'] { --ui-btn-shadow: none; }
+.ui-picker > .ui-btn { min-width: 100%; }
+.ui-picker .ui-picker-panel { display: grid; gap: var(--space-xs); overflow-wrap: anywhere; }
+.ui-picker .ui-input { width: 100%; }
+.ui-picker [role='group'] > strong { font-size: var(--text-label); color: var(--text-2); }
+.ui-picker [role='option'] small { display: block; font-size: var(--text-caption); }
+.ui-picker[data-variant='select'] { position: relative; }
+.ui-picker[data-variant='select'] > .ui-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding-inline-end: 2.1rem;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ui-picker[data-variant='select'] > .ui-btn::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 11px;
+  top: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  mask: var(--mat-select-arrow-mask) no-repeat center / contain;
+}
+.ui-picker[data-variant='select'] .ui-picker-panel {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: var(--layer-dropdown);
+  grid-template-columns: minmax(0, 1fr);
+  scroll-margin-block: var(--layout-inline-gap);
+}
+.ui-picker[data-variant='select'] [role='listbox'] { max-height: min(14rem, 35dvh); }
+.ui-picker[data-variant='select'] [role='option'] > .ui-icon { float: inline-end; }

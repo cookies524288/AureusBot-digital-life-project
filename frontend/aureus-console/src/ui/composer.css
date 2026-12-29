@@ -1,0 +1,57 @@
+.ui-composer {
+  --ui-action-height: 36px;
+  --composer-inset: 11px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  flex: none;
+  gap: calc(var(--ui-touch) - var(--ui-action-height)) var(--space-md);
+  padding: var(--composer-inset);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--composer-inset) + 1px + var(--ui-action-height) / 2);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.ui-composer label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.ui-composer .ui-textarea {
+  grid-column: 1 / -1;
+  width: 100%;
+  field-sizing: content;
+  min-width: 0;
+  min-height: 44px;
+  max-height: min(160px, 24dvh);
+  resize: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: var(--space-xs-plus);
+  line-height: 1.45;
+}
+/* The page's mobile hit-size rule applies to the target below, not the painted circle. */
+.ui-composer .ui-btn[data-circular] {
+  position: relative;
+  min-width: var(--ui-action-height);
+  min-height: var(--ui-action-height);
+}
+/* Extend the target to the outer corner without moving the visible circle. */
+.ui-composer .ui-btn::before {
+  content: '';
+  position: absolute;
+  width: var(--ui-touch);
+  height: var(--ui-touch);
+  bottom: calc(-1 * var(--composer-inset));
+}
+.ui-composer .ui-btn[type='button']::before { left: calc(-1 * var(--composer-inset)); }
+.ui-composer .ui-btn[type='button'] .ui-icon { width: 24px; height: 24px; }
+.ui-composer .ui-btn[type='submit'] {
+  grid-column: -2;
+  --ui-btn-bg: var(--text);
+  --ui-btn-bg-hover: var(--text-2);
+  --ui-btn-border: var(--ui-btn-bg);
+  --ui-btn-border-hover: var(--ui-btn-bg-hover);
+  --ui-btn-text: var(--bg);
+  --ui-btn-shadow: inset 0 1px 0 var(--ui-btn-highlight);
+}
+.ui-composer .ui-btn[type='submit'] .ui-icon { width: 20px; height: 20px; }
+.ui-composer .ui-btn[type='submit']::before { right: calc(-1 * var(--composer-inset)); }
+.ui-composer > span { color: var(--text-2); font-size: var(--text-meta); text-align: end; overflow-wrap: anywhere; }

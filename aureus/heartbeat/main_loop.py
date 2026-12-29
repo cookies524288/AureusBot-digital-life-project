@@ -1,0 +1,886 @@
+"""心跳 heartbeat：常驻主循环（02 号文档第 3 节，03 号文档“心跳”一节，D41）。
+
+每一拍按顺序做：收感知（写进时间线）→ 对结果（想法有结果了就说出来）→ 量身体 →
+定焦点、想一想（有没回复的消息就在后台调用器官）→ 广播认知状态。
+想一想的做法由精力档位定（D59）：正常档先调规划器、再调回复器，低档位合并成一次调用。
+急停中（D54）照常收感知、记时间线，但不调用器官、不回复，只发系统通知。
+
+拍内等待读写时让出事件循环。慢的器官调用放进后台任务，同一时间只想一件事
+（D34：前额叶是串行的）。所有状态写入都在拍里完成，后台任务只负责等器官的建议，
+有了结果就叫醒心跳，由下一拍处理。
+"""
+
+import asyncio
+import logging
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import datetime
+from functools import partial
+from typing import Any, cast
+
+from aureus.actions.web import WebReader
+from aureus.attention import Inbox
+from aureus.attention.focus_memory import FocusMemory
+from aureus.attention.working_memory import TASK as WORKING_MEMORY_TASK
+from aureus.body import BodyReading, EnergyTier
+from aureus.common import (
+    AttentionDriftConfig,
+    BudgetCalendar,
+    ExplorationConfig,
+    IndexingConfig,
+    InitiativeConfig,
+    LanguageConfig,
+    MemoryConfig,
+)
+from aureus.common.web_identity import WEB_CHANNEL_NAME
+from aureus.core import CognitiveObserver, CognitiveState
+from aureus.heartbeat import (
+    exploration_runner,
+    focus_runtime,
+    heartbeat_assembly,
+    heartbeat_channels,
+    heartbeat_controls,
+    heartbeat_delivery,
+    heartbeat_idle_tasks,
+    heartbeat_inbox,
+    heartbeat_indexing,
+    heartbeat_judgments,
+    heartbeat_learning,
+    heartbeat_lifecycle,
+    heartbeat_navigation,
+    heartbeat_observation,
+    heartbeat_outcomes,
+    heartbeat_rounds,
+    heartbeat_social,
+    heartbeat_trace,
+    heartbeat_typo_delivery,
+    language_runner,
+    qq_requests,
+    subagent_callbacks,
+    thought_slot,
+)
+from aureus.heartbeat.agenda_hooks import AgendaHooks
+from aureus.heartbeat.associative_thoughts import TASK as ASSOCIATION_TASK
+from aureus.heartbeat.associative_thoughts import AssociativeThoughts
+from aureus.heartbeat.background_tasks import IndexLifecycle
+from aureus.heartbeat.boredom_drive import BoredomDriveCoordinator
+from aureus.heartbeat.boredom_stimulation import BoredomStimulation
+from aureus.heartbeat.conversation import _Heard, _PendingJudgment, _Thought
+from aureus.heartbeat.debounce import MessageDebouncer
+from aureus.heartbeat.deps import HeartbeatDeps, LegacyHeartbeatOptions, group_legacy_options
+from aureus.heartbeat.dialogue_feedback import DialogueFeedback
+from aureus.heartbeat.downtime import Downtime
+from aureus.heartbeat.emoji_followups import FollowupPolicy, StickerFollowups
+from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
+from aureus.heartbeat.emoji_selection import EmojiSelector
+from aureus.heartbeat.empathy import EmpathyFocus
+from aureus.heartbeat.expression_recall import ExpressionRecall
+from aureus.heartbeat.feedback_hormones import FeedbackHormones
+from aureus.heartbeat.heartbeat_lifecycle import (
+    SHUTDOWN_INTERRUPTED as SHUTDOWN_INTERRUPTED,
+)
+from aureus.heartbeat.heartbeat_lifecycle import (
+    SHUTDOWN_REQUESTED as SHUTDOWN_REQUESTED,
+)
+from aureus.heartbeat.heartbeat_lifecycle import _Phase
+from aureus.heartbeat.heartbeat_observation import (
+    TASK_IDLE as TASK_IDLE,
+)
+from aureus.heartbeat.heartbeat_observation import (
+    TASK_REPLYING as TASK_REPLYING,
+)
+from aureus.heartbeat.heartbeat_routing import (
+    _debounce_shape as _debounce_shape,
+)
+from aureus.heartbeat.heuristic_recall import impression_allowed
+from aureus.heartbeat.history_retention import HistoryRetention
+from aureus.heartbeat.idle_coordinator import IdleCoordinator
+from aureus.heartbeat.image_description_worker import ImageDescriptionWorker
+from aureus.heartbeat.image_history import ImageHistory
+from aureus.heartbeat.image_memory_work import ImageMemoryWork
+from aureus.heartbeat.image_recognition import (
+    RECOGNITION_ATTEMPTS,
+    call_recognition,
+)
+from aureus.heartbeat.inbox_attention import InboxAttention
+from aureus.heartbeat.inbox_images import InboxImageIndex
+from aureus.heartbeat.inbox_store import ConversationKey, InboxMessage
+from aureus.heartbeat.initiative_runner import InitiativeTracker
+from aureus.heartbeat.live import TOPIC_CONSOLE, LiveEvent, LiveEventHub
+from aureus.heartbeat.memo_runtime import MemoRuntime
+from aureus.heartbeat.nightly_coordinator import NightlyCoordinator
+from aureus.heartbeat.nightly_reflection import REFLECTION_TASK
+from aureus.heartbeat.perception import MessageRoute, MessageSink, Perception
+from aureus.heartbeat.proactive_coordinator import InitiativeReplyDeps
+from aureus.heartbeat.pseudo_cli import PseudoCliSnapshot
+from aureus.heartbeat.qq_social import QQSocialReceipts
+from aureus.heartbeat.quote_distance import QuoteReceipts
+from aureus.heartbeat.recall import MemoryTracker
+from aureus.heartbeat.reflection_runtime import ReflectionTracker
+from aureus.heartbeat.reply_outbox import ReplyOutbox
+from aureus.heartbeat.round_trace import BackgroundImageTrace, observed_organ_call
+from aureus.heartbeat.subagent_manager import SubagentManager, SubagentTaskRecord
+from aureus.identity import Identity, IdentityLayer
+from aureus.organs import OrganRequest, OrganResponse
+from aureus.organs.context_window import ContextAllowance
+from aureus.organs.topology import resolve_task_organ
+from aureus.people.social_ledger import SocialLedger
+from aureus.safety import ACTION_CALL_ORGAN, HaltStatus
+from aureus.timeline.focus_memory import FocusMemoryStore
+
+logger = logging.getLogger(__name__)
+
+
+class Heartbeat:
+    """常驻主循环。用法：`await heartbeat.run()`，要停时调用 `request_stop()`。
+
+    wake_up()、beat()、shut_down() 也单独公开，测试可以一拍一拍地驱动。
+    """
+
+    @classmethod
+    def from_deps(cls, deps: HeartbeatDeps) -> "Heartbeat":
+        """用显式分组依赖组装心跳。"""
+        return cls(deps)
+
+    _subagent_callbacks: deque[SubagentTaskRecord]
+    _subagent_manager: SubagentManager | None
+    _navigation: heartbeat_navigation.PlannerNavigation
+    _flow: heartbeat_rounds.ConversationFlowState
+
+    def __init__(self, deps: HeartbeatDeps | None = None, **legacy: Any) -> None:
+        """创建心跳；调用者先打开时间线。"""
+        if deps is None:
+            deps = group_legacy_options(cast(LegacyHeartbeatOptions, legacy))
+        elif legacy:
+            raise TypeError("分组依赖和旧版关键字不能同时传入")
+        clock = deps.core.clock
+        timeline = deps.core.timeline
+        permissions = deps.core.permissions
+        timezone = deps.core.timezone
+        body = deps.core.body
+        feedback = deps.core.feedback
+        hormones = deps.core.hormones
+        mood = deps.core.mood
+        memory = deps.memory.memory
+        emoji_store = deps.memory.emoji_store
+        diary = deps.memory.diary
+        working_memory = deps.memory.working_memory
+        people = deps.social.people
+        agenda = deps.social.agenda
+        calendar = deps.social.calendar
+        interests = deps.social.interests
+        findings = deps.social.findings
+        search = deps.social.search
+        reader = deps.social.reader
+        inbox_store = deps.channels.inbox_store
+        config = deps.options.config
+        empathy = deps.options.empathy
+        exploration = deps.options.exploration
+        has_exploration_organ = deps.options.has_exploration_organ
+        memory_config = deps.options.memory_config or MemoryConfig()
+        language_config = deps.options.language_config
+
+        self._clock = clock
+        self._timeline = timeline
+        self._working_memory = working_memory
+        self.focus_memory_store = FocusMemoryStore(timeline._db_path)
+        self.focus_memory_store.open()
+        self._pseudo_cli_snapshot: PseudoCliSnapshot | None = None
+        self._prompts = deps.core.prompts
+        self._context_allowances: dict[str, ContextAllowance] = {}
+        self._focus_memory = FocusMemory(
+            self.focus_memory_store,
+            timeline,
+            inbox_store,
+            capacity=config.working_memory_capacity,
+            retain=config.working_memory_retain,
+            remember_action_outcomes=config.remember_action_outcomes,
+            record_lived_episodes=memory_config.enabled and memory_config.record_lived_episodes,
+        )
+        self._focus_tasks: set[asyncio.Task[None]] = set()
+        self._focus_compaction_task: asyncio.Task[None] | None = None
+        self._organs = deps.core.organs
+        self._identity = deps.core.identity
+        self._config = config
+        self._attention_drift = deps.options.attention_drift or AttentionDriftConfig()
+        self._indexing = deps.options.indexing or IndexingConfig()
+        self._text_spaces: tuple[tuple[int, str], ...] = ()
+        self._image_spaces: tuple[tuple[int, str], ...] = ()
+        self._inbox_image_index: InboxImageIndex | None = None
+        self._permissions = permissions
+        self._emergency_stop = deps.core.emergency_stop
+        self._halt_status = HaltStatus(halted=False)  # 最近一拍看到的急停状态
+        self._timezone = timezone
+        self._body = body
+        self._boredom_stimulation = BoredomStimulation(
+            timeline,
+            clock,
+            enabled=bool(body and body.config.boredom_enabled and not config.roleplay_mode),
+        )
+        self._people = people
+        self._social_ledger = deps.social.social_ledger
+        self.session_settings = deps.channels.session_settings
+        self._platform_route_allowed: Callable[[ConversationKey], bool] = lambda _: True
+        self._is_qq_owner: Callable[[str], bool] = lambda _: False
+        self._social_observer, self._people_attention, self._platform_inbox = (
+            heartbeat_assembly.build_attention(
+                deps.core, deps.social, deps.channels, config, self._call_organ
+            )
+        )
+        self._identity_history = deps.core.identity_history
+        self._samples = deps.core.samples
+        self._last_sample_at: datetime | None = None  # 上一次记样本的时刻
+        self._identity_changes: list[IdentityLayer] = []  # 这次醒来前用户改了哪几层
+        self._live_identity_changes: list[IdentityLayer] = []  # 运行中刚改的，只说一次
+        self._reading: BodyReading | None = None  # 最近一次读到的身体信号
+        self._stress_alarmed = False  # 这一轮压力偏高的自检通知发过了
+        self._stress_lowering = False  # 压力偏高，回复做法降一档中（D70），回落有滞后
+        self._last_user_contact: Perception | None = None  # 自检通知发往的地方
+        self._last_user_contact_at: datetime | None = None
+        self._observer = CognitiveObserver(clock, feedback)
+        self._judge = deps.options.judge
+        self._hormones = hormones
+        self._affinity = deps.social.affinity
+        self._empathy_focus = EmpathyFocus(
+            timeline,
+            working_memory,
+            self._focus_memory,
+            (
+                hormones.config
+                if hormones is not None and empathy is not None and empathy.enabled
+                else None
+            ),
+        )
+        self._mood = mood
+        self._agenda = agenda
+        self._feedback = feedback
+        feedback_hormones = FeedbackHormones(hormones, mood, timeline, clock)
+        self._dialogue_feedback = feedback and DialogueFeedback(
+            feedback, timeline, clock, feedback_hormones, inbox_store
+        )
+        self._agenda_hooks = AgendaHooks(
+            agenda, timeline, clock, feedback, timezone, feedback_hormones, self._focus_memory
+        )
+        self._language = deps.memory.language
+        self._language_config = language_config or LanguageConfig()
+        self._language_learners: dict[
+            tuple[str, language_runner.LanguageKind], language_runner.TrimmedLearner
+        ] = {}
+        self._language_last_status: dict[language_runner.LanguageKind, str] = {}
+        self._language_permission_blocked = False
+        if self._language is not None and self.session_settings is not None:
+            self._language.set_learning_source_filter(self._session_learning_enabled)
+        if self.session_settings is not None:
+            self.session_settings.on_change = self._handle_session_settings_changed
+        # 模型热重载提供当前路线；清空备用器官的模型即可关闭其路由。
+        self._available_organs: frozenset[str] = frozenset()
+        self._emoji_maintenance = (
+            EmojiMaintenance(emoji_store, self._call_organ, self._can_label_emoji)
+            if config.qq_emoji_maintenance_enabled and emoji_store is not None
+            else None
+        )
+        self._persona_lock = asyncio.Lock()
+        self._language_curation, self._language_maintenance = heartbeat_assembly.build_language(
+            deps.core,
+            deps.memory,
+            deps.social,
+            deps.channels,
+            self._language_config,
+            lambda: self._identity,
+            self._call_organ,
+            self._persona_lock,
+        )
+        self._conversation = heartbeat_rounds.build_conversation(
+            self,
+            heartbeat_assembly.conversation_dependencies(
+                deps,
+                call=self._call_organ,
+                attention_drift=self._attention_drift,
+                context_allowances=self._context_allowances,
+                empathy_focus=self._empathy_focus,
+                focus_memory=self._focus_memory,
+                language_config=self._language_config,
+            ),
+        )
+        self._conversation.chat_history.findings = findings
+        vision_config = self._conversation.vision
+        self._serial_organ_calls = deps.core.serial_organ_calls
+        self._image_provider_generation = 0
+        self._image_history_processors: tuple[str, str] = ("", "")
+        self._background_image_observer: heartbeat_trace.ImageObserver | None = None
+        self._background_image_worker = (
+            ImageDescriptionWorker(
+                inbox_store,
+                self._read_background_image,
+                describe=None,
+                describe_current=self._describe_background_image,
+                vision=vision_config,
+                generation=lambda: self._image_provider_generation,
+                allows=self._allows_background_images,
+                index_image=self._index_background_image,
+                on_update=self._record_background_images,
+                max_images=vision_config.background_description_limit,
+                history_limit=vision_config.history_scan_limit,
+            )
+            if inbox_store is not None
+            else None
+        )
+        if self._conversation.expression_recall is not None:
+            self._conversation.expression_recall.set_scope_provider(self._expression_scopes)
+        self._conversation.impression_allowed = lambda: (
+            impression_allowed(self._reading)
+            and not self._stop_requested
+            and not self._maintenance_paused
+            and not self._halt_status.halted
+            and self._permissions.check(ACTION_CALL_ORGAN).allowed
+        )
+        self._memory = MemoryTracker(memory, memory_config, people, findings)
+        self._memory_consolidator, self._platform_summary_source, self._profile_memory = (
+            heartbeat_assembly.build_evidence(
+                deps.core,
+                deps.social,
+                deps.channels,
+                self._memory,
+                roleplay=config.roleplay_mode,
+                web_enabled=lambda: WEB_CHANNEL_NAME in self._sinks,
+            )
+        )
+        if self._memory_consolidator is not None:
+            self._memory_consolidator.knowledge_space = lambda: self._conversation.knowledge_space
+        self._diary = diary
+        self._persona_growth = heartbeat_assembly.build_persona_growth(
+            deps.core, deps.memory, deps.social, deps.options
+        )
+        initiative_config = deps.options.initiative or InitiativeConfig()
+        if config.roleplay_mode:
+            initiative_config = initiative_config.model_copy(update={"enabled": False})
+        calendar = calendar or BudgetCalendar(timezone)
+        self._nightly = NightlyCoordinator(
+            clock=clock,
+            diary=diary,
+            persona_growth=self._persona_growth,
+            call=self._call_organ,
+        )
+        self._reflection = ReflectionTracker(self, calendar)
+        heartbeat_assembly.link_reflection(
+            self._reflection, self._conversation.context, self._working_memory, self._focus_memory
+        )
+        self._initiative = InitiativeTracker(
+            initiative_config,
+            timeline,
+            feedback,
+            calendar,
+            feedback_hormones=feedback_hormones,
+            focus_memory=self._focus_memory,
+            clock=clock,
+        )
+        self._boredom_drive = BoredomDriveCoordinator()
+        self._associations = AssociativeThoughts()
+        self._thought_runtime, self._impulses = heartbeat_rounds.build_idle_choices(
+            config,
+            deps.social.thoughts,
+        )
+        self._thought_runtime.current_reflections = self._reflection.current_loops
+        self._memo_runtime = MemoRuntime(
+            deps.social.memos,
+            on_change=lambda: self.live_events.publish(
+                LiveEvent(TOPIC_CONSOLE, {"section": "memos"})
+            ),
+        )
+        self._cortisol, self._proactive = heartbeat_assembly.build_proactive(
+            deps.core,
+            deps.social,
+            deps.options,
+            self._initiative,
+            calendar,
+            self._attention_drift,
+            reply=InitiativeReplyDeps(
+                call=self._call_organ,
+                reply_instructions=self._conversation.delivery.reply_instructions,
+                finish_reply=self._conversation._finish_reply,
+                memory_current=self._conversation.context.initiative_current,
+                prompts=deps.core.prompts,
+            ),
+            context_allowances=self._context_allowances,
+        )
+        self._sinks: dict[str, MessageSink] = {}
+        self._receipt_channels: set[str] = set()
+        self._quote_receipts = QuoteReceipts()
+        self._typos = deps.options.typo_generator
+        self._typo_due: list[tuple[datetime, Callable[[], Awaitable[None]]]] = []
+        self._quote_routes: dict[str, Callable[[MessageRoute], bool]] = {}
+        self._sticker_followups = StickerFollowups(clock)
+        self._social_receipts = QQSocialReceipts(config)
+        self._social_random = deps.social.social_random
+        self._random_images_in_flight: set[ConversationKey] = set()
+        self._pending_social: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
+        self._random_reactions_in_flight: set[ConversationKey] = set()
+        self._followup_policy = FollowupPolicy(
+            config.qq_emoji_followup_enabled,
+            config.qq_emoji_followup_quiet_seconds,
+            config.qq_emoji_followup_cooldown_seconds,
+            config.qq_emoji_followup_round_window_seconds,
+            config.qq_emoji_had_emoji_window_seconds,
+        )
+        self._reply_outbox = ReplyOutbox(
+            clock,
+            config,
+            self._send_reply_part,
+            self._record_discarded_reply,
+            lambda: self._wake.set(),
+            conversation_pace=self._conversation_pace,
+        )
+        self._interests = None if config.roleplay_mode else interests
+        self._findings = findings
+        exploration = exploration or ExplorationConfig()
+        self._idle = IdleCoordinator(clock, self._call_organ, permissions, self._context_allowances)
+        self._exploration = exploration_runner.ExplorationTracker(
+            timeline,
+            calendar,
+            self._interests,
+            findings,
+            exploration,
+            search,
+            reader or WebReader(exploration),
+            has_exploration_organ,
+            focus_memory=self._focus_memory,
+        )
+        self._conversation._capabilities.exploration_available = lambda: (
+            self._exploration.config.enabled
+            and self._exploration.search is not None
+            and self._exploration.has_organ
+        )
+        self._pending: deque[tuple[Perception, InboxMessage | None]] = deque()
+        self._beat_lock = asyncio.Lock()
+        self._deferred_records: deque[Callable[[], Awaitable[None]]] = deque()
+        self._background_images: dict[tuple[ConversationKey, int, int], BackgroundImageTrace] = {}
+        self._bound_arrivals = 0
+        self._priority_inbox_pending = False
+        self._unanswered: Inbox[_Heard] = Inbox()  # 记进时间线了、还没开始回复；用户先回（1.8）
+        self._web_inbound_queue_limit = deps.channels.web_inbound_queue_limit
+        self._thought: _Thought | None = None
+        # 判断与回复分开持有：回复交付后仍在跑、等后续拍收取（D110）。
+        self._pending_judgments: list[_PendingJudgment] = []
+        self._planner_restarts: dict[ConversationKey, int] = {}
+        self._inbox_followups: dict[ConversationKey, bool] = {}
+        self._debouncers: dict[ConversationKey, MessageDebouncer] = {}
+        self._wake = asyncio.Event()
+        self._index_lifecycle = IndexLifecycle(clock, self._wake)
+        self._image_lifecycle = IndexLifecycle(clock, self._wake)
+        self.image_memory: ImageMemoryWork | None = None
+        self.image_history: ImageHistory | None = None
+        self._phase = _Phase.NOT_STARTED
+        self._shutdown_reason: str | None = None
+        self._stop_requested = False
+        self._maintenance_paused = False
+        self._initiative_handoff_generation = 0
+        self._maintenance_task: asyncio.Task[Any] | None = None
+        self._downtime: Downtime | None = None
+        self._cognitive_state: CognitiveState | None = None
+        self._last_broadcast: str | None = None
+        # 网页实时事件（3.43）：第一拍读到急停状态之前先不推送，免得停机中漏出事件。
+        self.live_events = LiveEventHub()
+        self.live_events.pause()
+        self._last_round_state: tuple[bool, bool, ConversationKey | None] | None = None
+
+    # ---------- 给通道用的接口 ----------
+
+    @property
+    def emoji_selector(self) -> EmojiSelector | None:
+        """返回当前负责表情选择的实例，读取的是同一份内存缓存。"""
+        return self._conversation.emoji_selector
+
+    update_available_organs = heartbeat_channels.update_available_organs
+    _inbox_attention_enabled = heartbeat_channels._inbox_attention_enabled
+    planner_tool_definitions = heartbeat_channels.planner_tool_definitions
+
+    @property
+    def people_attention(self) -> InboxAttention | None:
+        """网页使用运行中的同一份关注名单。"""
+        return self._platform_inbox if self._inbox_attention_enabled() else None
+
+    @property
+    def social_ledger(self) -> SocialLedger | None:
+        """网页人物详情使用运行中的同一份关系账本。"""
+        return self._social_ledger
+
+    @property
+    def history_retention(self) -> HistoryRetention | None:
+        """网页只读待确认范围，并在额外认证后执行确定性清理。"""
+        return self._conversation.history_retention
+
+    async def _call_organ(self, request: OrganRequest) -> OrganResponse:
+        """在安全网关检查和记账之前选择实际承担该任务的器官。"""
+        task = request.context.get("task")
+        role = "replyer" if task == "emoji" else request.organ_id
+        organ = resolve_task_organ(role, task, self._available_organs)
+        if organ != request.organ_id:
+            request = replace(request, organ_id=organ)
+        call = partial(observed_organ_call, self._organs)
+        if task in ("initiative_plan", "qzone_visit"):
+            return await self._conversation.recall.call_with_recall(
+                request, call, set(), None, prepare_context=self._navigation.dispatch.prepare
+            )
+        if request.organ_id == "vlm" and (report := RECOGNITION_ATTEMPTS.get()):
+            return await call_recognition(request, call, report)
+        return await call(request)
+
+    @property
+    def expression_recall(self) -> ExpressionRecall | None:
+        """网页维护与心跳共用同一个表达索引补建器。"""
+        return self._conversation.expression_recall
+
+    attach_channel = heartbeat_channels.attach_channel
+    detach_channel = heartbeat_channels.detach_channel
+    _can_quote_reply = heartbeat_channels._can_quote_reply
+    submit = heartbeat_channels.submit
+    set_inbox_route_filter = heartbeat_channels.set_inbox_route_filter
+    attach_qzone = heartbeat_channels.attach_qzone
+    qzone_status = heartbeat_channels.qzone_status
+    set_chat_group_reader = heartbeat_channels.set_chat_group_reader
+    set_chat_asset_names = heartbeat_channels.set_chat_asset_names
+    enable_qq_actions = heartbeat_channels.enable_qq_actions
+    idle_choices_snapshot = heartbeat_rounds.idle_choices_snapshot
+    memos_snapshot = heartbeat_rounds.memos_snapshot
+    _qzone_ready = heartbeat_idle_tasks._qzone_ready
+    on_social_notice = heartbeat_social.on_social_notice
+    allows_qq_requests = qq_requests.allows_qq_requests
+    decide_qq_request = qq_requests.decide_qq_request
+    record_qq_request = qq_requests.record_qq_request
+
+    set_inbox_attachment_reader = heartbeat_channels.set_inbox_attachment_reader
+    set_inbox_image_indexer = heartbeat_channels.set_inbox_image_indexer
+    _allows_background_images = heartbeat_trace._allows_background_images
+    _revoke_background_images = heartbeat_trace._revoke_background_images
+    _read_background_image = heartbeat_trace._read_background_image
+    _describe_background_image = heartbeat_trace._describe_background_image
+    _index_background_image = heartbeat_trace._index_background_image
+    _cancel_background_images = heartbeat_trace._cancel_background_images
+    _wait_for_background_images = heartbeat_trace._wait_for_background_images
+    _schedule_background_images = heartbeat_trace._schedule_background_images
+
+    on_inbox_message = heartbeat_channels.on_inbox_message
+    _schedule_chat_write = staticmethod(heartbeat_social._schedule_chat_write)
+    _cancel_chat_rechecks = heartbeat_social._cancel_chat_rechecks
+    _observe_qq_social = heartbeat_social._observe_qq_social
+    _social_observation_allowed = heartbeat_social._social_observation_allowed
+    _cancel_social_tasks = heartbeat_social._cancel_social_tasks
+    _cancel_social_conversation = heartbeat_social._cancel_social_conversation
+    _cancel_random_actions = heartbeat_social._cancel_random_actions
+
+    apply_identity_edit = heartbeat_controls.apply_identity_edit
+    halt = heartbeat_controls.halt
+    resume = heartbeat_controls.resume
+    describe_state = heartbeat_observation.describe_state
+    async_describe_state = heartbeat_observation.async_describe_state
+    _describe_state = heartbeat_observation._describe_state
+
+    def context_message_limit(self) -> int:
+        """此刻回复会带多少条最近对话，与实际回复共用档位和压力降档规则（D84）。"""
+        return self._current_strategy().message_limit
+
+    set_pseudo_cli_snapshot = focus_runtime.set_pseudo_cli_snapshot
+    pseudo_cli_image = focus_runtime.pseudo_cli_image
+    pseudo_cli_snapshot = focus_runtime.pseudo_cli_snapshot
+    language_learning_status = heartbeat_learning.language_learning_status
+
+    working_memory_summaries = focus_runtime.working_memory_summaries
+    pseudo_cli_memory_snapshot = focus_runtime.pseudo_cli_memory_snapshot
+    selected_timeline_record = focus_runtime.selected_timeline_record
+    _summarize_focus_memory = focus_runtime.summarize_focus_memory
+    _publish_pseudo_cli_change = focus_runtime.publish_pseudo_cli_change
+    _record_focus_rule_message = focus_runtime.record_focus_rule_message
+    working_memory_capacity = focus_runtime.working_memory_capacity
+    working_memory_focus = focus_runtime.working_memory_focus
+
+    @property
+    def downtime(self) -> Downtime | None:
+        """这次醒来前停了多久；还没醒来时是 None。"""
+        return self._downtime
+
+    @property
+    def identity(self) -> Identity:
+        """此刻生效的身份；用户在网页上改了设定后，这里就是改过之后的（D63）。"""
+        return self._identity
+
+    def bot_names(self) -> tuple[str, ...]:
+        """当前身份的全名和昵称；通道据此判断正文是否点名（D137）。"""
+        return (self._identity.facts.name, *self._identity.facts.alias_names)
+
+    @property
+    def bot_pronoun(self) -> str:
+        """显示当前身份的称谓。"""
+        return self._identity.facts.pronoun
+
+    @property
+    def cognitive_state(self) -> CognitiveState | None:
+        """最近一拍广播的认知状态；还没跳过时是 None。"""
+        return self._cognitive_state
+
+    @property
+    def is_thinking(self) -> bool:
+        """是否有进行中的想法（结果还没被处理）。"""
+        return self._thought is not None
+
+    is_replying_to = heartbeat_observation.is_replying_to
+
+    # ---------- 生命周期 ----------
+
+    run = heartbeat_lifecycle.run
+    request_stop = heartbeat_lifecycle.request_stop
+
+    @property
+    def maintenance_paused(self) -> bool:
+        """网页总览是否已请求关机。"""
+        return self._maintenance_paused
+
+    set_maintenance_paused = heartbeat_controls.set_maintenance_paused
+    wake_up = heartbeat_lifecycle.wake_up
+
+    beat = heartbeat_lifecycle.beat
+
+    async def _beat(self) -> None:
+        self._index_lifecycle.collect_error()
+        self._image_lifecycle.collect_error()
+        await self._flush_deferred_records()
+        if self._stop_requested:
+            return
+        pending_cancel = self._maintenance_task
+        if pending_cancel is not None:
+            thought_slot.take_maintenance_task(self, pending_cancel)
+        if self._maintenance_paused or self._maintenance_task is not None:
+            return
+        await self._initiative.begin_beat(self._clock.now())
+        self._exploration.begin_beat(self._clock.now())
+        await self._watch_emergency_stop()
+        inbox = self._platform_inbox
+        unread = ()
+        if inbox is not None:
+            # New priority arrivals during or after this scan get the next foreground turn.
+            self._priority_inbox_pending = False
+            unread = await self._take_inbox_priority(inbox)
+        # D76：先收下已到的来信，不能把发送前排队的消息算作发送后的回应。
+        await self._take_in_perceptions()
+        if self._dialogue_feedback is not None:
+            await self._dialogue_feedback.settle()
+        if inbox is not None:
+            await self._take_inbox_followups(inbox)
+        if self._stop_requested or self._maintenance_paused:
+            return
+        self._sticker_followups.tick()
+        self._social_receipts.prune(self._clock.now())
+        self._reply_outbox.deliver_due()
+        await self._deliver_due_typo_corrections()
+        await self._flush_deferred_records()
+        had_thought = self._thought is not None
+        diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
+        await self._collect_finished_thought()
+        await self._flush_deferred_records()
+        await self._collect_finished_judgments()
+        await heartbeat_rounds.take_active_inbox(self, inbox)
+        await self._memory.index_more()
+        heartbeat_indexing.start_image_work(self)
+        if self._indexing_allowed():
+            self._index_lifecycle.start(
+                lambda: self._build_indexes() if self._index_builders() else None
+            )
+        await self._boredom_drive.finish(self)
+        await self._read_body()
+        await self._check_stress()
+        await self._agenda_hooks.check_agenda()
+        expired = inbox is not None and self._expire_inbox_residence(inbox)
+        await self._maybe_recheck_chat()
+        patrol = inbox is not None and await self._maybe_select_inbox(
+            inbox, had_thought=had_thought and not expired
+        )
+        thought = self._thought
+        if self._unanswered and thought is not None:
+            name = thought.task.get_name()
+            if name in (
+                "aureus-qzone-visit",
+                ASSOCIATION_TASK,
+                heartbeat_learning.CONSOLIDATION_TASK,
+                heartbeat_learning.PROFILE_REFRESH_TASK,
+                heartbeat_learning.EPISODE_TASK,
+                REFLECTION_TASK,
+            ) or (
+                name == WORKING_MEMORY_TASK
+                and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
+            ):
+                thought_slot.cancel(self, thought)
+        await heartbeat_rounds.start_round_tasks(self, unread=unread, patrol=patrol)
+        if not diary_running:
+            await self._maybe_start_persona_review()
+        await self._maybe_consolidate_memory()
+        # Collecting a reply, diary or lobby result does not constitute an idle beat.
+        if not had_thought:
+            await self._reflection.maybe_start()
+        await self._maybe_refresh_profiles()
+        self._associations.maybe_start(self)
+        if self._social_observer is not None:
+            self._social_observer.tick(
+                can_use_model="fast_model" in self._available_organs
+                and self._current_strategy().effective_tier
+                not in (EnergyTier.LOW, EnergyTier.OVERDRAFT)
+                and not self._halt_status.halted,
+                allows=self._social_observation_allowed,
+            )
+        if self._emoji_maintenance is not None:
+            self._emoji_maintenance.maybe_start(self._clock.now())
+            if not self._can_label_emoji():
+                self._cancel_emoji_label()
+        if self._language_maintenance is not None:
+            self._language_maintenance.maybe_start(
+                self._clock.now(), available=self._can_maintain_language()
+            )
+        self._publish_round_state()
+        await self._broadcast_cognitive_state()
+        await self._record_body_sample()
+
+    _conversation_pace = heartbeat_rounds._conversation_pace
+
+    async def wait_for_thought(self) -> None:
+        """等进行中的想法有结果（结果由下一拍处理）。没有在想就立即返回。"""
+        thought = self._thought
+        if thought is not None:
+            await asyncio.wait({thought.task})
+
+    shut_down = heartbeat_lifecycle.shut_down
+    finalize_shutdown = heartbeat_lifecycle.finalize_shutdown
+    # ---------- 每一拍的步骤 ----------
+
+    _watch_emergency_stop = heartbeat_controls._watch_emergency_stop
+    _collect_finished_thought = heartbeat_outcomes._collect_finished_thought
+    _collect_outcome = heartbeat_outcomes._collect_outcome
+    _register_sticker_followup = heartbeat_delivery._register_sticker_followup
+    _after_sticker_receipt = heartbeat_delivery._after_sticker_receipt
+    allows_emoji_delivery = heartbeat_delivery.allows_emoji_delivery
+    _send_reply_part = heartbeat_delivery._send_reply_part
+    _typo_receipt = heartbeat_typo_delivery._typo_receipt
+    _deliver_due_typo_corrections = heartbeat_typo_delivery._deliver_due_typo_corrections
+    _after_reply_delivery = heartbeat_delivery._after_reply_delivery
+    subagents_snapshot = subagent_callbacks.subagents_snapshot
+    planner_ui_snapshot = heartbeat_navigation.planner_ui_snapshot
+    _record_discarded_reply = heartbeat_delivery._record_discarded_reply
+    _deliver_reply = heartbeat_delivery._deliver_reply
+
+    _register_judgment = heartbeat_judgments._register_judgment
+    _collect_finished_judgments = heartbeat_judgments._collect_finished_judgments
+    _adopt_judgment = heartbeat_judgments._adopt_judgment
+    _invalidate_judgments = heartbeat_judgments._invalidate_judgments
+    _invalidate_all_judgments = heartbeat_judgments._invalidate_all_judgments
+    _record_affinity = heartbeat_judgments._record_affinity
+    _affinity_for_context = heartbeat_judgments._affinity_for_context
+    _record_triggers = heartbeat_judgments._record_triggers
+    _async_read_mood = heartbeat_judgments._async_read_mood
+    _async_prepare_mood = heartbeat_judgments._async_prepare_mood
+    _mood_outcomes = heartbeat_judgments._mood_outcomes
+    _prepare_mood = heartbeat_judgments._prepare_mood
+    _record_reply_reference = heartbeat_delivery._record_reply_reference
+
+    _round_metadata = staticmethod(heartbeat_trace._round_metadata)
+    live_round_snapshot = heartbeat_trace.live_round_snapshot
+    _record_background_images = heartbeat_trace._record_background_images
+    live_background_image_snapshot = heartbeat_trace.live_background_image_snapshot
+    _record_interrupted_round = heartbeat_trace._record_interrupted_round
+    _record_round_delivery_block = heartbeat_trace._record_round_delivery_block
+    _record_declined = heartbeat_trace._record_declined
+    _defer_record = heartbeat_trace._defer_record
+    _defer_timeline = heartbeat_trace._defer_timeline
+    _flush_deferred_records = heartbeat_trace._flush_deferred_records
+    flush_channel_records = heartbeat_trace.flush_channel_records
+    _submit_inbox = heartbeat_inbox._submit_inbox
+    _thought_conversation = heartbeat_inbox._thought_conversation
+    _accepts_inbox_followup = heartbeat_inbox._accepts_inbox_followup
+    _observe_debounce = heartbeat_inbox._observe_debounce
+    _take_inbox_priority = heartbeat_inbox._take_inbox_priority
+    _preempt_background_thought = heartbeat_inbox._preempt_background_thought
+    _preempt_inbox = heartbeat_inbox._preempt_inbox
+    _interrupt_inbox = heartbeat_inbox._interrupt_inbox
+    _release_residence_batches = heartbeat_inbox._release_residence_batches
+    _discard_residence_batches = heartbeat_inbox._discard_residence_batches
+    _discard_inbox_thought = heartbeat_inbox._discard_inbox_thought
+    _take_inbox_followups = heartbeat_inbox._take_inbox_followups
+    _take_active_inbox = heartbeat_inbox._take_active_inbox
+    _requeue_reply = heartbeat_inbox._requeue_reply
+    _is_bound_user = heartbeat_inbox._is_bound_user
+    _session_enabled = heartbeat_inbox._session_enabled
+    _reply_priority = heartbeat_inbox._reply_priority
+    _clear_planner_restarts = heartbeat_inbox._clear_planner_restarts
+    _maybe_select_inbox = heartbeat_inbox._maybe_select_inbox
+    _take_in_perceptions = heartbeat_inbox._take_in_perceptions
+    _enqueue_reply = heartbeat_inbox._enqueue_reply
+    _peek_reply_batch = heartbeat_inbox._peek_reply_batch
+    _chat_round_current = heartbeat_inbox._chat_round_current
+    _maybe_recheck_chat = heartbeat_inbox._maybe_recheck_chat
+    _residence_waiting_for_delivery = heartbeat_inbox._residence_waiting_for_delivery
+    _expire_inbox_residence = heartbeat_inbox._expire_inbox_residence
+
+    _maybe_start_thought = heartbeat_rounds._maybe_start_thought
+
+    _session_learning_enabled = heartbeat_learning.session_learning_enabled
+    _handle_session_settings_changed = heartbeat_learning.handle_session_settings_changed
+
+    _has_language_organ = heartbeat_learning._has_language_organ
+    _language_pending = heartbeat_learning._language_pending
+    _collect_trimmed_learning = heartbeat_learning._collect_trimmed_learning
+    _maybe_learn_language = heartbeat_learning._maybe_learn_language
+    _finish_language_task = heartbeat_learning._finish_language_task
+    _cancel_language_task = heartbeat_learning._cancel_language_task
+    _language_due_at = heartbeat_learning._language_due_at
+    _maybe_start_initiative = heartbeat_idle_tasks._maybe_start_initiative
+    _maybe_start_exploration = heartbeat_idle_tasks._maybe_start_exploration
+    _maybe_visit_qzone = heartbeat_idle_tasks._maybe_visit_qzone
+    _maybe_start_diary = heartbeat_idle_tasks._maybe_start_diary
+    _finish_persona_review = heartbeat_idle_tasks._finish_persona_review
+    _maybe_start_persona_review = heartbeat_idle_tasks._maybe_start_persona_review
+    _maybe_summarize_working_memory = heartbeat_learning._maybe_summarize_working_memory
+    _maybe_consolidate_memory = heartbeat_learning._maybe_consolidate_memory
+    memory_work_status = heartbeat_learning.memory_work_status
+    _maybe_refresh_profiles = heartbeat_learning._maybe_refresh_profiles
+    # ---------- 自动建索引（D125） ----------
+
+    _can_label_emoji = heartbeat_indexing._can_label_emoji
+    _can_maintain_language = heartbeat_indexing._can_maintain_language
+    _cancel_language_maintenance = heartbeat_indexing._cancel_language_maintenance
+    _cancel_emoji_label = heartbeat_indexing._cancel_emoji_label
+    _expression_scopes = heartbeat_indexing._expression_scopes
+    _index_builders = heartbeat_indexing._index_builders
+    _build_indexes = heartbeat_indexing._build_indexes
+    _indexing_allowed = heartbeat_indexing._indexing_allowed
+
+    _collect_initiative = heartbeat_delivery._collect_initiative
+
+    _read_body = heartbeat_observation._read_body
+    vital_signs = heartbeat_observation.vital_signs
+    _record_body_sample = heartbeat_observation._record_body_sample
+    _check_stress = heartbeat_observation._check_stress
+
+    _batch_wait_remaining = heartbeat_rounds._batch_wait_remaining
+    _hormone_levels = heartbeat_observation._hormone_levels
+    _surprised = heartbeat_observation._surprised
+
+    seconds_until_next_beat = heartbeat_rounds.seconds_until_next_beat
+    _debounce_remaining = heartbeat_rounds._debounce_remaining
+    _broadcast_cognitive_state = heartbeat_observation._broadcast_cognitive_state
+    # ---------- 网页实时事件（3.43） ----------
+
+    _update_live_pause = heartbeat_observation._update_live_pause
+    _publish_round_state = heartbeat_observation._publish_round_state
+    # ---------- 想法（后台任务） ----------
+
+    _current_strategy = heartbeat_rounds._current_strategy
+    _reply_job = heartbeat_rounds._reply_job
+    _conversation_job = heartbeat_rounds._conversation_job
+    _downtime_for_context = heartbeat_rounds._downtime_for_context
+
+    _on_thought_done = heartbeat_lifecycle.on_thought_done
+
+    # ---------- 其他 ----------
+
+    _wait_for_next_beat = heartbeat_lifecycle._wait_for_next_beat
+    _settle_thought_before_shutdown = heartbeat_lifecycle._settle_thought_before_shutdown
+    _record_abandoned = heartbeat_lifecycle._record_abandoned
+
+    _deliver = heartbeat_delivery._deliver

@@ -1,0 +1,8 @@
+.ui-emitter { display: block; flex: none; width: min(160px, 38cqi); max-width: 100%; height: auto; shape-rendering: crispEdges; --star-gold: var(--mat-overview-star-color); --star-glint: var(--mat-overview-star-glint); --star-edge: var(--mat-overview-star-edge); --spark-period: 3.2s; --spark-phase: -.7s; color: var(--star-gold); }
+.ui-emitter[data-state='paused'] { --star-gold: var(--mat-overview-star-paused); --star-glint: var(--mat-overview-star-glint-paused); --star-edge: var(--mat-overview-star-edge-paused); }
+.ui-idle-arc { fill: var(--mat-overview-wave-color); }
+.ui-thought-stars { fill: currentColor; }
+/* Offset each spark so the three phases remain distinct. */
+.ui-thought-star:nth-child(2) { --spark-period: 3.7s; --spark-phase: -1.6s; }
+.ui-thought-star:nth-child(3) { --spark-period: 4.3s; --spark-phase: -3.3s; }
+.ui-unknown-arc { fill: var(--mat-overview-ring-color); }

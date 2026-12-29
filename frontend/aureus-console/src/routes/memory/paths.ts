@@ -1,0 +1,8 @@
+export const PROFILE_MAINTENANCE_PATH = '/memory/profiles'
+export const MEMORY_HOME_PATH = '/memory'
+export const PICTURE_MEMORY_PATH = '/memory/images'
+export const TEXT_MEMORY_PATH = '/memory/text'
+export const GRAPH_MEMORY_PATH = '/memory/graph'
+export const MEMORY_FLOW_PATH = '/memory/flow'
+export const MEMORY_OPERATIONS_PATH = '/memory/operations'
+export const MEMORY_INSPECTION_PATH = '/memory/inspection'

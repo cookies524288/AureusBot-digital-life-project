@@ -1,0 +1,125 @@
+export type EmojiStatus = 'known' | 'unknown' | 'adopted' | 'discarded'
+export type EmojiVerdict = 'approved' | 'rejected'
+export type EmojiReviewStatus = EmojiVerdict | 'unreviewed'
+
+/**
+ * 表情包相关类型定义
+ */
+
+/**
+ * 表情包信息
+ */
+export interface Emoji {
+  id: number
+  full_path: string
+  format: string
+  emoji_hash: string
+  description: string
+  query_count: number
+  is_registered: boolean
+  is_banned: boolean
+  status: EmojiStatus
+  review: EmojiReviewStatus
+  waiting_registration?: boolean
+  registration_block_reason?: 'missing_description' | null
+  emotion: string | null
+  record_time: number
+  register_time: number | null
+  usage_count: number
+  last_used_time: number | null
+}
+
+/**
+ * 表情包列表响应
+ */
+export interface EmojiListResponse {
+  success: boolean
+  total: number
+  page: number
+  page_size: number
+  data: Emoji[]
+}
+
+/**
+ * 表情包详情响应
+ */
+export interface EmojiDetailResponse {
+  success: boolean
+  data: Emoji
+}
+
+/**
+ * 表情包更新请求
+ */
+export interface EmojiUpdateRequest {
+  description?: string
+  is_registered?: boolean
+  is_banned?: boolean
+  emotion?: string
+}
+
+/**
+ * 表情包更新响应
+ */
+export interface EmojiUpdateResponse {
+  success: boolean
+  message: string
+  data?: Emoji
+}
+
+/**
+ * 表情包删除响应
+ */
+export interface EmojiDeleteResponse {
+  success: boolean
+  message: string
+}
+
+/**
+ * 表情包统计数据
+ */
+export interface EmojiStats {
+  total: number
+  candidate_count: number
+  recent_count?: number
+  collecting_enabled?: boolean
+  registered: number
+  banned: number
+  unregistered: number
+  known: number
+  unknown: number
+  adopted: number
+  discarded: number
+  formats: Record<string, number>
+  top_used: Array<{
+    id: number
+    emoji_hash: string
+    description: string
+    usage_count: number
+  }>
+}
+
+export interface EmojiVectorCoverage {
+  candidate_count: number
+  text_vectors: {
+    emotion: { established: number; eligible: number }
+    content: { established: number; eligible: number }
+  }
+  image_vectors: { established: number; eligible: number }
+}
+
+export interface EmojiVectorCoverageResponse {
+  success: boolean
+  data: {
+    candidate_count: number
+    vector_coverage: EmojiVectorCoverage | null
+  }
+}
+
+/**
+ * 表情包统计响应
+ */
+export interface EmojiStatsResponse {
+  success: boolean
+  data: EmojiStats
+}

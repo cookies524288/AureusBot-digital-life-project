@@ -1,0 +1,201 @@
+/* D310：默认材质沿用语义颜色；覆写可使用 CSS 颜色、纹理和九宫格边框。 */
+:root,
+[data-ui-preview-theme] {
+  --mat-scroll-edge-bg: color-mix(in srgb, var(--bg) 84%, transparent);
+  --mat-card-bg: var(--surface);
+  --mat-card-border: var(--rule);
+  --mat-card-radius: var(--radius-panel);
+  /* Resolve the default on each card so a pack's --mat-card-shadow wins for either depth. */
+  --shadow-paper-card: inset 0 1px var(--highlight), 0 2px var(--rule), 0 3px 2px var(--shade);
+  --mat-card-border-image: none;
+  --mat-card-texture: none;
+  --mat-panel-bg: var(--surface);
+  --mat-panel-border: var(--rule);
+  --mat-panel-radius: var(--radius-panel);
+  --mat-panel-shadow: var(--shadow-inset);
+  --mat-panel-border-image: none;
+  --mat-panel-texture: none;
+  --mat-section-bg: transparent;
+  --mat-section-border: transparent;
+  --mat-section-radius: var(--radius-panel);
+  --mat-section-shadow: none;
+  --mat-section-border-image: none;
+  --mat-section-texture: none;
+
+  --mat-btn-radius: var(--radius-control);
+  --mat-btn-edge: var(--edge-strong);
+  --mat-btn-highlight: var(--ui-btn-highlight);
+  /* 深色按钮上的高光要弱，否则亮底上会出现一条白线。 */
+  --mat-btn-highlight-strong: var(--ui-btn-highlight-strong);
+  --shadow-auth-button: 0 2px 0 var(--mat-btn-edge), inset 0 1px 0 var(--mat-btn-highlight);
+  --mat-btn-border-image: none;
+  --mat-btn-default-bg: var(--surface);
+  --mat-btn-default-bg-hover: var(--surface-2);
+  --mat-btn-default-border: var(--rule);
+  --mat-btn-default-border-hover: var(--rule);
+  --mat-btn-default-text: var(--text);
+  --mat-btn-default-edge: var(--mat-btn-edge);
+  --mat-btn-primary-bg: var(--gold);
+  --mat-btn-primary-bg-hover: var(--gold-hover);
+  --mat-btn-primary-border: var(--gold);
+  --mat-btn-primary-border-hover: var(--gold-hover);
+  --mat-btn-primary-text: var(--bg);
+  --mat-btn-primary-edge: var(--gold-edge);
+  --mat-btn-danger-bg: var(--danger-soft);
+  --mat-btn-danger-bg-hover: var(--danger);
+  --mat-btn-danger-border: var(--danger);
+  --mat-btn-danger-border-hover: var(--danger);
+  --mat-btn-danger-text: var(--danger);
+  --mat-btn-danger-text-hover: var(--bg);
+  --mat-btn-danger-edge: var(--danger-edge);
+  --mat-btn-ghost-bg: transparent;
+  --mat-btn-ghost-bg-hover: var(--surface-2);
+  --mat-btn-ghost-border: transparent;
+  --mat-btn-ghost-border-hover: var(--rule);
+  --mat-btn-ghost-text: var(--text);
+  --mat-btn-ghost-edge: transparent;
+
+  --mat-field-bg: var(--surface);
+  --mat-field-bg-hover: var(--surface-2);
+  --mat-field-border: var(--rule);
+  --mat-field-border-focus: var(--gold);
+  --mat-field-radius: var(--radius-control);
+  --mat-field-border-image: none;
+  --mat-field-shadow: var(--shadow-inset);
+  --mat-field-focus-ring: var(--ring-soft);
+  --mat-select-arrow-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 3h8v1H8v1H7v1H6v1H4V6H3V5H2V4H1z'/%3E%3C/svg%3E");
+  --mat-switch-track-bg: var(--surface-2);
+  --mat-switch-track-bg-checked: var(--gold);
+  --mat-switch-track-border: var(--rule);
+  --mat-switch-thumb-bg: var(--text-2);
+  --mat-switch-thumb-bg-checked: var(--bg);
+  --mat-switch-track-shadow: var(--shadow-inset);
+  --mat-switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+
+  --mat-dialog-bg: var(--surface);
+  --mat-dialog-border: var(--rule);
+  --mat-dialog-radius: var(--radius-panel);
+  --mat-dialog-shadow: var(--shadow-overlay);
+  --mat-dialog-backdrop: var(--backdrop);
+  --mat-dialog-border-image: none;
+  --mat-drawer-bg: var(--surface);
+  --mat-drawer-border: var(--rule);
+  --mat-drawer-radius: var(--radius-panel);
+  --mat-drawer-shadow: var(--shadow-overlay);
+  --mat-drawer-border-image: none;
+  --mat-notice-bg: var(--surface);
+  --mat-notice-border: var(--rule);
+  --mat-notice-radius: var(--radius-control);
+  --mat-notice-shadow: var(--shadow-offset);
+  --mat-notice-progress-color: var(--gold);
+
+  --mat-badge-neutral-bg: var(--surface-2);
+  --mat-badge-neutral-border: var(--rule);
+  --mat-badge-neutral-text: var(--text-2);
+  --mat-badge-ok-bg: var(--ok-soft);
+  --mat-badge-ok-border: var(--ok);
+  --mat-badge-ok-text: var(--ok);
+  --mat-badge-warn-bg: var(--warn-soft);
+  --mat-badge-warn-border: var(--warn);
+  --mat-badge-warn-text: var(--warn);
+  --mat-badge-danger-bg: var(--danger-soft);
+  --mat-badge-danger-border: var(--danger);
+  --mat-badge-danger-text: var(--danger);
+  --mat-badge-info-bg: var(--info-soft);
+  --mat-badge-info-border: var(--info);
+  --mat-badge-info-text: var(--info);
+  --mat-badge-accent-bg: var(--gold-soft);
+  --mat-badge-accent-border: var(--gold);
+  --mat-badge-accent-text: var(--gold);
+  --mat-divider-color: var(--rule);
+  --mat-divider-stitch: var(--shell-stitch);
+  --mat-progress-track: var(--surface-2);
+  --mat-progress-track-shadow: var(--shadow-inset);
+  --mat-progress-fill: var(--gold);
+  --mat-row-hover-bg: rgb(88 110 117 / 7%);
+
+  --mat-nav-bg: var(--console-frame);
+  --mat-nav-blur: var(--ui-backdrop-filter);
+  --mat-nav-border: var(--rule);
+  --mat-nav-item-active-bg: var(--gold-soft);
+  --mat-nav-item-active-text: var(--shell-active);
+  --mat-nav-border-image: none;
+
+  /* 专属画布的局部布局和状态由原功能保留，3.163 接入这些槽位。 */
+  --mat-organ-tile-image: url('/assets/organ-tile.png');
+  --mat-organ-tile-slice: 7 7 11 fill / 7px 7px 11px stretch;
+  --mat-organ-cable-color: #a77e2f;
+  --mat-organ-cable-active: var(--gold);
+  --mat-organ-cable-return: var(--info);
+  --mat-organ-cable-relay: #6c71c4;
+  --mat-organ-tile-text: var(--text);
+  --mat-organ-tile-muted: var(--text-2);
+  --mat-organ-tile-shadow: rgb(56 71 77 / 14%);
+  --mat-overview-ring-color: #e6dec8;
+  --mat-overview-star-color: #b58900;
+  --mat-overview-wave-color: var(--mat-overview-star-color);
+  --mat-overview-tile-text: var(--mat-organ-tile-text);
+  --mat-overview-tile-muted: var(--mat-organ-tile-muted);
+  --mat-overview-tile-rule: #d5ccb5;
+  --mat-overview-tile-shadow: rgb(56 71 77 / 15%);
+  --mat-overview-signal: var(--gold);
+  --mat-overview-star-glint: #ffe295;
+  --mat-overview-star-edge: #796023;
+  --mat-overview-star-paused: #786132;
+  --mat-overview-star-glint-paused: #b59b61;
+  --mat-overview-star-edge-paused: #5d4b2b;
+  --mat-graph-node-fill: var(--surface);
+  --mat-graph-node-stroke: var(--text);
+  --mat-graph-node-selected: var(--gold-soft);
+  --mat-graph-node-text: var(--text);
+  --mat-graph-edge-color: var(--text);
+  --mat-graph-edge-highlight: var(--gold);
+  --mat-graph-font: var(--font-body);
+
+  --mat-terminal-bg: var(--bg);
+  --mat-terminal-text: var(--text);
+  --mat-terminal-border: var(--rule);
+  --mat-terminal-bar-bg: #262a2c;
+  --mat-terminal-bar-text: #d8dcd8;
+  --mat-terminal-bar-muted: #98a1a3;
+  --mat-terminal-bar-hover: rgb(255 255 255 / 10%);
+  --mat-terminal-tab-divider: rgb(255 255 255 / 16%);
+  --mat-terminal-tab-active-bg: var(--mat-terminal-bg);
+  --mat-terminal-tab-active-text: var(--text);
+  --mat-terminal-tab-active-icon: var(--event-blue);
+}
+
+:root[data-theme='dark'],
+[data-ui-preview-theme='dark'] {
+  --mat-organ-cable-color: #d8b65c;
+  --mat-organ-cable-return: #86b8a8;
+  --mat-organ-cable-relay: #a996c7;
+  --mat-organ-tile-text: #293430;
+  --mat-organ-tile-muted: #414e45;
+  --mat-organ-tile-shadow: rgb(0 0 0 / 40%);
+  --mat-overview-ring-color: var(--surface-2);
+  --mat-overview-star-color: #dfb048;
+  --mat-overview-tile-text: var(--text);
+  --mat-overview-tile-muted: var(--text-2);
+  --mat-overview-tile-rule: var(--rule);
+  --mat-overview-tile-shadow: rgb(9 14 13 / 42%);
+  --mat-overview-signal: var(--gold);
+  --mat-overview-star-glint: #ffedae;
+  --mat-overview-star-edge: #7a5518;
+  --mat-overview-star-paused: #8d723e;
+  --mat-overview-star-glint-paused: #c7a96f;
+  --mat-overview-star-edge-paused: #644e29;
+  --mat-row-hover-bg: rgb(230 191 77 / 8%);
+
+  --mat-terminal-bg: #202426;
+  --mat-terminal-text: var(--text);
+  --mat-terminal-border: var(--rule);
+  --mat-terminal-bar-bg: #171a1c;
+  --mat-terminal-bar-text: #d0cec7;
+  --mat-terminal-bar-muted: #8f948f;
+  --mat-terminal-bar-hover: rgb(255 255 255 / 9%);
+  --mat-terminal-tab-divider: rgb(255 255 255 / 12%);
+  --mat-terminal-tab-active-bg: var(--mat-terminal-bg);
+  --mat-terminal-tab-active-text: var(--text);
+  --mat-terminal-tab-active-icon: var(--event-blue);
+}

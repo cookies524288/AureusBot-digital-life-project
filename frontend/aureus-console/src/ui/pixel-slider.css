@@ -1,0 +1,92 @@
+.ui-pixel-slider {
+  --thumb-width: 38px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--ui-touch);
+  color: var(--text);
+}
+.ui-pixel-slider::before, .ui-pixel-slider::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 12px;
+  background: var(--text-2);
+  clip-path: polygon(
+    2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+    100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%,
+    2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px), 0 2px, 2px 2px
+  );
+  pointer-events: none;
+}
+.ui-pixel-slider::after {
+  inset-inline: 2px;
+  height: 8px;
+  background:
+    repeating-linear-gradient(to right, transparent 0 8px, var(--surface) 8px 10px),
+    linear-gradient(to right, var(--gold-strong) calc(var(--position) * 100%), var(--surface-2) 0);
+}
+.ui-pixel-slider input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.ui-pixel-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb-width);
+  height: var(--ui-touch);
+}
+.ui-pixel-slider input::-moz-range-thumb {
+  width: var(--thumb-width);
+  height: var(--ui-touch);
+  border: none;
+}
+.ui-pixel-slider [data-thumb] {
+  --thumb-face: var(--surface);
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: calc(var(--position) * 100%);
+  transform: translateX(calc(var(--position) * -100%));
+  min-width: var(--thumb-width);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  font: bold var(--text-caption)/22px var(--font-mono);
+  padding: 2px var(--space-xs);
+  filter: drop-shadow(0 2px var(--edge-strong));
+}
+/* Extend the face one step and the continuous border two steps around the value. */
+.ui-pixel-slider [data-thumb]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4px;
+  background: var(--thumb-face);
+  box-shadow:
+    0 -2px var(--thumb-face), 0 2px var(--thumb-face), -2px 0 var(--thumb-face), 2px 0 var(--thumb-face),
+    0 0 0 3px currentColor, 0 -4px currentColor, 0 4px currentColor, -4px 0 currentColor, 4px 0 currentColor;
+}
+.ui-pixel-slider input:enabled:is(:hover, :active) + [data-thumb] {
+  --thumb-face: var(--gold-soft);
+  color: var(--gold);
+}
+.ui-pixel-slider input:focus-visible + [data-thumb] {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.ui-pixel-slider[data-disabled] { opacity: .65; }
+.ui-pixel-slider input:disabled { cursor: default; }
+@media (forced-colors: active) {
+  .ui-pixel-slider input { appearance: auto; opacity: 1; }
+  .ui-pixel-slider::before, .ui-pixel-slider::after, .ui-pixel-slider [data-thumb] { display: none; }
+}

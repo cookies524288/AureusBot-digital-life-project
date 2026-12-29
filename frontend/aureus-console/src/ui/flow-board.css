@@ -1,0 +1,127 @@
+.ui-flow-board {
+  --tile-finish: brightness(.9) sepia(.3) saturate(.7) brightness(1.02);
+  overflow: hidden;
+  padding: 0;
+}
+[data-theme='dark'] .ui-flow-board:not([data-ui-preview-theme='light'] *),
+[data-ui-preview-theme='dark'] .ui-flow-board { --tile-finish: grayscale(1) sepia(.17) hue-rotate(43deg) brightness(.75); }
+.ui-flow-header {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--layout-row-pad-y) var(--space-md);
+  border-bottom: 1px solid var(--rule);
+}
+.ui-flow-board [data-flow='call'] { --wire-color: var(--mat-organ-cable-color); }
+.ui-flow-board [data-flow='return'] { --wire-color: var(--mat-organ-cable-return); }
+.ui-flow-board [data-flow='relay'] { --wire-color: var(--mat-organ-cable-relay); --wire-style: dashed; }
+.ui-flow-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+.ui-flow-key::before { content: ''; width: 16px; border-top: 2px var(--wire-style, solid) var(--wire-color); }
+.ui-flow-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--text-2) 17%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.ui-flow-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ui-flow-wires [data-flow] { color: var(--wire-color); }
+.ui-flow-wires marker path { fill: currentColor; }
+.ui-flow-board .ui-flow-node {
+  position: absolute;
+  z-index: var(--layer-sticky);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--mat-organ-tile-text);
+  cursor: grab;
+  perspective: 340px;
+  touch-action: none;
+  user-select: none;
+}
+.ui-flow-board .ui-flow-node:hover { background: transparent; }
+.ui-flow-board .ui-flow-node::before {
+  content: '';
+  position: absolute;
+  inset: 4px 3px 0;
+  border-radius: var(--radius-xs);
+  background: var(--mat-organ-tile-shadow);
+  filter: blur(2px);
+  translate: 0 3px;
+  pointer-events: none;
+}
+.ui-flow-node[data-dragging] { cursor: grabbing; z-index: var(--layer-local-overlay); }
+.ui-flow-node:focus-visible { outline: 2px dashed hsl(var(--ring)); outline-offset: 4px; }
+.ui-flow-node .ui-tile {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  /* Fixed-height tiles need room for both text lines and the status dot at every density. */
+  padding: var(--space-2xs) var(--space-xs-plus) var(--space-xs-plus);
+  pointer-events: none;
+}
+.ui-flow-node .ui-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border: solid transparent;
+  border-width: 7px 7px 11px;
+  border-image: var(--mat-organ-tile-image) var(--mat-organ-tile-slice);
+  image-rendering: pixelated;
+  filter: var(--tile-finish);
+}
+.ui-flow-node .ui-tile > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-flow-node strong { font: 700 var(--text-body)/1.3 var(--font-display); letter-spacing: 0; }
+.ui-flow-node[data-core] strong { font-size: var(--text-h2); }
+.ui-flow-node strong + span { color: var(--mat-organ-tile-muted); font: var(--text-meta)/1.3 var(--font-display); }
+.ui-flow-status { width: 8px; height: 8px; margin-top: 2px; border-radius: 50%; background: var(--ok); }
+.ui-flow-status[data-tone='warn'] { background: var(--warn); }
+.ui-flow-status[data-tone='danger'] { background: var(--danger); }
+.ui-flow-help {
+  margin: 0;
+  padding: var(--layout-row-pad-y) var(--space-md);
+  font-size: var(--text-caption);
+  color: var(--text-2);
+  border-top: 1px solid var(--rule);
+}
+.ui-flow-board > details.ui-disclosure {
+  border-top: 1px solid var(--rule);
+  margin-inline: 0;
+  padding: var(--layout-row-pad-y) calc(var(--space-md) - var(--space-xs-plus));
+}
+.ui-flow-routes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-xs-plus) var(--layout-header-gap);
+  padding: 0;
+  list-style: none;
+}
+.ui-flow-routes li {
+  display: grid;
+  gap: var(--space-2xs);
+  padding-inline-start: var(--space-sm);
+  border-inline-start: 3px var(--wire-style, solid) var(--wire-color);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .ui-flow-node strong { font-size: var(--text-label); }
+  .ui-flow-node[data-core] strong { font-size: var(--text-body); }
+}

@@ -1,0 +1,77 @@
+.ui-table { container: table / inline-size; min-width: 0; }
+.ui-table table {
+  width: 100%;
+  border: 1px solid var(--mat-panel-border);
+  border-radius: var(--mat-card-radius);
+  background: var(--mat-panel-bg);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+.ui-table :is(th, td) {
+  padding: var(--layout-row-pad-y) var(--space-xs-plus);
+  border-block-end: 1px solid var(--rule);
+  vertical-align: middle;
+}
+.ui-table table > :last-child tr:last-child > :is(th, td) { border-block-end: 0; }
+.ui-table :where(th, td) { text-align: start; }
+.ui-table th { white-space: nowrap; background: var(--surface-2); color: var(--text-2); }
+.ui-table td > :is(label[for], span[aria-hidden='true']) { display: none; }
+.ui-table :where([data-kind='control']) { text-align: center; width: 1%; }
+.ui-table :where([data-kind='actions']) { text-align: end; width: 1%; }
+.ui-table :where([data-kind='number']) { text-align: end; font-variant-numeric: tabular-nums; }
+.ui-table [data-kind='actions'] .ui-btn-icon {
+  min-width: max(36px, var(--ui-touch));
+  min-height: max(36px, var(--ui-touch));
+}
+.ui-table [data-kind='actions'] .ui-icon { width: 16px; height: 16px; }
+@media (max-width: 820px), (pointer: coarse) {
+  .ui-table [data-kind='actions'] .ui-btn-icon { min-width: 44px; min-height: 44px; }
+}
+@container table (width > 48rem) {
+  /* Let short badges set the column minimum while identifiers can still wrap. */
+  .ui-table td:not([colspan]) .ui-badge { white-space: nowrap; }
+}
+@container table (max-width: 48rem) {
+  .ui-table table, .ui-table tbody, .ui-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--layout-stack-gap);
+  }
+  .ui-table table { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .ui-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .ui-table tbody {
+    background: var(--mat-card-bg);
+    border: 1px solid var(--mat-card-border);
+    border-radius: var(--mat-card-radius);
+    box-shadow: var(--mat-card-shadow, var(--shadow-card));
+    padding: var(--layout-card-pad);
+  }
+  .ui-table tbody td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    border: 0;
+    width: auto;
+    text-align: start;
+    align-items: center;
+  }
+  .ui-table td:not([colspan], [data-kind='name'], [data-kind='actions']) {
+    grid-template-columns: 6em minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--space-xs);
+  }
+  .ui-table td:not([data-kind='name'], [data-kind='actions']) > :is(label[for], span[aria-hidden='true']) {
+    display: block;
+    color: var(--text-2);
+  }
+  .ui-table td[data-kind='name'] { order: -1; }
+}

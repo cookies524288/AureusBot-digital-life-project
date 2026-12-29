@@ -1,0 +1,167 @@
+.full-config-settings {
+  min-width:0;overflow-wrap:anywhere;height:100%;min-height:0;
+  display:flex;flex-direction:column;gap:0;overflow:visible;padding:0;color:var(--text);
+}
+.cfg-layout {
+  --cfg-accent:var(--gold);--cfg-accent-strong:var(--gold);--cfg-accent-soft:var(--gold-soft);
+  --cfg-nav-text:var(--text);--cfg-nav-active:var(--shell-active);
+  --cfg-text-2:var(--text-2);--cfg-mono:var(--font-mono);
+}
+[data-theme='dark'] .cfg-layout {
+  --cfg-nav-text:var(--text-2);--cfg-nav-active:var(--gold);
+}
+.full-config-settings h1,.full-config-settings h2,.full-config-settings h3 {margin:0}
+.full-config-settings p {line-height:1.6;margin:var(--space-xs) 0}
+.full-config-settings label:not(.ui-switch) {display:grid;gap:var(--space-xs)}
+.full-config-settings { --ui-action-height: 44px; }
+.full-config-settings button,.full-config-settings input:not([type=checkbox]),.full-config-settings select {min-height:var(--ui-action-height);max-width:100%}
+.full-config-settings input:not([type=checkbox]) {min-width:0;width:100%}
+.full-config-settings .full-config-head-row {
+  position:sticky;top:0;z-index:var(--layer-backdrop);flex:none;
+}
+.full-config-settings .full-config-head-row h1:focus-visible {outline:none}
+.full-config-settings .config-draft-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.full-config-settings .config-toolbar {padding:0;min-width:0}
+.config-head-actions {--ui-layout-gap:var(--layout-stack-gap)}
+.full-config-settings .config-feedback input[type=password] {max-width:18em}
+.full-config-settings .config-feedback {
+  flex:none;display:flex;flex-wrap:wrap;align-items:center;
+  gap:var(--space-2xs) var(--layout-inline-gap);block-size:max(64px, 3lh);overflow:auto;align-content:flex-start;
+  margin-top:var(--space-xs-plus);padding:var(--space-2xs) var(--space-2xs) var(--space-xs);
+  font-size:var(--text-caption);
+}
+.full-config-settings .config-feedback:empty {display:none}
+.full-config-settings .config-feedback p {margin-block:var(--space-2xs)}
+
+.full-config-workarea {
+  flex:1;display:grid;gap:var(--layout-section-gap);grid-template-columns:220px minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr);min-width:0;min-height:0;
+}
+.cfg-layout .config-sidebar {
+  display:flex;flex-direction:column;gap:var(--space-xs-plus);min-width:0;min-height:0;padding:var(--layout-card-pad);
+  background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-panel);box-shadow:var(--shadow-card);
+}
+.cfg-layout .cfg-search {display:flex;gap:var(--space-xs);flex:none;min-width:0}
+.cfg-layout .cfg-search .ui-search-field {min-width:0;flex:1}
+.cfg-layout .cfg-search input[type=search]::-webkit-search-cancel-button {display:none}
+.cfg-layout .cfg-search-state:empty {display:none}
+.cfg-layout .cfg-search button[hidden] {display:none}
+.cfg-layout .cfg-search-state {color:var(--cfg-text-2);font-size:var(--text-meta);font-weight:400;overflow-wrap:anywhere}
+.cfg-layout .cfg-search-results {
+  max-height:48%;padding:var(--space-2xs);background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-control);
+  min-width:0;min-height:0;overflow:hidden auto;overscroll-behavior:contain;
+}
+.cfg-layout .cfg-search-results[hidden] {display:none!important}
+.cfg-layout .cfg-search-results .nav-item {display:grid;gap:2px;overflow-wrap:anywhere}
+.cfg-layout .cfg-tabs {
+  display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;min-width:0;min-height:0;
+  overflow:hidden auto;overscroll-behavior:contain;
+}
+.cfg-layout .cfg-tabs .nav-item {flex:none;justify-content:space-between;text-align:start;gap:var(--space-xs-plus)}
+.cfg-layout .cfg-tabs .count {flex-shrink:0;font-size:var(--text-meta);color:var(--cfg-nav-text);font-weight:400;white-space:nowrap}
+.cfg-layout .nav-item {
+  display:flex;align-items:center;gap:var(--layout-inline-gap);width:100%;min-height:0;padding:var(--space-sm) var(--layout-row-pad-x);border:0;border-radius:var(--radius-control);
+  background:none;color:var(--cfg-nav-text);text-align:left;cursor:pointer;font-family:var(--font-body);font-size:var(--text-label);font-weight:400;line-height:1.6;
+  box-shadow:none;
+}
+.cfg-layout .nav-item:not(:disabled):hover {background:var(--surface-2);color:var(--text)}
+.cfg-layout .nav-item:focus-visible {outline-offset:-2px}
+.cfg-layout .nav-item[aria-current='true'] {background:var(--cfg-accent-soft);color:var(--cfg-nav-active);font-weight:600}
+.cfg-layout .cfg-search-results .cfg-path {display:flex;flex-wrap:wrap;gap:var(--space-xs);color:var(--cfg-nav-text)}
+.cfg-layout .cfg-search-results code {flex-basis:100%;min-width:0;font-size:inherit}
+.cfg-layout .nav-item:disabled {opacity:.5;cursor:not-allowed}
+
+.cfg-layout .cfg-detail-column {
+  display:flex;flex-direction:column;gap:0;min-width:0;min-height:0;
+  margin-block:calc(-1 * var(--ui-scroll-paint-space));
+}
+.cfg-layout .cfg-detail-column>.cfg-details {flex:1}
+.cfg-layout .cfg-details {
+  /* Keep positioned descendants of previews inside the field scroller. */
+  position:relative;
+  display:block;border:0;min-width:0;min-height:0;
+  margin:0;
+  padding:var(--ui-scroll-paint-space);scroll-padding:var(--ui-scroll-paint-space);
+  overflow:hidden auto;overscroll-behavior:contain;
+}
+/* Only the workbench has outer gutters for shadows. Nested previews keep their full scroller inside the grid. */
+.full-config-settings > .cfg-layout > .cfg-detail-column > .cfg-details {
+  margin-inline:calc(-1 * var(--ui-scroll-paint-space));
+}
+.cfg-layout .cfg-details:focus-visible {outline:2px solid var(--cfg-accent-strong);outline-offset:-2px}
+.config-detail-stack {--ui-layout-gap:var(--space-md)}
+.cfg-layout .cfg-section-head {display:flex;flex-wrap:wrap;min-block-size:var(--ui-action-height);align-items:center;justify-content:space-between;gap:var(--layout-stack-gap);margin-bottom:var(--layout-row-pad-x);min-width:0}
+.cfg-layout .cfg-section-head h3 {font-size:var(--text-body);font-weight:600;margin:0;line-height:1.6}
+.cfg-layout .cfg-path {
+  color:var(--cfg-text-2);font-size:var(--text-meta);font-weight:400;line-height:1.6;overflow-wrap:anywhere;
+}
+.cfg-layout .cfg-section-head>.ui-inline {margin-inline-start:auto}
+.cfg-layout .cfg-section-head>.ui-inline:empty {display:none}
+
+@media(max-width:820px) {
+  .full-config-workarea.cfg-layout {gap:var(--layout-stack-gap)}
+  .full-config-settings .full-config-head-row {position:relative;gap:var(--space-xs)}
+  .cfg-layout .config-sidebar {padding:var(--space-sm);gap:var(--space-xs)}
+  .full-config-settings .config-head-actions {gap:var(--space-xs)}
+  .full-config-settings .config-head-actions button {padding-inline:var(--space-xs-plus)}
+  .cfg-layout .cfg-section-head {margin-bottom:var(--space-xs)}
+  .full-config-settings input:not([type=checkbox]):not([type=radio]):not([type=hidden]),
+  .full-config-settings select, .cfg-layout .nav-item {min-height:44px}
+  .full-config-settings button {min-width:44px}
+}
+
+/* Stacking the directory above the fields leaves no editor space on short windows. */
+@media(max-width:560px), (max-width:820px) and (height > 640px) {
+  .full-config-workarea.cfg-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .cfg-layout .cfg-tabs {flex-direction:row;overflow:auto hidden}
+  .cfg-layout .cfg-tabs .nav-item {width:auto;padding-right:var(--layout-header-gap)}
+  .cfg-layout .cfg-tabs .count {position:static}
+  .cfg-layout .cfg-search-results {max-height:20vh}
+}
+@media(560px < width <= 820px) and (max-height:640px) {
+  .cfg-layout .cfg-tab-column {flex:1;min-height:var(--ui-action-height)}
+  .cfg-layout .cfg-search-results .nav-item {padding-block:var(--space-2xs);gap:0;line-height:1.35}
+  .cfg-layout .cfg-search-results .cfg-path {gap:var(--space-2xs);line-height:1.35}
+  .full-config-settings .config-feedback {block-size:2lh}
+  .full-config-settings .config-feedback:has(> p[role=status]:only-child) {
+    block-size:auto;max-block-size:2lh;padding-block:0;
+  }
+}
+@media(max-width:560px) and (max-height:640px) {
+  .full-config-workarea.cfg-layout {flex:none;grid-template-rows:auto 50dvh}
+}
+
+@media(max-width:560px) {
+  .full-config-settings .config-head-actions {display:contents}
+  .config-head-actions > .ui-inline + .ui-inline {flex-basis:100%;justify-content:flex-end}
+}
+
+.full-config-settings [aria-invalid=true] {border-color:var(--danger)}
+.full-config-settings [id$="-error"] {color:var(--danger);overflow-wrap:anywhere}
+
+
+.ui-field-help.ui-btn {
+  --ui-btn-bg-hover:transparent;--ui-btn-text-hover:currentColor;
+  display:inline-block;justify-self:start;min-width:0;min-height:0;max-width:100%;
+  padding:0;border:0;background:transparent;color:inherit;box-shadow:none;
+  font:inherit;line-height:1.6;text-align:start;
+  white-space:normal;overflow-wrap:anywhere;cursor:help;
+}
+.ui-field-help.ui-btn:focus-visible {outline:none;color:var(--gold)}
+.ui-field-tip {
+  --tip-width:min(270px,calc(100vw - 2 * var(--space-xs)));
+  position:fixed;inset:auto;left:clamp(var(--space-xs),var(--term-left),calc(100vw - var(--tip-width) - var(--space-xs)));
+  margin:0;box-sizing:border-box;width:var(--tip-width);overflow:auto;overflow-wrap:anywhere;
+  padding:var(--space-xs-plus) var(--layout-row-pad-x);color:var(--text);background:var(--surface);
+  border:1px solid var(--rule);border-radius:var(--radius-xs);box-shadow:var(--shadow-tooltip);
+  font-size:var(--text-caption);font-weight:400;line-height:1.5;white-space:normal;
+}
+.ui-field-tip:popover-open {display:flex;align-items:baseline;gap:var(--space-xs)}
+.ui-field-tip[popover='manual'] {pointer-events:none;width:max-content;max-width:var(--tip-width)}
+.ui-field-tip b {font-family:var(--font-body);font-weight:700}
+.ui-field-tip>div,.ui-field-tip>div>details>div {display:flex;flex-direction:column;gap:var(--space-xs);min-width:0}
+.ui-field-tip>div>details>div {padding-block-start:var(--space-xs)}
+.ui-field-tip p {margin:0;color:inherit;font-size:inherit;line-height:inherit}
+@media(pointer:coarse) {
+  .ui-field-help.ui-btn {min-height:var(--ui-touch)}
+}

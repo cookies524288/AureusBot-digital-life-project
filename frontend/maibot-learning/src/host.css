@@ -1,0 +1,369 @@
+@font-face {
+  font-family: 'Ark Pixel';
+  src: url('/assets/ark-pixel.woff2') format('woff2');
+  font-display: swap;
+}
+
+/*
+ * Aureus 内联宿主样式。
+ *
+ * 工作台运行在主页面创建的 Shadow DOM 里：颜色、圆角、阴影和字体映射到
+ * Aureus 主页面变量，深浅主题由主页面在宿主上加/去 dark 类后自动跟随。
+ * 宿主上的 data-dashboard-style='aureus' 不命中工作台自带的千禧/未来复古
+ * 皮肤，控件使用基础组件的圆角样式，与 Aureus 保持一致。
+ *
+ * 主页面在 #page-learning 上提供 --workbench-* 别名。工作台自己也会在
+ * 影子树里定义 --border、--accent、--radius 等同名变量，直接引用会被这些
+ * 定义截住；别名在影子树外取值，再在 #root 上换回工作台变量。
+ */
+:host {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+}
+
+#root {
+  /* 工作台内部使用 HSL 三元组，主页面变量是十六进制；用相对颜色语法转换。 */
+  --background: from var(--bg) h s l;
+  --foreground: from var(--text) h s l;
+  --card: from var(--surface) h s l;
+  --card-foreground: from var(--text) h s l;
+  --popover: from var(--surface) h s l;
+  --popover-foreground: from var(--text) h s l;
+  --primary: from var(--workbench-accent) h s l;
+  --primary-foreground: from var(--on-accent) h s l;
+  --secondary: from var(--surface-2) h s l;
+  --secondary-foreground: from var(--text) h s l;
+  --muted: from var(--surface-2) h s l;
+  --muted-foreground: from var(--text-2) h s l;
+  --accent: from var(--workbench-accent-soft) h s l;
+  --accent-foreground: from var(--accent-strong) h s l;
+  --destructive: from var(--danger) h s l;
+  --destructive-foreground: from var(--on-accent) h s l;
+  --border: from var(--workbench-border) h s l;
+  --input: from var(--workbench-border) h s l;
+  --ring: from var(--workbench-accent) h s l;
+  --chart-1: from var(--workbench-accent) h s l;
+  --chart-2: from var(--ok) h s l;
+  --chart-3: from var(--warn) h s l;
+  --chart-4: from var(--accent-strong) h s l;
+  --chart-5: from var(--danger) h s l;
+
+  --visual-radius-sm: var(--workbench-radius-sm);
+  --visual-radius-md: var(--workbench-radius-sm);
+  --visual-radius-lg: var(--workbench-radius);
+  --visual-radius-xl: var(--workbench-radius);
+  --visual-radius-full: 9999px;
+  --surface-radius: var(--workbench-radius);
+
+  --visual-shadow-sm: var(--shadow);
+  --visual-shadow-md: var(--shadow);
+  --visual-shadow-lg: var(--shadow);
+  --visual-shadow-xl: var(--shadow);
+
+  --typography-font-family-base: var(--font);
+  --typography-font-family-code: var(--mono);
+
+  /* surfaces.css 在 :host 上按工作台默认色算好这些派生色，需要在 #root 重算。 */
+  --surface-frame-bg: hsl(var(--card));
+  --surface-data-bg: hsl(var(--background));
+  --surface-line: hsl(var(--border));
+  --surface-ink: hsl(var(--foreground));
+  --list-selected-bg: hsl(var(--primary));
+  --list-selected-ink: hsl(var(--primary-foreground));
+  --list-hover-bg: hsl(var(--muted));
+  --surface-focus: hsl(var(--ring));
+  --table-rule: color-mix(in srgb, hsl(var(--border)) 45%, transparent);
+}
+
+:host,
+#root {
+  width: 100%;
+  height: 100%;
+  /* 内联时高度来自学习页，不能沿用 iframe 里的 100dvh。 */
+  min-height: 0;
+  margin: 0;
+  font-family: var(--font);
+  font-synthesis: none;
+  --default-font-family: var(--font);
+  --default-mono-font-family: var(--mono);
+  --typography-font-family-base: var(--font);
+  --typography-font-family-code: var(--mono);
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+}
+
+:host :is(button, input, select, textarea) {
+  font-family: inherit;
+  font-synthesis: none;
+}
+
+:host :is(code, pre, kbd, samp) {
+  font-family: var(--mono, var(--font));
+  font-synthesis: none;
+}
+
+/* 覆盖 index.css 里两处 !important 系统字体（future-retro 状态条与一言橙卡）。 */
+:host([data-dashboard-style]) [data-dashboard-feature-status='true'],
+:host([data-dashboard-style])
+  [data-dashboard-shell='true']
+  [data-home-card-style='orange']
+  [data-home-hitokoto='true'] {
+  font-family: var(--font) !important;
+  font-synthesis: none;
+}
+
+#root {
+  overflow: hidden;
+}
+
+:host([data-dashboard-style='aureus']) #root {
+  background: var(--surface);
+  --surface-data-bg: var(--surface);
+  --surface-line: var(--workbench-border);
+}
+
+:host([data-dashboard-style='aureus']) :is([data-dashboard-table-wrapper], [data-dashboard-data-pagination], [data-dashboard-page-frame], [role='dialog']) {
+  border-radius: var(--workbench-radius, var(--radius-sm));
+}
+
+:host([data-dashboard-style='aureus']) :is(input:not([type='checkbox']), button, [role='combobox'], [data-dashboard-list-item], [data-dashboard-badge]) {
+  border-radius: var(--workbench-radius-sm, var(--radius-sm));
+}
+
+:host([data-dashboard-style='aureus']) [data-browser-toolbar] + * {
+  border-top-width: 0;
+}
+
+:host([data-dashboard-style='aureus']) :is([data-browser-toolbar], [data-mobile-emoji-toolbar]) .lucide-search {
+  top: calc(50% - 8px);
+  translate: none;
+}
+
+:host([data-dashboard-style='aureus']) [data-dashboard-input] {
+  border: 1px solid var(--surface-line);
+  background-color: var(--surface);
+}
+
+:host([data-dashboard-style='aureus']) [data-mobile-header-button][aria-label^='新增'] {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host([data-dashboard-style='aureus']) *,
+  :host([data-dashboard-style='aureus']) *::before,
+  :host([data-dashboard-style='aureus']) *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}
+
+/* 与主页面相同的细胶囊滚动条：8px、透明轨道、纯色滑块，不做渐变。 */
+:host,
+:host * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-2) transparent;
+}
+
+:host::-webkit-scrollbar,
+:host *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:host::-webkit-scrollbar-track,
+:host *::-webkit-scrollbar-track,
+:host::-webkit-scrollbar-corner,
+:host *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:host::-webkit-scrollbar-thumb,
+:host *::-webkit-scrollbar-thumb {
+  background-color: var(--text-2);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+:host::-webkit-scrollbar-thumb:hover,
+:host *::-webkit-scrollbar-thumb:hover,
+:host::-webkit-scrollbar-thumb:active,
+:host *::-webkit-scrollbar-thumb:active {
+  background-color: var(--text);
+  background-clip: content-box;
+}
+
+/* Radix ScrollArea 自绘的滚动条也使用同一套胶囊样式。 */
+[data-dashboard-scrollbar='true'] {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 2px !important;
+}
+
+[data-dashboard-scrollbar='true'][data-orientation='vertical'] {
+  width: 8px !important;
+}
+
+[data-dashboard-scrollbar='true'][data-orientation='horizontal'] {
+  height: 8px !important;
+}
+
+[data-dashboard-scrollbar-thumb='true'] {
+  background-color: var(--text-2) !important;
+  border-radius: 9999px !important;
+}
+
+[data-dashboard-scrollbar-thumb='true']:hover {
+  background-color: var(--text) !important;
+}
+
+/* 3.150/3.151: Uppy 上传界面与 Aureus 控制台统一（只覆盖颜色、字体和圆角，不改布局）。 */
+.uppy-Root {
+  font-family: var(--font, 'Ark Pixel', sans-serif) !important;
+  font-synthesis: none;
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root
+  :is(
+    .uppy-c-btn,
+    .uppy-DashboardContent-bar,
+    .uppy-StatusBar,
+    .uppy-Dashboard-Item-name,
+    .uppy-Dashboard-Item-status,
+    .uppy-Dashboard-AddFiles-title,
+    .uppy-Dashboard-AddFiles-list,
+    .uppy-DashboardContent-title,
+    .uppy-Dashboard-dropFilesHereHint
+  ) {
+  font-family: inherit !important;
+}
+
+.uppy-Root :is(.uppy-c-btn-primary, .uppy-StatusBar-actionBtn--upload) {
+  background: var(--workbench-accent, #866400) !important;
+  border-color: var(--workbench-accent, #866400) !important;
+  color: var(--on-accent, #fdf6e3) !important;
+  border-radius: var(--workbench-radius-sm, 10px) !important;
+}
+
+.uppy-Root :is(.uppy-c-btn-primary, .uppy-StatusBar-actionBtn--upload):hover {
+  background: var(--accent-strong, #6b5000) !important;
+  border-color: var(--accent-strong, #6b5000) !important;
+}
+
+.uppy-Root .uppy-DashboardContent-addMore {
+  color: var(--workbench-accent, #866400) !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.uppy-Root :is(.uppy-Dashboard-browse, .uppy-c-btn-link) {
+  color: var(--workbench-accent, #866400) !important;
+}
+
+.uppy-Root
+  :is(
+    .uppy-Dashboard-inner,
+    .uppy-Dashboard-AddFiles,
+    .uppy-Dashboard-AddFilesPanel,
+    .uppy-DashboardContent-bar,
+    .uppy-StatusBar,
+    .uppy-Dashboard-Item
+  ) {
+  background: var(--surface, #fffaeb) !important;
+  border-color: var(--workbench-border, #e6dec6) !important;
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root .uppy-StatusBar {
+  background: var(--surface-2, #f2ebd6) !important;
+}
+
+.uppy-Root :is(.uppy-c-textInput, .uppy-Dashboard-input) {
+  background: var(--surface, #fffaeb) !important;
+  border-color: var(--workbench-border, #e6dec6) !important;
+  color: var(--text, #405258) !important;
+  border-radius: var(--workbench-radius-sm, 10px) !important;
+}
+
+.uppy-Root .uppy-StatusBar-progress {
+  background-color: var(--workbench-accent, #866400) !important;
+}
+
+.uppy-Root :is(.uppy-DashboardContent-title, .uppy-Dashboard-Item-name, .uppy-Dashboard-AddFiles-title) {
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root :is(.uppy-Dashboard-Item-status, .uppy-Dashboard-AddFiles-info) {
+  color: var(--text-2, #566b72) !important;
+}
+
+.uppy-Root :is(.uppy-DashboardContent-back, .uppy-DashboardContent-save, .uppy-Dashboard-Item-action) {
+  color: var(--text-2, #566b72) !important;
+}
+
+.uppy-Root
+  :is(.uppy-DashboardContent-back, .uppy-DashboardContent-save, .uppy-Dashboard-Item-action):hover {
+  color: var(--text, #405258) !important;
+}
+
+.uppy-Root .uppy-Dashboard-AddFiles {
+  border-color: var(--workbench-border, #e6dec6) !important;
+}
+
+.uppy-Root .uppy-Dashboard-dropFilesHereHint {
+  background: color-mix(in srgb, var(--surface, #fffaeb) 92%, transparent) !important;
+  border-color: var(--workbench-accent, #866400) !important;
+  color: var(--text, #405258) !important;
+}
+
+:host(.dark) .uppy-Root {
+  color: var(--text, #d8d2be) !important;
+}
+
+:host(.dark)
+  .uppy-Root
+  :is(
+    .uppy-Dashboard-inner,
+    .uppy-Dashboard-AddFiles,
+    .uppy-Dashboard-AddFilesPanel,
+    .uppy-DashboardContent-bar,
+    .uppy-Dashboard-Item,
+    .uppy-c-textInput,
+    .uppy-Dashboard-input
+  ) {
+  background: var(--surface, #25292b) !important;
+  border-color: var(--workbench-border, #3e4548) !important;
+  color: var(--text, #d8d2be) !important;
+}
+
+:host(.dark) .uppy-Root .uppy-StatusBar {
+  background: var(--surface-2, #2f3436) !important;
+  border-color: var(--workbench-border, #3e4548) !important;
+  color: var(--text, #d8d2be) !important;
+}
+
+:host(.dark) .uppy-Root .uppy-Dashboard-dropFilesHereHint {
+  background: color-mix(in srgb, var(--surface, #25292b) 92%, transparent) !important;
+  color: var(--text, #d8d2be) !important;
+}
+
+/* 工作台的文字、公式排版盒和辅助 MathML 分工独立；字体跟随宿主设置。 */
+:host([data-font='pixel']) .workbench-markdown,
+:host([data-font='pixel']) .workbench-markdown :where(*) {
+  font-family: var(--font, 'Ark Pixel', sans-serif) !important;
+}
+.workbench-markdown { overflow-wrap: anywhere; min-width: 0; }
+@media (pointer:coarse), (max-width: 767px) {
+  #root {
+    --control-height-xs: 44px;
+    --control-height-sm: 44px;
+    --control-height: 44px;
+    --tab-height: 44px;
+    --tab-height-sm: 44px;
+  }
+  #root [data-dashboard-button], #root [data-dashboard-tabs-trigger] { min-height: 44px; min-width: 44px; }
+  #root [data-dashboard-tabs-list] { height: auto; }
+}

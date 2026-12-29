@@ -1,0 +1,237 @@
+<div id="startup-shell" role="progressbar" aria-label="Aureus 启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15">
+  <style>
+    @font-face {
+      font-family: 'Aureus Startup Pixel';
+      src: url(data:font/woff;base64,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) format('woff');
+      font-display: block;
+    }
+    #startup-shell {
+      --startup-progress: 15;
+      --startup-paper: var(--bg, #fbf6e8);
+      --startup-ink: var(--text, #47585e);
+      --startup-track: var(--rule, #dfd7c3);
+      --startup-accent: var(--gold, #866400);
+      --startup-notch: clamp(8px, 1.2vw, 18px);
+      --startup-joint: 0 calc(50% + var(--startup-notch)), 17% calc(50% + var(--startup-notch)),
+        calc(17% + var(--startup-notch)) 50%, 68% 50%,
+        calc(68% + var(--startup-notch)) calc(50% - var(--startup-notch)),
+        87% calc(50% - var(--startup-notch)), calc(87% + var(--startup-notch)) 50%, 100% 50%;
+      position: fixed;
+      inset: 0;
+      z-index: 2147483646;
+      overflow: hidden;
+      isolation: isolate;
+      color: var(--startup-ink);
+      -webkit-app-region: drag;
+      app-region: drag;
+    }
+    :root[data-theme="dark"] #startup-shell {
+      --startup-paper: var(--bg, #282d2f);
+      --startup-ink: var(--text, #f0ede6);
+      --startup-track: var(--rule, #4c5356);
+      --startup-accent: var(--gold, #e6bf4d);
+    }
+    #startup-shell .startup-upper, #startup-shell .startup-lower,
+    #startup-shell .startup-upper::before, #startup-shell .startup-upper::after {
+      position: absolute;
+      inset: 0;
+    }
+    #startup-shell .startup-lower {
+      clip-path: polygon(var(--startup-joint), 100% 100%, 0 100%);
+      background: var(--startup-paper);
+      margin-top: -2px;
+    }
+    #startup-shell .startup-upper::before, #startup-shell .startup-upper::after {
+      content: '';
+      clip-path: polygon(var(--startup-joint), 100% 0, 0 0);
+    }
+    #startup-shell .startup-upper::before {
+      background:
+        linear-gradient(
+          to right,
+          transparent calc(var(--startup-progress) * 1% - 14%),
+          rgba(255, 255, 255, 0.42) calc(var(--startup-progress) * 1% - 2%),
+          rgba(255, 255, 255, 0.88) calc(var(--startup-progress) * 1%),
+          transparent calc(var(--startup-progress) * 1% + 0.1%)
+        ),
+        linear-gradient(
+          to right,
+          var(--startup-accent) calc(var(--startup-progress) * 1%),
+          var(--startup-track) calc(var(--startup-progress) * 1%)
+        );
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.48)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.22));
+    }
+    #startup-shell .startup-upper::after {
+      background: var(--startup-paper);
+      inset-block-start: -6px;
+    }
+    #startup-shell .startup-logo {
+      display: grid;
+      place-items: center;
+      position: absolute;
+      left: 50%;
+      bottom: calc(50% + clamp(20px, 4vh, 40px));
+      height: 72px;
+      transform: translateX(-50%);
+      color: var(--startup-ink);
+      font: 48px/1 'Aureus Startup Pixel', monospace;
+    }
+    #startup-shell .startup-wordmark, #startup-shell .startup-logo::after {
+      grid-area: 1 / 1;
+    }
+    #startup-shell .startup-wordmark {
+      animation: startup-title 320ms cubic-bezier(.4, 0, .35, 1)
+        calc(2s - var(--startup-elapsed, 0ms)) both;
+    }
+    #startup-shell .startup-logo::after {
+      content: '';
+      width: 20px;
+      height: 20px;
+      background: currentColor;
+      opacity: 0;
+      animation: startup-square 2.8s cubic-bezier(.45, 0, .35, 1)
+        calc(2.62s - var(--startup-elapsed, 0ms)) infinite both;
+    }
+    @keyframes startup-title { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes startup-square {
+      0% { opacity: 0; transform: rotate(135deg) scale(.05); }
+      28% { opacity: 1; transform: rotate(0deg) scale(1); }
+      62% { opacity: 1; transform: rotate(-360deg) scale(1); }
+      88%, 100% { opacity: 0; transform: rotate(-495deg) scale(.05); }
+    }
+    #startup-shell .startup-readout {
+      position: absolute;
+      top: calc(50% + clamp(22px, 4vh, 40px));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      white-space: nowrap;
+      font: 24px/1 'Aureus Startup Pixel', monospace;
+      letter-spacing: 0;
+    }
+    #startup-shell [data-startup-percent] { color: var(--startup-accent); }
+    #startup-shell.is-opening .startup-logo, #startup-shell.is-opening .startup-readout {
+      animation: startup-clear 150ms cubic-bezier(0.3, 0, 0.8, 0.15) var(--startup-opening-delay, 0ms) both;
+    }
+    #startup-shell.is-opening .startup-upper, #startup-shell.is-opening .startup-lower {
+      animation: startup-open-upper 620ms cubic-bezier(0.2, 0, 0, 1)
+        calc(var(--startup-opening-delay, 0ms) + 150ms) both;
+    }
+    #startup-shell.is-opening .startup-lower { animation-name: startup-open-lower; }
+    @keyframes startup-clear { to { opacity: 0; } }
+    @keyframes startup-open-upper { to { transform: translateY(calc(-50% - var(--startup-notch))); } }
+    @keyframes startup-open-lower { to { transform: translateY(calc(50% + var(--startup-notch) + 2px)); } }
+    @media (prefers-reduced-motion: reduce) {
+      #startup-shell .startup-logo::after {
+        animation: startup-still-square 320ms ease calc(2.62s - var(--startup-elapsed, 0ms)) both;
+      }
+      #startup-shell.is-opening :is(.startup-upper, .startup-lower, .startup-readout, .startup-logo) {
+        animation-delay: 0s;
+        animation-duration: 1ms;
+      }
+    }
+    @keyframes startup-still-square { from { opacity: 0; } to { opacity: 1; } }
+  </style>
+  <div class="startup-lower" aria-hidden="true"></div>
+  <div class="startup-upper" aria-hidden="true"></div>
+  <div class="startup-logo" aria-hidden="true"><span class="startup-wordmark">AureusBot</span></div>
+  <div class="startup-readout" aria-hidden="true"><span>LOADING</span><span data-startup-percent>15%</span></div>
+  <!-- Startup font subset from aureus/web/static/ark-pixel.woff2
+Ark Pixel Font
+https://github.com/TakWolf/ark-pixel-font
+
+Copyright (c) 2021, TakWolf (https://takwolf.com).
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://openfontlicense.org
+
+
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+  -->
+</div>

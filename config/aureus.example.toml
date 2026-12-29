@@ -1,0 +1,901 @@
+# AureusBot 运行配置模板。
+#
+# 首次配置时复制到 <数据根目录>/config/aureus.toml，已有文件请保留。
+# 不复制也能运行，所有字段都有程序默认值。只取消注释需要覆盖的字段。
+# 密钥通过控制台或 aureus keys 命令存入密钥库。旧版 .env 只用于兼容已有配置。
+# 数据根目录与各字段默认值见 docs/14-user-data.md 和 docs/handbook/config.md。
+
+# 配置文件的格式版本。软件更新后如果配置格式变了，会靠它判断；一般不用改。
+config_version = 1
+
+# 日志级别：DEBUG / INFO / WARNING / ERROR，默认 INFO。
+# log_level = "INFO"
+
+[vision]
+# 规划器与回复器只向实际支持视觉的模型路线附图。
+# enabled = true
+# 规划器和回复器各自的单次请求中，普通图片和缺少画面说明的表情包共用上限。设为 0 关闭直连。
+# max_images_per_request = 6
+# 每次实际请求中最多有多少张图片使用高画质，包含在单次附图上限内。设为 0 时全部发送缩略图。
+# high_detail_images_per_request = 3
+# 仅限选图时回看的历史记录数，不改变心跳对话上下文条数。
+# history_scan_limit = 20
+# 普通静态图原始文件大于该值（MB）时才压缩。1 MB 按 1024 × 1024 字节计算，设为 0 时每张都处理。
+# image_compression_threshold_mb = 1.5
+# 触发压缩后的目标最长边（像素）。表情包缩略图另限 256 像素，小图不放大。
+# image_max_side = 512
+# 后台识图独立于模型直接看图。
+# background_descriptions = true
+# 每轮后台识别的普通图片上限。
+# background_description_limit = 8
+# 参考相似图片说明。相似图片的细节可能不同，只提供未确认的提示。
+# 关闭后仍可识别原图、复用相同图片的说明和匹配表情包。
+# similar_caption_hints = true
+# 切换会话后继续处理已接收的识图任务，仍需通过权限检查。
+# 关闭后取消原会话的任务。串行调用时始终优先处理前台请求。
+# continue_recognition_on_switch = true
+# 纯文本规划与回复每轮共用一次等待，只等已经开始识别的本轮图片，取值 0 到 5 秒。
+# 设为 0 或串行调用时不等待，发送前仍会读取已有说明。
+# text_image_wait_seconds = 2.0
+
+# 安全网关的工作方式见 docs/06-safety.md。月用量和每分钟调用上限均为可选示例。
+# 注意：true / false 不能写成引号或数字，数字不能加引号。
+[safety]
+# 每月输入和输出的 Token 合计上限。换月时间由 [time] 配置，默认为每月 1 日当地时间 4 点。
+# 不写就是不限制，每次启动会警告一次。写 0 或负数会报错。
+# monthly_token_limit = 5000000
+
+# 失控拦截的总开关。关掉后每次启动会警告一次。
+# runaway_guard_enabled = true
+# 每个器官每分钟最多调用几次。不写 = 不限（默认）；要限制就取消注释并改成上限。
+# max_calls_per_minute = 20
+# 模型测速每分钟最多几次。不写 = 不限（默认）；要限制就取消注释并改成上限。
+# model_test_calls_per_minute = 60
+# 同一个器官连续失败几次后暂停。
+# max_consecutive_failures = 5
+# 暂停多少秒。
+# failure_pause_seconds = 300
+# 同时最多放行几个器官调用，范围 1–8。
+# max_concurrent_organ_calls = 5
+
+# 心跳与规划。只取消注释需要覆盖的字段，输入上限等可选项提供了示例值。
+[heartbeat]
+# 短期自动念头（来自探索收获、夜间反思与空闲联想），会随热情半衰期淡忘。
+# thoughts_enabled = true
+# thoughts_max_active = 8
+# thoughts_decay_hours = 48.0
+# 共享备忘录满额时替换最久未更新的条目。若已超额，则保留全部条目并暂停新增。
+# memos_enabled = true
+# 控制台支持预览并确认清理。在文件中调低上限，重启后仍保留超出部分。
+# memos_max_items = 20
+# 开启后按当前状态竞争空闲任务。关闭可恢复固定顺序。
+# impulse_arbiter_enabled = true
+# impulse_min_score = 0.35
+# impulse_repeat_penalty = 0.25
+# impulse_jitter = 0.08
+# bot 自主维护会话注意事项。关闭后人工规则与静音开关仍有效。
+# session_notes_enabled = true
+# session_notes_max_items = 5
+# session_notes_max_item_chars = 80
+# session_notes_max_total_chars = 300
+# session_notes_cooldown_seconds = 600
+# session_notes_judge_guard_enabled = true
+# 没有新消息时，隔多少秒跳一拍。不能小于 1。
+# tick_interval_seconds = 60
+# 优先未读和退回批次超过此时长后只供浏览。设为 0 关闭时效过滤。
+# inbox_stale_message_seconds = 1800.0
+# bot 的认知状态描述发生变化时，是否在时间线中记录为自身事件。
+# broadcast_cognitive_state = true
+# 关闭时最多等进行中的模型调用多少秒，等不到就取消。
+# shutdown_grace_seconds = 60
+# 单轮思考时限（实际秒数；0 关闭，启用时 30～900 秒）。超时结束生成，不伪造回复。
+# thought_deadline_seconds = 180
+# 回复时带上最近多少条对话。
+# recent_message_limit = 20
+# 回复正文就绪后最多再等表情多久，超时就只发文字。
+# emoji_selection_grace_seconds = 0.8
+# 取消表情选择后最多再等多久；超时只发文字。
+# emoji_selection_cancel_wait_seconds = 1.0
+# 各精力档位固定先调用 [organs.planner]，需要回复时使用 [organs.replyer]；在 models.toml 中配置它们的模型。
+# 自主翻阅和规划器调整特别关心的总开关。
+# inbox_attention_enabled = true
+# 每轮每会话最多读这么多条最新未读，更早没读到的自动标已读，不堆积，范围 1–200。
+# inbox_read_limit = 15
+# 平台会话的滑动驻留窗口，范围 30–3600 秒；0 表示只由规划器决定进出，不自动到期。
+# inbox_residence_seconds = 300
+# 其他会话有人 @ 或提及时，是否在规划器上下文中提示；不改变抢占规则。
+# mention_pull_enabled = true
+# 发完当前回复后，是否优先处理其他会话的高优先级来信，再返回原会话。
+# priority_handoff_enabled = true
+# 消息防抖档位：off / fast / natural / steady。合并同一会话连续来信；
+# 沉稳档安静 4 秒、活跃 7 秒、同人续发 4 秒、换人 2 秒；裸图至少 4 秒、整批最多 8 秒、@或提及最多 1 秒。
+# message_debounce_mode = "steady"
+# 快速反应模式：规划器用流式请求，思考期间的新消息可打断并带上新消息重来。
+# planner_message_steering = true
+# 一轮规划最多被打断重来几次，范围 0–20；0 表示从不打断。
+# planner_steering_max_interrupts = 0
+# 最近 3 条内心独白全局共用，默认 2 小时淡出。
+# 是否保留和注入最近三条历史独白。关闭后，Planner 的本次回复独白仍会交给 Replyer。
+# inner_monologue_enabled = true
+# associative_thoughts_enabled = true
+# associative_thought_interval_minutes = 30
+# inner_monologue_max_age_seconds = 7200
+# Planner 大结果预览按字符计，较早工具结果在阈值触发时批量折叠。
+# planner_deferred_tools_enabled = true
+# 子代理任务派发；留空使用 planner。
+# planner_subagent_enabled = true
+# planner_max_lobby_hops = 3
+# 伪 CLI 每页消息数（10–50）。
+# viewport_page_size = 25
+# 单轮最多连续翻页次数（1–10）。
+# viewport_max_page_hops = 3
+# 短期记忆保留的最近活动条数，范围 5～40。
+# focus_activity_retain = 10
+# 空闲多久后自然醒来查看大厅（分钟，0 表示仅在有未读时巡检）。
+# lobby_idle_wakeup_minutes = 15
+# 白日唤醒统一收口到自然醒来进大厅。
+# unified_lobby_wakeup_enabled = true
+# 主动发起聊天时，优先考虑好感较高的 QQ 会话。
+# conversation_affinity_enabled = true
+# planner_subagent_organ = ""
+# planner_subagent_async_enabled = true
+# planner_subagent_max_concurrent_per_session = 3
+# planner_subagent_max_rounds = 6
+# planner_subagent_max_total_calls = 10
+# planner_subagent_timeout_seconds = 45
+# planner_subagent_result_max_chars = 1200
+# tool_result_preview_chars = 1000
+# tool_micro_compact_enabled = true
+# tool_micro_compact_min_steps = 5
+# tool_micro_compact_keep_recent = 3
+# 规划器和委派任务的输入目标。设为 0 时根据已配置的模型路线自动确定。
+# 模型窗口未知时按 12000 Token 估算。也可填写正整数手动指定目标。
+# 为保留受保护的材料，输入量可高于目标，仍受输入上限约束。
+# planner_context_max_tokens = 0
+# 可选的输入硬上限。应在预留输出空间后，取规划器和委派任务各路线
+# 可安全使用的最小净输入额度。默认不设置。
+# planner_input_limit_tokens = 32000
+# Planner 工具循环上限。
+# planner_max_rounds = 8
+# planner_max_calls_per_round = 4
+# planner_max_total_calls = 12
+# planner_duplicate_call_limit = 2
+# Planner 工具执行时间累计预算，不含规划模型调用；0 关闭。
+# planner_tool_budget_seconds = 20.0
+# 群聊空闲翻阅前需要连续空闲多久；0 表示不设门槛。
+# inbox_idle_before_reading_seconds = 300.0
+# QQ 表情收集与回复选择。配置 [organs.emoji] 可使用专门的文字模型。
+# qq_emoji_collection_enabled = false
+# qq_emoji_selection_enabled = true
+# 正文先发；本轮仍有效且所有文字已获回执时，允许稍晚补一张已登记表情。单位：秒。
+# qq_emoji_followup_enabled = true
+# qq_emoji_followup_seconds = 15.0
+# 自动补图每张都须达到此分数且内容相关度至少为 0.35。缺少可用向量时不补发，不影响主动选图。
+# qq_emoji_followup_threshold = 0.42
+# qq_emoji_followup_quiet_seconds = 4.0
+# qq_emoji_followup_round_window_seconds = 90.0
+# 补图和自动斗图共用上次成功时间；只写补图冷却键时，斗图兼容沿用该值。
+# qq_emoji_followup_cooldown_seconds = 60.0
+# qq_emoji_had_emoji_window_seconds = 15.0
+# 允许按回复计划在群友斗图或确实复读时接一次；不把普通私聊变成复读。
+# qq_emoji_play_enabled = true
+# 按计划复读文字与选图分别控制。旧配置沿用原开关的有效值。
+# qq_repeat_text_enabled = true
+# 不同群友连续发图时有机会接一张，随机斗图独立开关。
+# qq_emoji_duel_enabled = true
+# qq_emoji_duel_threshold = 2
+# qq_emoji_duel_probability = 0.4
+# qq_emoji_duel_window_seconds = 120.0
+# qq_emoji_duel_cooldown_seconds = 180.0
+# 群聊随机贴原生表情：跳过自身消息，冷却独立于图片表情；空白名单不发送。
+# qq_reaction_enabled = true
+# qq_reaction_probability = 0.04
+# qq_reaction_keyword_probability = 0.1
+# qq_reaction_cooldown_seconds = 180.0
+# qq_reaction_min_text_length = 2
+# qq_reaction_allowed_ids = ["76", "307", "285", "66", "147", "424", "49", "38", "277", "265", "63", "212", "5", "9", "350", "175", "344", "187", "144", "311", "59", "46", "37", "13", "124", "20", "293", "182", "264", "271", "356", "357", "319", "355", "99", "360", "12", "28", "30", "118", "320", "333", "60", "74", "75", "22", "25", "462", "106"]
+# 每 10 分钟核对原件，只影响发送候选；不修改登记或原件。
+# qq_emoji_maintenance_enabled = true
+# qq_emoji_registration_limit = 500
+# 审核通过后在描述、原件和容量允许时自动登记；容量满时保留待登记状态。
+# qq_emoji_review_auto_register = true
+# 选图前先排序完整候选再截断；范围 1–200。
+# qq_emoji_candidate_limit = 50
+# 斗图/相似图路径只用图片向量；无 image_embedding 时明确关闭此路径。
+# qq_emoji_image_similarity_enabled = true
+# 入站 QQ 表情命中已登记图片就复用描述。开启自动索引且图片空间唯一时，关闭回复选图也会补建图片向量。
+# qq_emoji_inbound_match_enabled = true
+# 入站匹配最高相似度阈值 0.50～0.99。
+# qq_emoji_inbound_match_threshold = 0.90
+# 入站匹配第一名领先第二名的最小差距 0～0.20。
+# qq_emoji_inbound_match_margin = 0.03
+# 入站匹配只使用运行时明确选定且可验证存在的唯一主图片空间；未选定时回退原识别流程。
+# 同图成功发送后跨会话降低向量选中概率，随时间恢复，只有一张合适时仍可选中。
+# 0 仅关闭按时间降权，仍避开近期用图。补发和斗图间隔单独设置。范围 0–86400 秒。
+# qq_emoji_cooldown_seconds = 180.0
+# 手动请求替换建议才调用表情器官，该调用可能收费；默认关闭。
+# qq_emoji_replacement_suggestion_enabled = false
+# 主动选图时优先匹配向量。未选中时，开启后让视觉模型查看候选图片，关闭时按文字选择。自动补图只用向量匹配。
+# qq_emoji_visual_enabled = true
+# qq_emoji_semantic_threshold = 0.3
+# 仅为兼容旧配置保留。向量匹配没有定时刷新机制，修改此值不会影响表情选择。
+# qq_emoji_semantic_refresh_seconds = 300.0
+# 节省档时带上最近多少条对话；低电量和透支保护时带多少条。都不会超过 recent_message_limit。
+# saving_message_limit = 10
+# low_message_limit = 5
+# 分条开启后，已通过再审的回复交给 models.toml 中的 [organs.fast_model] 建议切点。
+# 快速模型只建议在哪里切。缺少可用建议时按文字分段。关掉分条后一条发完。
+# split_reply_enabled = true
+# 不超过此字数时整条发，不调用分段器（0 默认关闭，范围 0～500）。
+# short_reply_skip_split_max_chars = 0
+# 下列聊天工具可分别关闭。到期提醒只是一次发言判断，不保证发消息。
+# chat_reminders_enabled = true
+# chat_nudges_enabled = true
+# chat_rechecks_enabled = true
+# chat_group_lookup_enabled = true
+# chat_meme_lookup_enabled = true
+# 需要添加词条时，取消下一行的注释，把 {} 改成 { "自定义梗" = "可公开的释义和用法" }。
+# chat_meme_glossary = {}
+# chat_assets_enabled = true
+# 自动分段时最多拆成几条。回复器指定的强制切点仍会保留。
+# max_reply_messages = 4
+# 启动时把超过此分钟数仍未结清的内部回复草稿标记为失败，不自动补发（范围 1～1440）。
+# incomplete_reply_grace_minutes = 10
+# 某段文字投递失败后不再发送同一回复的剩余段；关闭可对照逐段独立发送。
+# stop_segments_on_failure = true
+# 首段无需等待打字。开启后，同一回复的后续段按打字时长和随机延迟依次发出。
+# 关掉后跳过打字等待，仍按会话顺序发送。
+# typing_delay_enabled = true
+# priority_preempt_background = true
+# typing_hurry_on_new_message = true
+# typing_hurry_seconds = 0.5
+# 自动引用只作用于 auto。QQ 私聊和群聊都按消息距离判断，群聊还会按经过的秒数判断。
+# quote_max_age_seconds 设为 0 只关闭群聊的时间判断。
+# 按 QQ 群聊和私聊分别登记已成功引用的原件。
+# quote_once_per_message = true
+# quote_auto_enabled = true
+# quote_distance_threshold = 8
+# quote_max_age_seconds = 120.0
+# 对后续分段应用打字速度倍率（范围 0.1～10，1.0 保持原速度，默认 2.0 用时减半）。
+# typing_speed_multiplier = 2.0
+# 后续段按其中的汉字与其他字符分别累加打字秒数。
+# typing_han_seconds = 0.9
+# typing_other_seconds = 0.38
+# 每个后续段额外加上这个范围内的均匀随机秒数。
+# typing_jitter_min_seconds = 0.3
+# typing_jitter_max_seconds = 1.7
+# 修改 identity.toml 后，在回复上下文中提示哪些人设层有变化。关闭此项仍会记录变更。
+# identity_changes_in_prompt = true
+# 扮演模式用于实验对照。开启后停用实际身体信号调节，
+# 改用提示词描述精力和心情等状态。
+# 月度上限、失控拦截和急停仍生效。默认关闭。
+# roleplay_mode = false
+# 容量按组计算。每次浏览 QQ 空间时，每条动态最多计入五条新观察。
+# 保留最近若干组的全部原件以及中期滚动摘要。
+# 清理命令按聊天原件计数，保留最近活动。
+# working_memory_capacity = 50
+# working_memory_retain = 20
+# remember_action_outcomes = true  # 重启后在短期记忆中保留新行动结果。
+# working_memory_summary_max_chars = 1600
+# 再审次数达到升级门槛后，增加收敛提示。达到上限后关闭本轮的再审标记。
+# reply_review_escalate_at = 2
+# reply_review_max_vetoes = 3
+# reply_review_window_seconds = 60
+# 私聊回复提示区分已确认事实与猜测。
+# fact_boundary_guard_enabled = true
+# 自然空闲时回顾尚未处理的经历，白天和夜间都可运行。
+# nightly_reflection_enabled = true
+# 依次为每预算日尝试次数（1～24）、间隔小时数（0.25～168）、回看小时数（1～168）。
+# reflection_daily_limit = 3
+# reflection_cooldown_hours = 4.0
+# reflection_lookback_hours = 24
+
+[attention_drift]
+# 回复器更容易被新鲜、好笑、反差强的细节吸引；只在最近消息有触发点时联想。
+# enabled = true
+# 漂移档位：subtle / active / scattered / wild。
+# drift_level = "scattered"
+# 回钩策略：strict / balanced / loose。
+# anchor_policy = "balanced"
+# 短反应风格：reserved / natural / lively。
+# reaction_style = "lively"
+
+# 自动建索引。配置好嵌入模型后，
+# 心跳会在后台按批补齐表达、表情描述和已收到图片的向量索引，直到全部建完。
+[indexing]
+# 总开关。关掉后只在回复后按需补建表达、选中表情时建描述缓存、收到图片时建图片索引。
+# auto_build_enabled = true
+# 每批最多处理 1–200 个向量目标，表情标签和图片分批处理，知识索引还受自身上限约束。
+# batch_size = 32
+# 每批处理后等 0–3600 秒，切换索引类型也要等待。0 表示让出执行机会后继续。
+# interval_seconds = 5.0
+
+# 身体信号的来源、调节方式与限制见 docs/04-body-signals.md。
+# 精力来自每月 token 上限：每日额度 = 本月剩余额度 ÷ 本月剩余天数，
+# 所以要在 [safety] 里写了 monthly_token_limit 才有意义；没写时精力记为「不限」。
+[body]
+# 精力信号的总开关。关掉后不再按每日额度限制调用，月度上限仍然生效。
+# energy_enabled = true
+# 每日额度里只留给回应用户的比例（0 到 1）。可选的调用用到 85% 就停。
+# user_reserve_fraction = 0.15
+# 是否把身体状态（精力、疲劳、压力、夜间）的真实数字告诉模型，让它被问起时能如实说。
+# 关掉后它不知道这些，被问起时没有事实可说；上面各信号对行为的影响不变。
+# state_in_prompt_enabled = true
+# 档位分界，精力 = 今日剩余额度 ÷ 今日额度。要满足 overdraft_below < low_below < saving_below。
+# 低于 saving_below 进节省档，低于 low_below 进低电量，低于 overdraft_below 进透支保护。
+# saving_below = 0.5
+# low_below = 0.2
+# overdraft_below = 0.05
+
+# 疲劳按近期成功送达的聊天回复计算，每轮计 3 点。偏高时先等几秒，把收到的消息合在一起回复。
+# fatigue_enabled = true
+# 回看最近多少分钟的聊天回复。
+# fatigue_window_minutes = 30
+# 扣除免计点数后，剩余负荷达到这么多点时疲劳为 100%。
+# fatigue_full_calls = 12
+# 从衰减后的负荷中扣除这么多点。
+# fatigue_free_calls = 4
+# 每轮聊天产生的负荷每过这么久减半。
+# fatigue_decay_half_life_minutes = 8.0
+# 疲劳达到多少算偏高（0 到 1）。
+# fatigue_high_at = 0.65
+# 偏高时先等多少秒再开始回。
+# fatigue_batch_seconds = 20.0
+# fatigue_batch_user_override = true
+
+# 压力：来自最近的调用失败率。偏高时发一次自检通知。
+# stress_enabled = true
+# 看最近多少次调用的成败。
+# stress_window_calls = 20
+# 压力达到多少算偏高（0 到 1）。
+# stress_high_at = 0.6
+# 压力偏高时，回复做法比精力档位低一档（换便宜模型、合并调用、回复变短）；
+# 回落到偏高线的一半以下才恢复。关掉后压力只自检，不降档。
+# stress_lowers_tier = true
+
+# 会话心流与表达：近期往返互动提高聊天兴致，休息后自然回落。
+# flow_enabled = true
+# flow_half_life_minutes = 12.0
+# flow_high_at = 0.6
+# emotion_expression_coupling_enabled = true
+
+# 全局无聊度随闲置时间累积，只有确认完成有效活动后才重置。
+# boredom_enabled = true
+# boredom_time_constant_hours = 0.35
+# boredom_high_at = 0.50
+# boredom_action_cooldown_minutes = 15.0
+# boredom_retry_cooldown_minutes = 3.0
+# boredom_allow_at_night = false
+
+# 睡眠：夜间时段（当地时间，包含开始的钟点，不含结束的钟点；开始大于结束表示跨过午夜）。
+# 夜间降低定时心跳频率，收到新消息时仍可立即唤醒。
+# sleep_enabled = true
+# night_start_hour = 1
+# night_end_hour = 7
+# 夜间心跳的间隔秒数，不短于白天的间隔。
+# night_tick_interval_seconds = 300.0
+
+# 开启后心跳定期写入身体信号样本。控制台和独立观察台可据此绘制曲线。
+# 独立观察台以只读方式访问数据库。
+# 样本的总开关。关掉后不写样本，观察台显示「没有样本」；上面各信号对行为的影响不变。
+# sample_enabled = true
+# 两次记样本之间隔多少秒（至少 1）。
+# sample_interval_seconds = 60.0
+# 样本留多少天（至少 1），启动时清掉更早的行。样本只是读数，不是经历，
+# 所以不受时间线只追加的规则约束。
+# sample_retention_days = 30
+
+# 预算日和预算月的划分方式。
+# 每月 Token 上限与每日精力额度使用相同的时间边界。
+[time]
+# 时区，写 IANA 名字，比如 "Asia/Shanghai"。不写就用这台电脑设置的时区。
+# 换了时区只改「哪一刻算哪个月」，账本里已经记下的时间不变。
+# timezone = "Asia/Shanghai"
+# 一天从当地几点开始，0 到 23。每月 1 日的这个时刻算新的一个月；
+# 默认 4 点，熬夜到凌晨 3 点聊天，用的还是前一天的额度。
+# day_start_hour = 4
+
+# 快照包括导入前的自动备份，位于数据根目录的 data/snapshots/。
+[snapshots]
+# 所有快照加起来最多占多少 MB。每次启动时超过就从最旧的开始删，最新的一份永远保留。
+# 请按数据量和磁盘空间调整，最小值为 1。
+# max_total_megabytes = 1024
+
+# 后台读模型刷新。
+# 关闭后核心不启动后台调度器；现有 /api/overview 和统计接口仍按原方式实时计算。
+[background]
+# enabled = true
+# 周期刷新读模型的间隔，单位分钟，至少 1。
+# interval_minutes = 15
+
+# QQ 通道、会话准入和媒体存储。
+# 使用 SnowLuma 插件自动连接时无需复制手动连接参数。
+[qq]
+# 将收到的普通会话图片写入数据根目录，重启后仍可查看。以下设置重启生效。
+# inbox_media_enabled = true
+# 单张图片的字节上限，最高 8 MiB；总容量以 MiB 计，已被消息引用的文件保留。
+# inbox_media_max_bytes = 8388608
+# inbox_media_total_megabytes = 1024
+# 无引用图片和旧头像的清理保留期，0 关闭自动清理。
+# media_retention_days = 30
+# 头像多久后可向上游刷新（小时），以及下载失败后的冷却时间（秒）。
+# avatar_cache_hours = 24
+# avatar_negative_seconds = 300
+# 手动部署时，配置兼容 OneBot v11 的正向 WebSocket 端点和 bot 账号。
+# enabled = false
+# endpoint = ""
+# account_id = ""  # 适配器登录的 bot QQ 号，保留引号。
+# 不填写时，此项不限制群聊和私聊。填写后只允许指定群、来自该群的临时会话
+# 和已绑定使用者的普通私聊。账号与测试群等其他限制仍然生效。
+# 下方数字仅为格式示例，请勿直接用作授权范围。
+# allowed_group_id = "123456789"
+# token_key = "AUREUS_KEY_QQ_ONEBOT"  # 通过 aureus keys set 写入令牌。
+# action_timeout_seconds = 10.0
+# reconnect_seconds = 5.0
+# 接收事件的待处理队列上限。满载时暂停从 WebSocket 读取，默认最多排队 2000 条。
+# inbound_event_queue_limit = 2000
+# 队列满载暂停读取时，已到达回执的独立背压等待预算，默认 60 秒。
+# inbound_event_backpressure_timeout_seconds = 60.0
+# QQ 原生表情、@、贴表情、戳、撤回和按授权发送素材走同一出站队列。
+# 群管理操作还需要单独的群授权和实际管理员权限，各群默认关闭。
+# 禁止重新入群还需明确授权移除成员。
+# chat_actions_enabled = true
+# 仅处理收到的请求。更改模式后重启生效。
+# off 忽略，manual 记录后由使用者在 QQ 处理，auto 交给模型判断。
+# 仅好友请求支持 accept_all。测试群模式下两种请求均停用。
+# friend_request_mode = "off"
+# group_invitation_mode = "off"
+# poke_response_enabled = true
+# poke_cooldown_seconds = 60.0
+# 跟撤默认关闭；打开后也只处理平台确实通知撤回且与自己的已送达回复直接关联的消息。
+# follow_recall_enabled = false
+# 控制 QQ 资料点赞及每日限额。
+# profile_like_enabled = true
+# profile_like_max_per_target_per_day = 10
+# profile_like_max_total_per_day = 50
+
+# 网页控制台默认仅允许本机访问。首次登录后请按提示修改密码。
+[web]
+# 全局激活的页面材质包。可在设置中切换并立即生效。
+# theme_pack = "builtin-warm-paper"
+# 网页通道的总开关。关掉后 aureus chat 不启动网页服务。
+# enabled = true
+# 是否允许局域网里的其他设备访问（比如手机）。默认只有本机能打开。
+# 注意：局域网里是不加密的 HTTP，同一 Wi-Fi 下有人抓包就能看到聊天内容。
+# 开启前请先修改默认密码，并确认网络环境可信。
+# allow_remote = false
+# 监听端口，1024 到 65535。端口被别的程序占用了就换一个。
+# port = 28976
+# 登录状态有效几天，从最后一次活动算起，每次使用都会续期。每台设备各自计时。
+# session_days = 7
+# 登录失败限流（按来源 IP）：窗口内失败这么多次，就在锁定期内拒绝这个 IP 再登录。
+# login_max_failures = 7
+# 统计失败次数的窗口（秒）。
+# login_window_seconds = 300
+# 锁定多久（秒）。
+# login_lockout_seconds = 30
+# 只在有授权的 QQ 会话中从 QQ 官方图源读取头像；关闭后使用本地像素人头。
+# qq_avatars_enabled = true
+# 关闭后用原有的整页刷新路径，便于对照和排查。
+# incremental_updates_enabled = true
+# 允许跨请求复用总览状态快照，默认关闭。
+# overview_snapshot_cache_enabled = false
+# 所有网页共享的入站上限；满了明确拒收，不写时间线。10 到 5000，0 单独关闭。
+# inbound_queue_limit = 500
+# 事件循环卡顿超过该秒数时记录调用栈。网页线程和核心线程各有一个看门狗；
+# 0 表示关闭，否则 0.1 到 10。
+# loop_stall_log_seconds = 0.5
+
+# 反馈机制记录行动前的预期和完成后的结果，按类别估算置信度。
+# 只有结果已知的样本参与计算。
+[feedback]
+# dialogue_feedback_enabled = true
+# dialogue_feedback_window_seconds = 600
+# 反馈的总开关。关掉后不记预期和结果，其余行为不受影响。
+# enabled = true
+# 自信取每个类别最近多少次有结果的行动，结果未知的不算。至少 1。
+# window_size = 50
+# 有结果的次数少于这么多时，自信和先验 0.5 按样本数混合，并标「样本不足」。
+# 至少 1，不能大于 window_size。
+# min_samples = 10
+
+# 来信情绪评估与规划器共用一次请求和同一个截止时间。
+# 低功耗与透支保护档跳过评估。此功能无需单独绑定判断器官。
+[judge]
+# enabled = true
+# 在扮演模式外，允许规划器解释已有的自身状态读数。
+# state_context_enabled = true
+# 最多参考本会话多少条可见历史消息。设为 0 时只考虑新消息。
+# context_messages = 5
+
+# 短期情绪信号包括怒气、愉悦、低落和惊讶。
+# 规划器评估和行动反馈触发变化，程序负责计算上升和衰减。
+# 下列参数为工程默认值，尚未通过消融实验验证。
+[hormones]
+# 激素的总开关。关掉后不触发、不写进状态摘要、不影响行为。
+# enabled = true
+# 四种激素各自的开关。
+# anger_enabled = true
+# joy_enabled = true
+# hurt_enabled = true
+# surprise_enabled = true
+# 半衰期（秒）：浓度降到一半要多久。必须大于 0。
+# anger_half_life_seconds = 600.0
+# joy_half_life_seconds = 900.0
+# hurt_half_life_seconds = 1800.0
+# surprise_half_life_seconds = 180.0
+# 每次评估按基础量 × 强度 × 置信度增加信号，设有单次上限。
+# base_amount = 0.5
+# max_single_rise = 0.4
+# 把握低于这个值的判断不算。
+# min_confidence = 0.3
+# 同一人在窗口内重复触发时，第 n 次的增量乘以此系数的 n − 1 次方。
+# repeat_decay = 0.6
+# repeat_window_seconds = 600.0
+# 对某个人的怒气达到 retaliate_at 就允许回击，回落到 calm_below 以下算一场冲突结束，
+# 达到 cold_shoulder_at 时规划器可以选择不回。要满足 calm_below < retaliate_at < cold_shoulder_at。
+# calm_below = 0.2
+# retaliate_at = 0.5
+# cold_shoulder_at = 0.8
+# 同一场冲突里最多回击几次，到了就改成冷静回应。
+# max_retaliations = 3
+# 低落达到这个值，回复的长度上限降一档。
+# hurt_shorten_at = 0.5
+# 惊讶达到这个值，这一拍不等疲劳攒消息。
+# surprise_at = 0.5
+# 反馈里结果和预期把握差这么多，才算「差得很多」，触发惊讶。
+# surprise_gap = 0.5
+
+# 压力调节根据昼夜时相和履约情况限制可选的主动联系。
+# 该机制默认关闭，参数尚未经过消融验证。
+[cortisol]
+# 按本地昼夜时相与承诺失败的记录，调节何时暂缓可选的主动联系。
+# enabled = false
+# 从失败结算到增量峰值的秒数，以及达到峰值后增量降低一半的秒数。
+# rise_seconds = 600.0
+# half_life_seconds = 3960.0
+# 无量纲昼夜跨度、单次结算失败的峰值增量与暂缓门槛。
+# baseline_span = 0.4
+# failure_peak = 0.55
+# defer_at = 0.75
+
+# 好感满分为 100。数值接近上下限时，向相同方向变化的幅度减小。
+[people]
+# 关系账本、独立预算、话题期限和群聊观察。
+# social_ledger_enabled = true
+# social_ledger_budget_chars = 350
+# thread_default_ttl_days = 10
+# thread_max_ttl_days = 30
+# thread_max_open_per_person = 5
+# group_reflection_batch_size = 20
+# group_reflection_cooldown_seconds = 1800
+# neglect_daily_decay = 0.1
+# neglect_initiative_block_at = 0.6
+# reconciliation_affinity_below = 35.0
+# reconciliation_positive_streak = 3
+
+# 好感的开关。关掉后不记变化、不写进上下文。
+# affinity_enabled = true
+# 迁入的人物资料是否作为正常回复的内部参考（3.3）
+# history_in_reply_enabled = true
+# 回复上下文里最多带几条这个人的迁移资料，1～20。
+# history_in_reply_limit = 5
+# profile_alias_maintenance_in_reply_enabled = true  # 关掉只影响回复读取本机人工别名
+# profile_content_maintenance_in_reply_enabled = true  # 关掉只影响回复读取本机画像正文和证据覆盖
+# 初值：用户和其他人。只在第一次用到时采用，之后改这里不会改已有的好感。要在 0 和 100 之间（不含两端）。
+# user_initial_affinity = 80.0
+# stranger_affinity = 30.0
+# 好感变化由基础量 × 强度 × 置信度得出，再按当前好感调整。
+# praise_amount = 3.0
+# offense_amount = 4.0
+# rejection_amount = 2.0
+# 每天第一次有判断过的对话时，按互动量涨这么多。
+# interaction_amount = 0.5
+# 每个人每天涨、跌各自的上限。
+# daily_rise_cap = 5.0
+# daily_fall_cap = 8.0
+
+# 共情机制根据规划器识别的人或动物的情绪产生响应。
+# 好感越高，影响越强。上限和重复衰减沿用 [hormones] 的设置。
+[empathy]
+# 关闭共情后，规划器仍可评估来信。
+# enabled = true
+# 基础量：上涨量 = 基础量 × 强度 × 把握 × 好感系数。
+# base_amount = 0.3
+# 好感系数 = 下限 + (1 - 下限) × 好感 / 100。下限在 0 到 1 之间。
+# affinity_floor = 0.2
+
+# 心情：几小时到几天的基调，−1 到 1，基线 0。
+# 由激素（愉悦加，怒气和低落减）和反馈结果（成功加，失败减）累积，再减去此刻的压力。
+# 下列参数为工程默认值，尚未通过消融实验验证。
+[mood]
+# 心情的开关。关掉后不算心情、不写进上下文、不会变谨慎。
+# enabled = true
+# 每件事的影响按这个半衰期回落（秒），默认 6 小时。
+# half_life_seconds = 21600.0
+# 激素触发的权重：贡献 = 权重 × 上涨量。
+# hormone_weight = 0.5
+# 反馈结果：成功加多少、失败减多少。
+# success_amount = 0.05
+# failure_amount = 0.1
+# 每件事单次贡献的上限。
+# max_single_change = 0.2
+# 此刻压力往下拉多少（乘以压力，0 到 1）。
+# stress_weight = 0.3
+# 心情低于 cautious_below 变谨慎，回到 recover_above 以上才恢复。前者要小于后者。
+# cautious_below = -0.3
+# recover_above = -0.15
+
+# 规划器可以在回复时提出日程，程序校验后记录。
+# 到期后会在与相关人员交谈时提醒。完成、放弃或过期均可形成反馈。
+# 主动联系由 [initiative] 单独控制，默认关闭。
+[agenda]
+# 日程的开关。关掉后不记承诺、不提醒、不记兑现。
+# enabled = true
+# 每个人名下未完成的条目最多几条。
+# max_open_per_person = 20
+# 到期时间最远能定在几天后。
+# max_due_days = 90
+# 到期后再过几天还没交代，就算过期。
+# expire_grace_days = 3.0
+# 回复时上下文里最多列几条未完成的条目。
+# context_items = 5
+
+# 主动联系包括从会话大厅发起的发言和原有的主动私聊。
+# 默认关闭。下面的值都是默认值。
+[initiative]
+# 主动联系的开关；扮演模式下始终关闭。
+# enabled = false
+# 在一个预算日内，每次主动联系在首次确认送达时计数一次。谨慎状态下上限减半。
+# max_per_day = 6
+# 两次实际主动联系至少隔几小时；单个目标连续没回应时退避。
+# min_interval_hours = 1.0
+# max_interval_hours = 48.0
+# 以首次确认送达为起点，按小时计算回应窗口。仅到期前的有效消息计入回应。
+# 重启后的新设置只影响后续发起的联系。
+# answer_window_hours = 6.0  # 私聊的回应窗口，包括好友。
+# group_answer_window_hours = 6.0  # 群聊的回应窗口，独立于 group_cooldown_hours。
+# 同一私聊连续几次没回应后停止，直到对方先开口。
+# give_up_after = 3
+# 只向开启自动回复的好友和群聊考虑主动发言。
+# allow_friends = true
+# friend_min_affinity = 55.0
+# 主动群聊仅从会话大厅发起。浏览和回复由各自的设置控制。
+# allow_groups = true
+# group_silent_minutes = 90.0
+# group_cooldown_hours = 6.0
+# 允许尚未分享的收获独立触发主动发言。
+# share_findings_independently = true
+# 允许近期反思触发主动联系，仍受常规限制。
+# share_reflection_independently = true
+# 规划器暂不开口后复评同一目标的等待时间。
+# skip_cooldown_minutes = 30.0
+
+[interests]
+# 兴趣开关及自行改动限额；关着时仍同步用户的起始兴趣。
+# enabled = false
+# max_active = 10
+# max_changes_per_day = 3
+
+[exploration]
+# 小探索默认关闭；启用前须开启 interests。
+# enabled = false
+# search_provider = "none"
+# 使用 SearXNG 时将 search_provider 改为 "searxng"，并填写启用了 JSON 的搜索端点，例如 http://127.0.0.1:8080/search。
+# search_endpoint = ""
+# max_per_day = 3
+# min_interval_hours = 4.0
+# max_results = 5
+# fetch_timeout_seconds = 10.0
+# max_page_bytes = 1048576
+# max_page_chars = 6000
+# share_within_days = 3.0
+
+# 记忆索引、文本和图片召回、整理与强化。
+[memory]
+# 关闭后停用记忆索引和检索。图片写入还受当前学习权限和运行模式限制。
+# enabled = true
+# record_lived_episodes = true  # 开启索引时，记录符合条件的新经历。
+# 记录新的图片经历需要启用索引并具备当前会话的学习权限。
+# 保留已有知识。启用这些设置不会启动历史处理任务。
+# image_write_enabled = true
+# image_self_enabled = true
+# image_stickers_enabled = true
+# image_forwards_enabled = true
+# 在本地补入迟到的图片描述，不额外调用模型。
+# image_local_compensation_enabled = true
+# 可选的付费实时复核还需开启本地补偿和提取，并满足权限与预算要求。
+# image_paid_compensation_enabled = false
+# 检索与新记录写入分别控制。检索不会上传历史图片。
+# image_recall_enabled = true
+# image_auto_recall_enabled = true
+# image_exact_recall_enabled = true
+# image_similar_recall_enabled = true
+# image_text_recall_enabled = true
+# image_query_tool_enabled = true
+# image_sticker_auto_enabled = false
+# image_replyer_enabled = true
+# 每轮图片查询次数（1～8）、每次查询去重候选数（1～100）、自动召回条数（1～20）。
+# image_query_count = 3
+# image_candidate_limit = 8
+# image_result_limit = 3
+# 自动召回的字符上限。设为 0 时，对应角色的上下文不包含该图片区块。
+# image_planner_chars = 800
+# image_replyer_chars = 400
+# 相似度下限取值 0～1，包含端点，须满足 explicit < context < high。
+# image_similarity_explicit = 0.72
+# image_similarity_context = 0.80
+# image_similarity_high = 0.90
+# 只关召回仍继续建索引。
+# recall_enabled = true
+# heuristic_recall_enabled = true  # 规划前自动检索，与防抖并行
+# heuristic_topic_enabled = true  # 普通来信也可按话题联想，关闭后保留明确提示和查询工具
+# replyer_automatic_facts_enabled = true  # 回复器仅参考本轮已发给规划器的相关完整事实
+# graph_recall_enabled = true  # 将已发布迁移图中的有向关系作为内部回复材料
+# recall_feedback_enabled = true    # 人工评价已投递回复的召回依据，按有用/无用调整排序
+# 记忆与事实共享自动召回条数上限（1～20），简短人物画像另计。
+# heuristic_max_results = 5
+# 当前会话已认识人物的画像条数，0～5；0 关闭。
+# heuristic_profile_max_results = 2
+# 每人画像摘要的字数上限，40～300。
+# heuristic_profile_chars = 120
+# 查询工具不传条数时的默认值，1～20。
+# query_default_limit = 8
+# 多轮 Planner 记忆召回合并后的完整条目字符预算。
+# max_recall_chars = 4000
+# 每拍最多处理几条新的时间线记录，1～5000。
+# index_batch = 200
+# 夜间每次空闲检查整理一批。关闭睡眠后仍遵守日间间隔。
+# consolidation_enabled = true
+# 批量大小为 1～500 条。短会话静置一小时后可处理，其他来源需凑满一批。
+# consolidation_batch = 64
+# 会话窗口为 1～500 条，不超过 consolidation_batch。
+# conversation_batch = 36
+# 日间最小间隔为 1～3600 秒，重启后仍生效。若需至少间隔一小时，可填 3600。
+# consolidation_min_interval_seconds = 60
+# 每个阶段对同一版输入的自动尝试次数，含首次在内共 1～3 次。
+# consolidation_attempt_limit = 2
+# 长期记忆的基础半衰期，以天计。时间权重减半后，记忆仍可被检索。
+# consolidation_half_life_days = 30.0
+# 允许总结器官从明确的用户私聊中提取带证据的事实和偏好候选。
+# consolidation_extract_enabled = true
+# 仅在回复确认送达后写入人物事实，仍需上方配置的提取权限。
+# person_fact_writeback_enabled = true
+# 有歧义的陈述可交由总结器官比较。精确匹配单独执行。
+# semantic_deduplication_enabled = true
+# 空闲时将相关事实和摘要整理成会话事件，不影响亲历事件的记录。
+# conversation_episodes_enabled = true
+# knowledge_vector_enabled = true
+# knowledge_vector_backfill_batch = 32
+# rrf_k = 60
+# rrf_sparse_weight = 0.40
+# rrf_vector_weight = 0.45
+# rrf_graph_weight = 0.15
+# rerank_enabled = true
+# heuristic_impression_enabled = true
+# heuristic_impression_window = 20  # 每个会话最多保留 3–64 条近期消息用于提炼搜索印象
+# heuristic_impression_min_interval_seconds = 30  # 两次开始之间至少间隔 1–3600 秒
+# heuristic_impression_ttl_seconds = 120
+# heuristic_impression_min_new_messages = 3
+# reinforcement_enabled = true  # 长期记忆进入规划器实际输入即算想起，重新计时并延长半衰期
+# reinforcement_max_half_life_days = 180.0  # 每想起一次延长基础半衰期的一半，最多延长至该值
+# auto_correction_enabled = true
+
+# 语言学习、表达召回与表情整理。
+[language]
+# curation_enabled = true
+# curation_mode = "exact"
+# expression_clusters_enabled = true
+# curation_expression_similarity = 0.92
+# curation_persona_mode = "conservative"
+# curation_jargon_window_days = 14
+# curation_jargon_recheck_days = 30
+# curation_emoji_similarity = 0.95
+expression_quality_enabled = true  # 用 judge 每批另检查最多 10 条表达，按可选模型预算计费。
+# 定期合并重复条目并停用“从未召回且无释义”的学习条目；只停用，可恢复。
+cleanup_enabled = true
+# cleanup_interval_hours = 24
+# cleanup_batch_limit = 200
+# 表达向量可使用符合本机回环地址和价格条件的 OpenAI 兼容文本嵌入路线。
+recall_enabled = true
+# 合格来源可自动学习；无可用学习模型时跳过，仍受安全与预算限制。
+# 未启用或回退重排序时的表达向量召回候选上限，范围 1～50，默认 20；启用重排序时走下方 expression_rerank_pool_size。
+# expression_vector_candidates = 20
+# 配置重排序器官后的表达粗召回上限、精排上限和独立开关。
+# expression_rerank_enabled = true
+# expression_rerank_pool_size = 50
+# expression_rerank_top_k = 15
+# 启用重排序后是否再调用 fast_model 二次终选（默认关闭，直接用重排序分数阈值 + 轻量去重选 0～5 条）。
+# expression_selector_enabled = false
+# expression_rerank_min_score = 0.25
+# expression_rerank_dedup_similarity = 0.85
+
+# 每日日记独立于记忆开关。当天失败后不重试，也不补写。
+[diary]
+# enabled = true
+# 当地几点以后写，0～23；凌晨 4 点前仍属于前一天。
+# write_after_hour = 22
+# 材料超长时保留最新整条记录，1000～50000。
+# max_input_chars = 6000
+# 日记正文上限，100～10000。
+# max_chars = 1500
+
+[persona_growth]
+# check_immutable_conflict = true
+# include_diary = false
+# 已核验的反思只作背景，不作为引用证据。
+# include_reflection = true
+# include_whitelisted_friends = false
+# whitelisted_friend_person_ids = []
+# whitelisted_friend_min_affinity = 70.0
+# 人设成长可依据经历微调三个可变层之一，默认关闭。
+# enabled = false
+# 材料上限，1000～50000。
+# max_input_chars = 6000
+# 同一层两次自己改至少隔几天，1～365。
+# layer_cooldown_days = 7
+# 新旧文字相似度下限，0.3～0.99。
+# min_similarity = 0.7
+# 原来是空的层，新内容最多几个字，20～1000。
+# max_chars_from_empty = 200
+# 改完后一层最多几个字（用户原文更长时以原文为准），100～5000。
+# max_layer_chars = 1000
+
+[style_guard]
+# enabled = true
+# strip_markdown_in_casual_chat = true
+# clean_ai_tropes = true
+# 模型错误拦截与语气清理分别控制。旧配置兼容原组合开关。
+# intercept_model_errors = true
+# max_replace_per_rule = 3
+# rules = [{name = '示例', pattern = '^收到收到', replacement = '收到', enabled = false}]
+# 识别上游风控报错的正则列表。保留注释时使用程序内置的识别规则。
+# policy_error_patterns = []
+
+[speech_rules]
+# active = '日常闲聊'
+# groups = [{name = '日常闲聊', casual = true, rules = [{text = '顺着话题简短回应。', enabled = true}]}]
+# bindings = {}
+
+[chinese_typo]
+# enabled = false
+# error_rate = 0.01
+# min_freq = 9
+# tone_error_rate = 0.1
+# word_replace_rate = 0.006
+# correction_max_cjk = 20
+# correction_max_text_chars = 25
+# blacklist = []
+# weight_direct = 0.35
+# weight_quote = 0.25
+# weight_recall = 0.20
+# weight_none = 0.20
+# last_correction_enabled = true
+# last_correction_probability = 0.5
+# 直接更正、引用更正和撤回更正共用此延迟，单位为秒，范围 0～30。
+# 可填区间如 "1.5-3" 以均匀随机等待，也可填固定值如 "2"。
+# correction_delay_seconds = "1.5-3"
+# recall_resend_delay_multiplier = 1.5
+# disable_recall_in_private = true
+
+[qzone]
+# enabled = true
+# browse_enabled = true
+# like_enabled = true
+# 启用后发帖和评论无需逐条批准。显式关闭的操作不会执行。
+# comment_enabled = true
+# 允许发帖也允许删除已确认属于 bot 的帖子。删除尝试至少间隔 60 秒，
+# 不消耗或退还发帖额度。好友筛选不控制帖子的可见范围。
+# post_enabled = true
+# bot 个人工作目录，填写运行 Aureus 的本机绝对路径。重启后在其中创建 Gallery，留空关闭图库。
+# 放入 Gallery 的图片可用于公开发说说。
+# bot_work_directory = ""
+# browse_cooldown_seconds = 0
+# post_cooldown_seconds = 21600
+# comment_cooldown_seconds = 1800
+# 同一次访问中翻页不重复计数。-1 表示不限次数，0 表示禁止浏览。
+# max_browses_per_day = -1
+# max_posts_per_day = 1
+# max_comments_per_day = 5
+# max_likes_per_day = 15
+# allowed_friend_account_ids = []

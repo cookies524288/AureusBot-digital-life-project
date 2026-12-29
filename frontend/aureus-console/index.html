@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <!-- startup-theme -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Aureus</title>
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  </head>
+  <body>
+    <template id="startup-template"><!-- startup-shell --></template>
+    <script>
+      (() => {
+        const template = document.getElementById('startup-template')
+        const markerPattern = /* launcher-marker */ null
+        const marker = markerPattern.exec(location.hash.slice(1))
+        const destination = new URL(location.href)
+        const stamp = Number(destination.searchParams.get('aureus-startup-at'))
+        const startupAt = Number.isSafeInteger(stamp) && stamp > 0 ? stamp : 0
+        let pending = false
+        try {
+          pending = sessionStorage.getItem('aureus-startup-pending') === '1'
+          if (pending) sessionStorage.removeItem('aureus-startup-pending')
+        } catch { /* 隐私模式禁用存储时仍接受启动器回执。 */ }
+        if (pending || startupAt > 0 || (marker && Number(marker[1]) <= 65535)) {
+          const shell = template.content.querySelector('#startup-shell')
+          const now = Date.now()
+          shell.style.setProperty('--startup-elapsed', `${Math.max(0, now - (startupAt || now))}ms`)
+          if (destination.searchParams.has('aureus-startup-at')) {
+            destination.searchParams.delete('aureus-startup-at')
+            history.replaceState(history.state, '', destination)
+          }
+          shell.style.setProperty('--startup-progress', '82')
+          shell.setAttribute('aria-valuenow', '82')
+          shell.querySelector('[data-startup-percent]').textContent = '82%'
+          template.replaceWith(template.content)
+        } else {
+          template.remove()
+        }
+      })()
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

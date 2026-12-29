@@ -1,0 +1,10 @@
+{
+  "classes": {},
+  "files": {},
+  "functions": {},
+  "thresholds": {
+    "max_class_methods": 40,
+    "max_file_lines": 900,
+    "max_func_args": 12
+  }
+}

@@ -1,0 +1,73 @@
+.ui-avatar {
+  display: grid;
+  place-items: center;
+  width: var(--ui-touch);
+  height: var(--ui-touch);
+  flex: none;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 1px var(--highlight), 0 1px var(--rule);
+  overflow: hidden;
+  color: var(--text-2);
+}
+.ui-avatar img { height: 100%; width: 100%; object-fit: cover; }
+@container (max-width: 15rem) {
+  .ui-avatar { display: none; }
+}
+.ui-media {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-xs);
+  margin: 0;
+  max-width: 100%;
+}
+.ui-media-thumbnail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  max-width: 100%;
+  min-width: min(100%, 9rem);
+  min-height: 72px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+.ui-media-thumbnail .ui-btn:has(img) {
+  --ui-btn-shadow: none;
+  display: block;
+  border: none;
+  padding: 0;
+  max-width: 100%;
+  min-height: var(--ui-touch);
+  cursor: zoom-in;
+}
+.ui-media-thumbnail img {
+  display: block;
+  min-height: 72px;
+  min-width: min(100%, 120px);
+  max-width: 100%;
+  max-height: 220px;
+  height: auto;
+  object-fit: contain;
+}
+.ui-media > .ui-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ui-media-caption {
+  justify-self: stretch;
+  text-align: left;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+.ui-media-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 10rem;
+  background: var(--surface-2);
+}
+.ui-media-canvas img { display: block; max-width: 100%; max-height: calc(100dvh - 10rem); object-fit: contain; }

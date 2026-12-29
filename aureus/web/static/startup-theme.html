@@ -1,0 +1,13 @@
+<meta name="color-scheme" content="light dark">
+<script>
+  (() => {
+    let theme = 'light'
+    try {
+      if (localStorage.getItem('aureus-theme') === 'dark') theme = 'dark'
+    } catch { /* Keep the console default when browser storage is unavailable. */ }
+    const root = document.documentElement
+    root.dataset.theme = theme
+    root.classList.toggle('dark', theme === 'dark')
+    document.querySelector('meta[name="color-scheme"]').content = theme
+  })()
+</script>

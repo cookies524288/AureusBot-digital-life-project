@@ -1,0 +1,274 @@
+@font-face {
+  font-family: 'Ark Pixel';
+  src: url('/assets/ark-pixel.woff2') format('woff2');
+  font-display: swap;
+}
+
+/* 配色对比度（D289）：文字/徽章色对各自底色按 WCAG 计算 ≥ 4.5:1；
+   浅色 --text-2 比 --text 浅但仍达标，所以 --text 同步压深一档。 */
+:root,
+[data-ui-preview-theme] {
+  --background: from var(--bg) h s l;
+  --foreground: from var(--text) h s l;
+  --card: from var(--surface) h s l;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --muted: from var(--surface-2) h s l;
+  --muted-foreground: from var(--text-2) h s l;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --border: from var(--rule) h s l;
+  --input: var(--border);
+  --primary: from var(--gold) h s l;
+  --primary-foreground: from var(--bg) h s l;
+  --accent: from var(--gold-soft) h s l;
+  --accent-foreground: var(--foreground);
+  --destructive: from var(--danger) h s l;
+  --destructive-foreground: 0 0% 100%;
+  --ring: var(--primary);
+}
+
+:root,
+[data-ui-preview-theme='light'] {
+  color-scheme: light;
+  /* Unified warm-cream paper surfaces paired with Windows Solarized Light slate-gray ink and original dark ochre-brown accents (WCAG AA >= 4.5:1, D289/D321). */
+  --bg: #fbf6e8;
+  --text: #47585e;
+  --surface: #fefbf3;
+  --surface-2: #f1ead8;
+  --rule: #dfd7c3;
+  --text-2: #5b6b70;
+  --gold: #866400;
+  --gold-hover: #6b5000;
+  --gold-soft: #f8f0d4;
+  --danger: #bd2d2a;
+  --danger-soft: #f9dfdc;
+  --ok: #3d702a;
+  --ok-soft: #e4efe0;
+  --warn: #b34313;
+  --warn-soft: #f8e4d3;
+  --info: #21716b;
+  --info-soft: #e0efec;
+  --event-blue: #268bd2;
+  --event-orange: #cb4b16;
+  --event-green: #859900;
+  --gold-strong: #b58900;
+  --on-accent: #002b36;
+  --backdrop: rgb(32 45 50 / 38%);
+  --ping-rgb: 133 153 0;
+  --console-frame: #f5efe1;
+  /* 低对比织纹背景，恢复 3.178 的轻微纸纹格感。 */
+  --shell-warp: rgb(116 89 53 / 3%); --shell-weft: rgb(116 89 53 / 2%); --shell-glint: rgb(255 255 255 / 22%);
+  /* 立体边缘与受光（D321）：底边取更深的同色系，凸面顶部一道高光，凹面顶部一道暗影。 */
+  --edge-strong: #c9bfa6;
+  --gold-edge: #5e4700;
+  --danger-edge: #8f1f1d;
+  --highlight: rgb(255 255 255 / 78%);
+  --shade: rgb(72 88 94 / 10%);
+  --shade-strong: rgb(56 71 77 / 22%);
+  --ring-soft: rgb(134 100 0 / 24%);
+  --ui-btn-highlight: rgb(255 255 255 / 82%);
+  --ui-btn-highlight-strong: rgb(255 255 255 / 28%);
+  /* 随主题变化的投影必须写在主题块里，预览容器才会取到同一套深浅值。 */
+  --shadow-inset: inset 0 1px 2px var(--shade);
+  --shadow-press-active: inset 0 2px 3px var(--shade-strong);
+  --shadow-offset-sm: 2px 2px 0 var(--rule);
+  --shadow-offset: 4px 4px 0 var(--rule);
+  --shadow-tooltip: 0 4px 12px rgb(38 52 57 / 14%);
+  --shadow-workbench: 0 10px 28px rgb(38 52 57 / 12%);
+  --shadow-status-pulse-start: 0 0 0 0 rgb(var(--ping-rgb) / 45%);
+  --shadow-status-pulse-end: 0 0 0 7px rgb(var(--ping-rgb) / 0%);
+}
+
+:root {
+  /* 字体：默认像素体，正文、等宽、多行输入全部走 Ark Pixel；设置里可切到系统混合。 */
+  --font-pixel: 'Ark Pixel', 'Microsoft YaHei', sans-serif;
+  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-system-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Microsoft YaHei', monospace;
+  --console-pixel-font: var(--font-pixel);
+  --font-display: var(--font-body);
+  --font-body: var(--font-pixel);
+  --font-mono: var(--font-pixel);
+  /* 字号只用 12/14/16/20/24 五档。 */
+  --text-title: clamp(28px, 3.1vw, 44px);
+  --text-readout: 30px;
+  --text-h1: 24px;
+  --text-h2: 20px;
+  --text-h3: 16px;
+  --text-body: 16px;
+  --text-label: 14px;
+  --text-caption: 13px;
+  --text-meta: 12px;
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 260ms;
+  --motion-route: 500ms;
+  --motion-dialog: 240ms;
+  --motion-route-blur: 5px;
+  --motion-route-ease: cubic-bezier(0.28, 0.2, 0.23, 1);
+  --motion-dialog-blur: 0px;
+  --motion-drawer-blur: 0px;
+  --motion-dialog-offset: 7px;
+  --motion-drawer-offset: 12px;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --touch-size: 36px;
+  --radius-marker: 3px;
+  --radius-badge: 5px;
+  --radius-xs: 6px;
+  --radius-inset: 8px;
+  --radius-sm: 10px;
+  --radius-control: 11px;
+  --radius-group: 12px;
+  --radius-panel: 16px;
+  --radius-bubble: 20px;
+  --radius-pill: 999px;
+  --space-xs: 6px;
+  --space-2xs: 4px;
+  --space-xs-plus: 8px;
+  --space-sm: 10px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --layer-sticky: 1;
+  --layer-local-overlay: 2;
+  --layer-tooltip: 8;
+  --layer-dropdown: 10;
+  --layer-backdrop: 25;
+  --layer-nav: 30;
+  --layer-skip: 31;
+  --layer-drawer: 100;
+  --layer-dialog: 200;
+  --layer-toast: 900;
+  --ui-touch: var(--touch-size);
+  --ui-scrollbar-width: 12px;
+  --ui-scroll-edge-height: 32px;
+  --ui-scroll-paint-space: var(--space-xs);
+  --ui-backdrop-filter: blur(2px);
+}
+
+/* 页面与局部画廊共用排版度量，画廊可独立恢复标准密度。 */
+:root, [data-density] {
+  --layout-width-standard: 1280px;
+  --layout-width-wide: 1400px;
+  --layout-width-full: none;
+  --layout-page-y: 28px;
+  --layout-page-x: clamp(20px, 2.5vw, 36px);
+  --layout-page-heading-height: max(44px, var(--ui-touch));
+  --layout-page-divider-gap: 12px;
+  --layout-page-heading-gap: var(--layout-card-gap);
+  --layout-header-gap: 20px;
+  --layout-section-gap: 24px;
+  --layout-card-pad: 16px;
+  --layout-card-gap: 14px;
+  --layout-stack-gap: 12px;
+  --layout-inline-gap: 10px;
+  --layout-row-pad-y: 10px;
+  --layout-row-pad-x: 12px;
+  --layout-label-col: 180px;
+}
+
+[data-density='compact'] {
+  --layout-page-y: 20px;
+  --layout-section-gap: 16px;
+  --layout-card-pad: 12px;
+  --layout-card-gap: 10px;
+  --layout-stack-gap: 8px;
+  --layout-row-pad-y: 7px;
+}
+
+[data-density='spacious'] {
+  --layout-page-y: 34px;
+  --layout-section-gap: 30px;
+  --layout-card-pad: 20px;
+  --layout-card-gap: 18px;
+  --layout-stack-gap: 16px;
+  --layout-row-pad-y: 12px;
+}
+
+@media (max-width: 820px) {
+  :root, [data-density] {
+    --layout-page-y: 18px;
+    --layout-page-x: 16px;
+  }
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  :root { --ui-touch: 44px; }
+}
+
+:root[data-font='system'] {
+  --font-body: var(--font-system);
+  --font-mono: var(--font-system-mono);
+  --console-pixel-font: var(--font-system);
+}
+
+:root[data-theme='dark'],
+[data-ui-preview-theme='dark'] {
+  color-scheme: dark;
+  --bg: #282d2f;
+  --text: #f0ede6;
+  --surface: #343a3d;
+  --surface-2: #3f4649;
+  --rule: #4c5356;
+  --text-2: #b6bab4;
+  --gold: #e6bf4d;
+  --gold-hover: #f3d678;
+  --gold-soft: #433a22;
+  --danger: #f39792;
+  --danger-soft: #4b2a29;
+  --ok: #8ecf5a;
+  --ok-soft: #2f3f26;
+  --warn: #f2ac4e;
+  --warn-soft: #493621;
+  --info: #82cdc3;
+  --info-soft: #283b39;
+  --event-blue: #6fb8e8;
+  --event-orange: #f2ac4e;
+  --event-green: #aad462;
+  --gold-strong: var(--gold-hover);
+  --on-accent: #262b2d;
+  --backdrop: rgb(0 0 0 / 60%);
+  --ping-rgb: 142 207 90;
+  --console-frame: #1f2325;
+  --shell-warp: rgb(211 215 207 / 2%); --shell-weft: rgb(0 0 0 / 4%); --shell-glint: rgb(211 215 207 / 2%);
+  /* 暗夜不是浅色的简单反转：底边压到接近黑，高光只留一层薄边。 */
+  --edge-strong: #15181a;
+  --gold-edge: #a68422;
+  --danger-edge: #b55f5a;
+  --highlight: rgb(255 255 255 / 7%);
+  --shade: rgb(0 0 0 / 30%);
+  --shade-strong: rgb(0 0 0 / 45%);
+  --ring-soft: rgb(230 191 77 / 26%);
+  --ui-btn-highlight: rgb(255 255 255 / 9%);
+  --ui-btn-highlight-strong: rgb(255 255 255 / 34%);
+  --shadow-inset: inset 0 1px 2px var(--shade);
+  --shadow-press-active: inset 0 2px 3px var(--shade-strong);
+  --shadow-offset-sm: 2px 2px 0 var(--rule);
+  --shadow-offset: 4px 4px 0 var(--rule);
+  --shadow-tooltip: 0 4px 14px rgb(0 0 0 / 55%);
+  --shadow-workbench: 0 10px 30px rgb(0 0 0 / 45%);
+  --shadow-status-pulse-start: 0 0 0 0 rgb(var(--ping-rgb) / 45%);
+  --shadow-status-pulse-end: 0 0 0 7px rgb(var(--ping-rgb) / 0%);
+}
+
+/* 卡片与浮层共用每套主题的投影，保留原来外壳的深浅差。 */
+:root,
+[data-ui-preview-theme='light'] {
+  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(64 78 82 / 7%), 0 6px 18px rgb(64 78 82 / 7%);
+  --shadow-elevated: 8px 0 28px rgb(38 52 57 / 16%);
+  --shadow-overlay: 0 2px 6px rgb(38 52 57 / 12%), 0 18px 42px rgb(38 52 57 / 18%);
+  --shell-accent: #b58900; --shell-active: #755800;
+}
+:root[data-theme='dark'],
+[data-ui-preview-theme='dark'] {
+  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(0 0 0 / 45%), 0 8px 22px rgb(0 0 0 / 38%);
+  --shadow-elevated: 8px 0 30px rgb(0 0 0 / 52%);
+  --shadow-overlay: 0 2px 6px rgb(0 0 0 / 50%), 0 18px 48px rgb(0 0 0 / 55%);
+  --shell-accent: #e6bf4d; --shell-active: #e6bf4d;
+}
+
+:root,
+[data-ui-preview-theme] {
+  --shell-stitch: color-mix(in srgb,var(--gold) 30%,var(--rule));
+}

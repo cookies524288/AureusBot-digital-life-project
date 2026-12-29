@@ -1,0 +1,537 @@
+/* D310：命名预设可由全站根节点或单个画廊样本提供。 */
+:root {
+  --shell-ease: var(--motion-ease, cubic-bezier(.22,.72,.24,1));
+  --shell-brand: .46s cubic-bezier(.3,.72,.2,1);
+  --shell-logo-slide: .47s;
+  --motion-press-hover: -1px;
+  --motion-press-active: 1px;
+  --motion-notice-offset: 6px;
+  --motion-overlay-exit: 140ms;
+  --motion-status-duration: 3.8s;
+  --motion-activity-duration: 1.4s;
+  --motion-flow-duration: 1.2s;
+  --motion-flow-distance: -100;
+  --motion-ambient-duration: 3.2s;
+}
+:root, [data-motion-nav-expand='bezier-reveal'] {
+  --motion-nav-duration: .4s;
+  --motion-nav-width: var(--shell-brand);
+  --motion-nav-opacity: .23s;
+  --motion-nav-edge: .3s;
+  --motion-nav-brand-label: .25s;
+  --motion-nav-label-delay: 55ms;
+  --motion-nav-logo-delay: .2s;
+  --motion-nav-logo-reveal: var(--shell-logo-slide);
+  --motion-nav-title-reveal: .35s;
+  --motion-nav-title-delay: .45s;
+  --motion-nav-backdrop: var(--motion-base, 200ms);
+}
+
+:root, [data-motion-dialog-enter='blur-scale'] { --motion-dialog-keyframe: ui-dialog-in; --motion-dialog-backdrop: ui-backdrop-in; }
+[data-motion-dialog-enter='pop'] { --motion-dialog-keyframe: motion-dialog-pop; --motion-dialog-backdrop: motion-fade-in; }
+[data-motion-dialog-enter='fade'] { --motion-dialog-keyframe: motion-fade-in; --motion-dialog-backdrop: motion-fade-in; }
+[data-motion-dialog-enter='instant'] { --motion-dialog-keyframe: none; --motion-dialog-backdrop: none; }
+:root, [data-motion-drawer-enter='blur-slide'] { --motion-drawer-keyframe: ui-drawer-in; --motion-drawer-backdrop: ui-backdrop-in; }
+[data-motion-drawer-enter='slide'] { --motion-drawer-keyframe: motion-drawer-slide; --motion-drawer-backdrop: motion-fade-in; }
+[data-motion-drawer-enter='fade'] { --motion-drawer-keyframe: motion-fade-in; --motion-drawer-backdrop: motion-fade-in; }
+[data-motion-drawer-enter='instant'] { --motion-drawer-keyframe: none; --motion-drawer-backdrop: none; }
+
+dialog[open], .ui-anim-dialog-enter {
+  animation: var(--motion-dialog-keyframe) var(--motion-dialog) var(--motion-ease);
+}
+dialog[open]::backdrop {
+  animation: var(--motion-dialog-backdrop) var(--motion-dialog) var(--motion-ease);
+}
+dialog.ui-drawer[open], dialog[data-drawer][open], .ui-anim-drawer-enter {
+  animation: var(--motion-drawer-keyframe) var(--motion-dialog) var(--motion-ease);
+}
+dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
+  animation: var(--motion-drawer-backdrop) var(--motion-dialog) var(--motion-ease);
+}
+
+/* Keep only the painted layer during exit. Native close has already restored focus. */
+:root, [data-motion-dialog-enter='blur-scale'], [data-motion-dialog-enter='pop'], [data-motion-dialog-enter='fade'] {
+  --motion-dialog-exit-keyframe: ui-dialog-out;
+  --motion-dialog-exit-time: var(--motion-overlay-exit);
+}
+[data-motion-dialog-enter='fade'] { --motion-dialog-exit-keyframe: motion-fade-out; }
+[data-motion-dialog-enter='instant'] {
+  --motion-dialog-exit-keyframe: none;
+  --motion-dialog-exit-time: 0s;
+}
+:root, [data-motion-drawer-enter='blur-slide'], [data-motion-drawer-enter='slide'], [data-motion-drawer-enter='fade'] {
+  --motion-drawer-exit-keyframe: ui-drawer-out;
+  --motion-drawer-exit-time: var(--motion-overlay-exit);
+}
+[data-motion-drawer-enter='fade'] { --motion-drawer-exit-keyframe: motion-fade-out; }
+[data-motion-drawer-enter='instant'] {
+  --motion-drawer-exit-keyframe: none;
+  --motion-drawer-exit-time: 0s;
+}
+@supports (overlay: auto) and (transition-behavior: allow-discrete) {
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.ui-dialog[data-closing='true'] {
+      --motion-exit-time: var(--motion-dialog-exit-time);
+      animation: var(--motion-dialog-exit-keyframe) var(--motion-exit-time) var(--motion-ease-exit) forwards;
+    }
+    dialog.ui-drawer[data-closing='true'] {
+      --motion-exit-time: var(--motion-drawer-exit-time);
+      animation: var(--motion-drawer-exit-keyframe) var(--motion-exit-time) var(--motion-ease-exit) forwards;
+    }
+    dialog.ui-dialog[data-closing='true']::backdrop, dialog.ui-drawer[data-closing='true']::backdrop {
+      animation: ui-backdrop-out var(--motion-exit-time) var(--motion-ease-exit) forwards;
+    }
+    dialog.ui-dialog[data-closing='true'], dialog.ui-drawer[data-closing='true'],
+    dialog.ui-dialog[data-closing='true']::backdrop, dialog.ui-drawer[data-closing='true']::backdrop {
+      pointer-events: none;
+      transition: display var(--motion-exit-time) allow-discrete, overlay var(--motion-exit-time) allow-discrete;
+    }
+  }
+}
+@keyframes ui-dialog-out {
+  from { opacity: 1; translate: 0; scale: 1; }
+  to { opacity: 0; translate: 0 var(--motion-dialog-offset); scale: .985; }
+}
+@keyframes ui-drawer-out {
+  from { opacity: 1; translate: 0; }
+  to { opacity: 0; translate: var(--motion-drawer-offset) 0; }
+}
+@keyframes ui-backdrop-out {
+  from { opacity: 1; backdrop-filter: var(--ui-backdrop-filter); }
+  to { opacity: 0; backdrop-filter: blur(0); }
+}
+
+@keyframes ui-dialog-in {
+  from { opacity: 0; filter: blur(var(--motion-dialog-blur)); translate: 0 var(--motion-dialog-offset); scale: .985; }
+  to { opacity: 1; filter: none; translate: 0; scale: 1; }
+}
+@keyframes ui-drawer-in {
+  from { opacity: 0; filter: blur(var(--motion-drawer-blur)); translate: var(--motion-drawer-offset) 0; }
+  to { opacity: 1; filter: none; translate: 0; }
+}
+@keyframes ui-backdrop-in {
+  from { opacity: 0; backdrop-filter: blur(0); }
+  to { opacity: 1; backdrop-filter: var(--ui-backdrop-filter); }
+}
+@keyframes motion-dialog-pop { from { opacity: 0; scale: .94; } to { opacity: 1; scale: 1; } }
+@keyframes motion-drawer-slide { from { translate: var(--motion-drawer-offset) 0; } to { translate: 0; } }
+@keyframes motion-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+:root, [data-motion-press='tactile-3d'], [data-motion-press='flat'] {
+  --motion-button-transition: background-color var(--motion-base), border-color var(--motion-base),
+    color var(--motion-base), opacity var(--motion-base), transform var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-slow);
+}
+:root, [data-motion-press='tactile-3d'] {
+  --ui-motion-press-hover: translateY(var(--motion-press-hover));
+  --ui-motion-press-active: translateY(var(--motion-press-active));
+  --ui-motion-press-shadow: var(--shadow-press-active);
+  --ui-motion-press-rest-shadow: initial;
+}
+[data-motion-press='flat'], [data-motion-press='none'] {
+  --ui-motion-press-hover: none;
+  --ui-motion-press-active: none;
+  --ui-motion-press-rest-shadow: none;
+}
+[data-motion-press='flat'] { --ui-motion-press-shadow: var(--shadow-press-active); }
+[data-motion-press='none'] { --ui-motion-press-shadow: none; --motion-button-transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-btn:not(:disabled, [aria-disabled='true']) { transition: var(--motion-button-transition); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ui-btn:not(:disabled, [aria-disabled='true']):hover { transform: var(--ui-motion-press-hover); }
+}
+.ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) {
+  box-shadow: var(--ui-motion-press-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) { transform: var(--ui-motion-press-active); }
+}
+
+:root, [data-motion-notice='fade-progress'] {
+  --motion-notice-in: motion-fade-in;
+  --motion-notice-out: motion-fade-out;
+  --motion-notice-progress-display: block;
+  --motion-notice-progress-animation: notice-progress;
+}
+[data-motion-notice='slide-progress'] {
+  --motion-notice-in: motion-notice-slide-in;
+  --motion-notice-out: motion-notice-slide-out;
+  --motion-notice-progress-display: block;
+  --motion-notice-progress-animation: notice-progress;
+}
+[data-motion-notice='instant'] {
+  --motion-notice-in: none;
+  --motion-notice-out: none;
+  --motion-notice-progress-display: none;
+  --motion-notice-progress-animation: none;
+}
+.notice-card, .notice-wait { animation: var(--motion-notice-in) var(--motion-fast) var(--motion-ease) both; }
+.notice-card.leaving, .notice-wait[data-leaving] { animation: var(--motion-notice-out) var(--notice-leave) var(--motion-ease-exit) both; }
+.notice-card[data-paused] .notice-progress { animation-play-state: paused; }
+.notice-progress {
+  display: var(--motion-notice-progress-display);
+  animation: var(--motion-notice-progress-animation) var(--notice-duration) linear forwards;
+}
+@keyframes motion-notice-slide-in {
+  from { opacity: 0; translate: var(--motion-notice-offset) 0; }
+  to { opacity: 1; translate: 0; }
+}
+@keyframes motion-notice-slide-out {
+  from { opacity: 1; translate: 0; }
+  to { opacity: 0; translate: var(--motion-notice-offset) 0; }
+}
+@keyframes notice-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+:root, [data-motion-status-pulse='ring-ping'] { --motion-status-animation: motion-ring-ping var(--motion-status-duration) ease-out infinite; }
+[data-motion-status-pulse='soft-breath'] { --motion-status-animation: motion-soft-breath var(--motion-status-duration) ease-in-out infinite; }
+[data-motion-status-pulse='none'] { --motion-status-animation: none; }
+.ui-anim-status-pulse { animation: var(--motion-status-animation); }
+@keyframes motion-ring-ping {
+  from { box-shadow: var(--shadow-status-pulse-start); }
+  to { box-shadow: var(--shadow-status-pulse-end); }
+}
+@keyframes motion-soft-breath { 50% { opacity: .45; } }
+
+:root, [data-motion-activity-blink='pixel-step'] {
+  --motion-activity-animation: motion-pixel-step var(--motion-activity-duration) step-end infinite;
+  --motion-activity-dots-animation: motion-activity-dots var(--motion-activity-duration) step-end infinite;
+}
+[data-motion-activity-blink='smooth-fade'] {
+  --motion-activity-animation: motion-soft-breath var(--motion-activity-duration) ease-in-out infinite;
+  --motion-activity-dots-animation: var(--motion-activity-animation);
+}
+[data-motion-activity-blink='none'] { --motion-activity-animation: none; --motion-activity-dots-animation: none; }
+.ui-anim-activity-blink { animation: var(--motion-activity-animation); }
+
+.ui-activity-idle i { --motion-activity-floor: .18; }
+.ui-activity-idle i:nth-child(2) { animation-delay: .2s; }
+.ui-activity-idle i:nth-child(3) { animation-delay: .4s; }
+.ui-activity-idle i:nth-child(4) { animation-delay: .6s; }
+
+:root, [data-motion-control-feedback='responsive'] {
+  --motion-meter: transform .88s var(--motion-ease);
+  --motion-battery: transform .71s var(--motion-ease);
+}
+[data-motion-control-feedback='instant'] { --motion-meter: none; --motion-battery: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-meter[role='meter'] i { transition: var(--motion-meter); }
+  .ui-meter[role='meter'][data-variant='battery'] i { transition: var(--motion-battery); }
+}
+
+:root, [data-motion-card-hover='lift'] {
+  --motion-tile: transform .18s var(--motion-ease), translate .18s var(--motion-ease);
+  --motion-node: transform 125ms var(--motion-ease), translate 160ms var(--motion-ease);
+  --motion-tile-shadow: translate 160ms var(--motion-ease), scale 160ms var(--motion-ease), opacity 160ms var(--motion-ease);
+}
+[data-motion-card-hover='none'] { --motion-tile: none; --motion-node: none; --motion-tile-shadow: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ui-tile { --ui-tilt: none; transition: var(--motion-tile); transform: var(--ui-tilt); }
+  .ui-tile[data-kind='node'] { transition: var(--motion-node); transform: var(--ui-tilt, none); }
+  .ui-btn:has(> .ui-tile[data-kind='node'])::before { transition: var(--motion-tile-shadow); }
+  :is([data-tracking]) :hover > .ui-tile[data-kind='link'] { translate: 0 2px; }
+  :is([data-tracking]) :active > .ui-tile[data-kind='link'] { translate: 0 4px; }
+  :is([data-tracking]) .ui-btn:hover > .ui-tile[data-kind='node'] { translate: 0 3px -6px; }
+  :is([data-tracking]) .ui-btn:hover:has(> .ui-tile[data-kind='node'])::before { translate: 0 1px; scale: .97; opacity: .7; }
+}
+:root, [data-motion-flow-dash='march'], [data-motion-flow-dash='slow-march'] {
+  --motion-flow-transition: opacity .4s var(--motion-ease);
+  --motion-flow-display: inline;
+}
+[data-motion-flow-dash='none'] { --motion-flow-transition: none; --motion-flow-display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-flow-edge { transition: var(--motion-flow-transition); }
+  .ui-flow-edge .ui-anim-flow-dash { animation-delay: calc(-.47s * var(--ui-flow-position)); }
+}
+.ui-flow-edge .ui-anim-flow-dash { display: var(--motion-flow-display); }
+@media (prefers-reduced-motion: reduce) {
+  .ui-flow-edge .ui-anim-flow-dash { display: none; }
+}
+/* Reveal fixed pixel positions without resizing or announcing each step. */
+.ui-loading-dots > [aria-hidden] {
+  animation: motion-loading-delay 150ms step-end, motion-loading-dots 900ms step-end 150ms infinite;
+}
+@keyframes motion-loading-delay { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-loading-dots {
+  from { clip-path: inset(0 80% 0 0); }
+  33.333% { clip-path: inset(0 40% 0 0); }
+  66.667%, 100% { clip-path: inset(0); }
+}
+:is([data-motion-activity-blink='none']) .ui-loading-dots > [aria-hidden] {
+  animation: motion-loading-delay 150ms step-end;
+}
+.ui-anim-activity-dots { display:block; width:3ch; overflow:hidden; animation: var(--motion-activity-dots-animation); }
+@keyframes motion-pixel-step { 50%, 100% { opacity: var(--motion-activity-floor, 0); } }
+@keyframes motion-activity-dots {
+  from { width: 1ch; }
+  33.333% { width: 2ch; }
+  66.667%, 100% { width: 3ch; }
+}
+
+:root, [data-motion-flow-dash='march'] { --motion-flow-animation: motion-flow-march var(--motion-flow-duration) linear infinite; }
+[data-motion-flow-dash='slow-march'] { --motion-flow-animation: motion-flow-march calc(var(--motion-flow-duration) * 2) linear infinite; }
+[data-motion-flow-dash='none'] { --motion-flow-animation: none; }
+.ui-anim-flow-dash { animation: var(--motion-flow-animation); }
+@keyframes motion-flow-march { to { stroke-dashoffset: var(--motion-flow-distance); } }
+
+:root, [data-motion-ambient-orbit='star-wave'] { --motion-ambient-animation: motion-star-wave var(--motion-ambient-duration) var(--motion-ease) infinite; }
+[data-motion-ambient-orbit='calm'] { --motion-ambient-animation: motion-soft-breath var(--motion-ambient-duration) ease-in-out infinite; }
+[data-motion-ambient-orbit='none'] { --motion-ambient-animation: none; }
+.ui-anim-ambient-orbit { animation: var(--motion-ambient-animation); }
+@keyframes motion-star-wave {
+  0%, 100% { filter: none; translate: 0; }
+  20% { filter: brightness(1.18); translate: 0 -2px; }
+  80% { filter: none; translate: 0 -5px; }
+}
+
+/* 同一套宽度曲线用于外壳导航和画廊中的缩放样本。 */
+.console-nav {
+  transition: width var(--motion-nav-width), border-color var(--motion-nav-duration) var(--shell-ease), box-shadow var(--motion-nav-duration) var(--shell-ease);
+}
+.shell-brand-link { transition: transform var(--motion-nav-width); }
+.shell-label { transition: opacity var(--motion-nav-opacity) ease, transform var(--motion-nav-duration) var(--shell-ease); }
+.shell-brand .shell-label {
+  transition: opacity var(--motion-nav-brand-label) ease, transform var(--motion-nav-brand-label) var(--shell-ease),
+    filter var(--motion-nav-brand-label) var(--shell-ease), clip-path var(--motion-nav-brand-label) var(--shell-ease);
+}
+.shell-group::before, .shell-group::after { transition: opacity var(--motion-nav-opacity), top var(--motion-nav-duration) var(--shell-ease); }
+.console-nav .shell-item { transition: background var(--motion-nav-duration) var(--shell-ease), color var(--motion-nav-duration) var(--shell-ease); }
+.console-nav .shell-item::before { transition: transform var(--motion-nav-duration) var(--shell-ease); }
+.shell-backdrop { transition: backdrop-filter var(--motion-nav-backdrop) var(--shell-ease); }
+.console-nav::after { transition: opacity var(--motion-nav-edge) var(--shell-ease); }
+@media (width > 820px) {
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-label { transition-delay: var(--motion-nav-label-delay); }
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand-link {
+    transition: transform var(--motion-nav-logo-reveal) var(--shell-ease) var(--motion-nav-logo-delay);
+  }
+  .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-brand .shell-label {
+    transition: opacity var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
+      transform var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
+      filter var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay),
+      clip-path var(--motion-nav-title-reveal) var(--shell-ease) var(--motion-nav-title-delay);
+  }
+}
+.ui-anim-nav-expand { width: var(--motion-nav-preview-rail, 36px); transition: width var(--motion-nav-width); }
+.ui-anim-nav-expand[data-motion-expanded] { width: var(--motion-nav-preview-open, 100%); }
+[data-motion-nav-expand='snappy'] {
+  --motion-nav-width: var(--motion-fast) var(--motion-ease);
+  --motion-nav-duration: var(--motion-fast);
+  --motion-nav-opacity: var(--motion-fast);
+  --motion-nav-edge: var(--motion-fast);
+  --motion-nav-brand-label: var(--motion-fast);
+  --motion-nav-label-delay: 0s;
+  --motion-nav-logo-delay: 0s;
+  --motion-nav-logo-reveal: var(--motion-fast);
+  --motion-nav-title-reveal: var(--motion-fast);
+  --motion-nav-title-delay: 0s;
+  --motion-nav-backdrop: var(--motion-fast);
+}
+[data-motion-nav-expand='instant'] {
+  --motion-nav-width: 0s;
+  --motion-nav-duration: 0s;
+  --motion-nav-opacity: 0s;
+  --motion-nav-edge: 0s;
+  --motion-nav-brand-label: 0s;
+  --motion-nav-label-delay: 0s;
+  --motion-nav-logo-delay: 0s;
+  --motion-nav-logo-reveal: 0s;
+  --motion-nav-title-reveal: 0s;
+  --motion-nav-title-delay: 0s;
+  --motion-nav-backdrop: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog[open], dialog[open]::backdrop, .ui-anim-dialog-enter, .ui-anim-drawer-enter,
+  .notice-card, .notice-card.leaving, .notice-progress, .notice-wait, .notice-wait[data-leaving],
+  .ui-anim-status-pulse, .ui-anim-activity-blink, .ui-anim-flow-dash, .ui-anim-ambient-orbit {
+    animation: none !important;
+  }
+  .notice-progress { display: none; }
+  .ui-btn, .ui-switch-track, .ui-switch-track::after, .ui-anim-nav-expand, .console-nav, .console-nav::after,
+  .shell-brand-link, .shell-label, .shell-group::before, .shell-group::after,
+  .console-nav .shell-item, .console-nav .shell-item::before, .shell-backdrop { transition: none !important; }
+}
+
+/* 总览星盘的默认波纹保留原来的像素步进，由 ambient-orbit 统一切换。 */
+:root, [data-motion-ambient-orbit='star-wave'] {
+  --motion-overview-wave: ov-wave-travel var(--motion-overview-wave-duration) steps(5, end) infinite,
+    ov-wave-fade var(--motion-overview-wave-duration) ease-out infinite;
+  --motion-overview-glow: ov-star-glow var(--motion-overview-wave-duration) ease-out infinite;
+  --motion-overview-twinkle-name: ov-twinkle;
+  --motion-overview-thinking-name: ov-star-glow;
+  --motion-overview-seek: ov-seek var(--motion-overview-seek-duration) steps(1, end) infinite;
+}
+:root {
+  --motion-overview-wave-duration: 4.8s;
+  --motion-overview-seek-duration: 4s;
+}
+[data-motion-ambient-orbit='calm'] {
+  --motion-overview-wave: motion-soft-breath var(--motion-overview-wave-duration) ease-in-out infinite;
+  --motion-overview-glow: motion-soft-breath var(--motion-overview-wave-duration) ease-in-out infinite;
+  --motion-overview-twinkle-name: motion-soft-breath;
+  --motion-overview-thinking-name: motion-soft-breath;
+  --motion-overview-seek: motion-soft-breath var(--motion-overview-seek-duration) ease-in-out infinite;
+}
+[data-motion-ambient-orbit='none'] {
+  --motion-overview-wave: none;
+  --motion-overview-glow: none;
+  --motion-overview-twinkle-name: none;
+  --motion-overview-thinking-name: none;
+  --motion-overview-seek: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-anim-overview[data-effect='wave'] { animation: var(--motion-overview-wave); }
+  .ui-anim-overview[data-effect='glow'] { animation: var(--motion-overview-glow); }
+  .ui-anim-overview[data-effect='twinkle'] {
+    animation: var(--motion-overview-twinkle-name) var(--spark-period) steps(4, end) var(--spark-phase) infinite;
+  }
+  .ui-anim-overview[data-effect='thinking'] {
+    animation: var(--motion-overview-thinking-name) var(--spark-period) steps(4, end) var(--spark-phase) infinite;
+  }
+  .ui-anim-overview[data-effect='seek'] { animation: var(--motion-overview-seek); }
+}
+
+@keyframes ov-wave-travel { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+@keyframes ov-wave-fade { 0%,100% { opacity: 0; } 16% { opacity: .82; } 80% { opacity: .16; } 95% { opacity: 0; } }
+@keyframes ov-star-glow { 0%,100% { filter: none; } 16%,24% { filter: brightness(1.18); } 80% { filter: none; } }
+@keyframes ov-twinkle { 0%,64%,100% { opacity: 0; } 12% { opacity: .55; } 24% { opacity: 1; } 44% { opacity: .78; } }
+@keyframes ov-seek { 0%,72%,100% { opacity: .52; } 78%,90% { opacity: .88; } }
+
+/* D329：程序化平滑作用于主视口，内部消息保位维持即时写入。 */
+.console-route { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  .console-route { scroll-behavior: auto; }
+}
+
+/* D330：通用表面、视图、控件与条目共用声明式槽位。 */
+:root, [data-motion-card-hover='lift'] {
+  --motion-card-lift: 0 -2px;
+  --motion-card-transition: translate var(--motion-base) var(--motion-ease);
+}
+[data-motion-card-hover='none'] { --motion-card-lift: none; --motion-card-transition: none; }
+:where(.ui-card, .ui-panel) { transition: var(--motion-card-transition); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  /* Keep the stacking default weaker than layout rules such as sticky directories. */
+  :where(:is(.ui-card, .ui-panel):hover:not([aria-disabled='true']):is([tabindex='0'], [role='button'],
+    :has(a[href], summary, :is(button, input, select, textarea):enabled:not([aria-disabled='true'])))) {
+    position: relative;
+    z-index: var(--layer-local-overlay);
+    translate: var(--motion-card-lift);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-card[data-motion-hovered] { translate: var(--motion-card-lift); }
+}
+:root, [data-motion-tab-switch='reveal'] {
+  --motion-tab-animation: motion-tab-reveal var(--motion-base) var(--motion-ease);
+  --motion-tab-label: background-color var(--motion-fast), color var(--motion-fast);
+  --motion-tab-indicator: transform var(--motion-slow) var(--motion-ease),
+    width var(--motion-slow) var(--motion-ease), height var(--motion-slow) var(--motion-ease),
+    opacity var(--motion-fast) var(--motion-ease);
+}
+[data-motion-tab-switch='instant'] {
+  --motion-tab-animation: none;
+  --motion-tab-label: none;
+  --motion-tab-indicator: none;
+}
+.ui-anim-tab-switch { animation: var(--motion-tab-animation); }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-tab:enabled, .ui-nav-item { transition: var(--motion-tab-label); }
+  .ui-tab-indicator { transition: var(--motion-tab-indicator); }
+}
+@keyframes motion-tab-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-panel-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-expand {
+  from { block-size: var(--motion-expand-from, 0px); overflow: clip; }
+  to { block-size: auto; overflow: clip; }
+}
+:root, [data-motion-control-feedback='responsive'] {
+  --motion-control-animation: motion-panel-reveal var(--motion-base) var(--motion-ease);
+  --motion-control-expand: motion-expand var(--motion-base) var(--motion-ease);
+  --motion-control-surface: background-color var(--motion-fast);
+  --motion-control-label: color var(--motion-fast);
+  --motion-control-track: background-color var(--motion-base), border-color var(--motion-base);
+  --motion-control-thumb: transform var(--motion-base) var(--motion-ease), background-color var(--motion-base);
+  --motion-control-arrow: rotate var(--motion-base) var(--motion-ease);
+  --motion-control-open: block-size var(--motion-base) var(--motion-ease), overflow 0s var(--motion-base) allow-discrete;
+  --motion-control-close: block-size var(--motion-base) var(--motion-ease), content-visibility var(--motion-base) allow-discrete;
+}
+[data-motion-control-feedback='instant'] {
+  --motion-control-animation: none;
+  --motion-control-expand: none;
+  --motion-control-surface: none;
+  --motion-control-label: none;
+  --motion-control-track: none;
+  --motion-control-thumb: none;
+  --motion-control-arrow: none;
+  --motion-control-open: none;
+  --motion-control-close: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-switch input:enabled + .ui-switch-track { transition: var(--motion-control-track); }
+  .ui-ordered-list li, .ui-pixel-slider [data-thumb] { transition: var(--motion-control-track); }
+  .ui-switch input:enabled + .ui-switch-track::after { transition: var(--motion-control-thumb); }
+  .ui-stage-row > .ui-disclosure-summary > .ui-icon { transition: var(--motion-control-arrow); }
+  .ui-search-icon, .ui-feedback-text {
+    transition: var(--motion-control-label);
+  }
+  .ui-list-row, .ui-disclosure-summary, :is(.ui-select, .ui-input, .ui-textarea, .ui-file-picker):enabled {
+    transition: var(--motion-control-surface);
+  }
+  /* Error and validation signals must never wait for a transition. */
+  .ui-region-feedback[data-phase='error'] .ui-feedback-text, .ui-receipt-action.ui-btn[data-phase='error'] {
+    transition: none;
+  }
+  /* Clip only during the height change so open contents can show focus rings and overlays. */
+  details:not(.ui-disclosure-popup)::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    transition: var(--motion-control-close);
+  }
+  details:not(.ui-disclosure-popup)[open]::details-content {
+    block-size: auto;
+    overflow: visible;
+    transition: var(--motion-control-open);
+  }
+  .ui-disclosure-popup[open] > :not(summary) { animation: var(--motion-control-animation); }
+  .ui-anim-reveal, .ui-picker-panel {
+    interpolate-size: allow-keywords;
+    animation: var(--motion-control-animation), var(--motion-control-expand);
+  }
+  /* A top-layer picker needs its final size for native placement above or below the field. */
+  .ui-select:not([multiple]):open::picker(select) { animation: var(--motion-control-animation); }
+}
+:root, [data-motion-item-enter='rise'] { --motion-item-animation: motion-item-rise var(--motion-base) var(--motion-ease); }
+[data-motion-item-enter='fade'] { --motion-item-animation: motion-fade-in var(--motion-base) var(--motion-ease); }
+[data-motion-item-enter='instant'] { --motion-item-animation: none; }
+.ui-anim-item-enter { animation: var(--motion-item-animation); }
+@keyframes motion-item-rise { from { opacity: 0; } 85%, to { opacity: 1; } }
+
+/* D334: Waiting text shimmer. */
+.ui-anim-shimmer-text {
+  background: linear-gradient(110deg, var(--text-2) 0%, var(--text-2) 38%, var(--gold) 50%, var(--text-2) 62%, var(--text-2) 100%);
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: motion-text-shimmer 2.2s linear infinite;
+}
+@keyframes motion-text-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+:is([data-motion-activity-blink='none']) .ui-anim-shimmer-text {
+  animation: none;
+  background: none;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-card, .ui-panel { transition: none; }
+  .ui-anim-tab-switch, .ui-anim-item-enter { animation: none; }
+  .ui-loading-dots > [aria-hidden] { animation: motion-loading-delay 150ms step-end; }
+  .ui-anim-activity-dots { animation: none; }
+  .ui-anim-shimmer-text { animation: none !important; background: none; color: var(--text-2); }
+}

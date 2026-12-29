@@ -1,0 +1,94 @@
+.notice-card {
+  --notice-ok: var(--ok);
+  --notice-border-width: 1px;
+  --notice-left-width: var(--notice-border-width);
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  gap: var(--layout-inline-gap);
+  align-items: flex-start;
+  padding: var(--notice-pad, var(--layout-row-pad-x)) var(--layout-card-gap);
+  border: var(--notice-border-width) solid var(--mat-notice-border);
+  border-left-width: var(--notice-left-width);
+  border-radius: var(--mat-notice-radius);
+  background: var(--mat-notice-bg);
+  color: var(--text);
+  box-shadow: var(--mat-notice-shadow);
+  overflow-wrap: anywhere;
+  font: var(--text-label)/1.6 var(--font-body);
+}
+.notice-card:is(.error, .ok) { --notice-left-width: 3px; }
+.notice-card.error { border-left-color: var(--danger); }
+.notice-card.ok { border-left-color: var(--notice-ok); }
+.notice-card.leaving { pointer-events: none; opacity: 0; }
+.notice-copy { flex: 1; min-width: 0; max-height: var(--notice-copy-height); overflow: auto; }
+.notice-copy strong { display: block; }
+.notice-copy > span { white-space: pre-line; }
+.notice-actions { display: flex; gap: var(--space-2xs); }
+.notice-actions .btn { flex: none; width: 44px; height: 44px; }
+.notice-progress {
+  position: absolute;
+  /* Offsets start inside the border, while the corner radius starts outside. */
+  right: max(0px, var(--mat-notice-radius) - var(--notice-border-width));
+  bottom: 0;
+  left: max(0px, var(--mat-notice-radius) - var(--notice-left-width));
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--mat-notice-progress-color);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.notice-card.error .notice-progress { background: var(--danger); }
+.notice-card.ok .notice-progress { background: var(--notice-ok); }
+.notice-count { margin-inline-start: var(--space-xs); color: var(--text-2); }
+.notice-stack > .ui-btn { pointer-events: auto; }
+.notice-group { display: flex; flex-direction: column; gap: var(--space-xs-plus); }
+.notice-wait {
+  --notice-leave: 150ms;
+  background: var(--mat-notice-bg);
+  color: var(--text);
+  border-radius: var(--mat-notice-radius);
+  border: 1px solid var(--mat-notice-border);
+  padding: var(--notice-pad, var(--layout-row-pad-x)) var(--layout-row-pad-x);
+  overflow-wrap: anywhere;
+  max-height: var(--notice-slot-height);
+  pointer-events: auto;
+  overflow: auto;
+}
+
+/* Reserve one half for each stack. New arrivals grow toward the middle,
+ * leaving existing close targets and the gap between stacks untouched. */
+.toast-host {
+  --notice-gap: var(--space-sm);
+  --notice-top: calc(var(--titlebar-height, 0px) + env(safe-area-inset-top) + var(--notice-gap));
+  --notice-bottom: calc(env(safe-area-inset-bottom) + var(--notice-gap));
+  --notice-room: calc((100dvh - var(--notice-top) - var(--notice-bottom) - var(--notice-gap)) / 2);
+  --notice-slot-height: calc((var(--notice-room) - 2 * var(--space-xs-plus)
+    - var(--space-xs) - var(--space-2xs)) / 3);
+  --notice-pad: clamp(0px, (var(--notice-slot-height) - 46px) / 2, var(--layout-row-pad-x));
+  --notice-copy-height: calc(var(--notice-slot-height) - 2 * var(--notice-pad) - 2px);
+  position: fixed;
+  z-index: var(--layer-toast);
+  inset: var(--notice-top) calc(var(--notice-gap) + env(safe-area-inset-right)) var(--notice-bottom) auto;
+  width: min(420px, calc(100% - 2 * var(--notice-gap) - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+.notice-stack {
+  display: flex;
+  position: absolute;
+  width: 100%;
+  top: 0;
+  flex-direction: column;
+  gap: var(--space-xs-plus);
+  padding: var(--space-2xs) var(--space-xs) var(--space-xs) var(--space-2xs);
+  height: var(--notice-room);
+  overflow: clip;
+}
+.notice-stack[data-corner='bottom'] { top: auto; bottom: 0; flex-direction: column-reverse; }
+.notice-stack > * { flex: none; }

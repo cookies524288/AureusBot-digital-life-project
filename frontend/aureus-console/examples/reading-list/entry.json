@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "routes": [{
+    "id": "notes",
+    "path": "/extensions/reading-list/notes",
+    "template": "resource",
+    "title": "阅读清单",
+    "sections": [{
+      "type": "facts",
+      "title": "本周阅读",
+      "items": [
+        { "label": "已读", "value": "3 篇" },
+        { "label": "待阅读", "value": "5 篇" }
+      ]
+    }]
+  }],
+  "navigation": [{ "id": "notes", "label": "阅读清单", "route": "notes" }],
+  "panels": [{
+    "id": "summary",
+    "slot": "plugins",
+    "title": "本周阅读",
+    "sections": [
+      { "type": "text", "text": "已读 3 篇" },
+      { "type": "actions", "items": [{ "label": "查看清单", "action": { "kind": "open_route", "route": "notes" } }] }
+    ]
+  }]
+}

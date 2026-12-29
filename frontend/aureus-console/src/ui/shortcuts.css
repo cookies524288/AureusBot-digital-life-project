@@ -1,0 +1,22 @@
+.ui-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, min(100%, clamp(8rem, (100% - var(--space-md)) / 2, 10rem)));
+  gap: var(--space-md);
+  min-width: 0;
+  max-width: calc(30rem + var(--space-md) * 2);
+}
+.ui-shortcuts > button.ui-btn {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-xs-plus);
+  width: 100%;
+  height: auto;
+  min-height: 7rem;
+  max-width: 10rem;
+  padding: var(--space-xs-plus);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ui-shortcuts button[aria-description] { -webkit-touch-callout: none; user-select: none; }
+.ui-shortcuts :is(svg, .ui-icon) { width: 32px; height: 32px; color: var(--shell-accent); }

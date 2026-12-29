@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "panels": [
+    {
+      "id": "observation",
+      "slot": "plugins",
+      "title": "观察记录",
+      "sections": [
+        { "type": "text", "text": "示例观察记录：今天整理了 3 条样例笔记。" }
+      ]
+    }
+  ]
+}

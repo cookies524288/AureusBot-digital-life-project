@@ -1,0 +1,1125 @@
+"""Exercise host-rendered extensions against a separate console build and synthetic packages."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+
+import aureus.web.server as web_server
+from tests.web.test_console_browser import (
+    GOOD,
+    _console_browser,
+    _console_service,
+    _evaluate,
+    _form,
+    _navigate,
+    _set_motion_preference,
+    _wait_head,
+)
+
+pytestmark = pytest.mark.browser
+
+_CHECK_INSTALLED = """
+await wait(() => heading('插件') && !heading('插件').closest('[inert]'), '插件页可以交互');
+const installed = name => [...document.querySelectorAll('[aria-label=插件列表] > li')]
+  .find(node => node.querySelector('h2')?.innerText.trim() === name);
+const rowAction = (name, label) => [...(installed(name)?.querySelectorAll('button:enabled') ?? [])]
+  .find(item => item.ariaLabel === label);
+const noOverflow = root => {
+  for (let node = root; node; node = node.parentElement) {
+    if (node.scrollWidth > node.clientWidth + 1)
+      throw Error('横向溢出 ' + node.tagName + '.' + node.className);
+  }
+};
+const rightAligned = control => {
+  const row = control.parentElement;
+  const box = control.getBoundingClientRect();
+  const region = row.getBoundingClientRect();
+  if (!box.width || Math.abs(box.right - region.right) > 1 ||
+      [...row.querySelectorAll('button')].some(item =>
+        Math.abs(item.getBoundingClientRect().top - box.top) > 1))
+    throw Error('Misaligned actions for ' + control.ariaLabel);
+};
+const checkDigest = (root, digest) => {
+  const value = [...root.querySelectorAll('.ui-facts dd')]
+    .find(node => node.innerText.trim() === digest);
+  if (!value || !/^[a-f0-9]{64}$/.test(digest) ||
+      value.scrollHeight > value.clientHeight + 1 || !value.clientHeight)
+    throw Error('整包摘要缺失、截断或不可见');
+  noOverflow(value);
+};
+const item = async id => (await (await fetch('/api/plugins')).json()).plugins
+  .find(current => current.manifest.id === id);
+const click = async (id, label) =>
+  (await wait(() => rowAction(id, label), id + ' ' + label)).click();
+const destination = path => document.querySelector('a[href="' + path + '"]');
+const follow = async path => (await wait(() => destination(path), path)).click();
+const page = async title => wait(() => heading(title) && !heading(title).closest('[inert]') &&
+  heading(title), title);
+if (!window.pluginAudit) {
+  performance.setResourceTimingBufferSize(3000);
+  const audit = window.pluginAudit = { inserts:[], activations:[], writes:[] };
+  const inspect = element => {
+    if (element.matches('iframe,style,script,synthetic-element') ||
+        (element.matches('link[rel=stylesheet]') &&
+         !new URL(element.href).pathname.startsWith('/console/assets/')))
+      audit.inserts.push(element.localName);
+  };
+  new MutationObserver(records => {
+    for (const {addedNodes} of records) for (const node of addedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      inspect(node);
+      node.querySelectorAll('iframe,style,script,synthetic-element,link').forEach(inspect);
+    }
+  }).observe(document, { childList:true, subtree:true });
+  const define = customElements.define.bind(customElements);
+  customElements.define = (...args) => {
+    audit.inserts.push('custom-element');
+    return define(...args);
+  };
+  const original = window.fetch;
+  window.fetch = async (input, options) => {
+    const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+    const response = await original(input, options);
+    if (path.startsWith('/api/plugins/') && path.endsWith('/activate')) {
+      const body = await response.clone().json();
+      const record = {path, status:response.status, keys:Object.keys(body).sort().join(),
+        digest:body.package_sha256, cache:response.headers.get('Cache-Control')};
+      audit.activations.push(record);
+    } else if (path.startsWith('/api/plugins/')) {
+      audit.writes.push(path);
+    }
+    return response;
+  };
+}
+const audit = window.pluginAudit;
+const noPayload = () => {
+  const requests = performance.getEntriesByType('resource')
+    .filter(entry => new URL(entry.name).pathname.startsWith('/plugins/'));
+  if (requests.length || audit.inserts.length)
+    throw Error('加载插件资源或插入自定义节点 ' + requests.length + ' ' + audit.inserts.join());
+  for (const result of audit.activations) if (result.status === 200 &&
+      (result.keys !== 'description,package_sha256' || result.cache !== 'no-store' ||
+       !/^[a-f0-9]{64}$/.test(result.digest)))
+    throw Error('激活接口返回了描述与整包摘要以外的数据或可缓存');
+};
+"""
+
+
+def _panel(name: str) -> dict[str, object]:
+    return {
+        "id": "panel",
+        "slot": "plugins",
+        "title": f"{name} 观察",
+        "sections": [{"type": "text", "text": f"{name} 面板"}],
+    }
+
+
+def _contributions(name: str) -> dict[str, object]:
+    return {
+        "schemaVersion": 1,
+        "panels": [_panel(name)],
+        "routes": [
+            {
+                "id": "home",
+                "path": f"/extensions/{name}/home",
+                "template": "status",
+                "title": f"{name} 扩展页",
+                "sections": [
+                    {"type": "text", "text": f"{name} 扩展内容"},
+                    {
+                        "type": "actions",
+                        "items": [{"label": "管理扩展", "action": {"kind": "open_plugins"}}],
+                    },
+                ],
+            }
+        ],
+        "navigation": [{"id": "home", "label": f"{name} 导航", "route": "home"}],
+        "settings": [
+            {
+                "id": "settings",
+                "label": f"{name} 设置",
+                "sections": [{"type": "text", "text": f"{name} 设置内容"}],
+            }
+        ],
+        "commands": [
+            {
+                "id": "command",
+                "label": f"{name} 命令",
+                "action": {"kind": "open_route", "route": "home"},
+            }
+        ],
+    }
+
+
+def _fingerprint(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+@pytest.fixture
+def plugin_console_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    build = os.environ.get("AUREUS_PLUGIN_TEST_CONSOLE")
+    if not build:
+        pytest.skip("需要设置独立前端构建目录 AUREUS_PLUGIN_TEST_CONSOLE")
+    console_root = Path(build)
+    assert (console_root / "index.html").is_file()
+    register_console_assets = web_server.register_console_assets
+
+    def register_build(app: FastAPI, _root: Path) -> None:
+        register_console_assets(app, console_root)
+
+    monkeypatch.setattr(web_server, "register_console_assets", register_build)
+
+
+def _write_package(
+    plugins: Path,
+    plugin_id: str,
+    description: dict[str, object],
+    *,
+    allow_read: bool = False,
+    legacy: str | None = None,
+) -> Path:
+    package = plugins / plugin_id
+    package.mkdir(parents=True, exist_ok=True)
+    entry = "entry.js" if legacy else "entry.json"
+    (package / "manifest.json").write_text(
+        json.dumps(
+            {
+                "id": plugin_id,
+                "name": plugin_id,
+                "version": "1.0.0",
+                "apiVersion": "1",
+                "compatibility": {"aureus": "*"},
+                "ui": {
+                    "entry": entry,
+                    "host": legacy or "declarative",
+                    "permissions": ["console.read"] if allow_read else [],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (package / entry).write_text(
+        "throw Error('legacy-payload')" if legacy else json.dumps(description, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return package
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_builtin_distribution_example_opens_explicitly_in_browser(
+    tmp_path: Path, plugin_console_build: None, width: int
+) -> None:
+    plugins = tmp_path / "plugins"
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, width, 844) as browser,
+    ):
+        _navigate(browser, "/extensions/welcome-panel/home", location="/auth")
+        _evaluate(
+            browser,
+            """
+await wait(() => new URLSearchParams(location.search).get('next') ===
+  '/extensions/welcome-panel/home', '登录保留扩展深链接');
+""",
+        )
+        _form(browser, GOOD)
+        _wait_head(browser, "扩展未打开")
+        _evaluate(
+            browser,
+            """
+if (location.pathname !== '/extensions/welcome-panel/home') throw Error('未返回扩展路由');
+(await wait(() => document.querySelector('[role=status] a[href="/plugins"]'),
+  '扩展页返回插件入口')).click();
+""",
+        )
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+(await wait(() => button('已安装'), '缺少已安装标签')).click();
+const sample = '示例观察记录：今天整理了 3 条样例笔记。';
+const card = await wait(() => installed('官方只读示例'), '缺少官方插件');
+noOverflow(card);
+rightAligned(rowAction('官方只读示例', '打开扩展'));
+if (!card.textContent.includes('内置只读') || text(sample)) throw Error('内置状态不符');
+const controls = () => [...card.querySelectorAll('button')].map(button => button.ariaLabel);
+if (controls().join() !== '详情,打开扩展') throw Error('内置插件使用了用户授权控制');
+const listing = await (await fetch('/api/plugins')).json();
+const builtin = listing.plugins.find(item => item.manifest.id === 'welcome-panel');
+if (builtin?.source !== 'builtin' || !builtin.ui_compatible || audit.activations.length)
+  throw Error('内置来源不符或提前启用');
+card.querySelectorAll('button')[controls().indexOf('打开扩展')].click();
+await wait(() => text(sample), '官方发行描述未渲染');
+if (audit.activations.length !== 1 || audit.activations[0].digest !== builtin.package_sha256)
+  throw Error('未按一次明确打开激活内置描述');
+noPayload();
+rowAction('官方只读示例', '关闭扩展').click();
+await wait(() => !text(sample), '官方插件未关闭');
+const wiki = await wait(() => installed('梗百科'), '未列出梗百科');
+noOverflow(wiki);
+const manifest = listing.plugins.find(item => item.manifest.id === 'meme-wiki');
+if (manifest?.backend_permissions?.join() !== 'schedule,meme-catalog' ||
+    manifest.manifest.backend || !manifest.ui_compatible)
+  throw Error('后端权限与入口未分离');
+const originalFetch = window.fetch;
+let release, attempts = 0, writes = 0;
+window.fetch = async (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (url.pathname !== '/api/memes/catalog') return originalFetch(input, options);
+  if (options?.method === 'PUT') {
+    writes++;
+    return Response.json({detail:'合成词库权限撤回'}, {status:403});
+  }
+  if (++attempts === 1) {
+    const response = await originalFetch(input, options);
+    if (response.status !== 404) throw Error('未复现独立合成服务的词库缺失');
+    await new Promise(resolve => { release = resolve; });
+    return response;
+  }
+  if (attempts === 3) return Response.json({detail:'词库访问已撤销'}, {status:403});
+  return Response.json({enabled:true, auto_update:false, source:'合成词库',
+    count:7, version:'test-v1', updated_at:null, error:attempts === 2 ? '上游超时' : null});
+};
+rowAction('梗百科', '详情').click();
+const ready = await wait(() => release && button('返回已安装'), '等待词库时仍显示详情');
+if (!text('schedule') || !text('meme-catalog') || text('后端权限未知') || text('backend.py'))
+  throw Error('未显示声明权限或泄漏后端入口');
+const details = ready.closest('[role=tabpanel]');
+checkDigest(details, manifest.package_sha256);
+const href = '/config?focus=heartbeat.chat_meme_lookup_enabled';
+const settings = details.querySelector('a[href="' + href + '"]');
+if (settings?.innerText !== '查询通用梗') throw Error('通用梗设置目的地有误');
+await document.fonts.ready;
+await Promise.all(details.getAnimations({subtree:true}).filter(animation =>
+  animation.effect.getTiming().iterations === 1).map(a => a.finished.catch(() => {})));
+const top = node => node.getBoundingClientRect().top;
+const anchors = [ready, settings, details.querySelector('[aria-label=词库状态]')];
+const offsets = anchors.map(top);
+release();
+const retry = await wait(() => findCornerNotice('bottom', '词库状态不可用') &&
+  details.querySelector('button[aria-label=重试词库]'),
+  '词库失败应在原位保留详情、设置和重试入口');
+if (details.innerText.includes('词库状态不可用')) throw Error('词库失败提示重复占位');
+if (anchors.some((node, index) => !node.isConnected || Math.abs(top(node) - offsets[index]) > 1))
+  throw Error('局部失败挤动了详情');
+checkDigest(details, manifest.package_sha256);
+const reason = details.querySelector('button[aria-label=词库状态详情]');
+if (!reason || text('Not Found')) throw Error('原始错误应收在详情中');
+reason.click();
+await wait(() => reason.popoverTargetElement?.matches(':popover-open') &&
+  reason.popoverTargetElement.innerText.includes('Not Found'), '可查看原始词库错误');
+reason.click();
+retry.click();
+await wait(() => text('合成词库') && !findCornerNotice('bottom', '词库状态不可用') &&
+  findCornerNotice('bottom', '上游超时') && !reason.isConnected && !retry.isConnected &&
+  button('立即更新'), '恢复词库后应清除旧错误详情和重试入口，单独显示上游更新错误');
+rightAligned(button('立即更新'));
+if (attempts !== 2 || !document.querySelector('#meme-catalog-enabled')?.checked ||
+    document.querySelector('#meme-catalog-auto')?.checked !== false)
+  throw Error('重读次数或词库状态有误');
+document.querySelector('#meme-catalog-enabled').click();
+await wait(() => findCornerNotice('bottom', '合成词库权限撤回') &&
+  ![...details.querySelectorAll('dd')].some(node => node.innerText === '合成词库') &&
+  !document.querySelector('#meme-catalog-enabled'), '词库撤权应清除旧数据与开关');
+if (writes !== 1 || attempts !== 2 || !settings.isConnected || !button('打开扩展'))
+  throw Error('词库权限撤回不应重读或阻断插件详情操作');
+button('重试词库').click();
+await wait(() => findCornerNotice('bottom', '词库访问已撤销') &&
+  !document.querySelector('#meme-catalog-enabled'), '词库读取被拒后不应暴露过期数据');
+button('重试词库').click();
+await wait(() => document.querySelector('#meme-catalog-enabled')?.checked &&
+  !findCornerNotice('bottom', '词库访问已撤销') && !button('重试词库'), '恢复授权后清除提示');
+if (writes !== 1 || attempts !== 4) throw Error('重读词库不应再次写入');
+window.fetch = originalFetch;
+button('返回已安装').click();
+(await wait(() => rowAction('梗百科', '打开扩展'), '返回梗百科列表')).click();
+const dictionary = '/extensions/meme-wiki/dictionary';
+const instruction = await wait(() => destination(dictionary), '梗百科导航');
+if (link(dictionary) || instruction.innerText.trim() !== '梗百科')
+  throw Error('梗百科导航位置不符');
+instruction.click();
+await page('梗百科');
+if (location.pathname !== dictionary || !text('上游词库')) throw Error('梗百科目的地错误');
+const exits = document.querySelectorAll('main a[href="/plugins"]');
+if (exits.length !== 1 || exits[0].innerText !== '返回插件页') throw Error('梗百科返回操作');
+exits[0].click();
+await page('插件');
+button('已安装').click();
+const wrapper = await wait(() => destination(dictionary), '返回插件页后仍有梗百科导航');
+noPayload();
+window.fetch = (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (url.pathname === '/api/plugins')
+    return Promise.resolve(Response.json({detail:'合成插件撤权'}, {status:403}));
+  return originalFetch(input, options);
+};
+document.querySelector('button[aria-label=刷新列表]').click();
+await wait(() => findCornerNotice('bottom', '合成插件撤权') && !wrapper.isConnected &&
+  !installed('梗百科'),
+  '插件列表权限撤回未关闭活动界面或清除清单');
+window.fetch = originalFetch;
+document.querySelector('button[aria-label=重新读取]').click();
+await wait(() => rowAction('梗百科', '打开扩展'), '恢复插件列表权限');
+if (destination(dictionary) || audit.activations.length !== 2 || audit.writes.length)
+  throw Error('未主动打开就重新激活或修改了包');
+noPayload();
+""",
+        )
+    assert not (plugins / "plugin-state.json").exists()
+
+
+_AUTHOR_ID = "indie-shelf"
+
+
+def _reading_list(*, revised: bool = False) -> dict[str, object]:
+    items = [{"label": "已读", "value": "3 篇"}, {"label": "待阅读", "value": "5 篇"}]
+    sections: list[dict[str, object]] = [{"type": "facts", "title": "本周阅读", "items": items}]
+    if revised:
+        items.append({"label": "增量更新", "binding": "incremental_updates"})
+        sections.extend(
+            [
+                {
+                    "type": "text",
+                    "text": "<synthetic-element><style>合成文本</style></synthetic-element>"
+                    + "甲" * 320,
+                },
+                {
+                    "type": "actions",
+                    "items": [{"label": "刷新状态", "action": {"kind": "refresh_status"}}],
+                },
+            ]
+        )
+    return {
+        "schemaVersion": 1,
+        "routes": [
+            {
+                "id": "notes",
+                "path": f"/extensions/{_AUTHOR_ID}/notes",
+                "template": "resource",
+                "title": "阅读清单",
+                "sections": sections,
+            }
+        ],
+        "navigation": [{"id": "notes", "label": "阅读清单", "route": "notes"}],
+    }
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_plugin_package_confirmation_activation_and_disable_in_browser(
+    tmp_path: Path, plugin_console_build: None, width: int
+) -> None:
+    console = Path(os.environ["AUREUS_PLUGIN_TEST_CONSOLE"])
+    original = _fingerprint(console)
+    assert "build-manifest.json" in original
+    plugins = tmp_path / "plugins"
+    package = _write_package(plugins, _AUTHOR_ID, _reading_list())
+    first = _fingerprint(package)
+    assert set(first) == {"manifest.json", "entry.json"}
+
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, width, 844) as browser,
+    ):
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+(await wait(() => button('已安装'), '缺少已安装标签')).click();
+const card = await wait(() => installed('indie-shelf'), '未找到合成插件');
+const pending = (await (await fetch('/api/plugins')).json()).plugins
+  .find(item => item.manifest.id === 'indie-shelf');
+checkDigest(card, pending.package_sha256);
+rowAction('indie-shelf', '详情').click();
+await wait(() => text('indie-shelf') && button('返回已安装'), '未进入合成插件详情');
+checkDigest(document.querySelector('[role=tabpanel]:not([hidden])'), pending.package_sha256);
+const uninstall = button('卸载');
+uninstall.focus();
+if (document.activeElement !== uninstall) throw Error('无法聚焦卸载');
+uninstall.click();
+const dialog = await wait(() => document.querySelector('dialog[open]'), '卸载确认');
+checkDigest(dialog, pending.package_sha256);
+const pair = () => [...dialog.querySelectorAll('.ui-dialog-actions > button')];
+const [cancel, remove] = pair();
+if (button('确认卸载') || !remove.disabled || cancel.disabled ||
+    cancel.innerText.trim() !== '取消' || remove.innerText.trim() !== '确认' ||
+    remove.ariaLabel !== '确认卸载' || remove.dataset.tooltip !== '确认卸载')
+  throw Error('未勾选前仅能取消，保留明确的卸载说明');
+const layout = () => pair().flatMap(node =>
+  [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight]).join();
+const beforeConsent = layout();
+if (cancel.offsetWidth !== remove.offsetWidth || cancel.offsetTop !== remove.offsetTop ||
+    cancel.offsetLeft + cancel.offsetWidth >= remove.offsetLeft)
+  throw Error('卸载决策应同排、等宽、左取消右确认');
+dialog.querySelector('input[type=checkbox]').click();
+await wait(() => button('确认卸载'), '勾选后无法确认卸载');
+if (button('确认卸载') !== remove || beforeConsent !== layout())
+  throw Error('授权前后决策按钮位置或大小发生变化');
+button('取消').click();
+await wait(() => !dialog.open && document.activeElement === uninstall, '取消后未恢复焦点');
+const allow = await wait(() => button('确认并启用'), '未找到确认按钮');
+const shadow = getComputedStyle(allow).boxShadow;
+if (!['0px 2px 0px', '0px 1px 0px', 'inset'].every(token => shadow.includes(token)))
+  throw Error('启用按钮缺少共享底边和内高光');
+allow.click();
+const path = '/extensions/indie-shelf/notes';
+const reference = title => {
+  const header = heading(title);
+  const frame = header.closest('.ui-page-frame');
+  const template = header.closest('.ui-template');
+  if (!template || !frame || !header.closest('.ui-page-header')) throw Error('缺少共享版面');
+  const style = getComputedStyle(header);
+  return [style.fontSize, style.lineHeight, style.fontWeight, style.color,
+    getComputedStyle(template).rowGap, getComputedStyle(frame).paddingInlineStart].join();
+};
+const expected = reference('插件');
+const originalAnimate = Element.prototype.animate;
+let entrances = 0;
+Element.prototype.animate = function(frames, options) {
+  if (this.closest('.ui-template') && location.pathname === path && frames[0]?.opacity === 0)
+    entrances++;
+  return originalAnimate.call(this, frames, options);
+};
+const open = await wait(() => button('打开扩展'), '未找到扩展启动按钮');
+if (audit.activations.length || destination(path)) throw Error('仅确认就注册扩展');
+open.click();
+const nav = await wait(() => destination(path), '缺少注册导航');
+if (location.pathname !== '/plugins' || !nav.closest('[aria-label=扩展导航]') ||
+    nav.innerText !== '阅读清单' || audit.activations[0]?.digest !== pending.package_sha256)
+  throw Error('导航、摘要不匹配或未经明确操作自动跳转');
+nav.focus();
+if (document.activeElement !== nav) throw Error('不能聚焦插件导航');
+nav.click();
+const title = await page('阅读清单');
+await wait(() => entrances > 0, '扩展页没有继承页面入场动效');
+Element.prototype.animate = originalAnimate;
+const facts = title.closest('section').querySelector('.ui-facts');
+noOverflow(facts);
+if (location.pathname !== path || reference('阅读清单') !== expected ||
+    [...facts.querySelectorAll('dt,dd')].map(node => node.innerText).join() !==
+      '已读,3 篇,待阅读,5 篇')
+  throw Error('页面布局、样式或信息顺序不符');
+const color = getComputedStyle(title).color;
+window.dispatchEvent(new StorageEvent('storage', {key:'aureus-theme', newValue:'dark'}));
+await wait(() => getComputedStyle(title).color !== color, '扩展标题不随主题变化');
+const dark = reference('阅读清单');
+const back = title.closest('header').querySelector('a[href="/plugins"]');
+back.focus();
+if (document.activeElement !== back) throw Error('无法聚焦返回操作');
+back.click();
+await page('插件');
+if (reference('插件') !== dark) throw Error('深色主题下扩展标题与宿主不符');
+button('已安装').click();
+await click('indie-shelf', '关闭扩展');
+await wait(() => !destination(path) && rowAction('indie-shelf', '打开扩展'), '关闭只退出扩展界面');
+const saved = await item('indie-shelf');
+if (!saved?.enabled || !saved.trusted || audit.writes.join() !== '/api/plugins/indie-shelf/confirm')
+  throw Error('关闭界面意外停用或撤销信任');
+await click('indie-shelf', '打开扩展');
+await wait(() => destination(path), '关闭后应可重新打开');
+await click('indie-shelf', '关闭扩展');
+await wait(() => !destination(path), '重新打开后关闭');
+if (audit.activations.length !== 2) throw Error('每次打开只激活一次');
+noPayload();
+""",
+        )
+        assert _fingerprint(package) == first
+        _write_package(plugins, _AUTHOR_ID, _reading_list(revised=True), allow_read=True)
+        second = _fingerprint(package)
+        assert set(second) == set(first) and second != first
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+const path = '/extensions/indie-shelf/notes';
+const id = 'indie-shelf';
+const changed = await item(id);
+if (changed.enabled || changed.trusted || !changed.package_changed ||
+    audit.activations[0].digest === changed.package_sha256)
+  throw Error('同版本替换包沿用旧信任或摘要');
+const before = audit.activations.length;
+await click(id, '打开扩展');
+await wait(() => audit.activations.length > before, '未核验变更前的摘要');
+if (destination(path) || audit.activations[before].status !== 409)
+  throw Error('旧摘要仍可激活');
+document.querySelector('button[aria-label=刷新列表]').click();
+await wait(() => rowAction(id, '确认并启用'), '变更后未要求重新确认');
+const card = installed(id);
+checkDigest(card, changed.package_sha256);
+if (!card.innerText.includes('console.read') || rowAction(id, '打开扩展'))
+  throw Error('权限变化未在确认前展示');
+await click(id, '确认并启用');
+await wait(() => rowAction(id, '打开扩展'), '重新确认后无启动按钮');
+const saved = await item(id);
+if (!saved.enabled || !saved.trusted || saved.package_sha256 !== changed.package_sha256)
+  throw Error('未绑定新版本的许可');
+const originalFetch = window.fetch;
+let reads = 0, release;
+window.fetch = async (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (url.pathname !== '/api/status') return originalFetch(input, options);
+  const attempt = ++reads;
+  if (attempt === 1) await new Promise(resolve => { release = resolve; });
+  if (attempt === 2) return Response.json({detail:'合成读取错误'}, {status:500});
+  return Response.json({incremental_updates:attempt === 1 ? undefined : attempt === 3,
+    extra:'不得投影的合成字段'});
+};
+await click(id, '打开扩展');
+await wait(() => release && destination(path), '状态等待期间未显示导航');
+await follow(path);
+const title = await page('阅读清单');
+const view = title.closest('section');
+const reading = () => [...view.querySelectorAll('dt')]
+  .find(dt => dt.textContent === '增量更新')?.nextElementSibling.innerText;
+const refreshStatus = view.querySelector('button[aria-label="刷新状态"]');
+if (reading() !== '读取中…' || !refreshStatus?.disabled || button('刷新状态'))
+  throw Error('读取时应保留禁用的刷新操作');
+release();
+await wait(() => reading() === '不可用' && button('刷新状态') === refreshStatus,
+  '缺少字段应显示不可用');
+const shadow = getComputedStyle(refreshStatus).boxShadow;
+if (!['0px 2px 0px', '0px 1px 0px', 'inset'].every(token => shadow.includes(token)))
+  throw Error('插件操作缺少共享按钮底边或内高光');
+button('刷新状态').click();
+(await wait(() => reading().includes('读取失败') && button('重试'), '读取失败可重试')).click();
+await wait(() => reading() === '开启', '重试后未恢复');
+button('刷新状态').click();
+await wait(() => reading() === '关闭', '刷新后未显示新值');
+if (reads !== 4 || text('不得投影的合成字段') ||
+    !text('<synthetic-element><style>合成文本</style></synthetic-element>' + '甲'.repeat(320)))
+  throw Error('额外读取、泄漏无关字段或误处理字面量');
+noOverflow(view.querySelector('.ui-card'));
+noPayload();
+window.fetch = originalFetch;
+title.closest('header').querySelector('a[href="/plugins"]').click();
+await page('插件');
+button('已安装').click();
+await click(id, '停用');
+await wait(() => !destination(path) && rowAction(id, '启用'), '停用未移除导航');
+const disabled = await item(id);
+if (disabled.enabled || !disabled.trusted) throw Error('停用未保留信任或仍然启用');
+await click(id, '启用');
+await click(id, '打开扩展');
+await wait(() => destination(path), '启用后未恢复导航');
+noPayload();
+""",
+        )
+        assert _fingerprint(package) == second
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+await click('indie-shelf', '卸载');
+const dialog = await wait(() => document.querySelector('dialog[open]'), '卸载确认');
+dialog.querySelector('input[type=checkbox]').click();
+(await wait(() => button('确认卸载'), '确认卸载按钮')).click();
+await wait(() => !dialog.open && !installed('indie-shelf') &&
+  !destination('/extensions/indie-shelf/notes'), '卸载后仍有插件或导航');
+if (await item('indie-shelf')) throw Error('清单仍包含已卸载插件');
+noPayload();
+""",
+        )
+    assert not package.exists()
+    assert _fingerprint(console) == original
+
+
+_MARKET = """
+const marketFetch = window.fetch;
+const digest = 'abcdef01'.repeat(8);
+const version = {version:'1.2.3', compatibility:{aureus:'*'},
+  permissions:{ui:['console.read'], backend:['storage','schedule']}, package_sha256:digest,
+  download_url:'/synthetic.zip', size:512, compatible:true};
+const item = {id:'synthetic', name:'合成市场条目', source:'official',
+  summary:'合成长说明'.repeat(30), versions:[version], installed:null, update_available:false,
+  latest_version:version.version, latest_package_sha256:digest};
+window.market = {reads:0, writes:[], fail:true};
+window.fetch = async (input, options) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+  if (path === '/api/marketplace') {
+    market.reads++;
+    if (market.fail) return Response.json({detail:'合成目录错误'}, {status:500});
+    return Response.json({configured:true, plugins:[item]});
+  }
+  if (path === '/api/marketplace/synthetic/install') {
+    market.writes.push(JSON.parse(options.body));
+    return Response.json({detail:'合成整包不匹配'}, {status:409});
+  }
+  return marketFetch(input, options);
+};
+"""
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_market_permissions_failure_and_renewed_confirmation(
+    tmp_path: Path, plugin_console_build: None, width: int
+) -> None:
+    with (
+        _console_service(tmp_path, ready_password=True) as service,
+        _console_browser(tmp_path / "browser", service.origin, width, 844) as browser,
+    ):
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=_MARKET)
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+const firstRetry = await wait(() => findCornerNotice('bottom', '合成目录错误') &&
+  button('重新读取'), '首次读取失败未提示');
+market.fail = false;
+firstRetry.click();
+const entry = await wait(() => document.querySelector('[aria-label=插件市场] > li'),
+  '市场未显示条目');
+noOverflow(entry);
+if (entry.innerText.includes('官方索引') || document.body.innerText.split('官方索引').length !== 2)
+  throw Error('官方来源仅在市场列表标一次');
+const permissions = root => {
+  const rows = [...root.querySelectorAll('dd')].map(node => node.innerText);
+  const backend = rows.find(value => value.includes('storage'));
+  if (!rows.some(value => value.includes('console.read')) ||
+      !backend?.includes('schedule') || backend.split('\\n').length !== 2 ||
+      root.innerText.includes('后端权限未知'))
+    throw Error('市场未按组列出界面和后端权限');
+};
+permissions(entry);
+rightAligned(button('安装'));
+button('详情').click();
+const details = await wait(() => document.querySelector('[aria-label=市场详情]'), '市场详情');
+checkDigest(details, 'abcdef01'.repeat(8));
+if (!details.innerText.includes('官方索引')) throw Error('市场详情缺少官方来源');
+permissions(details);
+const install = button('安装 v1.2.3');
+const open = async () => {
+  install.focus();
+  if (document.activeElement !== install) throw Error('无法聚焦安装');
+  install.click();
+  const dialog = await wait(() => document.querySelector('dialog[open]'), '安装确认');
+  checkDigest(dialog, 'abcdef01'.repeat(8));
+  if (!dialog.innerText.includes('官方索引')) throw Error('安装确认缺少官方来源');
+  permissions(dialog);
+  const consent = dialog.querySelector('input[type=checkbox]');
+  if (consent.checked || button('确认安装') || findCornerNotice('bottom', '合成整包不匹配'))
+    throw Error('未明确授权或沿用上次确认状态');
+  return {dialog, consent};
+};
+const {dialog, consent} = await open();
+if (market.writes.length) throw Error('查看权限时已写入');
+consent.click();
+const confirm = await wait(() => button('确认安装'), '勾选后无法确认');
+await Promise.all(dialog.getAnimations().map(animation => animation.finished));
+const position = () => [consent, confirm].flatMap(node => {
+  const {x,y} = node.getBoundingClientRect();
+  return [x,y];
+}).join();
+const beforeFailure = position();
+confirm.click();
+await wait(() => findCornerNotice('bottom', '合成整包不匹配'), '安装失败未在右下角提示');
+if (position() !== beforeFailure || dialog.querySelector('.ui-region-feedback'))
+  throw Error('安装失败后弹窗占位或按钮移动');
+const request = market.writes[0];
+if (!dialog.open || market.writes.length !== 1 || request.version !== '1.2.3' ||
+    request.package_sha256 !== 'abcdef01'.repeat(8))
+  throw Error('安装失败退出确认或提交版本与摘要不符');
+button('取消').click();
+await wait(() => !dialog.open && !install.disabled, '失败后取消返回详情');
+await open(); button('取消').click();
+await wait(() => document.activeElement === install, '取消后未恢复焦点');
+const reads = market.reads;
+market.fail = true;
+document.querySelector('button[aria-label=刷新市场]').click();
+const retry = await wait(() => findCornerNotice('bottom', '列表刷新失败') &&
+  document.querySelector('button[aria-label=重新读取]'), '刷新失败未标记旧数据');
+if (market.reads !== reads + 1 || !details.isConnected || !install.disabled)
+  throw Error('失败后丢失详情或允许安装过期版本');
+market.fail = false;
+retry.click();
+await wait(() => !install.disabled && !findCornerNotice('bottom', '列表刷新失败'),
+  '恢复后无法继续核对');
+if (market.writes.length !== 1) throw Error('重读意外重新安装');
+""",
+        )
+
+
+@pytest.mark.parametrize("failure", ["stale", "invalid"])
+def test_failing_plugin_isolated_from_other_contributions(
+    tmp_path: Path, plugin_console_build: None, failure: str
+) -> None:
+    plugins = tmp_path / "plugins"
+    for name in ("good", "bad"):
+        _write_package(plugins, name, _contributions(name))
+
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, 1120, 800) as browser,
+    ):
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + f"const fault = {json.dumps(failure)};"
+            + """
+const command = id => [...document.querySelectorAll('[aria-label="插件命令"] a')]
+  .find(node => node.textContent === id + ' 命令');
+button('已安装').click();
+await click('good', '确认并启用');
+await click('good', '打开扩展');
+await wait(() => text('good 面板') && command('good'), '良好插件贡献');
+await click('bad', '确认并启用');
+const original = window.fetch;
+window.fetch = async (input, options) => {
+  const response = await original(input, options);
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+  if (path !== '/api/plugins/bad/activate') return response;
+  const payload = await response.json();
+  if (fault === 'stale') payload.entry_url = '/plugins/bad/' + payload.package_sha256 + '/entry.js';
+  else payload.description.panels[0].style = 'forbidden-value';
+  return Response.json(payload);
+};
+await click('bad', '打开扩展');
+const expected = fault === 'stale' ? '激活响应' : 'panels';
+await wait(() => [...document.querySelectorAll('[role=alert]')].some(node =>
+  node.innerText.includes('bad') && node.innerText.includes(expected)) &&
+    rowAction('bad', '打开扩展'), '故障信息或重试入口缺失');
+const failed = await item('bad');
+if (!failed.enabled || !failed.trusted || audit.writes.some(path => path.endsWith('/enabled')) ||
+    !rowAction('bad', '停用')) throw Error('界面错误不应停用独立后端');
+if (destination('/extensions/bad/home') || text('bad 面板') || command('bad') ||
+    text('forbidden-value')) throw Error('坏插件部分注册或回显错误内容');
+const nav = document.querySelector('[aria-label=扩展导航] a[href="/extensions/good/home"]');
+if (!text('good 面板') || !command('good') || nav?.innerText !== 'good 导航' ||
+    link('/extensions/good/home')) throw Error('良好插件受影响或进入主导航');
+const invoke = command('good');
+if (!invoke.matches('a.ui-nav-item') || invoke.href !== nav.href)
+  throw Error('打开路由命令未使用共享导航');
+invoke.focus();
+if (document.activeElement !== invoke) throw Error('命令焦点失效');
+""",
+        )
+        for event in ("keyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=event,
+                key="Enter",
+                code="Enter",
+                windowsVirtualKeyCode=13,
+            )
+        _evaluate(
+            browser,
+            """
+await wait(() => location.pathname === '/extensions/good/home' && heading('good 扩展页') &&
+  text('good 扩展内容'), '命令没有打开本包的扩展页');
+const manage = await wait(() => [...document.querySelectorAll('a[href="/plugins"]')]
+  .find(node => node.innerText === '管理扩展' && !node.closest('[inert]')), '插件管理操作');
+manage.click();
+await wait(() => location.pathname === '/plugins' && heading('插件'), '操作返回插件页');
+link('/config').click();
+await wait(() => text('good 设置内容'), '插件设置分区');
+if (text('bad 设置内容')) throw Error('坏插件设置仍存在');
+link('/overview').click();
+await wait(() => heading('总览'), '核心原页面');
+if ((await fetch('/api/status')).status !== 200) throw Error('登录状态损坏');
+link('/plugins').click();
+""",
+        )
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+button('已安装').click();
+await click('good', '停用');
+await wait(() => !destination('/extensions/good/home') && !text('good 命令') && !text('good 面板'),
+  '停用贡献未清除');
+link('/config').click();
+await page('设置');
+if (text('good 设置内容')) throw Error('停用插件设置仍存在');
+const removedRoute = await fetch('/extensions/good/home');
+if (removedRoute.status !== 200) throw Error('扩展浏览器刷新入口未注册');
+noPayload();
+""",
+        )
+        _navigate(browser, "/extensions/good/home")
+        _wait_head(browser, "扩展未打开")
+
+
+def test_changed_description_and_legacy_packages_never_register_or_read(
+    tmp_path: Path, plugin_console_build: None
+) -> None:
+    plugins = tmp_path / "plugins"
+    package = _write_package(plugins, _AUTHOR_ID, _reading_list())
+    legacy = [
+        _write_package(plugins, f"{host}-book", {}, legacy=host) for host in ("react", "iframe")
+    ]
+    conflict = _write_package(plugins, "welcome-panel", _contributions("welcome-panel"))
+    expected = {path: _fingerprint(path) for path in [*legacy, conflict]}
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, 1120, 800) as browser,
+    ):
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+button('已安装').click();
+await wait(() => text('内置只读插件冲突'), '未报告内置包身份冲突');
+await click('官方只读示例', '打开扩展');
+await wait(() => text('示例观察记录') && !text('welcome-panel 面板'), '冲突替换了官方面板');
+await click('indie-shelf', '确认并启用');
+await click('indie-shelf', '打开扩展');
+await wait(() => destination('/extensions/indie-shelf/notes'), '首次安装成功');
+const original = window.fetch;
+window.readCount = 0;
+window.fetch = (input, options) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+  if (path === '/api/status') window.readCount++;
+  return original(input, options);
+};
+window.verifyRejected = async (id, reason) => {
+  const before = await item(id);
+  if (before.ui_compatible || !before.compatible || !before.ui_error.includes(reason) ||
+      before.trusted || before.enabled) throw Error(id + ' 兼容性或旧权限错误');
+  const card = await wait(() => installed(id)?.innerText.includes(reason) &&
+    rowAction(id, '确认并启用') && installed(id), '需要明确核对变更和兼容性 ' + id);
+  checkDigest(card, before.package_sha256);
+  if (rowAction(id, '打开扩展')) throw Error('不兼容包有打开入口');
+  const count = audit.activations.length;
+  await click(id, '确认并启用');
+  await wait(() => installed(id)?.innerText.includes('已确认') &&
+    !rowAction(id, '确认并启用'), '核实后端独立启用 ' + id);
+  const current = await item(id);
+  if (!current.enabled || !current.trusted || current.package_sha256 !== before.package_sha256 ||
+      !installed(id).innerText.includes(reason) || rowAction(id, '打开扩展') ||
+      audit.activations.length !== count) throw Error('授权后界面不兼容信息丢失或自动激活');
+  const response = await fetch('/api/plugins/' + id + '/activate', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+      manifest_version:current.manifest_version, source:current.source,
+      package_sha256:current.package_sha256,
+    }),
+  });
+  const {detail} = await response.json();
+  if (response.status !== 409 || !detail.includes(id) || !detail.includes(reason) ||
+      detail.includes('style-marker') || text('style-marker'))
+    throw Error('接口冲突提示未定位包、字段或回显原值');
+  if (window.readCount || !text('示例观察记录') || destination('/extensions/indie-shelf/notes'))
+    throw Error('拒绝前读取了状态或干扰了其他扩展');
+  noPayload();
+};
+""",
+        )
+        for entry, reason in [
+            (_reading_list(revised=True), "console.read"),
+            ({**_reading_list(), "style": "style-marker"}, "ui.entry"),
+        ]:
+            _write_package(plugins, _AUTHOR_ID, entry)
+            before = _fingerprint(package)
+            _evaluate(
+                browser,
+                _CHECK_INSTALLED
+                + f"""
+document.querySelector('button[aria-label=刷新列表]').click();
+await wait(() => !destination('/extensions/indie-shelf/notes'), '更新清单后未撤回旧贡献');
+await window.verifyRejected('indie-shelf', {json.dumps(reason)});
+""",
+            )
+            assert _fingerprint(package) == before
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+for (const host of ['react', 'iframe'])
+  await window.verifyRejected(host + '-book', '此插件界面需要适配');
+link('/overview').click();
+await page('总览');
+noPayload();
+""",
+        )
+        _navigate(browser, "/plugins")
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+button('已安装').click();
+for (const host of ['react', 'iframe']) {
+  const id = host + '-book';
+  const row = await wait(() => installed(id), '刷新后保留旧包');
+  if (!row.innerText.includes('此插件界面需要适配') || !row.innerText.includes('已确认') ||
+      rowAction(id, '打开扩展')) throw Error('刷新后旧包未保留确认或仍可激活');
+}
+if (audit.activations.length || text('示例观察记录')) throw Error('刷新后自动激活');
+noPayload();
+""",
+        )
+    for path, contents in expected.items():
+        assert _fingerprint(path) == contents
+
+
+def test_permission_loss_and_logout_cancel_bound_status_read(
+    tmp_path: Path, plugin_console_build: None
+) -> None:
+    plugins = tmp_path / "plugins"
+    _write_package(plugins, _AUTHOR_ID, _reading_list(revised=True), allow_read=True)
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, 1280, 800) as browser,
+    ):
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+const id = 'indie-shelf';
+const path = '/extensions/indie-shelf/notes';
+button('已安装').click();
+await click('官方只读示例', '打开扩展');
+await wait(() => text('示例观察记录'), '正常面板');
+await click(id, '确认并启用');
+const original = window.fetch;
+let signal, release, reads = 0;
+window.fetch = async (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (url.pathname !== '/api/status') return original(input, options);
+  if (++reads === 1) return Response.json({detail:'合成撤权'}, {status:403});
+  signal = options.signal;
+  await new Promise(resolve => { release = resolve; });
+  return Response.json({incremental_updates:true});
+};
+await click(id, '打开扩展');
+await wait(() => text('无权读取控制台运行状态') && rowAction(id, '打开扩展') &&
+  !destination(path), '状态撤权后应清除贡献');
+if (!text('示例观察记录') || !(await item(id)).enabled) throw Error('误停用包或其他面板');
+await click(id, '打开扩展');
+await wait(() => release && destination(path), '等待中的读取');
+window.fetch = original;
+button('退出登录').click();
+await wait(() => heading('登录 Aureus') && signal?.aborted, '退出未取消读取');
+release();
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+if (reads !== 2 || destination(path) || text('示例观察记录') || text('阅读清单'))
+  throw Error('旧会话在退出后重新发布');
+noPayload();
+""",
+        )
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+button('已安装').click();
+await wait(() => rowAction('indie-shelf', '打开扩展'), '新会话保留授权且未自动打开');
+if (text('示例观察记录') || destination('/extensions/indie-shelf/notes'))
+  throw Error('新会话继承旧贡献');
+noPayload();
+""",
+        )
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_plugin_write_and_reread_have_separate_receipts(
+    tmp_path: Path, plugin_console_build: None, width: int
+) -> None:
+    plugins = tmp_path / "plugins"
+    _write_package(plugins, "receipt-check", _contributions("receipt-check"))
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, width, 844) as browser,
+    ):
+        _set_motion_preference(browser, reduced=True)
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+(await wait(() => button('已安装'), '缺少已安装标签')).click();
+const name = 'receipt-check';
+const confirm = await wait(() => rowAction(name, '确认并启用'), '未看到本地合成包');
+const originalFetch = window.fetch;
+let reads = 0;
+const writes = [];
+let removed = false;
+window.fetch = async (input, options) => {
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+  if (path === '/api/plugins') {
+    if (++reads % 2 === 1) return Response.json({detail:'清单暂时离线'}, {status:503});
+    if (removed) return Response.json({plugins:[], errors:[]});
+  }
+  if (path === '/api/plugins/receipt-check/confirm') {
+    writes.push('confirm');
+    return Response.json({detail:'合成授权失败'}, {status:409});
+  }
+  if (path === '/api/marketplace/receipt-check/uninstall') {
+    writes.push('uninstall');
+    removed = true;
+    return Response.json({ok:true});
+  }
+  return originalFetch(input, options);
+};
+await document.fonts.ready;
+const title = heading('插件');
+const header = title.closest('header');
+const positions = () => [button('已安装'), button('刷新列表') || button('重新读取')]
+  .flatMap(node => {
+    const {x,y} = node.getBoundingClientRect();
+    return [x,y];
+  }).join();
+const initial = positions();
+if (header.querySelector('.ui-collection-feedback')) throw Error('空闲时不应有反馈占位');
+const retry = async (corner, message) => {
+  const change = await wait(() => findCornerNotice(corner, message), '操作结果未提示');
+  const stale = await wait(() => findCornerNotice('bottom', '列表刷新失败'), '刷新失败未提示');
+  if (stale === change || !change.isConnected || header.innerText.includes(message) ||
+      header.innerText.includes('列表刷新失败')) throw Error('操作和刷新应独立通知且不占页头');
+  for (const notice of [change, stale]) {
+    const receipt = notice.querySelector('.notice-copy');
+    noOverflow(receipt);
+    if (!receipt.clientHeight || receipt.clientHeight + 1 < receipt.scrollHeight)
+      throw Error('插件回执被裁切 ' + receipt.innerText);
+  }
+  if (positions() !== initial) throw Error('插件操作后目录或刷新按钮跳动');
+  const listing = header.querySelector('[aria-label=插件清单]');
+  const details = listing.querySelector('button[aria-label=插件清单详情]');
+  details.click();
+  const popover = await wait(() => listing.querySelector(':popover-open'), '打开清单错误详情');
+  if (!popover.innerText.includes('清单暂时离线')) throw Error('清单错误不完整');
+  popover.hidePopover();
+  if (!installed(name) || rowAction(name, '确认并启用') || rowAction(name, '卸载'))
+    throw Error('重读失败后没有保留旧清单或仍允许写入');
+  document.querySelector('button[aria-label=重新读取]').click();
+  await wait(() => button('刷新列表') && !findCornerNotice('bottom', '列表刷新失败'), '只重读清单');
+  if (positions() !== initial) throw Error('插件重读后目录或刷新按钮跳动');
+  if (findCornerNotice(corner, message) !== change) throw Error('重读清单覆盖写入结果');
+};
+confirm.click();
+await retry('bottom', '合成授权失败');
+if (reads !== 2 || writes.join() !== 'confirm') throw Error('重读重复提交授权');
+rowAction(name, '卸载').click();
+const dialog = await wait(() => document.querySelector('dialog[open]'), '卸载确认');
+dialog.querySelector('input[type=checkbox]').click();
+(await wait(() => button('确认卸载'), '确认卸载按钮')).click();
+await retry('top', '已卸载插件「receipt-check」');
+if (reads !== 4 || writes.join() !== 'confirm,uninstall' || installed(name) ||
+    findCornerNotice('bottom', '合成授权失败') || dialog.open)
+  throw Error('授权失败残留或卸载结果不符');
+""",
+        )

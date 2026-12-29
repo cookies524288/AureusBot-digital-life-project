@@ -1,0 +1,103 @@
+# AureusBot 模型配置模板。
+#
+# 首次配置时复制到 <数据根目录>/config/models.toml。已有文件请保留。
+# 在控制台或通过 aureus keys 命令把密钥存入加密密钥库。
+# 此文件仅保存密钥引用，不填写密钥原文。
+# 各层配置和密钥解析顺序见 docs/15-model-management.md。
+# 请将示例名称、地址、价格和模型标识替换为实际服务商的参数。
+
+# 配置文件的格式版本。一般不用改。
+config_version = 1
+
+# 同一模型连续失败 3 次后暂停 60 秒再放行一次探测。
+# [circuit_breaker]
+# enabled = true
+# failure_threshold = 3
+# cooldown_seconds = 60
+
+# ---------------------------------------------------------------------
+# 第一层：服务商（去哪里调用、怎么认证）。想用几家就写几段 [[providers]]。
+# ---------------------------------------------------------------------
+[[providers]]
+# 自己起的名字，下面的模型按它引用。
+name = "example"
+# 协议：openai / openai_responses / anthropic / gemini。
+protocol = "openai"
+# 接口地址。不写就用该协议的官方地址。
+base_url = "https://api.example.com/v1"
+# 密钥的名字（不是密钥本身），必须以 AUREUS_KEY_ 开头，
+# 密钥本身用 keys 命令录入。不需要密钥的服务商（比如本地模型）不写这一行。
+api_key_env = "AUREUS_KEY_EXAMPLE"
+# 请求默认在 120 秒后超时。聊天、视觉和语音转写请求遇到 HTTP 5xx、
+# 连接中断或超时等暂时性故障时，可按 max_retry 指定的次数额外尝试。
+# HTTP 4xx（包括 429）会终止当前路线上的重试。
+# 每次请求分别记录。
+# timeout_seconds = 120
+# 普通流式首包时限：0 表示关闭，显式填 5～120 秒时必须小于总时限。
+# 缺省为 30 秒，且不超过总时限；不改变手动测速的流式探测规则。
+# first_token_timeout_seconds = 30
+# max_retry = 2
+
+# ---------------------------------------------------------------------
+# 第二层：模型（服务商提供的某个具体模型）。
+# 价格单位：元 / 百万 token，可选。预算按 token 计，不靠价格运作；填了价格只用来
+# 显示估算费用，不写就是“费用未知”（不是免费）。
+# ---------------------------------------------------------------------
+[[models]]
+name = "example-chat"            # 自己起的名字，器官按它引用
+identifier = "example-model-id"  # 服务商给的模型标识
+provider = "example"             # 上面服务商的名字
+# kind = "llm"                   # 也支持 embedding、image_embedding、transcription 和 reranker。
+price_in = 1.0                   # 输入价格
+price_out = 2.0                  # 输出价格
+price_cache_in = 0.1             # 命中缓存的输入价格；不写就按 price_in 算
+# temperature = 0.7              # 覆盖器官温度，值为 0 也会覆盖。
+# send_temperature = true       # 设为 false 时请求中不发送温度参数。
+# force_stream = false          # 仅支持流式聊天的模型设为 true。
+# max_tokens = 1024              # 单次回复的 token 上限
+# context_window_tokens = 128000 # 可选的总上下文窗口，含输出。省略时离线识别。
+# reasoning_levels = ["low", "medium", "high"]  # 该模型支持的思考等级；不写表示不支持
+
+# ---------------------------------------------------------------------
+# 第三层：器官（每个器官按顺序用哪些模型）。
+# 排在前面的先用；它失败了（超时、限流、密钥缺失……）才顺延到下一个。
+# 模型未设置温度时采用器官温度。器官设置的 max_tokens 优先。
+# ---------------------------------------------------------------------
+[organs.planner]
+models = ["example-chat"]
+# reasoning_effort = "high"    # 所有启用的引用模型都需要支持该等级；不填则继承模型
+
+[organs.replyer]
+models = ["example-chat"]
+# reasoning_effort = "default" # 显式使用模型默认：不发送思考参数
+
+# 快速模型为通过再审的回复建议切点。给它配置一个擅长短任务的模型。
+# [organs.fast_model]
+# models = ["example-chat"]
+
+# QQ 表情文字选择。没有绑定时沿用回复器的模型。
+# [organs.emoji]
+# models = ["example-chat"]
+
+# 总结器官用于小探索，也用来写日记；按需启用。
+# [organs.summarizer]
+# models = ["example-chat"]
+
+# 工作记忆滚动压缩只使用 utils；未配置可用模型时保留已有摘要。
+# [organs.utils]
+# models = ["example-chat"]
+
+# 可为表达和长期记忆候选绑定重排序模型。服务地址是示例。
+# [[providers]]
+# name = "local-rerank"
+# protocol = "openai"
+# base_url = "http://127.0.0.1:8000/v1"
+#
+# [[models]]
+# name = "local-reranker"
+# identifier = "BAAI/bge-reranker-v2-m3"
+# provider = "local-rerank"
+# kind = "reranker"
+#
+# [organs.reranker]
+# models = ["local-reranker"]
