@@ -16,12 +16,24 @@ Windows 桌面还需要 .NET Framework 和 WebView2。使用仓库自带的控�
 
 修改前端时，在 `frontend/aureus-console/` 运行 `npm ci` 和 `npm run check`。运行学习工作台及相关浏览器用例前，还要在 `frontend/maibot-learning/` 执行 `npm ci`。离线安装前请备齐依赖缓存。
 
+## 阅读范围与任务记录
+
+维护环境开始会话先读本地交接。普通咨询只查相关材料。开发前从[手册索引](handbook/README.md)找到前端或后端入口，写代码前核对[路线图](08-roadmap.md)的阶段和验收标准。按下表扩大阅读范围。发现依赖、规则冲突或证据缺口时继续追查，不以固定篇数结束。
+
+| 任务 | 需要核对的材料 |
+| --- | --- |
+| 局部修复、执行已有任务 | 现有任务、相关手册、实现、调用方、测试与历史反例。性能问题同时看已有测量和调用路径 |
+| 新功能或跨模块变更 | 相关子系统设计、决策、数据归属、接口与控制台入口。沿依赖检查配置、导出、模拟实现和失败分支 |
+| 核心架构变更 | 从项目首页、架构、子系统和决策索引全局核对依赖与约束，读全受影响的现行设计。报告进展、冲突与待决问题 |
+
+范围清晰的小改动在变更说明中写清目标、范围和验证依据即可。涉及设计决策、复杂功能、跨系统调整或重大缺陷时，按[中文任务模板](task-template.md)在本地建立任务，写明不在范围的事项。先记录决策并更新冲突文档，再实现。新增功能同时设计控制台入口和用户操作。
+
 ## 修改一个功能的顺序
 
-1. 对照[路线图](08-roadmap.md)，用[任务模板](task-template.md)写明预期行为、改动范围和验收条件。找到负责这份数据的模块，沿公开接口检查调用方、失败分支和已有的回归用例。
+1. 确定预期行为与风险，选定能证明行为的检查。按影响界定范围，避免顺手重构。
 2. 优先复用标准库、成熟依赖和共享资源。直接移植代码时，逐个文件注明来源、版本、对应许可和本地修改，更新[第三方清单](../THIRD_PARTY.md)。不同上游版本的许可信息要分别核对。
 3. 通过负责该数据的模块写入状态。在事务外完成耗时的准备工作，写入前在事务内复核条件。出错时保留原始异常和必要上下文，禁止记录用户原文、模型凭据或未经处理的请求地址。
-4. 用假时钟固定时间，模拟外部服务。测试应覆盖成功、拒绝、取消、并发竞争和恢复。以发送消息为例，除了检查是否调用发送函数，还要核对接收方、实际内容和投递结果。
+4. 需要测试时，用假时钟固定时间，模拟外部服务。按风险覆盖成功、拒绝、取消、并发竞争和恢复。以发送消息为例，除了检查是否调用发送函数，还要核对接收方、实际内容和投递结果。
 5. 更新手册、索引和使用说明，在本地完成自检及独立评审。提交前逐项查看变更与新增文件。提交消息、问题和评审均用中文。
 
 ## 公共接口与生成文件
@@ -40,6 +52,23 @@ uv run --no-sync python scripts/check_docs_hygiene.py
 
 ## 分层检查
 
+按实际行为和影响选择验证范围（D77、D583）。多类改动同时出现时覆盖各自风险，保留适用的专项要求。等级用于选择证据，无需逐级执行命令。
+
+| 等级 | 适用范围 | 最少要核对什么 |
+| --- | --- | --- |
+| L0 无行为变化 | 文档、注释、纯格式 | 审阅差异和链接，执行适用的文档、格式或生成文件检查。通常免跑运行时测试 |
+| L1 局部改动 | 独立逻辑、局部缺陷、单个组件 | 用直接相关的用例、复现步骤或界面观察验证变更和边界。缺陷需证明触发条件得到处理 |
+| L2 系统性改动 | 共享接口、跨模块行为、迁移、权限、心跳、消息投递 | 验证受影响的调用路径和失败场景，执行对应模块回归与专项检查。影响广或定向检查不足时运行日常套件，排障按需扩大范围 |
+| L3 发布验收 | 常规发布、紧急修复的发行候选 | 在独立环境对最终候选执行完整发布检查、构建与[发布前复核](19-code-review.md#发布前复核)，按下文核对最终提交 |
+
+实现者自检后说明变更、验证对象、环境、结果及未覆盖风险。主会话独立审阅最终差异，核对需求、范围、架构、可靠性、重复实现与测试是否真正覆盖行为。存在问题时交回修正并补验。在正式任务的“验收评审”中记录意见、修订与结论。
+
+同一相关代码和测试、相同依赖、配置、环境与检查条件下，可直接采信可核实的已有结果，包括子代理自检。合并前确认最终差异仍受覆盖。冲突解决、相关代码或环境变化、结果不稳定或证据不足时，补验受影响部分。记录失败、跳过、未执行项和原因，不能将其计为通过。发布仍以最终候选为准。
+
+### 检查命令
+
+`scripts/check.py` 不带参数等同于 `--daily`，包含 Ruff、Pyright、import-linter 和确定性 pytest 等检查（D103）。日常改动按需选用，避免合并时重复执行。
+
 | 目的 | 命令与解释 |
 | --- | --- |
 | 针对性回归 | `uv run --no-sync python -m pytest -q 路径`，优先运行与改动直接关联的用例 |
@@ -51,6 +80,20 @@ uv run --no-sync python scripts/check_docs_hygiene.py
 运行 QQ 媒体回放或完整测试前，把 FFmpeg 和 Poppler 的 `pdftotext` 加入 `PATH`。浏览器用例需要 Chrome、Chromium 或 Edge。缺少这些工具时，部分用例会失败或跳过。可按 [Windows 质量工作流](../.github/workflows/quality.yml)核对解码器版本，并用合成的 WAV、PDF 样本试解码。
 
 发布前，确认工作树干净、Git 能解析 HEAD，两个前端目录都已安装依赖。用当前提交在独立目录构建控制台，将 `AUREUS_PLUGIN_TEST_CONSOLE` 设为该目录的绝对路径，禁止指向包内已有的控制台。核对资源和清单后，还要在浏览器里验证页面和操作。日常检查、跳过的用例和短时基准不计入完整发布验收。
+
+### QQ 回归检查
+
+涉及下表行为时，按对应反例核验。维护环境同时对照本地 `docs/archive/tasks/qq-regression-audit.md`，仅用作回归依据。公开检出按下表和仓库测试即可复核。可定向执行相关确定性用例，`scripts/check.py --daily` 覆盖这些用例。涉及 QQ 投递或路由时，还要运行 `uv run --no-sync python -m pytest -q -m qq_integration`，加入合成 OneBot 回放。该命令从完整的 Windows 测试集中选择 QQ 集成用例，包括命令行与部署场景。
+
+| 必须保持的行为 | 核验依据 |
+|---|---|
+| 转发预览解析完成后，保留发送者自己的图片及配文。源消息被编辑或撤回后，拒绝使用原目标。 | `same_image_source` 和 `matches_attachment_snapshot` · `tests/heartbeat/test_vision_selection.py` |
+| 保留模型顺序。对每条输入路径分别核对原始字节数阈值、实际图片尺寸和描述开关。 | `prepare_vision_image` 和 `VisionConfig` · `test_vision_image.py`、`test_vision_flow.py`、`test_background_image_runtime.py`、`test_image_reindex.py`、`test_vision_messages.py` |
+| 即使已收到编号更大的通知，仍要提交后到的新图片。 | `ImageDescriptionWorker` 的提交顺序 · `test_image_description_worker.py` |
+| 可见的表情场景独立于标签保留，手动登记保持不变。只复用符合条件的原图。 | `EmojiRecognition`、`EmojiRecognitionStore` 和 `InboxImageIndex.recall_exact_caption` · `test_background_image_runtime.py`、`test_maibot_emoji.py`、`test_vision_flow.py` |
+| 规划器（Planner）和回复器（Replyer）首次视觉调用时就能看到未识别的表情。保留文本交接和规划期间完成的图片描述，无需等待识别。 | `select_vision_images`、`visible_images` 和 `reply_scene` · `test_native_chat_actions.py` 中的 `test_unknown_qq_sticker_reaches_first_plan_without_vlm`、`test_vision_flow.py`、`test_vision_selection.py` 和 `test_reply_image_handoff.py` |
+| 两种消息封装格式都要保留转发凭证。GIF 发送后仍应能看到动画。 | `test_qq_components.py`、`test_gif_normalize.py` 和 `test_native_chat_actions.py` 中解码后的 OneBot 载荷 |
+| 私聊和群聊的引用决策都要保持一致，直至首段文字投递。 | 会话必传参数 `should_quote` · `test_quote_distance_realtime.py` 和 `test_qq_private_quotes.py` |
 
 ## 版本管理与发布
 
