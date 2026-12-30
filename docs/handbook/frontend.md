@@ -4,6 +4,18 @@
 
 浏览器和 Windows 桌面共用一套 React 和 TypeScript 页面。TanStack Router 管理路由、搜索参数和按需加载，TanStack Query 管理服务端数据与刷新，Vite 生成静态资源。业务模块处理数据、权限和操作，共享组件负责布局、交互和样式。
 
+## 组件开发预览
+
+首次使用在 `frontend/aureus-console` 安装开发依赖（`npm ci`）。Windows 可双击根目录的 `预览界面.cmd` 打开 VS Code 和浏览器。习惯用终端时，在该前端目录运行 `npm run dev`，用 Ctrl+C 停止。服务仅监听本机 5173 端口，使用组件库的模拟示例，无需启动 Aureus 或登录。
+
+在 [预览样式](../../frontend/aureus-console/preview/tune.css) 调整数值，按 Ctrl+S 后观察页面变化。样式只用于开发预览。确认效果后，再把选定的变化放到共享组件对应的样式中，按下文的组件边界检查和[界面验收](console-audit.md)验证。
+
+1. 打开 [本机预览](http://127.0.0.1:5173/)，在「部件 → 操作按钮」里点「主要」。将 `--mat-btn-radius` 从 `11px` 改为 `16px` 并保存。Vite 会替换浏览器中的样式，按钮下方的操作记录应保留。按 Ctrl+Z 后再保存即可还原。
+2. 试着将 `.ui-tab-list` 里的 `--mat-nav-item-active-bg` 改成 `transparent` 去掉标签选中底色。切换「页面 → 编辑」和「页面 → 会话」检查效果，再用 Tab 检查键盘焦点。侧栏导航有自己的选中规则。
+3. 在「动效」中试播，切换深色和窄屏复查。示例只演示组件与模板，实际业务页面的数据、路由和权限仍须另行验收。
+
+日常开发时，可以直接编辑 `src/ui` 下的共享样式和组件。若某个属性已被 `tune.css` 覆盖，先注释掉对应的预览声明再核对正式样式。提交前在前端目录运行 `npm run check`。开发服务占用终端期间，另开终端执行检查。若 5173 已被占用，先确认是否已打开同一预览。
+
 ## 从入口到页面
 
 [main.tsx](../../frontend/aureus-console/src/main.tsx) 初始化应用。[路由树](../../frontend/aureus-console/src/router.tsx)通过 `ProtectedLayout` 管理鉴权，[ConsoleShell](../../frontend/aureus-console/src/Shell.tsx) 提供全局导航、标题栏和内容区。[书签解析](../../frontend/aureus-console/src/lib/bookmarks.ts)将旧地址映射到已有页面，登录后的 `next` 地址须通过白名单校验。[桌面适配器](../../frontend/aureus-console/src/lib/desktop.ts)处理原生桥接，[窗口标题栏](../../frontend/aureus-console/src/DesktopTitleBar.tsx)只影响桌面窗口，浏览器沿用常规导航。

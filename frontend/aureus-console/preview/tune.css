@@ -1,0 +1,32 @@
+/* 只影响开发预览。把 11px 改成 16px，按 Ctrl+S 观察按钮，Ctrl+Z 后保存即可还原。 */
+.ui-btn {
+  --mat-btn-radius: 11px; /* 按钮圆角，圆形图标按钮仍为圆形 */
+}
+
+:root,
+[data-ui-preview-theme] {
+  --mat-field-radius: 11px; /* 输入框、下拉框 */
+  --mat-card-radius: 16px; /* 卡片 */
+  --preview-edge: 2px; /* 普通按钮底边厚度 */
+  --preview-hover-edge: 3px; /* 鼠标悬停时的底边厚度 */
+  --preview-highlight: 1px; /* 顶部高光厚度，0px 关闭 */
+}
+
+/* 只改标签选中底色。改为 transparent 可去掉底色，仍保留文字颜色和键盘焦点框。 */
+.ui-tab-list {
+  --mat-nav-item-active-bg: var(--gold-soft);
+}
+
+/* 负数上移，正数下移。系统开启「减少动态效果」时不移动。 */
+:root {
+  --motion-press-hover: -1px; /* 悬停 */
+  --motion-press-active: 1px; /* 按下 */
+}
+
+/* 将上方参数套用到原有立体材质，保留工具栏等按钮的独立阴影。 */
+.ui-btn {
+  --preview-top: inset 0 var(--preview-highlight) 0 var(--ui-btn-highlight);
+  --ui-btn-raised-edge: 0 var(--preview-edge) 0 var(--btn-edge, var(--ui-btn-edge)), var(--preview-top);
+  --ui-btn-hover-shadow: var(--ui-btn-shadow,
+    0 var(--preview-hover-edge) 0 var(--btn-edge, var(--ui-btn-edge)), var(--preview-top));
+}
