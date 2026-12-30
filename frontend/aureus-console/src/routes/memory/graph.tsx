@@ -1,7 +1,8 @@
 import { LoadingDots, Badge, Board, Button, Inline, CardHeading, Dialog, EmptyState, Facts, FixedToolbar, IconButton,
   Pager, RegionFeedback, SearchField, Stack, Text } from '../../ui'
 import { SearchForm } from '../../ui/Forms'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useReadingPosition } from '../../ui/reading'
 
 import type { ConsoleLive } from '../../lib/console-live'
 import { GraphCanvas } from './graph-canvas'
@@ -53,6 +54,8 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
   }, [])
   const reading = useGraphReading(selection, resetAnchor, clampOffset, live)
   const data = reading.snapshot?.data
+  const list = useRef<HTMLDivElement>(null)
+  useReadingPosition(list, data?.covered && data.items.length ? JSON.stringify(['graph', selection]) : undefined)
   const pages = Math.ceil((data?.total ?? 0) / graphPageSize)
   const current = Math.floor(selection.offset / graphPageSize) + 1
   const detailStatus = reading.error ?? (reading.detailLoading ? <LoadingDots inline label="正在读取关系图详情…" /> : reading.detailError)
@@ -86,7 +89,7 @@ export default function GraphMemoryView({ initialQuery = '', live, onReturnToTex
     {data?.covered && data.items.length === 0 && <EmptyState title={selection.query ? '没有符合条件的图谱资料' : '当前没有可见的图谱资料'} />}
     {data?.covered && data.items.length > 0 && <Board>
       <GraphCanvas items={data.items} open={reading.open} />
-      <FixedToolbar label="当前页图谱列表" toolbar={<CardHeading title="当前页图谱列表" />}
+      <FixedToolbar label="当前页图谱列表" bodyRef={list} toolbar={<CardHeading title="当前页图谱列表" />}
         footer={<Pager page={current} totalPages={pages} hasPrev={current > 1}
           hasNext={data.next_offset !== null} onPageChange={move} />}>
         <Stack gap="xs">

@@ -9,9 +9,9 @@ import {
   selectThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, useThemePackState, type ThemePack,
 } from '../../lib/theme-pack'
 import { LoadingDots, Badge, CardHeading, ConfirmDialog, Disclosure, DownloadButton, Field, FieldHelp,
-  FilePicker, FormRow, IconButton, Inline, ListRow, NoticeSurface, RecordList, RegionFeedback, Select, Stack,
+  FilePicker, IconButton, Inline, ListRow, NoticeSurface, RecordList, RegionFeedback, Select, Stack,
   Text } from '../../ui'
-import { EditForm } from '../../ui/Editing'
+import { EditForm, FieldHeading, SettingRow } from '../../ui/Editing'
 import { DesignGallery } from '../../ui/gallery/DesignGallery'
 
 const PluginExamples = lazy(() => import('../../plugins/gallery/PluginExamples').then(module => ({ default: module.PluginExamples })))
@@ -83,12 +83,14 @@ export function AppearancePanel() {
       字体、明暗和密度仅在当前浏览器生效，材质包由各设备共享。
       {selected?.description && <Disclosure summary="材质包说明"><Text>{selected.description}</Text></Disclosure>}
     </FieldHelp>} />
-    <FormRow label="排版密度" htmlFor={densityId}>
-      <Select id={densityId} value={density} onChange={event => { setPreviousDensity(density); applyDensity(event.currentTarget.value as Density) }}
-        options={Object.entries(densityLabels).map(([value, label]) => ({ value, label }))} />
-    </FormRow>
-    {previousDensity && <Inline justify="end"><IconButton icon="undo" label="撤销密度修改" size="sm"
-      onClick={() => { applyDensity(previousDensity); setPreviousDensity(undefined) }} /></Inline>}
+    <SettingRow label={<FieldHeading htmlFor={densityId} label="排版密度" />}
+      reset={previousDensity && <IconButton icon="undo" label="撤销密度修改" size="sm"
+        onClick={() => { applyDensity(previousDensity); setPreviousDensity(undefined) }} />}>
+      <Inline gap="xs" wrap={false}>
+        <Select id={densityId} value={density} onChange={event => { setPreviousDensity(density); applyDensity(event.currentTarget.value as Density) }}
+          options={Object.entries(densityLabels).map(([value, label]) => ({ value, label }))} />
+      </Inline>
+    </SettingRow>
     <RegionFeedback operation="材质包" phase={error || catalog.error ? 'error' : catalog.isPending ? 'pending' : 'idle'}
       message={error || catalog.error?.message || (catalog.isPending ? <LoadingDots label="正在读取材质包…" inline /> : undefined)}
       action={catalog.error ? { label: '重试读取材质包', pending: catalog.isFetching, onClick: () => void catalog.refetch() } : undefined} />

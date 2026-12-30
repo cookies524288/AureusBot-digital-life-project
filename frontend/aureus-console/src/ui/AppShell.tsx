@@ -9,6 +9,7 @@ import { Destination, NavItem } from './NavItem'
 import { PageFrame, type PageFrameProps } from './PageFrame'
 import { ScrollEdge } from './ScrollEdge'
 import { revealReadyRoute, watchNavigation } from './motion/controller'
+import { watchLayout } from './motion/layout'
 import { trackScrollbarEdge } from './motion/scrollbar'
 import { useSmoothScrolling } from './motion/smooth-scroll'
 import { openStartupShell } from './motion/startup'
@@ -40,6 +41,8 @@ export interface NavigationProps {
 export function Navigation({ home, sections, commands, current, onSelect }: NavigationProps) {
   const navigation = useRef<HTMLElement>(null)
   const lane = useRef<HTMLDivElement>(null)
+  const pendingDestination = useRef<string | undefined>(undefined)
+  const collapseFrame = useRef<number | undefined>(undefined)
   useLayoutEffect(() => watchNavigation(navigation.current!), [])
 
   // Only the boundary items can change which ends of the strip need a fade.
@@ -62,15 +65,34 @@ export function Navigation({ home, sections, commands, current, onSelect }: Navi
     }
   }, [sections])
 
+  function cancelCollapse() {
+    if (collapseFrame.current !== undefined) cancelAnimationFrame(collapseFrame.current)
+    collapseFrame.current = undefined
+    pendingDestination.current = undefined
+  }
+
   function collapse() {
+    cancelCollapse()
     const nav = navigation.current!
     if (nav.matches(':hover')) nav.dataset.collapsed = 'true'
     const active = document.activeElement
     if (active instanceof HTMLElement && nav.contains(active)) active.blur()
   }
 
+  function selectDestination(to: string) {
+    cancelCollapse()
+    if (to === current) collapse()
+    else pendingDestination.current = to
+    onSelect?.(to)
+  }
+
   useLayoutEffect(() => {
-    collapse()
+    // 先绘制已提交的目标页，再启动宽度过渡，避免首屏布局占用收起动画的前几帧。
+    if (current !== undefined && pendingDestination.current === current) {
+      collapseFrame.current = requestAnimationFrame(() => {
+        collapseFrame.current = requestAnimationFrame(collapse)
+      })
+    }
     const strip = lane.current!
     function revealDestination() {
       const target = strip.querySelector('[aria-current="page"]')
@@ -85,18 +107,24 @@ export function Navigation({ home, sections, commands, current, onSelect }: Navi
     const observer = new ResizeObserver(revealDestination)
     observer.observe(strip)
     revealDestination()
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (collapseFrame.current !== undefined) cancelCollapse()
+    }
   }, [current])
 
   const brand = <><BrandMark /><span className="shell-label">{home.name}</span></>
   return <>
     <nav ref={navigation} className="console-nav" aria-label="主导航"
-      onPointerLeave={event => { delete event.currentTarget.dataset.collapsed }}>
+      onPointerLeave={event => {
+        cancelCollapse()
+        delete event.currentTarget.dataset.collapsed
+      }}>
       <div className="shell-brand">
         {onSelect
           ? <Button variant="ghost" className="shell-brand-link" aria-label={home.label}
-            onClick={() => { collapse(); onSelect(home.to) }}>{brand}</Button>
-          : <Link to={home.to} className="shell-brand-link" aria-label={home.label} onClick={collapse}>{brand}</Link>}
+            onClick={() => selectDestination(home.to)}>{brand}</Button>
+          : <Link to={home.to} className="shell-brand-link" aria-label={home.label} onClick={() => selectDestination(home.to)}>{brand}</Link>}
       </div>
       <div className="shell-scroll" ref={lane}>
         {sections.map(([group, items]) => <Fragment key={group}>
@@ -106,9 +134,9 @@ export function Navigation({ home, sections, commands, current, onSelect }: Navi
             return onSelect
               ? <Button key={to} variant="ghost" data-motion-press="none" className="ui-nav-item shell-item" title={label} aria-label={label}
                 aria-current={to === current ? 'page' : undefined}
-                onClick={() => { collapse(); onSelect(to) }}>{content}</Button>
+                onClick={() => selectDestination(to)}>{content}</Button>
               : <Destination key={to} to={to} className="shell-item" title={label} aria-label={label}
-                onClick={collapse}>{content}</Destination>
+                onClick={() => selectDestination(to)}>{content}</Destination>
           })}
         </Fragment>)}
       </div>
@@ -132,14 +160,18 @@ interface RouteState {
 
 function RouteViewport({ route, children, embedded }: { route: RouteState; children: ReactNode; embedded: boolean }) {
   const content = useRef<HTMLDivElement>(null)
+  const previousDestination = useRef<string | undefined>(undefined)
   const { name, layout, destination, resolved } = route
+  useLayoutEffect(() => watchLayout(content.current!), [])
   useLayoutEffect(() => {
     const page = content.current!
-    page.dataset.routeWaiting = ''
+    const switching = previousDestination.current !== undefined && previousDestination.current !== destination
+    page.dataset.routeWaiting = switching ? 'switching' : ''
     page.inert = true
     if (destination !== resolved) return
     page.scrollTo({ top: 0, behavior: 'instant' })
-    return revealReadyRoute(page, embedded ? undefined : openStartupShell)
+    previousDestination.current = destination
+    return revealReadyRoute(page, embedded ? undefined : openStartupShell, { switching })
   }, [destination, resolved, embedded])
 
   return <ScrollEdge className="console-route-viewport">

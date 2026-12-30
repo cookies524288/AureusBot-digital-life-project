@@ -83,14 +83,14 @@ export const examples = [
   ...page('editing', '表单编辑', 'EditingExamples', '选择“跟随主题”锁定纸张，再保存本地示例。',
     { ui: 'Timestamp', 'ui/Editing': 'EditForm FieldGroup FieldHeading OptionRow SettingRow ParameterName' }),
   ...page('management', '目录与编辑', 'ManagementExamples', '在目录或关系图中选择段落，调整顺序后预览原文。', {
-    ui: 'IconButton useTileTracking', 'ui/editors': 'DirectoryEditor OrderedList PixelSlider SourceBlock', 'ui/FlowBoard': 'FlowBoard',
+    ui: 'IconButton useTileTracking', 'ui/editors': 'DirectoryEditor DirectoryEntries OrderedList PixelSlider SourceBlock', 'ui/FlowBoard': 'FlowBoard',
   }),
   ...page('metrics', '看板组件', 'DashboardExamples', '点击“开始”更新任务状态。', {
     ui: 'ScrollEdge TileFace', 'ui/Dashboard': 'DashboardActions DashboardCard StatusReadout BoundedFeed',
     'ui/PackedBoard': 'PackedBoard', 'ui/StatusEmitter': 'StatusEmitter', 'ui/Terminal': 'Terminal',
   }),
   ...page('threads', '会话目录', 'InboxExamples', '选择讨论组查看活动，点击“重试图片”查看预览。', {
-    'ui/threads': 'ShortcutGrid Shortcut Avatar DirectoryItem ThreadLayout ThreadHeading ThreadActivity ThreadActions InteractionNotice MediaPreview',
+    'ui/threads': 'ShortcutGrid DesktopIcon Avatar DirectoryItem ThreadLayout ThreadHeading ThreadActivity ThreadActions InteractionNotice MediaPreview',
     'ui/icons/marks': 'QQMark',
   }),
   ...page('events', '事件流', 'StreamExamples', '切换借阅类型，只显示还书记录。',

@@ -273,3 +273,11 @@ test('同框工具条子项按从右到左顺序原位淡入，且不被重复�
 
   stop?.()
 })
+
+test('切页尊重减少动态效果设置', () => {
+  documentFixture()
+  const { element, page } = routeFixture(true)
+  expect(startRouteEntrance(element, { switching: true })).toBeUndefined()
+  expect(page.animate).not.toHaveBeenCalled()
+  expect(page.inert).toBe(false)
+})

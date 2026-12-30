@@ -17,7 +17,7 @@
 
 .ui-gallery-index { flex: 1 1 10rem; min-width: 0; max-width: 26rem; }
 .ui-gallery-preview[data-narrow] { inline-size: min(100%, 375px); justify-self: center; }
-.ui-gallery-preview:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ui-gallery-preview:focus-visible { outline: 1px solid var(--mat-field-border-focus); outline-offset: 2px; }
 .ui-gallery-preview > .ui-stack { margin-block-end: var(--space-sm); overflow-wrap: anywhere; }
 .ui-gallery-preview {
   min-width: 0;

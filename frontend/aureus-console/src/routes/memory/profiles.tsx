@@ -6,6 +6,7 @@ import { PreviewCard, PreviewList } from '../../ui/PreviewCard'
 import { usePageQuery } from '../../lib/pagination'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
+import { useReadingPosition } from '../../ui/reading'
 import { focusAfterRouteEntrance } from '../../lib/route-focus'
 import { EmptyState } from '../../ui/EmptyState'
 import { Pager } from '../../ui/Pager'
@@ -25,6 +26,7 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
   const queryKey = [...profileQueryKey, selection] as const
   const { query: result, page: shownPage } = usePageQuery({ queryKey, queryFn: ({ signal }) => browseProfiles(selection, signal) })
   const denied = result.error instanceof ApiError && [401, 403, 404, 503].includes(result.error.status)
+  useReadingPosition(list, denied ? undefined : JSON.stringify(queryKey))
   const loading = result.isPending || result.isPlaceholderData
   const data = denied ? undefined : result.data
   const pages = Math.ceil((data?.total ?? 0) / profilePageSize)
@@ -45,7 +47,6 @@ export default function ProfileMaintenanceView({ focusSearch = true }: { focusSe
 
   function select(search: string, includeVersions: boolean, page: number) {
     setEditing(undefined)
-    if (list.current) list.current.scrollTop = 0
     const next = { search: search.trim(), includeVersions, page }
     if (next.search === selection.search && next.includeVersions === selection.includeVersions && next.page === selection.page) {
       void result.refetch()

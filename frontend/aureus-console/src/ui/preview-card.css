@@ -6,6 +6,7 @@
   grid-auto-rows: 1fr;
 }
 .ui-previews .ui-preview-card {
+  --preview-soft-shadow: var(--mat-card-shadow, inset 0 1px 4px color-mix(in srgb, var(--highlight) 30%, transparent), var(--shadow-card-outer));
   display: flex;
   align-items: flex-start;
   gap: var(--space-xs);
@@ -14,9 +15,13 @@
   overflow-wrap: anywhere;
 }
 @media (hover: hover) {
-  .ui-preview-card:has(button:enabled):hover { background-color: var(--mat-btn-ghost-bg-hover); }
+  .ui-preview-card:has(button:enabled):hover {
+    background-color: var(--mat-btn-ghost-bg-hover);
+    --ui-container-shadow: var(--preview-soft-shadow);
+  }
 }
 .ui-previews .ui-preview-card:has(> .ui-preview-open:active, input[type=checkbox]:not([role=switch]):checked) {
+  --ui-container-shadow: var(--preview-soft-shadow);
   background-color: var(--gold-soft);
   border-color: var(--gold);
 }

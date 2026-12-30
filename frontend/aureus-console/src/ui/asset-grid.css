@@ -52,7 +52,7 @@
 
 .ui-asset-card[data-selected=true] {
   border-color: var(--mat-badge-accent-border);
-  box-shadow: var(--mat-card-shadow, var(--shadow-card)), 0 0 0 2px var(--mat-field-focus-ring);
+  box-shadow: var(--mat-card-shadow, var(--shadow-card)), 0 0 0 1px var(--mat-field-focus-ring);
 }
 
 .ui-asset-frame {
@@ -73,6 +73,8 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
+  /* 图片由外框统一裁切，内容按钮不再叠加胶囊遮罩。 */
+  border-radius: 0;
   box-shadow: none;
   overflow: hidden;
 }

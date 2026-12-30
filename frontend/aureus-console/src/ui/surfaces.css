@@ -6,7 +6,7 @@
   --mat-card-border: var(--rule);
   --mat-card-radius: var(--radius-panel);
   /* Resolve the default on each card so a pack's --mat-card-shadow wins for either depth. */
-  --shadow-paper-card: inset 0 1px var(--highlight), 0 2px var(--rule), 0 3px 2px var(--shade);
+  --shadow-paper-card: var(--shadow-card);
   --mat-card-border-image: none;
   --mat-card-texture: none;
   --mat-panel-bg: var(--surface);
@@ -58,7 +58,7 @@
   --mat-field-bg: var(--surface);
   --mat-field-bg-hover: var(--surface-2);
   --mat-field-border: var(--rule);
-  --mat-field-border-focus: var(--gold);
+  --mat-field-border-focus: color-mix(in srgb, var(--gold) 60%, var(--text-2));
   --mat-field-radius: var(--radius-control);
   --mat-field-border-image: none;
   --mat-field-shadow: var(--shadow-inset);
@@ -69,8 +69,10 @@
   --mat-switch-track-border: var(--rule);
   --mat-switch-thumb-bg: var(--text-2);
   --mat-switch-thumb-bg-checked: var(--bg);
-  --mat-switch-track-shadow: var(--shadow-inset);
-  --mat-switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  --switch-raised-shadow: 0 1px 3px color-mix(in srgb, var(--mat-btn-default-edge) 65%, transparent),
+    inset 0 1px 3px color-mix(in srgb, var(--mat-btn-highlight) 45%, transparent);
+  --mat-switch-track-shadow: var(--switch-raised-shadow);
+  --mat-switch-thumb-shadow: var(--switch-raised-shadow);
 
   --mat-dialog-bg: var(--surface);
   --mat-dialog-border: var(--rule);
@@ -111,11 +113,13 @@
   --mat-divider-stitch: var(--shell-stitch);
   --mat-progress-track: var(--surface-2);
   --mat-progress-track-shadow: var(--shadow-inset);
+  --chat-send-bg: #666666;
+  --chat-send-hover: #505050;
   --mat-progress-fill: var(--gold);
   --mat-row-hover-bg: rgb(88 110 117 / 7%);
 
   --mat-nav-bg: var(--console-frame);
-  --mat-nav-blur: var(--ui-backdrop-filter);
+  --mat-nav-blur: blur(20px) saturate(135%);
   --mat-nav-border: var(--rule);
   --mat-nav-item-active-bg: var(--gold-soft);
   --mat-nav-item-active-text: var(--shell-active);
@@ -130,14 +134,14 @@
   --mat-organ-cable-relay: #6c71c4;
   --mat-organ-tile-text: var(--text);
   --mat-organ-tile-muted: var(--text-2);
-  --mat-organ-tile-shadow: rgb(56 71 77 / 14%);
+  --mat-organ-tile-shadow: rgb(56 71 77 / 18%);
   --mat-overview-ring-color: #e6dec8;
   --mat-overview-star-color: #b58900;
   --mat-overview-wave-color: var(--mat-overview-star-color);
   --mat-overview-tile-text: var(--mat-organ-tile-text);
   --mat-overview-tile-muted: var(--mat-organ-tile-muted);
   --mat-overview-tile-rule: #d5ccb5;
-  --mat-overview-tile-shadow: rgb(56 71 77 / 15%);
+  --mat-overview-tile-shadow: rgb(56 71 77 / 21%);
   --mat-overview-signal: var(--gold);
   --mat-overview-star-glint: #ffe295;
   --mat-overview-star-edge: #796023;
@@ -172,13 +176,15 @@
   --mat-organ-cable-relay: #a996c7;
   --mat-organ-tile-text: #293430;
   --mat-organ-tile-muted: #414e45;
-  --mat-organ-tile-shadow: rgb(0 0 0 / 40%);
+  --chat-send-bg: #b8b8b8;
+  --chat-send-hover: #d0d0d0;
+  --mat-organ-tile-shadow: rgb(0 0 0 / 46%);
   --mat-overview-ring-color: var(--surface-2);
   --mat-overview-star-color: #dfb048;
   --mat-overview-tile-text: var(--text);
   --mat-overview-tile-muted: var(--text-2);
   --mat-overview-tile-rule: var(--rule);
-  --mat-overview-tile-shadow: rgb(9 14 13 / 42%);
+  --mat-overview-tile-shadow: rgb(9 14 13 / 50%);
   --mat-overview-signal: var(--gold);
   --mat-overview-star-glint: #ffedae;
   --mat-overview-star-edge: #7a5518;

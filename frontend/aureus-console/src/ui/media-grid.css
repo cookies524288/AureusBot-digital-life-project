@@ -7,6 +7,12 @@
   gap: var(--layout-stack-gap);
 }
 .ui-media-browser > .ui-scroll-edge { flex: 1 0 12rem; min-height: 12rem; }
+.ui-media-browser > .ui-scroll-edge {
+  margin-inline: calc(-1 * var(--media-scroll-inset, 0px));
+}
+.ui-media-browser > .ui-scroll-edge > .ui-media-grid {
+  padding-inline: calc(var(--media-scroll-inset, 0px) + var(--space-xs));
+}
 .ui-media-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-size, 16rem)), 1fr));
@@ -29,6 +35,7 @@
 .ui-media-grid > :not(.ui-media-card) { grid-column: 1 / -1; }
 .ui-media-grid:has(> .ui-loading-dots:only-child) { grid-template-rows: minmax(0, 1fr); }
 .ui-media-card.ui-btn {
+  border-radius: var(--radius-control);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;

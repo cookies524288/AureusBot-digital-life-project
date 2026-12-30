@@ -81,7 +81,7 @@ export default function ChatPage() {
         failure.uncertain ? '入队待确认，查看记录不会重发。' : ''].filter(Boolean).join('\n') : undefined}
       action={checkLatest ? { label: '查看最新记录', icon: 'arrowDown', disabled: history.paging, onClick: showLatest }
         : history.error ? { label: '重新读取', disabled: history.paging, onClick: history.retry } : undefined} />}
-    composer={<Composer id="console-chat-text" label="私聊消息" placeholder="说点什么…"
+    composer={<Composer neutralSend id="console-chat-text" label="私聊消息" placeholder="说点什么…"
       value={history.denied ? '' : state.draft} onChange={draft => channel.setDraft(draft)}
       onSend={() => channel.send()} disabled={history.denied}
       submitDisabled={!history.data || !state.connected || readingOlder}

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
 import { useIsMutating, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { CollectionDirectory, CollectionList, CollectionNotice, CollectionOption } from '../../ui/Collection'
+import { CollectionDirectory, CollectionNotice } from '../../ui/Collection'
+import { DirectoryEntries } from '../../ui/editors'
+import { ScrollEdge } from '../../ui/ScrollEdge'
 import { OptionRow } from '../../ui/Editing'
 
 import { ApiError } from '../../lib/api'
@@ -22,16 +23,19 @@ export function LearningScope({ label, chats, active, total, pending, select }: 
   active: string; total?: number; pending: boolean; select: (id: string) => void
 }) {
   const current = chats.find(item => item.id === active)?.chat.chat_name || active || '全部聊天'
-  const item = (id: string, name: string, description: ReactNode, count?: number) =>
-    <CollectionOption key={id} active={active === id} label={name} description={description} count={count ?? '—'}
-      onSelect={() => select(id)} />
+  const items = [
+    { id: '', label: '全部聊天', count: total ?? '—' },
+    ...chats.map(({ id, chat, count }) => ({
+      id, label: chat.chat_name || id, subtitle: chat.account_id ?? undefined, count: count ?? '—',
+      note: chat.is_legacy && <Badge>历史来源</Badge>,
+    })),
+  ]
   return <CollectionDirectory title="浏览范围" selection={current} status={<Badge>{pending ? '—' : chats.length} 个会话</Badge>}>
-    <CollectionList label={`${label}浏览范围`}>
-      {item('', '全部聊天', '', total)}
-      {chats.map(({ id, chat, count }) => item(id, chat.chat_name || id,
-        <>{chat.account_id}{chat.is_legacy && <Badge>历史来源</Badge>}</>, count))}
-      {pending && <LoadingDots label="正在读取聊天…" />}
-    </CollectionList>
+    <ScrollEdge>
+      <DirectoryEntries navigation label={`${label}浏览范围`} items={items} selected={active} onSelect={select}>
+        {pending && <LoadingDots label="正在读取聊天…" />}
+      </DirectoryEntries>
+    </ScrollEdge>
   </CollectionDirectory>
 }
 

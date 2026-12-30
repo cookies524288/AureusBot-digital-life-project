@@ -107,7 +107,7 @@ describe('人设数据契约', () => {
       onChange={noop} onSave={noop} onRollback={noop} />)
     expect(html).toContain('最近的版本')
     expect(html.match(/<details class="ui-disclosure"/g)).toHaveLength(2)
-    expect(html.split(`>${prefix}</summary>`)).toHaveLength(3)
+    expect(html.split(`>${prefix}...</summary>`)).toHaveLength(3)
     expect(html).toContain('\n\n末尾甲')
     expect(html).toContain('\n\n末尾乙')
     expect(html.match(/aria-label="用这个版本"/g)).toHaveLength(3)

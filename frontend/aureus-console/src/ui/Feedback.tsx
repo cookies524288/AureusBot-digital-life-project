@@ -2,10 +2,11 @@ import { useId, type ReactNode, type Ref } from 'react'
 
 import { Button, IconButton, type ButtonProps } from './Button'
 import { Icon, type IconProps } from './icons/Icon'
+import { watchLoadingContent } from './motion/updates'
 
 /** Keep the spoken status separate from the three fixed pixel positions. */
 export function LoadingDots({ label, inline }: { label: string; inline?: boolean }) {
-  return <span className="ui-loading-dots" role="status" data-inline={inline || undefined}>
+  return <span ref={inline ? undefined : watchLoadingContent} className="ui-loading-dots" role="status" data-inline={inline || undefined}>
     <span className="ui-sr-only">{label}</span>
     <span aria-hidden="true" />
   </span>

@@ -75,7 +75,7 @@ test('Vision controls explain the shared six-image and three-detail defaults', (
   function Settings() {
     const controls = renderControls({ data, fields: [total, detail], draft: emptyDraft(),
       memoStatus: useMemoCapacityStatus(false), updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(),
-      setRestoreTarget: vi.fn(), previewCleanup: vi.fn(), locate: vi.fn() })
+      setRestoreTarget: vi.fn(), previewCleanup: vi.fn() })
     return <>{controls(total)}{controls(detail)}</>
   }
   const markup = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
@@ -123,7 +123,7 @@ test.each<VisionControlScenario>([
   function Settings() {
     const controls = renderControls({ data, fields: [enabledField, totalField, detailField], draft,
       memoStatus: useMemoCapacityStatus(false), updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(),
-      setRestoreTarget: vi.fn(), previewCleanup: vi.fn(), locate: vi.fn() })
+      setRestoreTarget: vi.fn(), previewCleanup: vi.fn() })
     return <>{controls(totalField)}{controls(detailField)}</>
   }
   expect(automaticKeys([detailField], draft, data)).toEqual(
@@ -139,7 +139,8 @@ test.each<VisionControlScenario>([
   const tip = markup.split('id="config-setting-vision.high_detail_images_per_request-help"')[1].split('</details>')[0]
   expect(tip).toContain('重启后生效')
   expect(tip.match(/重启/g)).toHaveLength(1)
-  expect(tip).toMatch(/<details.*查看测试项.*查看单次附图上限.*取值范围 0–10 张/)
+  expect(tip).not.toContain('<button')
+  expect(tip).toMatch(/<details.*取值范围 0–10 张/)
 })
 
 test('Model requirements distinguish a missing runtime model', () => {
@@ -219,7 +220,7 @@ test('纯文本等待可在无视觉模型或关闭直接看图时编辑，校�
   function SavedControl() {
     return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
       updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
-      previewCleanup: vi.fn(), locate: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
+      previewCleanup: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
   }
   const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
   expect(html).toContain(`恢复${title}默认值`)
@@ -260,7 +261,7 @@ test.each(imageSwitches)('%s 缺少模型时显示待重启的差异，保留开
       schema: {}, exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
     return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
       updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
-      previewCleanup: vi.fn(), locate: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
+      previewCleanup: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
   }
   const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
   expect(html).toContain(`恢复${title}默认值`)

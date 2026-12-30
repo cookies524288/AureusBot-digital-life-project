@@ -1,4 +1,5 @@
 .ui-threads {
+  --mat-scroll-edge-bg: var(--surface);
   display: grid;
   flex: 1;
   min-height: 18rem;
@@ -7,10 +8,12 @@
   grid-template-rows: minmax(0, 1fr);
   border: 1px solid var(--rule);
   border-radius: var(--radius-panel);
+  overflow: clip;
   background: var(--surface);
 }
 .ui-thread-list, .ui-thread-pane { min-width: 0; min-height: 0; }
 .ui-thread-list {
+  position: relative;
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--surface-2);
@@ -21,22 +24,37 @@
 .ui-thread-list h2 { font-size: var(--text-label); margin: var(--layout-row-pad-y) var(--layout-row-pad-x) var(--space-xs); color: var(--text-2); }
 .ui-thread-list ul { gap: 0; }
 .ui-thread-list .ui-thread-entry {
+  position: relative;
   display: flex;
   align-items: center;
-  border-radius: var(--radius-control);
   border-bottom: none;
-  padding: 0 var(--space-2xs) 0 0;
+  padding: 0;
 }
-.ui-thread-entry[data-selected=true] { background: var(--mat-nav-item-active-bg); box-shadow: inset 3px 0 var(--shell-accent); }
+.ui-thread-entry > .ui-btn-icon {
+  position: absolute;
+  inset-inline-end: var(--space-xs-plus);
+}
 .ui-thread-entry .ui-thread-open {
   display: grid;
   flex: 1;
   min-width: 0;
   grid-template-columns: auto minmax(0, 1fr) auto;
   text-align: start;
-  padding: var(--layout-row-pad-y) var(--space-2xs) var(--layout-row-pad-y) var(--space-xs-plus);
+  padding: var(--layout-row-pad-y) var(--space-xs-plus);
   gap: var(--space-xs-plus);
-  background: transparent;
+  border-radius: var(--radius-pill);
+  --ui-btn-border-hover: transparent;
+  --ui-btn-bg-hover: color-mix(in srgb, var(--surface) 48%, transparent);
+  --ui-motion-press-shadow: none;
+}
+.ui-thread-open:has(+ .ui-btn-icon) {
+  padding-inline-end: calc(var(--ui-touch) + 2 * var(--space-xs-plus));
+}
+.ui-thread-entry .ui-thread-open[aria-pressed=true] {
+  --ui-btn-bg-hover: transparent;
+}
+.ui-thread-list:not([data-tab-indicator-ready]) .ui-thread-open[aria-pressed=true] {
+  --ui-btn-bg: var(--mat-nav-item-active-bg);
 }
 .ui-thread-copy, .ui-thread-details { display: grid; min-width: 0; align-content: center; gap: var(--space-2xs); }
 .ui-thread-copy { grid-column: 2; }
@@ -47,20 +65,21 @@
 .ui-thread-preview { font-size: var(--text-meta); color: var(--text-2); }
 .ui-thread-pane { display: flex; flex-direction: column; container: thread / inline-size; }
 .ui-thread-pane > .ui-fixed-toolbar[data-fill] { gap: 0; }
-.ui-thread-pane .ui-toolbar-body { padding-inline: var(--space-xs-plus); }
+.ui-threads > .ui-scroll-edge { --mat-scroll-edge-bg: var(--surface-2); }
+.ui-thread-pane .ui-toolbar-body { padding: var(--layout-inline-gap) var(--space-xs-plus); }
 .ui-thread-heading {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: var(--space-xs-plus);
-  min-height: var(--ui-touch);
-  padding: var(--space-2xs) var(--layout-card-pad);
-  border-bottom: 1px solid var(--rule);
+  min-height: max(52px, var(--ui-touch));
+  padding: var(--space-xs) var(--layout-card-pad);
 }
-.ui-thread-heading h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-h2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ui-thread-heading h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-h1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ui-thread-score { color: var(--text-2); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .ui-thread-back .ui-icon { transform: scaleX(-1); }
-.ui-thread-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); min-height: max(44px, var(--ui-touch)); }
+.ui-thread-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); border-bottom: 1px solid var(--rule); }
+.ui-thread-actions > .ui-region-feedback[data-phase='idle']:has(> .ui-feedback-text:only-child:empty) { block-size: 0; }
 .ui-thread-actions > .ui-region-feedback { flex: 1; }
 .ui-thread-activity {
   --ui-disclosure-outset: var(--space-xs-plus);
@@ -69,6 +88,7 @@
   min-width: 0;
   padding-bottom: var(--space-xs-plus);
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   background: var(--surface-2);
   border-top: 1px solid var(--rule);
@@ -100,7 +120,7 @@
   .ui-threads[data-open=true] > .ui-scroll-edge, .ui-threads[data-open=true] .ui-thread-list,
   .ui-threads[data-open=false] > .ui-thread-pane { display: none; }
   .ui-thread-heading { gap: var(--space-xs); padding-inline: var(--space-xs) var(--layout-row-pad-x); }
-  .ui-thread-heading h2 { font-size: var(--text-h3); }
+  .ui-thread-heading h2 { font-size: var(--text-h2); }
 }
 @container (max-width: 15rem) {
   .ui-thread-entry .ui-thread-open { grid-template-columns: minmax(0,1fr); }

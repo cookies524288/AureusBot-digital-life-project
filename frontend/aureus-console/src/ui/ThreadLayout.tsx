@@ -1,9 +1,11 @@
-import type { ReactNode, Ref } from 'react'
+import { isValidElement, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
 
 import { Badge } from './Badge'
 import { Button, IconButton } from './Button'
 import { ListRow } from './ListRow'
+import { revealPanel } from './motion/updates'
 import { ScrollEdge } from './ScrollEdge'
+import { useTabIndicator } from './Tabs'
 import './threads.css'
 
 export interface ThreadLayoutProps {
@@ -16,11 +18,24 @@ export interface ThreadLayoutProps {
 
 /** Keep both panes mounted when switching views on a small screen. */
 export function ThreadLayout({ directory, label, active, showThread, children }: ThreadLayoutProps) {
+  const indicator = useTabIndicator<HTMLElement>(active, directory, '.ui-thread-entry[data-selected=true]', '.ui-thread-open')
+  const pane = useRef<HTMLElement>(null)
+  const identity = (isValidElement(children) ? children.key : null) ?? active
+  const previous = useRef(identity)
+  useLayoutEffect(() => {
+    const changed = previous.current !== identity
+    previous.current = identity
+    const body = pane.current?.querySelector<HTMLElement>('.ui-toolbar-body')
+    if (changed && body) return revealPanel(body)
+  }, [identity])
   return <div className="ui-threads" data-open={showThread}>
     <ScrollEdge>
-      <nav className="ui-thread-list" aria-label={label}>{directory}</nav>
+      <nav {...indicator} className="ui-thread-list" aria-label={label}>
+        <span className="ui-tab-indicator" aria-hidden="true" />
+        {directory}
+      </nav>
     </ScrollEdge>
-    {active && <section className="ui-thread-pane" aria-label={active}>{children}</section>}
+    {active && <section ref={pane} className="ui-thread-pane" aria-label={active}>{children}</section>}
   </div>
 }
 
@@ -39,7 +54,7 @@ export interface DirectoryItemProps {
 
 export function DirectoryItem({ name, preview, avatar, time, badge, unread = 0, selected, ref, onSelect, actions }: DirectoryItemProps) {
   return <ListRow className="ui-thread-entry" data-selected={selected}>
-    <Button variant="ghost" className="ui-thread-open" ref={ref} aria-pressed={selected} onClick={onSelect}>
+    <Button variant="ghost" className="ui-thread-open" data-motion-press="flat" ref={ref} aria-pressed={selected} onClick={onSelect}>
       {avatar}
       <span className="ui-thread-copy">
         <span className="ui-thread-title" data-tooltip={name}>{name}</span>

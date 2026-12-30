@@ -6,6 +6,7 @@ import { LoadingDots, Badge, Button, Dialog, Field, FixedToolbar, Form, Grid, Ic
 import { usePageQuery } from '../../lib/pagination'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
+import { useReadingPosition } from '../../ui/reading'
 import { EmptyState } from '../../ui/EmptyState'
 import { auditPageSize, eventNames, localDateTime, readFlow, type FlowEvent, type FlowFilters } from './audit-data'
 import { AuditPager } from './audit-pager'
@@ -56,6 +57,8 @@ export default function MemoryFlowView() {
   const denied = failure instanceof ApiError && [401, 403, 404, 503].includes(failure.status)
   const loading = !denied && (result.isPending || result.isPlaceholderData)
   const data = denied ? undefined : result.data
+  const list = useRef<HTMLDivElement>(null)
+  useReadingPosition(list, loading || data?.enabled ? JSON.stringify(key) : undefined)
   const conversations = denied || data?.enabled === false ? [] : data?.conversations ?? choices
   const current = data?.enabled ? data.items.find(item => eventKey(item) === opened) : undefined
   useEffect(() => {
@@ -134,7 +137,7 @@ export default function MemoryFlowView() {
       message={error || failure?.message || (result.isPending ? undefined
         : data?.enabled ? `共 ${data.total} 条事件` : '长期记忆功能当前关闭。')}
       action={failure ? { label: '重新读取', onClick: () => accessError ? setAccessError(undefined) : void result.refetch() } : undefined} />
-    {(loading || data?.enabled) && <FixedToolbar label="记忆流事件" fill busy={result.isFetching} toolbar={null}
+    {(loading || data?.enabled) && <FixedToolbar label="记忆流事件" fill bodyRef={list} busy={result.isFetching} toolbar={null}
       footer={<AuditPager label="记忆流分页" page={shownPage} disabled={result.isPlaceholderData} total={data?.total} move={target => {
         setOpened(undefined); setSelection({ filters, page: target })
       }} />}>

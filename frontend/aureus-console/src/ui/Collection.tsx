@@ -1,4 +1,5 @@
-import { createContext, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { useReadingPosition } from './reading'
 import { Button } from './Button'
 import { Card } from './Card'
 import { CardHeading } from './Composites'
@@ -35,8 +36,10 @@ export function CollectionDirectory({ title, selection, status, children }: {
   </Card>
 }
 
-export function CollectionList({ label, children }: { label: string; children: ReactNode }) {
-  return <ScrollEdge><nav className="ui-collection-list" aria-label={label}>{children}</nav></ScrollEdge>
+export function CollectionList({ label, readingKey, children }: { label: string; readingKey?: string; children: ReactNode }) {
+  const list = useRef<HTMLElement>(null)
+  useReadingPosition(list, readingKey)
+  return <ScrollEdge><nav ref={list} className="ui-collection-list" aria-label={label}>{children}</nav></ScrollEdge>
 }
 
 export function CollectionOption({ label, description, count, active, onSelect, ref }: {

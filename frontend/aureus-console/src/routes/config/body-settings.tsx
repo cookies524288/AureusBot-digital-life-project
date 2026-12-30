@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { overviewSnapshot } from '../../lib/query'
-import { IconButton, Disclosure, Facts, Text } from '../../ui'
+import { Disclosure, Facts, Text } from '../../ui'
 import type { ConfigField } from './config-data'
 
 type Values = Record<string, unknown>
@@ -51,8 +51,8 @@ export function EmotionSequence({ values }: { values: Values }) {
   </>
 }
 
-export function BodyTopic({ keys, fields, pending, roleplay, locate }: {
-  keys: string[]; fields: ConfigField[]; pending: Values; roleplay?: boolean; locate: (field: ConfigField) => void
+export function BodyTopic({ keys, fields, pending, roleplay }: {
+  keys: string[]; fields: ConfigField[]; pending: Values; roleplay?: boolean
 }) {
   const values = { ...Object.fromEntries(fields.map(field => [field.key, field.original])), ...pending }
   if (keys.includes('body.energy_enabled')) {
@@ -61,7 +61,6 @@ export function BodyTopic({ keys, fields, pending, roleplay, locate }: {
       {roleplay
         ? <Text>当前处于扮演模式，身体信号和每日精力预留停用。全站月度限制仍然生效。</Text>
         : <EnergySummary values={values} />}
-      <IconButton icon="eye" label="查看全站每月 Token 额度" size="sm" type="button" onClick={() => locate(monthly)} />
     </>
   }
   if (keys.includes('feedback.enabled')) return <Text>当前运行 {values['feedback.enabled']

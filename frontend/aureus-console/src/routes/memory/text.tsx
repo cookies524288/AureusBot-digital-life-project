@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LoadingDots, Badge, Button, ButtonGroup, ButtonLabel, Checkbox, ConfirmDialog, FixedToolbar, IconButton, Inline, ListRow, RecordList,
   RegionFeedback, SearchField, Select, Stack, Switch, Text, Timestamp, WorkbenchFeedback } from '../../ui'
 import { SearchForm } from '../../ui/Forms'
+import { useReadingPosition } from '../../ui/reading'
 import { PreviewCard, PreviewList } from '../../ui/PreviewCard'
 import { usePageQuery } from '../../lib/pagination'
 import { ApiError } from '../../lib/api'
@@ -40,6 +41,7 @@ export default function TextMemoryView({ focusSearch = true, openGraph }: {
   const queryKey = [...textCatalogKey, selection] as const
   const { query: result, page: shownPage } = usePageQuery({ queryKey, queryFn: ({ signal }) => browseText(selection, signal) })
   const denied = result.error instanceof ApiError && [401, 403, 404, 409, 503].includes(result.error.status)
+  useReadingPosition(list, denied ? undefined : JSON.stringify(queryKey))
   const loading = result.isPending || result.isPlaceholderData
   const data = denied ? undefined : result.data
   const items = data?.enabled ? data.items : []
@@ -80,7 +82,6 @@ export default function TextMemoryView({ focusSearch = true, openGraph }: {
     setConfirmation([])
     setReceipt('')
     setToggleFailure('')
-    if (list.current) list.current.scrollTop = 0
     if (Object.keys(next).every(key => next[key as keyof TextSelection] === selection[key as keyof TextSelection])) {
       void result.refetch()
     } else setSelection(next)

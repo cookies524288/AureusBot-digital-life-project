@@ -1,19 +1,58 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
 import { Badge } from './Badge'
+import { useTabIndicator } from './Tabs'
 import { Button, IconButton } from './Button'
 import { Card } from './Card'
 import { CardHeading } from './Composites'
 import { Stack } from './Stack'
 import { useListUpdates } from './motion/updates'
+import { useReadingPosition } from './reading'
 import './management.css'
 
 interface Entry {
   id: string
   label: string
   subtitle?: string
-  count?: number
+  note?: ReactNode
+  count?: number | string
   group?: string
+}
+
+export function DirectoryEntries({ label, items, selected, onSelect, empty, navigation, children }: {
+  label: string
+  items: readonly Entry[]
+  selected?: string
+  onSelect: (id: string) => void
+  empty?: ReactNode
+  navigation?: boolean
+  children?: ReactNode
+}) {
+  const indicator = useTabIndicator<HTMLDivElement>(selected,
+    items.map(item => item.id).join('|'), '.ui-directory-choice:is([aria-pressed="true"], [aria-current="true"])', '.ui-directory-choice')
+  useReadingPosition(indicator.ref, 'directory-list:' + label)
+  const groups = new Map<string, Entry[]>()
+  for (const item of items) {
+    const group = item.group ?? ''
+    if (!groups.has(group)) groups.set(group, [])
+    groups.get(group)!.push(item)
+  }
+  function option({ id, label, subtitle, note, count, group }: Entry) {
+    return <Button className="ui-directory-choice" key={id} title={subtitle} aria-pressed={navigation ? undefined : id === selected}
+      aria-current={navigation && id === selected ? 'true' : undefined}
+      aria-label={group ? group + ' ' + label : undefined} data-motion-press="none"
+      variant="ghost" onClick={() => onSelect(id)}>
+      <span>{label}{(subtitle || note) && <small>{subtitle}{note}</small>}</span>
+      {count !== undefined && <Badge>{count}</Badge>}
+    </Button>
+  }
+  return <div {...indicator} role={navigation ? 'navigation' : 'group'} aria-label={label} className="ui-editor-entries">
+    <span className="ui-tab-indicator" aria-hidden="true" />
+    {items.length ? [...groups].map(([name, entries]) => name
+      ? <section key={name}><h3>{name}</h3>{entries.map(option)}</section>
+      : entries.map(option)) : empty}
+    {children}
+  </div>
 }
 
 export interface DirectoryEditorProps {
@@ -33,30 +72,14 @@ export interface DirectoryEditorProps {
 /** Unlike DirectoryDetail, filters and the active editor remain available together. */
 export function DirectoryEditor({ label, title, items, selected, resultStatus, onSelect, filters, actions,
   compact = 'horizontal', empty, children }: DirectoryEditorProps) {
-  const groups = new Map<string, Entry[]>()
-  for (const item of items) {
-    const group = item.group ?? ''
-    if (!groups.has(group)) groups.set(group, [])
-    groups.get(group)!.push(item)
-  }
-  function option({ id, label, subtitle, count, group }: Entry) {
-    return <Button className="ui-directory-choice" key={id} title={subtitle} aria-pressed={id === selected}
-      aria-label={group ? group + ' ' + label : undefined} data-motion-press="none"
-      variant={id === selected ? 'default' : 'ghost'} onClick={() => onSelect(id)}>
-      <span>{label}{subtitle && <small>{subtitle}</small>}</span>
-      {count !== undefined && <Badge>{count}</Badge>}
-    </Button>
-  }
-  return <div className="ui-directory-editor">
+  const editor = useRef<HTMLDivElement>(null)
+  useReadingPosition(editor, selected === undefined ? undefined : JSON.stringify(['editor', label, selected]), 'switch')
+  return <div ref={editor} className="ui-directory-editor">
     <div className="ui-editor-columns" data-compact={compact}>
       <Card className="ui-editor-sidebar">
         {title ? <CardHeading title={title} level={2} actions={actions} /> : actions}
         {filters}
-        <div role="group" aria-label={label} className="ui-editor-entries">
-          {items.length ? [...groups].map(([name, entries]) => name
-            ? <section key={name}><h3>{name}</h3>{entries.map(option)}</section>
-            : entries.map(option)) : empty}
-        </div>
+        <DirectoryEntries label={label} items={items} selected={selected} onSelect={onSelect} empty={empty} />
       </Card>
       <Stack>
         {resultStatus !== undefined && <span role="status" data-directory-result className="ui-sr-only">{resultStatus}</span>}

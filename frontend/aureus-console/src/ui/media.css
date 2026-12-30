@@ -57,6 +57,7 @@
   text-align: left;
   max-height: 180px;
   overflow: auto;
+  scrollbar-gutter: stable;
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

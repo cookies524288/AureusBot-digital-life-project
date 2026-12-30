@@ -2,7 +2,7 @@ import { SearchForm } from '../../../ui/Forms'
 import { Collection, CollectionFeedback, CollectionFields } from '../../../ui/Collection'
 import { Recovery } from '../Recovery'
 import { LoadingDots, Badge, ButtonGroup, Card, CardHeading, Checkbox, EmptyState, Field, IconButton, Inline,
-  Input, ListRow, Metrics, Pager, RecordList, Select, Stack, Text, WorkbenchFeedback } from '../../../ui'
+  ListRow, Metrics, Pager, RecordList, SearchField, Select, Stack, Text, WorkbenchFeedback } from '../../../ui'
 import { LearningScope, LearningSort, SessionLearning } from '../learning-scope'
 import { accessRevoked, learningError } from '../api'
 import { jargonBatchLimit, jargonPageSizes, jargonStatuses, type Jargon } from './jargon-data'
@@ -39,9 +39,8 @@ function JargonFilters({ browser }: { browser: JargonBrowser }) {
   const { filters, stats } = browser
   return <CollectionFields>
       <SearchForm label="搜索黑话" onSubmit={() => browser.setFilter('jargonSearch', browser.draftSearch.trim())}>
-        <Field label="搜索黑话"><Input type="search" maxLength={200} value={browser.draftSearch}
+        <Field label="搜索黑话"><SearchField aria-label="搜索黑话" placeholder="输入黑话后按回车搜索" maxLength={200} value={browser.draftSearch}
           onChange={event => { browser.setDraftSearch(event.currentTarget.value); if (!event.currentTarget.value) browser.setFilter('jargonSearch', '') }} /></Field>
-        <IconButton icon="search" label="搜索黑话" type="submit" />
       </SearchForm>
       <Field label="状态"><Select value={filters.status} onChange={event => browser.setFilter('jargonStatus', event.currentTarget.value)}
         options={Object.entries(jargonStatuses).map(([value, label]) => {

@@ -18,10 +18,14 @@ const panes = {
 export default function LearningWorkbench() {
   const [params, update] = useLearningSearchParams()
   const tab = learningTab(params.get('tab'))
+  const readingScope = tab === 'expression'
+    ? JSON.stringify([params.get('expressionView') || 'list', params.get('expressionScope') || ''])
+    : tab === 'jargon' ? params.get('jargonSource') || '' : ''
   const [overviewVisited, setOverviewVisited] = useState(tab === 'overview')
   if (tab === 'overview' && !overviewVisited) setOverviewVisited(true)
   return <ResourcePage workbench panelFeedback title="学习" headingId="learning-title"
-    panel={<Tabs value={tab} data-fill={tab === 'emoji' || undefined} aria-label="学习" onValueChange={value => update(search => search.set('tab', value))}
+    panel={<Tabs value={tab} readingScope={readingScope} data-fill={tab === 'emoji' || undefined} aria-label="学习"
+      onValueChange={value => update(search => search.set('tab', value))}
       items={(Object.keys(panes) as LearningTab[]).map(id => {
         const { label, Component } = panes[id]
         return { id, label, content: (id === tab || (id === 'overview' && overviewVisited))

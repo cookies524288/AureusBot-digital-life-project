@@ -26,7 +26,7 @@ const controlClasses = new Set(`
 `.trim().split(/\s+/))
 const motionClasses = new Set(`
   notice-card notice-progress notice-wait
-  ui-ordered-list ui-pixel-slider
+  ui-ordered-list ui-pixel-slider ui-desktop-icon
   console-nav console-route shell-backdrop shell-brand shell-brand-link shell-group shell-item shell-label
   ui-anim-activity-blink ui-anim-activity-dots ui-anim-ambient-orbit ui-anim-dialog-enter
   ui-anim-drawer-enter ui-anim-flow-dash ui-anim-item-enter ui-anim-nav-expand ui-anim-overview
@@ -83,6 +83,8 @@ function ownsAtRule(file, node) {
   switch (node.name.toLowerCase()) {
     case 'import':
       return file === entry && baseImports.has(node.params.replace(/^(['"])(.*?)\1$/, '$2'))
+    case 'property':
+      return file === 'src/ui/shell.css' && node.params === '--page-shadow-gutter'
     case 'font-face':
       return file === 'src/ui/tokens.css'
     case 'media':

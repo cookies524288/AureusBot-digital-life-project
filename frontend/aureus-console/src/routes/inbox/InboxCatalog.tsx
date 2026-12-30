@@ -1,4 +1,4 @@
-import { LoadingDots, Button, CardHeading, ConversationPage, IconButton, Panel, RecordList, RegionFeedback, Stack, Text,
+import { LoadingDots, CardHeading, ConversationPage, IconButton, Panel, RecordList, RegionFeedback, Stack, Text,
   Timestamp } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
 import { useEffect, useRef, useState } from 'react'
@@ -6,7 +6,6 @@ import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { runActiveRequest } from '../../lib/wait'
-import { ShellIcon } from '../../shell-icons'
 import { catalogOptions, conversationGroups, conversationId, isAccessDenied, queryErrorMessage, removeConversationQueries, selectedConversation } from './inbox-data'
 import type { ConversationEntry, InboxView } from './inbox-data'
 import { inboxTime } from './inbox-display'
@@ -15,7 +14,7 @@ import { qzoneStatusOptions, QzoneStatusPanel } from './qzone-status'
 import { SessionSettingsDialog } from './session-settings'
 import { TemporaryConversationBadge } from './temporary-conversation-badge'
 import { QQMark } from '../../ui/icons/marks'
-import { DirectoryItem, Shortcut, ShortcutGrid, ThreadLayout } from '../../ui/threads'
+import { DirectoryItem, DesktopIcon, ShortcutGrid, ThreadLayout } from '../../ui/threads'
 
 const titles = { desktop: '平台桌面', qq: 'QQ 会话', archive: '未归类历史' } as const
 
@@ -106,14 +105,15 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
     dialogs={settings && <SessionSettingsDialog key={settingsId} open conversation={settings.key}
       title={'会话设置（' + settings.name + '）'} onOpenChange={() => setSettingsId(null)} />}>
     {query.isPending && <LoadingDots label="正在读取平台会话…" />}
-    {catalog && showing === 'desktop' && <Stack>
-      <ShortcutGrid>
-        <Shortcut label="进入 QQ 会话" hint="右键或长按打开平台设置" onOpen={() => enter('qq')}
-          onAlternate={openPlatformSettings}><QQMark />QQ</Shortcut>
-        <Button aria-expanded={showSpace} onClick={() => setShowSpace(value => !value)}>
-          <Icon name="timeline" />QQ 空间
-        </Button>
-        {Boolean(catalog.archives?.length) && <Button onClick={() => enter('archive')}><ShellIcon name="inbox" />未归类历史</Button>}
+    {catalog && showing === 'desktop' && <>
+      <ShortcutGrid layoutKey="aureus.inbox.desktop.v1">
+        <DesktopIcon name="qq" label="进入 QQ 会话" hint="右键或长按打开平台设置" onOpen={() => enter('qq')}
+          onAlternate={openPlatformSettings}><QQMark />QQ</DesktopIcon>
+        <DesktopIcon name="qzone" label="QQ 空间" expanded={showSpace} onOpen={() => setShowSpace(value => !value)}>
+          <Icon name="star" />QQ 空间
+        </DesktopIcon>
+        {Boolean(catalog.archives?.length) && <DesktopIcon name="archive" label="未归类历史"
+          onOpen={() => enter('archive')}><Icon name="archive" />未归类历史</DesktopIcon>}
       </ShortcutGrid>
       {showSpace && <Panel role="region" aria-label="QQ 空间状态">
         <CardHeading level={2} title="QQ 空间状态" />
@@ -121,7 +121,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
         {space.error && <Text role="alert">{queryErrorMessage(space.error)}</Text>}
         {space.data && !space.error && <QzoneStatusPanel status={space.data} />}
       </Panel>}
-    </Stack>}
+    </>}
     {catalog && showing !== 'desktop' && !groups.length && <Text role="status">{showing === 'qq' && !catalog.enabled
       ? 'QQ 收件箱未启用，请返回平台桌面打开 QQ 设置。' : '暂无可查看的消息。'}</Text>}
     {showing !== 'desktop' && groups.length > 0 && <ThreadLayout active={selected?.name} showThread={threadOpen}
@@ -136,7 +136,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
             avatar={<InboxAvatar entry={entry} name={entry.name} />}
             time={time && conversation?.last_timestamp && <Timestamp value={conversation.last_timestamp} label={time} />}
             badge={<TemporaryConversationBadge entry={entry} />} unread={conversation?.unread_count}
-            actions={conversation && <IconButton icon="settings" variant="ghost" aria-haspopup="dialog"
+            actions={conversation && <IconButton icon="settings" variant="ghost" circular aria-haspopup="dialog"
               label={'打开「' + entry.name + '」会话设置'} title="会话设置" onClick={() => setSettingsId(id)} />} />
         })}</RecordList>
       </Stack>)}>

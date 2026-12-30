@@ -22,7 +22,7 @@ body {
 :is(code, pre, kbd, samp) { font-family: var(--font-mono); }
 
 a { color: hsl(var(--primary)); text-underline-offset: 0.16em; }
-:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+:focus-visible { outline: 1px solid var(--mat-field-border-focus); outline-offset: 3px; }
 :is(button, input, select, textarea) { color: inherit; font-size: inherit; line-height: inherit; }
 :is(h1, h2, h3, h4, h5, h6, button, summary) { font-family: var(--font-display); }
 :is(h1, h2, h3, h4, h5, h6) { line-height: 1.3; }

@@ -15,13 +15,29 @@
 }
 .ui-editor-sidebar :is(.ui-input, .ui-select, .ui-select-wrap, .ui-search-field) { width: 100%; min-width: 0; }
 .ui-editor-entries {
+  position: relative;
+  margin-inline: calc(-1 * var(--layout-card-pad));
+  padding-inline: var(--layout-card-pad);
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
   overflow: auto;
+  scrollbar-gutter: stable;
   max-height: 64dvh;
   min-height: min(8rem, 32dvh);
   scroll-padding-top: 2em;
+}
+.ui-editor-entries[role='navigation'] {
+  margin-inline: 0;
+  max-height: min(62dvh, 42rem);
+}
+.ui-editor-entries[role='navigation'] .ui-directory-choice > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media(max-width: 820px) {
+  .ui-editor-entries[role='navigation'] { max-height: 14rem; }
 }
 .ui-editor-entries section { display: grid; gap: var(--space-2xs); grid-template-columns: minmax(0, 1fr); }
 .ui-editor-entries h3 {
@@ -35,6 +51,9 @@
   font-size: var(--text-label);
 }
 .ui-editor-entries .ui-directory-choice {
+  position: relative;
+  border-radius: var(--radius-pill);
+  padding-inline: var(--pill-content-inset);
   flex: none;
   text-align: start;
   justify-content: space-between;
@@ -42,12 +61,13 @@
   overflow-wrap: anywhere;
 }
 .ui-editor-entries .ui-directory-choice:focus-visible { outline-offset: -2px; }
-.ui-directory-choice[aria-pressed='true'] {
-  --ui-btn-bg: var(--mat-nav-item-active-bg);
-  --ui-btn-bg-hover: var(--mat-nav-item-active-bg);
-  --ui-btn-text: var(--mat-nav-item-active-text);
-  --ui-btn-border: var(--shell-accent);
-  --ui-btn-border-hover: var(--mat-nav-item-active-text);
+.ui-editor-entries .ui-directory-choice:is([aria-pressed='true'], [aria-current='true']) {
+  background: transparent;
+  color: var(--mat-nav-item-active-text);
+  box-shadow: none;
+}
+.ui-editor-entries:not([data-tab-indicator-ready]) .ui-directory-choice:is([aria-pressed='true'], [aria-current='true']) {
+  background: var(--mat-nav-item-active-bg);
 }
 .ui-directory-choice > span:first-child { min-width: 0; }
 .ui-directory-choice small {
@@ -72,6 +92,7 @@
   .ui-editor-entries { max-height: 24dvh; }
   .ui-editor-columns[data-compact='horizontal'] .ui-editor-entries {
     flex-direction: row;
+    scrollbar-gutter: auto;
     min-height: 0;
     /* Reserve both lines and the horizontal scrollbar before the directory arrives. */
     height: calc(max(var(--ui-touch), 3.5rem) + var(--ui-scrollbar-width));

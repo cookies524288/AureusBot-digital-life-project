@@ -6,7 +6,11 @@
 }
 .ui-collection[data-balanced] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 .ui-collection-content { min-width: 0; display: grid; gap: var(--layout-stack-gap); grid-template-columns: minmax(0,1fr); }
-.ui-collection-sidebar { position: sticky; top: var(--layout-page-y); min-width: 0; }
+.ui-collection-sidebar { position: sticky; top: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.ui-collection-sidebar .ui-scroll-edge {
+  margin-inline: calc(-1 * var(--layout-card-pad));
+}
+.ui-collection-sidebar .ui-collection-list { padding-inline: var(--layout-card-pad); }
 .ui-collection-list { display: grid; grid-auto-rows: max-content; max-height: min(62dvh, 42rem); overflow: auto; }
 .ui-collection-list .ui-collection-option {
   --ui-btn-shadow: none;

@@ -1,6 +1,6 @@
 import { LoadingDots, Card, CardHeading, ConversationPage, Destination, EmptyState, Facts,
   IconButton, Inline, ReceiptAction, RegionFeedback, Select, Stack, Text } from '../ui'
-import { captureMessageAnchor, restoreMessageAnchor, type MessageAnchor } from '../ui/message-anchor'
+import { readPosition, restorePosition, type ReadingPosition } from '../ui/reading'
 import { EventBoundary, EventFilters, EventGroup, EventStream } from '../ui/EventStream'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,17 +13,15 @@ import { appendOlderTimeline, timelineOptions } from './timeline-query';
 import type { TimelineSelection } from './timeline-query';
 
 const nearLatestPixels = 64;
+const neverFollowLatest = -1;
 const ranges = [[1, '最近 1 小时'], [6, '最近 6 小时'], [24, '最近 24 小时'],
   [72, '最近 3 天'], [168, '最近 7 天'], [720, '最近 30 天']] as const;
-
-interface ReadingPosition { top: number; ratio: number; nearLatest: boolean }
 
 const defaultSelection: TimelineSelection = { hours: 24, types: '' };
 const viewKey = ['timeline-view'] as const;
 
-function readPosition(scroll: HTMLElement): ReadingPosition {
-  const range = scroll.scrollHeight - scroll.clientHeight;
-  return { top: scroll.scrollTop, ratio: range > 0 ? scroll.scrollTop / range : 0, nearLatest: range - scroll.scrollTop <= nearLatestPixels };
+function positionKey({ hours, types }: TimelineSelection) {
+  return [...viewKey, 'position', hours, types] as const;
 }
 
 function isReading(list: HTMLElement): boolean {
@@ -90,70 +88,77 @@ function MemorySource({ id }: { id: number }) {
 function TimelineAudit() {
   const client = useQueryClient();
   const [selection, setSelection] = useState(() => client.getQueryData<TimelineSelection>(viewKey) ?? defaultSelection);
+  const [allowPlaceholder, setAllowPlaceholder] = useState(false);
   const options = timelineOptions(client, selection);
-  const query = useQuery(options);
+  const query = useQuery({
+    ...options,
+    placeholderData: (previous, source) => allowPlaceholder && source?.state.status === 'success' ? previous : undefined,
+  });
   const data = accessRevoked(query.error) ? undefined : query.data;
   const [olderError, setOlderError] = useState<unknown>();
+  if (allowPlaceholder && (query.error || olderError)) setAllowPlaceholder(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const positionKey = ['timeline-view', 'position', selection.hours, selection.types] as const;
-  const position = useRef<ReadingPosition | null>(client.getQueryData<ReadingPosition>(positionKey) ?? null);
-  const filterPosition = useRef<ReadingPosition | null>(null);
-  const filterChanging = useRef(false);
-  const rendered = useRef(position.current !== null);
-  const reentering = useRef(position.current !== null);
-  const anchor = useRef<MessageAnchor | undefined>(undefined);
+  const visibleData = accessRevoked(olderError) ? undefined : data;
+  const ready = query.isPlaceholderData ? undefined : visibleData;
+  const position = useRef<ReadingPosition | undefined>(undefined);
+  const displayed = useRef<TimelineSelection | undefined>(undefined);
+  const inherited = useRef<ReadingPosition | undefined>(undefined);
+  const anchor = useRef<ReadingPosition | undefined>(undefined);
   const olderRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => olderRequest.current?.abort(), []);
 
-  useEffect(() => () => {
-    // 仅在切换筛选或离开页面时保存位置，避免 onScroll 高频写 QueryCache。
-    if (position.current) client.setQueryData(positionKey, position.current);
-  }, [client, selection.hours, selection.types]);
+  useLayoutEffect(() => () => {
+    // 占位期间仍是上一次结果，不能写入尚未展示的筛选项。
+    if (displayed.current === selection && position.current) {
+      client.setQueryData(positionKey(selection), position.current);
+    }
+  }, [client, selection]);
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const list = listRef.current;
-    if (!scroll || !list || !data) return;
-    if (reentering.current && position.current) {
-      scroll.scrollTop = position.current.top;
-      reentering.current = false;
-    } else if (filterChanging.current) {
-      const saved = filterPosition.current;
-      if (saved) scroll.scrollTop = Math.round(saved.ratio * (scroll.scrollHeight - scroll.clientHeight));
-      filterChanging.current = false;
+    if (!scroll || !ready) return;
+    if (displayed.current !== selection) {
+      const saved = client.getQueryData<ReadingPosition>(positionKey(selection));
+      if (saved) restorePosition(scroll, saved);
+      else if (inherited.current) restorePosition(scroll, inherited.current, 'switch');
+      else scroll.scrollTop = scroll.scrollHeight;
+      displayed.current = selection;
     } else if (anchor.current) {
-      restoreMessageAnchor(scroll, anchor.current, 'record');
+      restorePosition(scroll, anchor.current);
       anchor.current = undefined;
-    } else if (!rendered.current || (position.current?.nearLatest && !isReading(list))) {
+    } else if (position.current?.nearLatest && (!list || !isReading(list))) {
       scroll.scrollTop = scroll.scrollHeight;
     } else if (position.current) {
       scroll.scrollTop = position.current.top;
     }
-    rendered.current = true;
-    position.current = readPosition(scroll);
-  }, [data]);
+    position.current = readPosition(scroll, nearLatestPixels);
+  }, [client, selection, ready]);
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const list = listRef.current;
-    if (query.isFetching && scroll && list && position.current &&
-        (!position.current.nearLatest || isReading(list))) {
-      // A moving hours window can remove rows above the reader on a live refresh.
-      anchor.current = captureMessageAnchor(scroll, 'record');
+    if (query.isFetching && ready && scroll && position.current &&
+        (!position.current.nearLatest || (list && isReading(list)))) {
+      // 正在阅读或选取文字时，刷新应保留原文位置。
+      anchor.current = readPosition(scroll, neverFollowLatest);
     }
-  }, [query.isFetching]);
+  }, [query.isFetching, selection, ready]);
 
   function select(next: TimelineSelection) {
     if (next.hours === selection.hours && next.types === selection.types) return;
     const scroll = scrollRef.current;
-    if (scroll && scroll.scrollHeight > scroll.clientHeight) filterPosition.current = readPosition(scroll);
-    if (!rendered.current) filterPosition.current = null;
-    filterChanging.current = rendered.current;
+    if (ready && scroll && scroll.scrollHeight > scroll.clientHeight) {
+      position.current = readPosition(scroll, nearLatestPixels);
+      inherited.current = position.current;
+    }
     olderRequest.current?.abort();
     setLoadingOlder(false);
+    // 权限错误或失败后不允许旧查询重新充当占位内容。
+    setAllowPlaceholder(Boolean(visibleData && !query.error && !olderError));
     setOlderError(undefined);
     anchor.current = undefined;
     client.setQueryData(viewKey, next);
@@ -162,7 +167,7 @@ function TimelineAudit() {
   }
 
   async function loadOlder() {
-    if (!data?.next_before_id || olderRequest.current) return;
+    if (!ready?.next_before_id || olderRequest.current) return;
     const controller = new AbortController();
     olderRequest.current = controller;
     setLoadingOlder(true);
@@ -170,7 +175,7 @@ function TimelineAudit() {
     try {
       await runActiveRequest(() => appendOlderTimeline(client, selection, controller.signal, () => {
         const scroll = scrollRef.current;
-        if (scroll) anchor.current = captureMessageAnchor(scroll, 'record');
+        if (scroll) anchor.current = readPosition(scroll, neverFollowLatest);
       }));
     } catch (error) {
       if (!controller.signal.aborted) setOlderError(error);
@@ -187,18 +192,21 @@ function TimelineAudit() {
     void runActiveRequest(() => query.refetch());
   }
 
-  const visibleData = accessRevoked(olderError) ? undefined : data;
   const summaries = Object.entries(visibleData?.summary ?? {});
   const error = olderError ?? query.error;
-  const busy = query.isFetching || loadingOlder;
+  const busy = query.isFetching || query.isPlaceholderData || loadingOlder;
   return <ConversationPage fill title="时间线" headingId="console-timeline-title"
     actions={<IconButton icon="refresh" label="刷新时间线" onClick={busy ? undefined : refresh} aria-disabled={busy} />}
     feedRef={scrollRef} feedLabel="时间线记录" busy={busy}
     onScroll={event => {
-      position.current = readPosition(event.currentTarget);
-      if (query.isFetching && anchor.current) anchor.current = captureMessageAnchor(event.currentTarget, 'record');
+      if (!ready) return;
+      position.current = readPosition(event.currentTarget, nearLatestPixels, query.isFetching);
+      if (query.isFetching) {
+        const reading = listRef.current && isReading(listRef.current);
+        anchor.current = reading ? readPosition(event.currentTarget, neverFollowLatest) : position.current;
+      }
     }}
-    feed={<Stack>
+    feed={<Stack inert={query.isPlaceholderData}>
       {query.isPending && <LoadingDots label="正在读取时间线…" />}
       {visibleData && <>
         {(visibleData.has_more || visibleData.next_before_id !== null) && <Inline justify="center">
@@ -217,7 +225,7 @@ function TimelineAudit() {
             return <Stack key={source} gap="xs">
               <CardHeading title={title} />
               {facts && <Facts items={facts} />}
-              <Text preserve>{text}</Text>
+              <Text preserve="full">{text}</Text>
             </Stack>;
           })}
         </Stack></Card>}

@@ -50,6 +50,7 @@
   list-style: none;
 }
 
+.ui-workbench { --media-scroll-inset: var(--ui-scroll-paint-inline); }
 .ui-workbench, .ui-workbench > .ui-scroll-edge > .ui-tabs {
   display: flex;
   flex-direction: column;
@@ -66,29 +67,30 @@
 }
 /* Expand the clip into the existing gap without moving content. Keep each fade
    on the expanded edge so scrolled rows cannot show through above or below it. */
-.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-tab-panel:not([hidden]),
+.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-scroll-edge,
 .ui-workbench > .ui-scroll-edge:has(> .ui-tab-panel[data-scrollable]) {
-  margin: calc(-1 * var(--ui-scroll-paint-space));
+  margin: calc(-1 * var(--ui-scroll-paint-space)) calc(-1 * var(--ui-scroll-paint-inline));
 }
 /* A standalone toolbar may touch either viewport edge. Only borrow its row gap. */
 .ui-fixed-toolbar:not([data-fill]) > .ui-scroll-edge {
   margin-block: calc(-1 * var(--ui-scroll-paint-space));
 }
-.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-tab-panel:not([hidden]),
+.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-scroll-edge > .ui-tab-panel:not([hidden]),
 .ui-workbench > .ui-scroll-edge > .ui-tab-panel[data-scrollable],
 .ui-fixed-toolbar:not([data-fill]) > .ui-scroll-edge > .ui-toolbar-body {
   padding: var(--ui-scroll-paint-space);
   scroll-padding: var(--ui-scroll-paint-space);
 }
-.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-tab-panel:not([hidden]),
+.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-scroll-edge > .ui-tab-panel:not([hidden]),
 .ui-workbench > .ui-scroll-edge > .ui-tab-panel[data-scrollable] {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 /* Give the paged grid a definite viewport, keeping the pager's paint space inside it. */
-.ui-workbench > .ui-scroll-edge > .ui-tabs[data-fill] > .ui-tab-panel:not([hidden]) {
+.ui-workbench > .ui-scroll-edge > .ui-tabs[data-fill] > .ui-scroll-edge {
   flex: 1;
   margin-block-end: 0;
 }
@@ -153,7 +155,7 @@
   max-height: 60dvh;
   gap: var(--layout-stack-gap);
 }
-.ui-toolbar-body { overflow: auto; min-width: 0; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.ui-toolbar-body { overflow: auto; scrollbar-gutter: stable; min-width: 0; overflow-wrap: anywhere; overscroll-behavior: contain; }
 .ui-template-stream { min-height: 0; }
 .ui-template-stream[data-fill] {
   display: flex;
@@ -164,19 +166,55 @@
 .ui-template-stream[data-fill] > .ui-page-header { flex: none; align-items: center; gap: var(--space-xs); }
 .ui-template-stream[data-inset] > .ui-fixed-toolbar { width: 100%; max-width: var(--layout-width-standard); margin-inline: auto; }
 .ui-template-stream[data-inset] > .ui-fixed-toolbar > .ui-scroll-edge { min-block-size: 6rem; }
-.ui-template-stream[data-inset] .ui-toolbar-body { scrollbar-gutter: stable; padding-inline: var(--space-xs); }
+.ui-template-stream[data-inset] .ui-toolbar-body { padding-inline: var(--space-xs); }
+/* 消息列保持限宽，滚动裁剪边界延伸到页面两侧。 */
+.ui-template-stream[data-inset]:has(> .ui-fixed-toolbar) {
+  container-type: inline-size;
+}
+.ui-template-stream[data-inset] > .ui-fixed-toolbar > .ui-scroll-edge {
+  --stream-gutter: calc(var(--ui-scroll-paint-inline) + max(0px, (100cqi - var(--layout-width-standard)) / 2));
+  margin-inline: calc(-1 * var(--stream-gutter));
+}
+.ui-template-stream[data-inset] > .ui-fixed-toolbar > .ui-scroll-edge > .ui-toolbar-body {
+  padding-inline: calc(var(--space-xs) + var(--stream-gutter, 0px));
+}
 .ui-fixed-toolbar[data-fill] {
   flex: 1;
   max-height: none;
   gap: var(--layout-inline-gap);
 }
 .ui-fixed-toolbar[data-fill] .ui-toolbar-body { min-height: 0; overflow-anchor: none; }
+/* 滚动边界借用外侧留白，等量内边距保持内容宽度和分栏不变。 */
+.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-scroll-edge > .ui-tab-panel:not([hidden]),
+.ui-workbench > .ui-scroll-edge > .ui-tab-panel[data-scrollable] {
+  padding-inline: var(--ui-scroll-paint-inline);
+}
+.ui-fixed-toolbar[data-fill]:not(:has(> .ui-floating-composer, > .ui-thread-heading)) > .ui-scroll-edge:has(.ui-card, .ui-btn) {
+  margin: calc(-1 * var(--layout-inline-gap)) calc(-1 * var(--stream-gutter, var(--ui-scroll-paint-inline)));
+  margin-block-end: calc(-1 * var(--layout-inline-gap) - var(--shadow-reserve, 0px));
+}
+.ui-fixed-toolbar[data-fill]:not(:has(> .ui-floating-composer, > .ui-thread-heading)) > .ui-scroll-edge > .ui-toolbar-body:has(.ui-card, .ui-btn) {
+  padding: var(--layout-inline-gap) var(--stream-gutter, var(--ui-scroll-paint-inline));
+  padding-block-end: max(var(--card-shadow-end, 0px), calc(var(--layout-inline-gap) + var(--shadow-reserve, 0px)));
+}
+/* 末行阴影在滚动区内淡出，不把裁剪边界推到分页按钮上。 */
+.ui-fixed-toolbar:not(:has(> .ui-floating-composer, > .ui-thread-heading)) > .ui-scroll-edge > .ui-toolbar-body:has(.ui-card),
+.ui-workbench .ui-tab-panel:has(> .ui-previews, > .ui-grid > .ui-card, > .ui-card) {
+  --card-shadow-end: 48px;
+  padding-block-end: max(var(--card-shadow-end), var(--ui-scroll-paint-space));
+  scroll-padding-block-end: var(--card-shadow-end);
+}
+/* 空闲提示栏不占用交互空间，将其高度借给末尾卡片的阴影。 */
+.ui-fixed-toolbar[data-fill] > .ui-scroll-edge:has(.ui-card):has(+ .ui-region-feedback[data-phase='idle'] > .ui-feedback-text:only-child:empty) {
+  --shadow-reserve: max(44px, var(--ui-touch));
+}
 .ui-toolbar-body:focus-visible { outline-offset: -2px; }
 .ui-fixed-toolbar:has(> .ui-floating-composer) {
   position: relative;
   min-height: calc(6rem + var(--composer-height, 0px));
 }
-.ui-fixed-toolbar:has(> .ui-floating-composer) > .ui-scroll-edge::after { display: none; }
+.ui-fixed-toolbar:has(> .ui-floating-composer) > .ui-scroll-edge::after,
+.ui-fixed-toolbar:has(> .ui-floating-composer) > .ui-scroll-edge > [data-edge-blur]::after { display: none; }
 .ui-fixed-toolbar:has(> .ui-floating-composer) > .ui-scroll-edge > .ui-toolbar-body {
   padding-block-end: calc(var(--composer-height, 0px) + var(--space-xs));
   scroll-padding-block-end: var(--composer-height, 0px);

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
-import { revealReadyRoute } from './controller'
+import { revealReadyRoute, startRouteEntrance } from './controller'
 
 function svgStub() {
   const createdSvgs: unknown[] = []
@@ -78,13 +78,45 @@ function routeFixture(reducedMotion = false, reveal?: Parameters<typeof revealRe
   const page = { ...content('div', 0, 700, [container]), dataset: { routeWaiting: '' }, inert: true }
   const stop = revealReadyRoute(page as unknown as HTMLElement, reveal)
   return {
-    page, stop, preference, svg,
+    page, stop, preference, svg, content,
     icon, button, title, card, cardBottom, belowViewport, clipped, container,
   }
 }
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+test('切页按标题、说明和列表项错峰上移对焦，图片单独淡入，中途切走立即清理', () => {
+  const { content, stop } = routeFixture()
+  stop()
+  const title = { ...content('h1', 12, 60), filter: 'brightness(0.95)' }
+  const paragraph = content('p', 80, 64)
+  const icon = content('svg', 150, 20)
+  const first = content('li', 150, 32, [icon])
+  const second = content('li', 190, 32)
+  const photo = content('img', 50, 180)
+  const panel = {
+    ...content('div', 75, 200, [paragraph, first, second], ['ui-card']),
+    querySelector: (selector: string) => [paragraph, first, second].find(child => child.matches(selector)) ?? null,
+  }
+  const page = { ...content('div', 0, 600, [title, panel, photo]), dataset: { routeWaiting: 'switching' }, inert: true }
+  const cancel = startRouteEntrance(page as unknown as HTMLElement, { switching: true })
+  expect(page.inert).toBe(false)
+  expect(page.animate).not.toHaveBeenCalled()
+  expect(title.animate).toHaveBeenCalledWith([
+    { filter: 'brightness(0.95) blur(8px)', opacity: 0, translate: '0 12px' },
+    { filter: 'brightness(0.95)', opacity: '1', translate: '0 0' },
+  ], expect.objectContaining({ delay: 0, duration: 600, fill: 'backwards' }))
+  expect([paragraph, first, second].map(item => item.animate.mock.calls[0][1].delay)).toEqual([50, 140, 190])
+  expect(photo.animate.mock.calls[0][1].delay).toBe(120)
+  expect(photo.animate.mock.calls[0][0][0]).not.toHaveProperty('translate')
+  expect(icon.animate).not.toHaveBeenCalled()
+  expect(panel.animate).not.toHaveBeenCalled()
+  cancel?.()
+  for (const item of [title, paragraph, first, second, photo]) {
+    expect(item.animate.mock.results[0].value.cancel).toHaveBeenCalledOnce()
+  }
 })
 
 test('路由提交后立即入场，焦点标题做光学对焦淡入，主体卡片清晰错峰且不注入 SVG 滤镜池', () => {
@@ -157,4 +189,38 @@ test('减少动态效果时路由提交后直接显示', () => {
   expect(route.page.inert).toBe(false)
   expect(route.card.animate).not.toHaveBeenCalled()
   expect(route.svg.createdSvgs).toHaveLength(0)
+})
+
+test('切页等首屏加载完成，屏外占位不阻塞，切走后取消等待', () => {
+  let check: () => void
+  let changed: () => void
+  const disconnect = vi.fn()
+  vi.stubGlobal('MutationObserver', class {
+    constructor(callback: () => void) { changed = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { check = callback; return 1 })
+  const cancel = vi.fn()
+  vi.stubGlobal('cancelAnimationFrame', cancel)
+  vi.stubGlobal('getComputedStyle', () => ({ visibility: 'visible' }))
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const box = (top: number) => ({ getBoundingClientRect: () => ({ top, bottom: top + 50, left: 0, right: 90, width: 90, height: 50 }) })
+  const indicators = [box(10), box(80)]
+  const page = { ...box(0), dataset: { routeWaiting: 'switching' }, inert: true,
+    querySelectorAll: (selector: string) => selector === '.ui-loading-dots' ? indicators : [] }
+  const start = () => revealReadyRoute(page as unknown as HTMLElement, undefined, { switching: true, preset: 'instant' })
+  const stop = start()
+  stop()
+  expect(cancel).toHaveBeenCalledWith(1)
+  expect(disconnect).toHaveBeenCalledOnce()
+  const cleanup = start()
+  check!()
+  expect(page.inert).toBe(true)
+  indicators.shift()
+  changed!()
+  check!()
+  expect(page.inert).toBe(false)
+  expect(page.dataset.routeWaiting).toBeUndefined()
+  cleanup()
 })

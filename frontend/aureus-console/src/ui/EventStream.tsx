@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode, type Ref } from 'react'
 
 import { Button, IconButton } from './Button'
 import { ButtonGroup } from './ButtonGroup'
+import { useTabIndicator } from './Tabs'
 import { Timestamp } from './ActivityList'
 import { Card } from './Card'
 import './event-stream.css'
@@ -70,9 +71,11 @@ export function EventFilters({ label, range, choices, value, onChange }: {
   value: string
   onChange: (value: string) => void
 }) {
+  const indicator = useTabIndicator<HTMLDivElement>(value, choices.length, ':scope > [aria-pressed="true"]')
   return <div className="ui-event-filters">
     {range}
-    <ButtonGroup aria-label={label}>
+    <ButtonGroup {...indicator} aria-label={label}>
+      <span className="ui-tab-indicator" aria-hidden="true" />
       {choices.map(([name, key]) => <Button key={key} variant="ghost" size="sm" data-motion-press="none"
         aria-pressed={key === value} onClick={() => onChange(key)}>{name}</Button>)}
     </ButtonGroup>

@@ -6,6 +6,13 @@ import type { FormEvent } from 'react'
 
 import { genders, growthKeys, growthLayers, type Account, type OwnerGrant, type BaselineFields, type GrowthLayer, type PersonaVersion } from './persona-data'
 
+function versionSummary(content: string): string {
+  const limit = 60
+  const text = content.replace(/\s+/g, ' ').trim()
+  const characters = Array.from(text)
+  return characters.length > limit ? characters.slice(0, limit).join('') + '...' : text
+}
+
 function versionTime(value: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -22,7 +29,7 @@ export function LayerEditor({ layer, value, changed, history, onChange, onSave, 
       <CardHeading level={2} title={label} actions={
         <IconButton icon="save" label={`保存${label}`} variant="primary" disabled={!changed} onClick={onSave} />} />
       <Text id={`persona-${layer}-hint`}>用第一人称“我”填写。</Text>
-      <Textarea id={`persona-${layer}`} rows={5} aria-label={label} aria-describedby={`persona-${layer}-hint`}
+      <Textarea id={`persona-${layer}`} rows={15} aria-label={label} aria-describedby={`persona-${layer}-hint`}
         value={value} onChange={event => onChange(event.target.value)} />
       {history.length > 0 && <>
         <CardHeading title="最近的版本" />
@@ -34,7 +41,7 @@ export function LayerEditor({ layer, value, changed, history, onChange, onSave, 
                 <Timestamp value={version.time} label={versionTime(version.time)} />
                 <IconButton icon="history" label="用这个版本" size="sm" onClick={() => onRollback(version)} />
               </Inline>
-              {version.content ? <Disclosure summary={version.content.replace(/\s+/g, ' ').slice(0, 60)}>
+              {version.content ? <Disclosure summary={versionSummary(version.content)}>
                 <Text preserve>{version.content}</Text>
               </Disclosure> : <Text>（空）</Text>}
             </Stack>
@@ -89,7 +96,7 @@ function OwnerAccounts({ grants, changed, onRevoke }: {
     {grants.some(grant => grant.source === 'legacy') && <Text>旧关联缺少验证记录。请到设置页重新验证本人的 QQ，或将自己的账号加入手动列表。已建档的联系人不能手动转移。</Text>}
     {Array.from(accounts, ([key, { platform, id, sources }]) => {
       const label = sources.includes('legacy') ? '移除旧关联' : '撤销全部授权'
-      return <Inline key={key} justify="between">
+      return <Inline key={key}>
         <Text>{platform}:{id}</Text>
         {sources.map(source => <Badge key={source}>{grantLabels[source]}</Badge>)}
         {!sources.includes('internal') && <IconButton icon="ban" label={label + ' ' + platform + ':' + id} type="button" size="sm" variant="danger"
@@ -124,13 +131,13 @@ export function BaselineEditor({ grants, onRevoke, fields, originalGender, prono
       </Grid>
       <Stack id="owner-accounts" gap="xs">
         <Field label="你的账号" description="每行一个平台:账号，例如 qq:10000。">
-          <Textarea id="persona-accounts" rows={3} value={fields.accounts} onChange={event => onChange('accounts', event.target.value)} />
+          <Textarea id="persona-accounts" rows={4} value={fields.accounts} onChange={event => onChange('accounts', event.target.value)} />
         </Field>
         <NavItem href="/config?focus=qq.account_id">QQ 私聊验证</NavItem>
       </Stack>
       {grants && onRevoke && <OwnerAccounts grants={grants} changed={changed} onRevoke={onRevoke} />}
       <Field label="不变人格" description="用第一人称“我”填写性格、经历、价值观与底线。">
-        <Textarea id="persona-immutable" rows={8} value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} />
+        <Textarea id="persona-immutable" rows={12} value={fields.immutable} onChange={event => onChange('immutable', event.target.value)} />
       </Field>
     </EditForm>
   </Card>

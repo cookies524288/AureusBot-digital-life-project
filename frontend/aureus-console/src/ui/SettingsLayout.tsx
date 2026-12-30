@@ -5,7 +5,9 @@ import { Card } from './Card'
 import { ScrollEdge } from './ScrollEdge'
 import { SearchField } from './SearchField'
 import { revealPanel } from './motion/updates'
+import { useReadingPosition } from './reading'
 import { Stack } from './Stack'
+import { useTabIndicator } from './Tabs'
 import './settings-layout.css'
 
 export interface SettingsMatch {
@@ -38,12 +40,13 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
   const section = tabs.find(tab => tab.key === selected)
   const searchInput = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
-  const tabList = useRef<HTMLElement>(null)
+  const indicator = useTabIndicator<HTMLElement>(selected,
+    tabs.map(tab => `${tab.title}:${draftCounts.get(tab.key) ?? 0}`).join('|'), ':scope > [aria-current="true"]')
+  const tabList = indicator.ref
   const details = useRef<HTMLFieldSetElement>(null)
   const previous = useRef(selected)
+  useReadingPosition(details, 'settings:' + id + ':' + selected)
   useLayoutEffect(() => {
-    // Reset before the consumer's deep-link effect targets an individual field.
-    details.current?.scrollTo({ top: 0 })
     const list = tabList.current
     const active = list?.querySelector<HTMLElement>('[aria-current="true"]')
     if (!list || !active) return
@@ -54,7 +57,7 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
       left: Math.min(0, target.left - view.left) || Math.max(0, target.right - view.right),
       top: Math.min(0, target.top - view.top) || Math.max(0, target.bottom - view.bottom),
     })
-  }, [selected])
+  }, [selected, tabList])
   useLayoutEffect(() => {
     const changed = selected !== previous.current
     previous.current = selected
@@ -102,7 +105,8 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
           </Button>
         })}
       </div>
-      <ScrollEdge className="cfg-tab-column"><nav ref={tabList} className="cfg-tabs config-sections" aria-label="设置分区">
+      <ScrollEdge className="cfg-tab-column"><nav {...indicator} className="cfg-tabs config-sections" aria-label="设置分区">
+        <span className="ui-tab-indicator" aria-hidden="true" />
         {tabs.map(({ key, title }) => {
           const drafts = draftCounts.get(key) ?? 0
           return <Button variant="ghost" data-motion-press="none" type="button" key={key} className="nav-item" aria-current={selected === key}

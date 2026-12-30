@@ -12,7 +12,7 @@ export const learning = {
     },
     collection: {
       roots: 'ui-collection ui-collection-content ui-collection-sidebar ui-collection-list ui-collection-option ui-collection-copy ui-collection-count ui-collection-fields ui-collection-feedback',
-      children: 'ui-field ui-select-wrap ui-search-field ui-select ui-input ui-region-feedback',
+      children: 'ui-field ui-select-wrap ui-search-field ui-select ui-input ui-region-feedback ui-scroll-edge',
     },
     'asset-grid': {
       roots: `ui-asset-workspace ui-asset-toolbar ui-asset-controls ui-asset-status ui-asset-batch ui-asset-grid

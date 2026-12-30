@@ -97,12 +97,11 @@ interface RenderContext {
   setRestoreTarget: (field: ConfigField) => void
   previewCleanup: (field: ConfigField) => void
   memoStatus: ReturnType<typeof useMemoCapacityStatus>
-  locate: (field: ConfigField) => void
   models?: ModelsView
 }
 
 export function renderControls({ data, fields, draft, updateField, updateFields, discardField, setRestoreTarget,
-  previewCleanup, memoStatus, locate, models }: RenderContext) {
+  previewCleanup, memoStatus, models }: RenderContext) {
   return function renderField(field: ConfigField) {
     const id = fieldId(field.key)
     const isQQ = field.tab === 'qq'
@@ -122,7 +121,7 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
     const range = field.schema.type === 'integer' || field.schema.type === 'number'
       ? numericHint(field, String(draft.raw[field.key] ?? field.original ?? '')) : ''
     const live = ['body.energy_enabled', 'feedback.enabled', 'judge.enabled'].includes(field.key) &&
-      <BodyTopic keys={[field.key]} fields={fields} pending={pending ?? {}} roleplay={data?.roleplay_mode} locate={locate} />
+      <BodyTopic keys={[field.key]} fields={fields} pending={pending ?? {}} roleplay={data?.roleplay_mode} />
     const warning = data?.retention_warnings?.[field.key]
     let visionDetailStatus
     if (field.key === 'vision.high_detail_images_per_request' && data) {
@@ -155,10 +154,6 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
             <Text>{effect}</Text>
             <ParameterName name={field.key} />
             {dependencyReason && <Text id={`${id}-dependency`}>{dependencyReason}</Text>}
-            {parents.length > 0 && <Stack gap="sm">
-              {parents.map(parent => <Button key={parent.key} type="button" size="sm" onClick={() => locate(parent)}>
-                查看{parent.title}</Button>)}
-            </Stack>}
             {notes.map((note, index) => note && <Text key={index}>{note}</Text>)}
             {field.source && <Facts items={[{ label: '开发默认值', value: String(field.defaultValue) }, { label: '来源', value: field.source }]} />}
             {field.readonly && field.key !== 'heartbeat.chat_meme_glossary' &&

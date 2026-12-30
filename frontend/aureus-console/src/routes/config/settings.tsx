@@ -403,7 +403,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const models = useQuery({ ...modelsOptions, enabled: Boolean(data) && full, staleTime: 30_000 })
   const renderField = renderControls({
     data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, previewCleanup, memoStatus,
-    locate, models: models.isError ? undefined : models.data,
+    models: models.isError ? undefined : models.data,
   })
 
   const draftCounts = useMemo(() => {

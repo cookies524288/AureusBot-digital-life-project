@@ -261,12 +261,16 @@ dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
 :is([data-motion-activity-blink='none']) .ui-loading-dots > [aria-hidden] {
   animation: motion-loading-delay 150ms step-end;
 }
-.ui-anim-activity-dots { display:block; width:3ch; overflow:hidden; animation: var(--motion-activity-dots-animation); }
+.ui-anim-activity-dots {
+  flex: none;
+  white-space: nowrap;
+  animation: var(--motion-activity-dots-animation);
+}
 @keyframes motion-pixel-step { 50%, 100% { opacity: var(--motion-activity-floor, 0); } }
 @keyframes motion-activity-dots {
-  from { width: 1ch; }
-  33.333% { width: 2ch; }
-  66.667%, 100% { width: 3ch; }
+  from { clip-path: inset(0 66.667% 0 0); }
+  33.333% { clip-path: inset(0 33.333% 0 0); }
+  66.667%, 100% { clip-path: inset(0); }
 }
 
 :root, [data-motion-flow-dash='march'] { --motion-flow-animation: motion-flow-march var(--motion-flow-duration) linear infinite; }
@@ -298,7 +302,7 @@ dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
 .shell-group::before, .shell-group::after { transition: opacity var(--motion-nav-opacity), top var(--motion-nav-duration) var(--shell-ease); }
 .console-nav .shell-item { transition: background var(--motion-nav-duration) var(--shell-ease), color var(--motion-nav-duration) var(--shell-ease); }
 .console-nav .shell-item::before { transition: transform var(--motion-nav-duration) var(--shell-ease); }
-.shell-backdrop { transition: backdrop-filter var(--motion-nav-backdrop) var(--shell-ease); }
+.shell-backdrop { transition: opacity var(--motion-nav-backdrop) var(--shell-ease); }
 .console-nav::after { transition: opacity var(--motion-nav-edge) var(--shell-ease); }
 @media (width > 820px) {
   .console-nav:not([data-collapsed='true']):is(:hover,:has(:focus-visible)) .shell-label { transition-delay: var(--motion-nav-label-delay); }
@@ -438,6 +442,7 @@ dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
 .ui-anim-tab-switch { animation: var(--motion-tab-animation); }
 @media (prefers-reduced-motion: no-preference) {
   .ui-tab:enabled, .ui-nav-item { transition: var(--motion-tab-label); }
+  .ui-desktop-icon { transition: background-color 120ms, border-color 120ms; }
   .ui-tab-indicator { transition: var(--motion-tab-indicator); }
 }
 @keyframes motion-tab-reveal { from { opacity: 0; } to { opacity: 1; } }

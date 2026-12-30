@@ -10,7 +10,7 @@
   position: relative;
   display: block;
   width: 100%;
-  padding-inline-end: 2.1rem;
+  padding-inline: var(--pill-content-inset) calc(var(--pill-content-inset) + 1rem);
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -19,7 +19,7 @@
 .ui-picker[data-variant='select'] > .ui-btn::after {
   content: '';
   position: absolute;
-  inset-inline-end: 11px;
+  inset-inline-end: calc(var(--pill-content-inset) - 1px);
   top: calc(50% - 5px);
   width: 10px;
   height: 10px;

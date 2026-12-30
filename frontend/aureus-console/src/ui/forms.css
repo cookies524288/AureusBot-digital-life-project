@@ -13,7 +13,7 @@
   font-size: var(--text-label);
   overflow-wrap: anywhere;
 }
-.ui-file-selection:focus-within { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.ui-file-selection:focus-within { outline: 1px solid var(--mat-field-border-focus); outline-offset: 2px; }
 .ui-file-selection > .ui-file-picker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .ui-file-selection > .ui-file-picker:disabled { cursor: not-allowed; }
 .ui-file-selection:not([data-drop]) > span:first-of-type {

@@ -5,7 +5,7 @@ import { Stack } from '../Stack'
 import { Text } from '../Composites'
 import { QQMark } from '../icons/marks'
 import { RecordList } from '../ListRow'
-import { Avatar, DirectoryItem, InteractionNotice, MediaPreview, Shortcut, ShortcutGrid,
+import { Avatar, DirectoryItem, InteractionNotice, MediaPreview, DesktopIcon, ShortcutGrid,
   ThreadActions, ThreadActivity, ThreadHeading, ThreadLayout } from '../threads'
 
 export function InboxExamples() {
@@ -16,8 +16,8 @@ export function InboxExamples() {
   const [preview, setPreview] = useState(false)
   return <Stack>
     <ShortcutGrid>
-      <Shortcut label="打开会话示例" hint="右键或长按显示其他操作" onOpen={() => setOpen(true)}
-        onAlternate={() => setAlternate(value => !value)}><QQMark />会话</Shortcut>
+      <DesktopIcon name="example" label="打开会话示例" hint="右键或长按显示其他操作" onOpen={() => setOpen(true)}
+        onAlternate={() => setAlternate(value => !value)}><QQMark />会话</DesktopIcon>
     </ShortcutGrid>
     {alternate && <Text>其他操作</Text>}
     <ThreadLayout label="会话列表" active="周末计划" showThread={open} directory={

@@ -2,7 +2,9 @@ import { createContext, useContext, useId, useLayoutEffect, useRef, useState, ty
 
 import { uiClassName } from './class-name'
 import { Destination } from './NavItem'
+import { ScrollEdge } from './ScrollEdge'
 import { revealPanel } from './motion/updates'
+import { useReadingPosition } from './reading'
 
 const PanelContext = createContext<{ current: boolean } | null>(null)
 
@@ -22,13 +24,14 @@ type PanelIdentity = { id: string; labelledBy: string; scrollable?: false; title
 export function RoutePanel({ id, labelledBy, scrollable, title, children }: PanelIdentity & { children: ReactNode }) {
   const parent = useContext(PanelContext)
   const panel = useRef<HTMLDivElement>(null)
+  useReadingPosition(panel, scrollable && title ? 'panel:' + title : undefined)
   useLayoutEffect(() => {
     if (parent?.current && panel.current) return revealPanel(panel.current)
   }, [parent])
   return <div ref={panel} id={id} className="ui-tab-panel" data-scrollable={scrollable || undefined}
     role={scrollable ? undefined : 'tabpanel'} aria-labelledby={labelledBy}>
     {title && <h2 className="ui-sr-only">{title}</h2>}
-    {children}
+    <PanelContext.Provider value={null}>{children}</PanelContext.Provider>
   </div>
 }
 
@@ -42,6 +45,7 @@ export interface TabItem {
 type TabChoice = Omit<TabItem, 'content'>
 
 export interface TabsProps extends Omit<ComponentPropsWithRef<'div'>, 'children'> {
+  readingScope?: string
   items: readonly TabItem[]
   footer?: ReactNode
   value?: string
@@ -69,20 +73,63 @@ export function tabForKey(items: readonly TabChoice[], current: string, key: str
 }
 
 /** Route links and tab buttons use the same measured indicator, including wrapped rows. */
-export function useTabIndicator<ElementType extends HTMLElement>(selectedId: string | undefined, count: number) {
+export function useTabIndicator<ElementType extends HTMLElement>(
+  selectedId: string | undefined, layoutKey: ReactNode,
+  selector = ':scope > [aria-selected="true"], :scope > [aria-current="page"]',
+  choices = ':scope > button, :scope > a[href]',
+) {
   const listRef = useRef<ElementType>(null)
   const [indicator, setIndicator] = useState<TabIndicatorRect | null>(null)
 
   useLayoutEffect(() => {
     const list = listRef.current
     if (!list) return
+    let distance = 0
+    let lastWheel = -Infinity
+    let lastChange = -Infinity
+    function wheel(event: WheelEvent) {
+      if (!list || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+      const active = list.querySelector(selector)
+      if (!active || !delta) return
+      const tabs = Array.from(list.querySelectorAll<HTMLElement>(choices))
+        .filter(tab => tab.getClientRects().length && !tab.matches(':disabled') &&
+          (active.contains(tab) || tab.getAttribute('aria-disabled') !== 'true'))
+      const index = tabs.findIndex(tab => active.contains(tab))
+      const next = tabs[index + Math.sign(delta)]
+      if (index < 0 || !next) return
+      event.preventDefault()
+      // 合并触控板的连续小位移，避免一次滑动跨过多个分区。
+      if (event.timeStamp - lastWheel > 150 || distance * delta < 0) distance = 0
+      lastWheel = event.timeStamp
+      if (lastWheel - lastChange < 120) return
+      distance += delta
+      if (event.deltaMode === 0 && Math.abs(distance) < 32) return
+      distance = 0
+      lastChange = lastWheel
+      if (active.contains(document.activeElement)) next.focus({ preventScroll: true })
+      next.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' } as ScrollIntoViewOptions)
+      next.click()
+    }
+    list.addEventListener('wheel', wheel, { passive: false })
+    return () => list.removeEventListener('wheel', wheel)
+  }, [selector, choices])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
     const measure = () => {
-      const active = list.querySelector<HTMLElement>(':scope > [aria-selected="true"], :scope > [aria-current="page"]')
+      const active = list.querySelector<HTMLElement>(selector)
       if (!active || active.offsetWidth <= 0 || active.offsetHeight <= 0) {
         setIndicator(null)
         return
       }
       const next = { x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight }
+      // 分组列表中的选中行可能相对组容器定位。
+      for (let parent = active.offsetParent; parent instanceof HTMLElement && parent !== list; parent = parent.offsetParent) {
+        next.x += parent.offsetLeft + parent.clientLeft
+        next.y += parent.offsetTop + parent.clientTop
+      }
       setIndicator(prev => (prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h) ? prev : next)
     }
     measure()
@@ -90,7 +137,7 @@ export function useTabIndicator<ElementType extends HTMLElement>(selectedId: str
     const observer = new ResizeObserver(measure)
     observer.observe(list)
     return () => observer.disconnect()
-  }, [selectedId, count])
+  }, [selectedId, layoutKey, selector])
 
   const indicatorStyle = indicator ? {
     '--tab-indicator-x': `${indicator.x}px`,
@@ -148,8 +195,10 @@ export function TabStrip(props: TabStripProps) {
 
 /** 水平页签，方向键移动焦点时同步打开对应内容。 */
 export function Tabs({
-  items, value, defaultValue, onValueChange, footer, className, 'aria-label': label, 'aria-labelledby': labelledBy, ...props
+  items, value, defaultValue, onValueChange, footer, className, readingScope,
+  'aria-label': label, 'aria-labelledby': labelledBy, ...props
 }: TabsProps) {
+  const outlet = useContext(PanelContext)
   const prefix = useId()
   const [localValue, setLocalValue] = useState(defaultValue)
   const current = value ?? localValue
@@ -159,6 +208,8 @@ export function Tabs({
 
   const previous = useRef(selected?.id)
   const active = useRef<HTMLDivElement>(null)
+  useReadingPosition(active, outlet && selected && readingScope !== undefined
+    ? JSON.stringify(['tabs', label, selected.id, readingScope]) : undefined, 'switch')
   useLayoutEffect(() => {
     const changed = selected?.id !== previous.current
     previous.current = selected?.id
@@ -171,16 +222,19 @@ export function Tabs({
     onValueChange?.(id)
   }
 
+  const panels = items.map(item => (
+    <div key={item.id} ref={selected?.id === item.id ? active : undefined} id={panelId(item.id)} role="tabpanel" aria-labelledby={tabId(item.id)}
+      hidden={item.id !== selected?.id} tabIndex={0} className="ui-tab-panel">
+      {item.content}
+    </div>
+  ))
+
   return (
     <div {...props} className={uiClassName('ui-tabs', className)}>
       <TabStrip items={items} current={selected?.id} label={label} labelledBy={labelledBy}
         tabId={tabId} panelId={panelId} select={select} />
-      {items.map(item => (
-        <div key={item.id} ref={selected?.id === item.id ? active : undefined} id={panelId(item.id)} role="tabpanel" aria-labelledby={tabId(item.id)}
-          hidden={item.id !== selected?.id} tabIndex={0} className="ui-tab-panel">
-          {item.content}
-        </div>
-      ))}
+      {/* 工作台仅在滚动面板外绘制边缘，内嵌页签跟随正文滚动。 */}
+      {outlet ? <PanelContext.Provider value={null}><ScrollEdge>{panels}</ScrollEdge></PanelContext.Provider> : panels}
       {footer && <div data-tabs-footer>{footer}</div>}
     </div>
   )

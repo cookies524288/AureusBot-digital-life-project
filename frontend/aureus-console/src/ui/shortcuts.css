@@ -1,22 +1,50 @@
 .ui-shortcuts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, min(100%, clamp(8rem, (100% - var(--space-md)) / 2, 10rem)));
-  gap: var(--space-md);
+  align-content: start;
+  justify-content: start;
+  justify-items: center;
+  align-items: center;
   min-width: 0;
-  max-width: calc(30rem + var(--space-md) * 2);
+  min-height: 112px;
 }
-.ui-shortcuts > button.ui-btn {
+.ui-shortcuts[data-desktop=true] { flex: 1; min-height: 224px; }
+.ui-desktop-icon {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: var(--space-xs-plus);
-  width: 100%;
-  height: auto;
-  min-height: 7rem;
-  max-width: 10rem;
-  padding: var(--space-xs-plus);
-  overflow-wrap: anywhere;
-  white-space: normal;
+  gap: 7px;
+  width: 100px;
+  height: 108px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  background: transparent;
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+
 }
-.ui-shortcuts button[aria-description] { -webkit-touch-callout: none; user-select: none; }
-.ui-shortcuts :is(svg, .ui-icon) { width: 32px; height: 32px; color: var(--shell-accent); }
+.ui-desktop-icon > :is(svg, .ui-icon) {
+  box-sizing: border-box;
+  width: 68px;
+  height: 68px;
+  padding: 13px;
+  border-radius: 20px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--text);
+  shape-rendering: crispEdges;
+  pointer-events: none;
+}
+.ui-desktop-icon > .ui-icon { color: var(--gold); }
+.ui-desktop-icon:hover { background: color-mix(in srgb, var(--gold) 6%, transparent); }
+.ui-desktop-icon[aria-pressed=true] {
+  background: rgb(128 128 128 / 5%);
+  border-color: rgb(128 128 128 / 60%);
+}
+.ui-desktop-icon[data-dragging=true] { z-index: 2; cursor: grabbing; opacity: .85; }

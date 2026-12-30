@@ -11,14 +11,14 @@ const values = { 'safety.monthly_token_limit': 3000, 'body.energy_enabled': true
 const fields = Object.entries(values).map(([key, original]) => ({ key, original }) as ConfigField)
 function topic(key: string, pending: Record<string, unknown>, roleplay = false) {
   return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
-    <BodyTopic keys={[key]} fields={fields} pending={pending} roleplay={roleplay} locate={() => {}} />
+    <BodyTopic keys={[key]} fields={fields} pending={pending} roleplay={roleplay} />
   </QueryClientProvider>)
 }
 
 it('keeps an unlimited running allowance while a finite saved limit awaits restart', () => {
   const html = topic('body.energy_enabled', { 'safety.monthly_token_limit': null })
   expect(html).toContain('月度不限，没有固定')
-  expect(html).toContain('查看全站每月 Token 额度')
+  expect(html).not.toContain('<button')
   expect(html).not.toContain('3000')
 })
 it('uses rounded running readings and never promises reserve when disabled or exhausted', () => {

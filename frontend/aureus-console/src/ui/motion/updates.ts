@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 
-import { motionDuration } from './controller'
+import { focusPanelContent, motionDuration } from './controller'
+import { resetPanelLayout } from './layout'
 import { currentMotionPreset, watchMotionPreset } from './presets'
 
 const reducedMotion = '(prefers-reduced-motion: reduce)'
@@ -87,12 +88,38 @@ export function useStatusChange(state: string) {
   return label
 }
 
+/** 只观察占位符所在层，在同一次提交中接替它的新节点才参与聚焦。 */
+export function watchLoadingContent(dots: HTMLSpanElement | null) {
+  const parent = dots?.parentElement
+  if (!dots || !parent || parent.closest('button, .ui-page-header, nav, .ui-region-feedback')) return
+  const observer = new MutationObserver(reveal)
+  function reveal(records: MutationRecord[]) {
+    if (!dots || !parent) return
+    if (!records.some(record => Array.from(record.removedNodes).includes(dots))) return
+    observer.disconnect()
+    if (!parent.isConnected || dots.isConnected) return
+    const added = records.flatMap(record => Array.from(record.addedNodes))
+      .filter((node): node is Element => node instanceof Element && node.parentElement === parent
+        && !node.matches('.ui-loading-dots, .ui-page-header, nav, [role="tablist"]'))
+    if (added.length) focusPanelContent(parent, added)
+  }
+  observer.observe(parent, { childList: true })
+  return () => queueMicrotask(() => {
+    reveal(observer.takeRecords())
+    observer.disconnect()
+  })
+}
+
 /** The selected panel owns entry. Discard the trigger on interruption, including
  * instant or reduced motion, so restoring a preference cannot replay this switch. */
 export function revealPanel(panel: HTMLElement) {
+  resetPanelLayout(panel)
   if (panel.closest('[inert], [hidden], [data-route-waiting]')) return
   const preference = matchMedia(reducedMotion)
   if (currentMotionPreset('tab-switch') === 'instant' || preference.matches) return
+  if (typeof panel.animate === 'function' && currentMotionPreset('route-enter') === 'blur-reveal') {
+    return focusPanelContent(panel)
+  }
   // A same-frame replacement can reuse the panel. Resolve the removed class
   // before attaching it again, then observe only this particular CSS animation.
   panel.getAnimations()

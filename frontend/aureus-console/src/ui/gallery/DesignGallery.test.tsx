@@ -71,7 +71,7 @@ test('预览主题只标记样本区域，选择按钮表明当前亮暗状态',
 
 test('每个动效独立提供完整的预设、即时模式及操作，打开时不自动试播', () => {
   const markup = renderToStaticMarkup(<DesignGallery initialCategory="motion" />)
-  const samples = markup.split('<div class="ui-card ui-gallery-group">').slice(1)
+  const samples = markup.split('<div data-card="" class="ui-card ui-gallery-group">').slice(1)
     .filter(group => group.includes('ui-gallery-stage'))
   expect(samples).toHaveLength(MOTION_SLOT_NAMES.length)
   for (const slot of MOTION_SLOT_NAMES) {

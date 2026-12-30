@@ -142,8 +142,9 @@
   --layer-toast: 900;
   --ui-touch: var(--touch-size);
   --ui-scrollbar-width: 12px;
-  --ui-scroll-edge-height: 32px;
+  --ui-scroll-edge-height: 44px;
   --ui-scroll-paint-space: var(--space-xs);
+  --ui-scroll-paint-inline: var(--layout-page-x);
   --ui-backdrop-filter: blur(2px);
 }
 
@@ -164,6 +165,7 @@
   --layout-stack-gap: 12px;
   --layout-inline-gap: 10px;
   --layout-row-pad-y: 10px;
+  --pill-content-inset: 17px;
   --layout-row-pad-x: 12px;
   --layout-label-col: 180px;
 }
@@ -255,14 +257,16 @@
 /* 卡片与浮层共用每套主题的投影，保留原来外壳的深浅差。 */
 :root,
 [data-ui-preview-theme='light'] {
-  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(64 78 82 / 7%), 0 6px 18px rgb(64 78 82 / 7%);
+  --shadow-card-outer: 0 2px 13px rgb(64 78 82 / 6%), 0 7px 34px rgb(64 78 82 / 9%);
+  --shadow-card: inset 0 1px 0 var(--highlight), var(--shadow-card-outer);
   --shadow-elevated: 8px 0 28px rgb(38 52 57 / 16%);
   --shadow-overlay: 0 2px 6px rgb(38 52 57 / 12%), 0 18px 42px rgb(38 52 57 / 18%);
   --shell-accent: #b58900; --shell-active: #755800;
 }
 :root[data-theme='dark'],
 [data-ui-preview-theme='dark'] {
-  --shadow-card: inset 0 1px 0 var(--highlight), 0 1px 2px rgb(0 0 0 / 45%), 0 8px 22px rgb(0 0 0 / 38%);
+  --shadow-card-outer: 0 2px 13px rgb(0 0 0 / 29%), 0 8px 36px rgb(0 0 0 / 38%);
+  --shadow-card: inset 0 1px 0 var(--highlight), var(--shadow-card-outer);
   --shadow-elevated: 8px 0 30px rgb(0 0 0 / 52%);
   --shadow-overlay: 0 2px 6px rgb(0 0 0 / 50%), 0 18px 48px rgb(0 0 0 / 55%);
   --shell-accent: #e6bf4d; --shell-active: #e6bf4d;

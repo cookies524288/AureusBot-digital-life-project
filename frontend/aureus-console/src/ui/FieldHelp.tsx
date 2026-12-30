@@ -5,10 +5,6 @@ import './settings-layout.css'
 
 const hoverDelayMs = 600
 
-function TooltipContent({ children }: { children: ReactNode }) {
-  return <><b aria-hidden="true">i</b><div>{children}</div></>
-}
-
 type Anchor = Pick<DOMRect, 'top' | 'bottom' | 'left'>
 
 function positionTooltip(note: HTMLElement, rect: Anchor) {
@@ -125,7 +121,7 @@ export function TooltipHost() {
   if (!hint) return null
   const target = hint.target.closest('dialog:modal') ?? document.body
   const children = <div ref={tip} className="ui-field-tip" role="tooltip" popover="manual">
-    <TooltipContent>{hint.text}</TooltipContent>
+    <div>{hint.text}</div>
   </div>
   return createPortal(children, target)
 }
@@ -201,7 +197,7 @@ export function FieldHelp({ id, title, children, live }: FieldHelpProps) {
       onBlur={event => leave(event.relatedTarget)}
       onToggle={event => { if (event.target === event.currentTarget) setOpen(event.newState === 'open') }}
       onPointerLeave={event => { if (event.pointerType === 'mouse') leave(event.relatedTarget) }}>
-      <TooltipContent>{children}{open && live}</TooltipContent>
+      <div>{children}{open && live}</div>
     </div>
   </>
 }

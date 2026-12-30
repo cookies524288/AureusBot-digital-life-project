@@ -12,6 +12,7 @@ import { mediaOrigins } from '../inbox/inbox-data'
 import { browsePictures, pictureIdentity, pictureIndexStatus, pictureMedia, pictureQueryKey, pictureSource,
   pictureStatus, pictureTitle, type PictureAvailability, type PictureEntry, type PictureSelection } from './picture-data'
 import { MemoryPanel } from './memory-page'
+import { useReadingPosition } from '../../ui/reading'
 import { ImageDirectory } from './image-directory'
 
 function PictureImage({ item, full = false }: { item: PictureEntry; full?: boolean }) {
@@ -74,6 +75,7 @@ function PictureCatalog({ retry }: { retry?: () => void }) {
   const queryKey = [...pictureQueryKey, selection] as const
   const { query: result, page: shownPage } = usePageQuery({ queryKey, queryFn: ({ signal }) => browsePictures(selection, signal), enabled: selection.limit > 0 })
   const denied = result.error instanceof ApiError && [401, 403, 404, 503].includes(result.error.status)
+  useReadingPosition(grid, denied || !selection.limit ? undefined : JSON.stringify(queryKey))
   const loading = result.isPending || result.isPlaceholderData
   const data = denied ? undefined : result.data
   const selected = data?.enabled ? data.items.find(item => pictureIdentity(item) === editing) : undefined
@@ -103,7 +105,6 @@ function PictureCatalog({ retry }: { retry?: () => void }) {
 
   function select(next: PictureSelection) {
     setEditing(undefined)
-    if (grid.current) grid.current.scrollTop = 0
     if (JSON.stringify(next) === JSON.stringify(selection)) void result.refetch()
     else setSelection(next)
   }

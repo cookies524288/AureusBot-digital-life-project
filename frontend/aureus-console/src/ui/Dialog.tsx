@@ -75,6 +75,7 @@ export function ModalSurface({
       inert={!open || props.inert}
       className={uiClassName(`ui-${surface}`, className)}
       data-size={size}
+      data-confirm={className === 'ui-confirm-dialog' || undefined}
       data-anchored={anchorActions || undefined}
       data-reading={bodyLabel ? '' : undefined}
       closedby={dismissible ? 'any' : 'none'}

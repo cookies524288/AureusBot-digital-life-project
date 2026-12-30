@@ -64,16 +64,18 @@
   padding: var(--space-xs);
   max-height: 30dvh;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ui-event-filters .ui-select { min-height: 44px; }
-.ui-event-filters .ui-button-group { flex: 1 1 20rem; }
+.ui-event-filters .ui-button-group { position: relative; flex: 1 1 20rem; }
 @media (max-height: 36rem) {
   .ui-event-filters .ui-button-group { gap: var(--space-2xs); }
   .ui-event-filters .ui-btn { padding-inline: var(--space-xs); }
   .ui-events { padding-block: var(--space-sm); }
 }
-.ui-event-filters .ui-btn { --ui-btn-shadow: none; white-space: nowrap; }
-.ui-event-filters .ui-btn[aria-pressed='true'] { border-color: var(--gold); background: var(--gold-soft); color: var(--text); }
+.ui-event-filters .ui-btn { position: relative; --ui-btn-shadow: none; white-space: nowrap; }
+.ui-event-filters .ui-btn[aria-pressed='true'] { border-color: transparent; background: transparent; color: var(--mat-nav-item-active-text); }
+.ui-event-filters .ui-button-group:not([data-tab-indicator-ready]) .ui-btn[aria-pressed='true'] { background: var(--mat-nav-item-active-bg); }
 @media (max-width: 40rem) and (height > 36rem) {
   .ui-event-meta { flex-basis: 100%; }
 }

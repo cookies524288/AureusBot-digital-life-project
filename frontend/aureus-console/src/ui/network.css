@@ -27,8 +27,8 @@
 .ui-network-node:active { cursor: grabbing; }
 .ui-network-node circle { stroke: var(--mat-graph-node-stroke); stroke-width: 2; fill: var(--mat-graph-node-fill); }
 .ui-network-node:is([data-selected], :hover, :focus-visible) circle {
-  stroke: var(--mat-graph-edge-highlight);
-  stroke-width: 4;
+  stroke: var(--mat-field-border-focus);
+  stroke-width: 2.5;
   fill: var(--mat-graph-node-selected);
 }
 .ui-network-edge { cursor: pointer; }

@@ -25,8 +25,9 @@
   inset-inline: 2px;
   height: 8px;
   background:
-    repeating-linear-gradient(to right, transparent 0 8px, var(--surface) 8px 10px),
-    linear-gradient(to right, var(--gold-strong) calc(var(--position) * 100%), var(--surface-2) 0);
+    repeating-linear-gradient(90deg, transparent 0 calc(100% / 12 - 2px), var(--surface) 0 calc(100% / 12)),
+    repeating-linear-gradient(135deg, transparent 0 3px, var(--surface) 3px 6px),
+    linear-gradient(to right, var(--gold-strong) calc(var(--position) * 100%), var(--rule) 0);
 }
 .ui-pixel-slider input {
   position: absolute;
@@ -81,7 +82,7 @@
   color: var(--gold);
 }
 .ui-pixel-slider input:focus-visible + [data-thumb] {
-  outline: 2px solid var(--gold);
+  outline: 1px solid var(--mat-field-border-focus);
   outline-offset: 2px;
 }
 .ui-pixel-slider[data-disabled] { opacity: .65; }

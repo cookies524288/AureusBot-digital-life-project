@@ -103,7 +103,8 @@ export function ExpressionClusters({ openExpression }: { openExpression: (id: nu
       <Card><Stack gap="sm" aria-busy={model.clusters.isPlaceholderData}>
         <CardHeading title="使用情景" status={<Inline gap="xs"><Badge>{listing.total_clusters} 个簇</Badge>
           <Text role="status">{listing.sample_count} 条表达</Text></Inline>} />
-        <Stack inert={model.clusters.isPlaceholderData}><CollectionList label="表达方式簇列表" key={model.page}>
+        <Stack inert={model.clusters.isPlaceholderData}><CollectionList label="表达方式簇列表" key={model.page}
+          readingKey={JSON.stringify(['clusters', model.page, model.multiOnly, model.search])}>
           {listing.clusters.map(cluster => <CollectionOption key={clusterKey(cluster)}
             active={model.activeKey === clusterKey(cluster)} label={cluster.situation} count={<>{cluster.size} 条</>}
             onSelect={() => move('expressionClusterSelection', clusterKey(cluster))} />)}

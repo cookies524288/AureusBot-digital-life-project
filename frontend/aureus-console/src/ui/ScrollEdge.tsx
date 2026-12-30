@@ -49,5 +49,8 @@ function trackEdges(frame: HTMLDivElement) {
 /** Keep the blur outside the scrolling child so it never counts as a list row. */
 export function ScrollEdge({ children, className, fill }: ScrollEdgeProps) {
   return <div ref={trackEdges} className={uiClassName('ui-scroll-edge', className)} data-fill={fill || undefined}
-    onScrollCapture={markScrolled}>{children}</div>
+    onScrollCapture={markScrolled}>
+    {children}
+    <div aria-hidden="true" data-edge-blur="" />
+  </div>
 }

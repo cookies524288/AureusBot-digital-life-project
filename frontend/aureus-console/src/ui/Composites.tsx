@@ -10,7 +10,7 @@ import { Icon } from './icons/Icon'
 export interface TextProps {
   children: ReactNode
   role?: 'status' | 'alert'
-  preserve?: boolean
+  preserve?: boolean | 'full'
   id?: string
   tabIndex?: number
   'aria-label'?: string

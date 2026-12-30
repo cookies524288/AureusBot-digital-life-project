@@ -55,13 +55,13 @@
   position: absolute;
   inset: 4px 3px 0;
   border-radius: var(--radius-xs);
-  background: var(--mat-organ-tile-shadow);
-  filter: blur(2px);
+  background: color-mix(in srgb, var(--mat-organ-tile-shadow) 85%, transparent);
+  filter: blur(5px);
   translate: 0 3px;
   pointer-events: none;
 }
 .ui-flow-node[data-dragging] { cursor: grabbing; z-index: var(--layer-local-overlay); }
-.ui-flow-node:focus-visible { outline: 2px dashed hsl(var(--ring)); outline-offset: 4px; }
+.ui-flow-node:focus-visible { outline: 1px dashed var(--mat-field-border-focus); outline-offset: 4px; }
 .ui-flow-node .ui-tile {
   position: absolute;
   inset: 0;

@@ -12,6 +12,7 @@ function fitDraft(box: HTMLTextAreaElement) {
 }
 
 interface ComposerProps {
+  neutralSend?: boolean
   id?: string
   label: string
   placeholder?: string
@@ -24,7 +25,7 @@ interface ComposerProps {
   hint?: string
 }
 
-export function Composer({ id, label, placeholder, value, onChange, onSend, disabled, submitDisabled,
+export function Composer({ neutralSend, id, label, placeholder, value, onChange, onSend, disabled, submitDisabled,
   pendingLabel, hint }: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const fieldId = useId()
@@ -50,7 +51,7 @@ export function Composer({ id, label, placeholder, value, onChange, onSend, disa
     return () => { observer.disconnect(); cancelAnimationFrame(frame) }
   }, [])
 
-  return <form className="ui-composer" data-motion-module="" data-motion-composer=""
+  return <form className="ui-composer" data-neutral-send={neutralSend || undefined} data-motion-module="" data-motion-composer=""
     onSubmit={event => { event.preventDefault(); if (!blocked) onSend() }}>
     <label htmlFor={id ?? fieldId}>{label}</label>
     <Textarea id={id ?? fieldId} ref={field} rows={1} value={value} disabled={disabled}

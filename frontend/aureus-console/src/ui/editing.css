@@ -41,7 +41,12 @@
   overflow-wrap: anywhere;
 }
 .ui-setting-row:first-child { border-top: 0; }
-.ui-setting-label { min-width: 0; font-size: var(--text-label); font-weight: 600; line-height: 1.6; }
+/* 分隔线居于行间距中间，保持内容位置和行高不变。 */
+.ui-stack > .ui-setting-row:not(:first-child) {
+  margin-block-start: calc(var(--ui-layout-gap) / -2);
+  padding-block-start: calc(var(--layout-row-pad-y) + var(--ui-layout-gap) / 2);
+}
+.ui-setting-label { min-width: 0; padding-inline-start: var(--cfg-label-indent, 0px); font-size: var(--text-label); font-weight: 600; line-height: 1.6; }
 .ui-setting-control { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs-plus); align-items: start; }
 .ui-setting-control[data-reset] { grid-template-columns: minmax(0, 1fr) auto; }
 .ui-setting-control > :first-child { min-width: 0; align-self: center; }

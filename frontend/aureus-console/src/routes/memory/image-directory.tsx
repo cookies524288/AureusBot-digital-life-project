@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePageQuery } from '../../lib/pagination'
 import { ApiError } from '../../lib/api'
 import { queryKeys } from '../../lib/query'
+import { useReadingPosition } from '../../ui/reading'
 import {
   LoadingDots, Badge, Button, EmptyState, Field, Form, Grid, IconButton, Inline, Input, MediaAttributes, MediaBrowser, MediaCard,
   MediaGrid, Pager, RegionFeedback, SearchField, SearchForm, Select, Text, WorkbenchFeedback,
@@ -92,6 +93,7 @@ export function ImageDirectory({ catalog }: { catalog: (retry?: () => void) => R
   const error = mode === 'catalog' ? null : query.error
   const denied = error instanceof ApiError && [401, 403].includes(error.status)
   const unavailable = error instanceof ApiError && error.status === 503
+  useReadingPosition(grid, denied || unavailable || mode === 'catalog' ? undefined : JSON.stringify(queryKey))
   const data = error || mode === 'catalog' ? undefined : query.data
   const checking = query.isFetching || query.isPlaceholderData
   const pages = data && Math.max(1, Math.ceil(data.total / imageLimit))
@@ -116,7 +118,6 @@ export function ImageDirectory({ catalog }: { catalog: (retry?: () => void) => R
     setPage(next)
     setMessage('')
     setSelected(undefined)
-    if (grid.current) grid.current.scrollTop = 0
   }
   function search(value: Filters) {
     if (page === 1 && Object.keys({ ...value, ...filters }).every(key => value[key as keyof Filters] === filters[key as keyof Filters])) {

@@ -9,6 +9,9 @@ import { Grid } from './Grid'
 import { Inline } from './Inline'
 import { RecordList } from './ListRow'
 import { useStartupPage } from './motion/startup'
+import { focusPanelContent } from './motion/controller'
+import { resetPanelLayout } from './motion/layout'
+import { revealPanel } from './motion/updates'
 import { PageFrameContext } from './PageFrame'
 import { PageHeader } from './PageHeader'
 import { ScrollEdge } from './ScrollEdge'
@@ -41,6 +44,7 @@ export function DirectoryDetail({ directory, detail, onBack, backLabel = '返回
   const origin = useRef<HTMLElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const detailPanel = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (active === wasActive.current) return
     wasActive.current = active
@@ -50,12 +54,13 @@ export function DirectoryDetail({ directory, detail, onBack, backLabel = '返回
       if (target?.isConnected && !target.matches(':disabled')) target.focus()
       else list.current?.focus()
     }
+    if (active && detailPanel.current) return revealPanel(detailPanel.current)
   }, [active])
   return <div className="ui-directory">
     <div className="ui-directory-panes" data-detail={active || undefined}>
       <div className="ui-directory-list" ref={list} tabIndex={-1}
         onFocusCapture={event => { origin.current = event.target }}>{directory}</div>
-      <div className="ui-directory-detail">
+      <div className="ui-directory-detail" ref={detailPanel}>
         {active ? <>
           <IconButton ref={back} className="ui-directory-back" icon="chevronLeft" label={backLabel} onClick={onBack} />
           {detail}
@@ -246,7 +251,18 @@ function measureComposer(footer: HTMLDivElement) {
 export function ConversationPage(props: ConversationPageProps) {
   const { title, headingId, actions, feedback, dialogs } = props
   const id = useId()
-  if (props.mode === 'workspace') return <section className="ui-template ui-template-stream" data-fill="true"
+  const workspace = useRef<HTMLElement>(null)
+  const previousTitle = useRef(title)
+  useLayoutEffect(() => {
+    const changed = previousTitle.current !== title
+    previousTitle.current = title
+    const page = workspace.current
+    if (changed && page) {
+      resetPanelLayout(page)
+      return focusPanelContent(page, page.querySelectorAll(':scope > :is(.ui-shortcuts, .ui-threads, .ui-text)'))
+    }
+  }, [title])
+  if (props.mode === 'workspace') return <section ref={workspace} className="ui-template ui-template-stream" data-fill="true"
     aria-labelledby={headingId ?? id}>
     <PageHeader title={title} headingId={headingId ?? id} headingRef={props.headingRef} actions={actions} />
     {feedback}

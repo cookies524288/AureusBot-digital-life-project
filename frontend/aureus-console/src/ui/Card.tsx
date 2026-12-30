@@ -9,5 +9,5 @@ export type CardProps = ComponentPropsWithRef<'div'> & (
 /** 带独立表面材质的内容卡片。 */
 export function Card({ className, variant, severity, role, ...props }: CardProps) {
   return <div {...props} role={variant === 'issue' ? 'article' : role}
-    data-variant={variant} data-level={severity} className={uiClassName('ui-card', className)} />
+    data-card="" data-variant={variant} data-level={severity} className={uiClassName('ui-card', className)} />
 }

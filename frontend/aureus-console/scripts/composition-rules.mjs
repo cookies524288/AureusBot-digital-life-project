@@ -6,7 +6,7 @@ import { layouts, owners, styleEntries, templates } from './composition-owners.m
 
 const motion = new Set(['src/ui/motion/controller.ts', 'src/ui/motion/presets.ts', 'src/ui/motion/smooth-scroll.ts',
   'src/ui/motion/updates.ts', 'src/ui/motion/overlay.ts', 'src/ui/motion/tilt.ts',
-  'src/ui/motion/startup.ts', 'src/ui/motion/scrollbar.ts'])
+  'src/ui/motion/startup.ts', 'src/ui/motion/scrollbar.ts', 'src/ui/motion/layout.ts'])
 const portalOwners = new Map([
   ['src/ui/Templates.tsx', 'WorkbenchFeedback'],
   ['src/ui/NoticeCard.tsx', 'DeckPortal'],
