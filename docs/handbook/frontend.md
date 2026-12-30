@@ -16,6 +16,15 @@
 
 日常开发时，可以直接编辑 `src/ui` 下的共享样式和组件。若某个属性已被 `tune.css` 覆盖，先注释掉对应的预览声明再核对正式样式。提交前在前端目录运行 `npm run check`。开发服务占用终端期间，另开终端执行检查。若 5173 已被占用，先确认是否已打开同一预览。
 
+## 真实页面热更新
+
+1. 保持 Aureus 运行，双击根目录的 [预览实页.cmd](../../预览实页.cmd)。首次使用需按开发指南安装项目依赖，并在 `frontend/aureus-console` 运行 `npm ci`。
+2. 在自动打开的浏览器中进入[总览](http://127.0.0.1:5174/overview)、[设置](http://127.0.0.1:5174/config)或[对话](http://127.0.0.1:5174/chat)。如有登录提示，在浏览器中正常登录。**发送消息、保存设置等操作会影响正在运行的实例。** 只想试点按钮时用 5173 的模拟画廊。
+3. 保持浏览器和终端打开，保存 `src` 下的样式或组件。CSS 通常就地更新，React 组件改动有时会重新加载页面，先保存重要输入。此入口不加载画廊的 `preview/tune.css`。正式桌面窗口仍使用已构建的资源。
+4. 在启动窗口按 Ctrl+C 停止预览，Aureus 继续运行。后端换端口后重新打开预览。提示未发现实例时，确认实例与预览使用相同的数据根目录。若 5174 已占用，检查是否已启动预览。
+
+[启动器](../../scripts/launch_live_console.py) 按照与 Windows 启动程序相同的目录规则读取已运行实例登记的端口。[开发服务器](../../frontend/aureus-console/live.config.ts) 只监听本机 127.0.0.1，沿用正式页面入口、登录和权限，转发接口、聊天连接和所需资源。浏览器按来源单独保存主题、字体等本地偏好。
+
 ## 从入口到页面
 
 [main.tsx](../../frontend/aureus-console/src/main.tsx) 初始化应用。[路由树](../../frontend/aureus-console/src/router.tsx)通过 `ProtectedLayout` 管理鉴权，[ConsoleShell](../../frontend/aureus-console/src/Shell.tsx) 提供全局导航、标题栏和内容区。[书签解析](../../frontend/aureus-console/src/lib/bookmarks.ts)将旧地址映射到已有页面，登录后的 `next` 地址须通过白名单校验。[桌面适配器](../../frontend/aureus-console/src/lib/desktop.ts)处理原生桥接，[窗口标题栏](../../frontend/aureus-console/src/DesktopTitleBar.tsx)只影响桌面窗口，浏览器沿用常规导航。

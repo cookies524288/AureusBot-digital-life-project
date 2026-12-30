@@ -10,5 +10,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "preview", "vite.config.ts"]
+  "include": ["src", "preview", "vite.config.ts", "live.config.ts"]
 }
