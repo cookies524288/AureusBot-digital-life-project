@@ -1374,7 +1374,9 @@ def test_real_inbox_candidate(tmp_path: Path, built_console: None, width: int) -
             _evaluate(
                 browser,
                 """
-const qq = (await wait(() => button('QQ'), 'platform tile')).getBoundingClientRect();
+// 首帧按单列占位，ResizeObserver 测量桌面后才会分配第二列。
+await wait(() => button('QQ 空间')?.style.gridColumn === '2', '平台桌面按实宽分列');
+const qq = button('QQ').getBoundingClientRect();
 const space = button('QQ 空间').getBoundingClientRect();
 if (qq.x >= space.x || qq.height !== space.height || qq.width !== space.width ||
     qq.top !== space.top || qq.height < 100)

@@ -26,11 +26,16 @@ const settled = async node => {
     .filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
     .map(a => a.finished.catch(() => {})));
 };
-const gap = (before, after) => {
+const gap = (before, after, inset = 0) => {
   const expected = parseFloat(getComputedStyle(after).getPropertyValue('--layout-stack-gap'));
-  const distance = box(after).top - box(before).bottom;
+  const distance = box(after).top - inset - box(before).bottom;
   if (!(Math.abs(distance - expected) <= 1))
     throw Error(`filter gap ${distance}, expected ${expected}`);
+};
+// 结果滚动区借用行距绘制阴影。以首张卡片为准，扣除网格为焦点框预留的内边距。
+const mediaGap = (before, grid) => {
+  const inset = parseFloat(getComputedStyle(grid).getPropertyValue('--space-xs'));
+  gap(before, grid.querySelector('.ui-media-card'), inset);
 };
 """
 
@@ -56,7 +61,7 @@ def test_filter_results_spacing(tmp_path: Path, built_console: None, width: int)
             + INPUT
             + """
 await settled(await wait(() => row('段落原文 00'), 'loaded text'));
-const list = find('[aria-label=文字记忆结果]');
+const list = find('[aria-label=文字记忆结果] [aria-label=文字记忆]');
 gap(find('[aria-label=召回状态]').parentElement, list);
 const top = box(list).top;
 fill(search(), '新草稿');
@@ -88,7 +93,7 @@ if (text('关键词尚未查询') || Math.abs(box(nav).top - before) > 1)
             MEASURE
             + """
 await settled(await wait(() => find('[aria-label=图片记忆结果] .ui-media-card'), 'loaded images'));
-gap(find('[aria-label=筛选结果]'), find('[aria-label=图片记忆结果]'));
+mediaGap(find('[aria-label=筛选结果]'), find('[aria-label=图片记忆结果]'));
 example.readFailure = true;
 find('form[aria-label=查询图片记忆]').requestSubmit();
 const retry = await wait(() => text('目录读回失败') && button('重试图片记忆'), 'retry images');
@@ -101,7 +106,7 @@ retry.click();
 await wait(() => find('[aria-label=图片记忆结果] .ui-media-card'), 'restored images');
 button('原图目录').click();
 await settled(await wait(() => find('[aria-label=图片结果] .ui-media-card'), 'loaded catalog'));
-gap(find('form[aria-label=查询原图]'), find('[aria-label=图片结果]'));
+mediaGap(find('form[aria-label=查询原图]'), find('[aria-label=图片结果]'));
 """,
         )
 
@@ -140,7 +145,7 @@ window.fetch = async (input, options) => {
             MEASURE
             + """
 await settled(await wait(() => find('[aria-label=表达方式列表]'), 'loaded expressions'));
-const cards = document.querySelectorAll('.ui-collection-content > .ui-card');
+const cards = document.querySelectorAll('.ui-collection-content > [data-surface-frame] > .ui-card');
 const disclosure = find('.ui-collection-sidebar summary');
 if (disclosure) disclosure.click();
 const description = await wait(() => find('[aria-label=表达方式浏览范围] small'), 'scope ids');
