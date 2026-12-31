@@ -25,11 +25,25 @@ def _check_console_frame(browser: Browser) -> None:
 await wait(() => heading('总览') && !document.getElementById('startup-shell'), 'overview');
 const root = document.documentElement;
 const frame = getComputedStyle(document.querySelector('.console-layout'));
-const nav = getComputedStyle(document.querySelector('.console-nav'));
+const rail = document.querySelector('.console-nav');
+const nav = getComputedStyle(rail);
 const bar = document.querySelector('.desktop-titlebar');
-const surfaces = [nav, frame];
-if (bar) surfaces.push(getComputedStyle(bar));
-if (surfaces.some(style => style.backgroundColor !== 'rgb(245, 239, 225)') ||
+const matchesNavigation = color => {
+  if (bar && getComputedStyle(bar).backgroundColor !== color) return false;
+  if (innerWidth <= 820) return nav.backgroundColor === color;
+  // 宽屏收起时透出框架，展开时由伪元素绘制导航材质。
+  if (nav.backgroundColor !== 'rgba(0, 0, 0, 0)') return false;
+  const overlay = getComputedStyle(rail, '::after');
+  if (overlay.backdropFilter === 'none') return overlay.backgroundColor === color;
+  const sample = document.createElement('span');
+  sample.style.backgroundColor = `color-mix(in srgb, ${color} 68%, transparent)`;
+  document.body.append(sample);
+  const expected = getComputedStyle(sample).backgroundColor;
+  sample.remove();
+  return overlay.backgroundColor === expected;
+};
+const matchesFrame = color => frame.backgroundColor === color && matchesNavigation(color);
+if (!matchesFrame('rgb(245, 239, 225)') ||
     nav.borderRightWidth !== '0px' || nav.borderTopWidth !== '0px' ||
     (bar && getComputedStyle(bar).borderBottomWidth !== '0px')) throw Error('Light frame seams');
 if (innerWidth > 820) {
@@ -40,11 +54,10 @@ if (innerWidth > 820) {
   }
 }
 root.dataset.theme = 'dark';
-if (surfaces.some(style => style.backgroundColor !== 'rgb(31, 35, 37)')) throw Error('Dark frame');
+if (!matchesFrame('rgb(31, 35, 37)')) throw Error('Dark frame');
 root.dataset.theme = 'light';
 root.style.setProperty('--mat-nav-bg', 'rgb(12, 34, 56)');
-if (nav.backgroundColor !== 'rgb(12, 34, 56)' ||
-    (bar && getComputedStyle(bar).backgroundColor !== nav.backgroundColor)) {
+if (!matchesNavigation('rgb(12, 34, 56)')) {
   throw Error('Navigation material override');
 }
 root.style.removeProperty('--mat-nav-bg');
