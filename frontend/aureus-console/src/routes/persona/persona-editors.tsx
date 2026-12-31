@@ -74,7 +74,7 @@ export function LockEditor({ values, drafts, onChange, onRestore, onRetry, onDis
   </Card>
 }
 
-const grantLabels = { internal: '本机通道', profile: '手动填写', verified: '私聊验证', legacy: '旧关联待核实，当前无主人权限' }
+const grantLabels = { internal: '本机通道', profile: '手动填写', verified: '私聊验证', legacy: '旧关联待核实，当前无维护员权限' }
 
 function OwnerAccounts({ grants, changed, onRevoke }: {
   grants: OwnerGrant[]; changed: boolean; onRevoke: (account: Account) => void
@@ -90,7 +90,7 @@ function OwnerAccounts({ grants, changed, onRevoke }: {
     else accounts.set(key, { platform, id, sources: [source] })
   }
   return <Stack gap="xs">
-    <CardHeading title="当前主人授权" />
+    <CardHeading title="当前维护员授权" />
     <Text>手动列表删掉账号后，独立的私聊验证仍然有效。要撤销该账号的全部授权，请先在下方输入当前密码。</Text>
     {changed && <Text>请先保存或还原设定草稿，再单独撤销授权。</Text>}
     {grants.some(grant => grant.source === 'legacy') && <Text>旧关联缺少验证记录。请到设置页重新验证本人的 QQ，或将自己的账号加入手动列表。已建档的联系人不能手动转移。</Text>}

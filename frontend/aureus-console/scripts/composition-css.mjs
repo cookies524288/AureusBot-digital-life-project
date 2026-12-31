@@ -17,7 +17,7 @@ const controlClasses = new Set(`
   ui-page-frame ui-page-header ui-page-header-actions ui-page-header-main ui-page-header-subtitle
   ui-pager ui-pager-info ui-pager-jump ui-panel ui-picker-panel ui-progress ui-status-strip ui-scroll-edge
   ui-search-field ui-search-icon ui-section ui-select ui-select-sm ui-select-wrap ui-sr-only
-  ui-stack ui-switch ui-switch-track ui-tab ui-tab-indicator ui-tab-list ui-textarea
+  ui-stack ui-switch ui-switch-track ui-tab ui-tab-indicator ui-tabs-header ui-tab-list ui-textarea
   ui-checkbox ui-asset-pick ui-asset-check ui-selectable ui-filter-bar ui-card-heading ui-facts ui-action-row ui-summary ui-text ui-form-dialog
   ui-loading-dots ui-region-feedback ui-feedback-text ui-feedback-detail ui-feedback-trigger ui-receipt-action ui-receipt-slot
   ui-metrics ui-outcome ui-outcome-title ui-outcome-context

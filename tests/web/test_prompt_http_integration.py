@@ -1777,8 +1777,8 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
         learner_edit = "已编辑学习提示，$max_text、$max_detail、$output_format、$samples"
         edits = {
             "system_opening": "自定义第一行。\n自定义第二行。",
-            "plan_task": "沿用维护者的规划要求。\n",
-            "reply_instruction": "沿用维护者的发言要求。",
+            "plan_task": "沿用维护员的规划要求。\n",
+            "reply_instruction": "沿用维护员的发言要求。",
             "extraction_prompt": "合成提取：$utterances\n$output_format",
             "new_messages": "待回应的群消息：\n$messages",
             "people_context": "已编辑人物资料：$people_records",
@@ -1791,10 +1791,10 @@ async def test_integrated_prompt_scenes_match_captured_http_and_template_edits(
             assert rig.client.put(f"/api/prompts/{key}", json={"source": source}).status_code == 200
         opening = edits["system_opening"]
         edited = await compare()
-        assert "沿用维护者的规划要求。" in edited["plan"]
+        assert "沿用维护员的规划要求。" in edited["plan"]
         assert "发言必须通过reply工具" in edited["plan"]
         assert "制定下一步计划" not in edited["plan"]
-        assert "沿用维护者的发言要求。" in edited["reply_references"]
+        assert "沿用维护员的发言要求。" in edited["reply_references"]
         assert "日常且口语化的回复" not in edited["reply_references"]
         assert review_sentinel in edited["reply_references"]
         await _check_derived_recall(rig.paths.home, adapter, captured)

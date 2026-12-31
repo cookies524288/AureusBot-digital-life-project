@@ -63,7 +63,7 @@ class PeopleAttention:
             if not active():
                 return False
             actor = ActorType.USER if by == "maintainer" else ActorType.ME
-            summary = reason if by == "planner" else "维护者在人际页调整"
+            summary = reason if by == "planner" else "维护员在人际页调整"
             special = self.special_ids()
 
             def change(conn: sqlite3.Connection) -> tuple[tuple[int, bool], list[PrivateEvent]]:
@@ -81,13 +81,13 @@ class PeopleAttention:
                     person_id = target
                     person = people.get(person_id, connection=conn)
                 if person is not None and person.is_user:
-                    changed, rejection = False, "不能调整主人的机器人标记。"
+                    changed, rejection = False, "不能调整维护员的机器人标记。"
                 elif (
                     not robot
                     and by == "planner"
                     and people.robots.robot_is_verified(conn, person_id)
                 ):
-                    changed, rejection = False, "已验证机器人仅维护者可取消。"
+                    changed, rejection = False, "已验证机器人仅维护员可取消。"
                 else:
                     changed = people.robots.change_robot(
                         conn, person_id, robot=robot, by=by, verified=verified, reason=summary

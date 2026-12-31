@@ -31,7 +31,7 @@ type _Limit = Annotated[int, Field(ge=1, le=20)]
 
 
 class TuningCase(BaseModel):
-    """一次维护者给定的关键词查询及期望事实。"""
+    """一次维护员给定的关键词查询及期望事实。"""
 
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     keywords: list[Annotated[str, Field(min_length=2, max_length=20)]] = Field(

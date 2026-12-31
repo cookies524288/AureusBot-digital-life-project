@@ -201,7 +201,7 @@ class LanguageTargetError(ValueError):
 
 @dataclass(frozen=True)
 class LanguageContent:
-    """维护者在网页填写的词、释义或场景及例句。"""
+    """维护员在网页填写的词、释义或场景及例句。"""
 
     text: str
     detail: str

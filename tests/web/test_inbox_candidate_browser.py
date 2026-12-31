@@ -703,10 +703,10 @@ await wait(() => document.activeElement.id === 'config-setting-qq.poke_cooldown_
                 == command
             )
             assert fixture.links.receive("123456", command, is_direct=True)
-            activate(browser, "确认授予 QQ 123456 主人权限")
+            activate(browser, "确认授予 QQ 123456 维护员权限")
             _evaluate(
                 browser,
-                "await wait(() => text('QQ 123456 已获主人权限') && !document.querySelector("
+                "await wait(() => text('QQ 123456 已获维护员权限') && !document.querySelector("
                 "'[aria-label$=账号关联] input[readonly]'), 'confirmed link');",
             )
             settings_value(browser, "本人的 QQ 号", "654321")
@@ -1686,7 +1686,7 @@ def test_inbox_shows_live_monologue_in_selected_conversation(
         _evaluate(
             browser,
             """
-const activity = document.querySelector('[aria-label="Bot 活动"]');
+const activity = document.querySelector('[aria-label="AI伙伴活动"]');
 await wait(() => activity?.textContent.includes('我想问对方读了哪一本。'),
   'selected group live monologue');
 if (!activity.textContent.includes('内心独白')) {

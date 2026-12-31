@@ -71,7 +71,7 @@ def _people_service(tmp_path: Path, bundle: Path) -> Iterator[tuple[str, Rig]]:
         mention_pull_enabled=True,
     )
     try:
-        owner = people.ensure_user("合成主人", [("test", "local")])
+        owner = people.ensure_user("合成维护员", [("test", "local")])
         visitor = people.meet("qq", "visitor", "visitor")
         robot = people.meet("qq", "robot", "robot")
         people.meet("qq", "friend", "friend")
@@ -161,7 +161,7 @@ const fill = (field, value) => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
   field.dispatchEvent(new Event('input', {bubbles:true}));
 };
-await wait(() => person('合成主人') && groupTab('机器人'), '概览');
+await wait(() => person('合成维护员') && groupTab('机器人'), '概览');
 const readDetails = entry => /\\/api\\/people\\/\\d+$/.test(entry.name);
 if (performance.getEntriesByType('resource').some(readDetails)) throw Error('预读了人物详情');
 const header = document.querySelector('.ui-workbench-header .ui-page-header');
@@ -180,7 +180,7 @@ window.fetch = async (input, init) => {
   }
   return Response.json({detail:'合成人物读取失败'}, {status:500});
 };
-person('合成主人').click();
+person('合成维护员').click();
 const retry = await wait(() => dialog()?.querySelector('button[aria-label=重试]'), '详情重试');
 const firstError = await wait(() => findCornerNotice('bottom', '合成人物读取失败'), '详情错误');
 if (retry.offsetWidth !== retry.offsetHeight ||
@@ -203,19 +203,19 @@ const inset = body.querySelector('.ui-card-heading').getBoundingClientRect().top
   body.getBoundingClientRect().top;
 if (Math.abs(inset - parseFloat(getComputedStyle(body).paddingTop)) > 1 ||
     closeButton().offsetLeft !== closeLeft) throw Error('Detail padding or close action moved');
-if (!dialog().innerText.includes('主人账号可手动授权或通过 QQ 私聊验证') ||
+if (!dialog().innerText.includes('维护员账号可手动授权或通过 QQ 私聊验证') ||
     dialog().querySelector('form')) {
-  throw Error('主人权限不对');
+  throw Error('维护员权限不对');
 }
 document.querySelector('button[aria-label=关闭人物详情]:enabled').click();
-await wait(() => !dialog(), '关闭主人详情');
+await wait(() => !dialog(), '关闭维护员详情');
 await selectGroup('机器人');
 await open('visitor');
 const form = dialog().querySelector('form');
 fill(form.querySelector('[aria-label="关联平台"]'), 'test');
 fill(form.querySelector('[aria-label="关联账号"]'), 'local');
 form.requestSubmit();
-await wait(() => notices('bottom', '主人账号').length === 1, '拒绝绑定主人');
+await wait(() => notices('bottom', '维护员账号').length === 1, '拒绝绑定维护员');
 if (form.querySelector('[aria-label="关联账号"]').value !== 'local') throw Error('失败丢草稿');
 fill(form.querySelector('[aria-label="关联平台"]'), 'web');
 fill(form.querySelector('[aria-label="关联账号"]'), 'linked-fixture');
@@ -228,7 +228,7 @@ if (saved.querySelector('.notice-count') || notices('top', '已建立人物关�
 await click('拆分');
 await wait(() => dialog() && !dialog().innerText.includes('web:linked-fixture'), '拆分回执');
 await click('锁定机器人标记');
-const verifiedMark = '维护者标记（已锁定）';
+const verifiedMark = '维护员标记（已锁定）';
 await wait(() => !dialog() && cardText('visitor')?.includes(verifiedMark), '验证机器人回执');
 await selectGroup('其他用户');
 await open('friend');

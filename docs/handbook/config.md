@@ -99,13 +99,13 @@
 | `heartbeat.associative_thought_interval_minutes` | `integer` | `30` | minimum=1, maximum=1440 | 可编辑 / 即时 | 联想间隔。两次空闲联想取材之间至少相隔的分钟数。 |
 | `heartbeat.associative_thoughts_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 空闲联想。空闲时从记忆和黑话中联想念头。 |
 | `heartbeat.broadcast_cognitive_state` | `boolean` | `true` | — | 可编辑 / 即时 | 状态变化记录。是否把认知状态的变化记进时间线。 |
-| `heartbeat.chat_assets_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 受托发送素材。bot 只能发送维护者为当前 QQ 会话授权的普通图片或文件。此功能无权访问其他本机文件。 |
-| `heartbeat.chat_group_lookup_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 查询 QQ 群。主人私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。 |
+| `heartbeat.chat_assets_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 受托发送素材。AI伙伴只能发送维护员为当前 QQ 会话授权的普通图片或文件。此功能无权访问其他本机文件。 |
+| `heartbeat.chat_group_lookup_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 查询 QQ 群。维护员私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。 |
 | `heartbeat.chat_meme_glossary` | `map<string, string>` | `{}` | maxProperties=500, propertyNames(minLength=1, maxLength=60) | 只读 / 重启 | 自定义梗词典。这里只显示本机补充的条数。要添加或更改释义，请编辑数据目录的 config/aureus.toml。此项只能在本机配置文件修改。 |
-| `heartbeat.chat_meme_lookup_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 查询通用梗。允许聊天工具查本机词条和已启用的本地上游副本。查询本身不联网。QQ 主人指令 /梗 还需在插件中启用上游词库。 |
-| `heartbeat.chat_nudges_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 主人的限时叮嘱。验证过的主人可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。 |
+| `heartbeat.chat_meme_lookup_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 查询通用梗。允许聊天工具查本机词条和已启用的本地上游副本。查询本身不联网。QQ 维护员指令 /梗 还需在插件中启用上游词库。 |
+| `heartbeat.chat_nudges_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 维护员的限时叮嘱。验证过的维护员可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。 |
 | `heartbeat.chat_rechecks_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 稍后回看与续话。允许等一会儿再看本会话，也可以在正文送达后再看一次。新来信会取消原来的等待。 |
-| `heartbeat.chat_reminders_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 聊天提醒。用户可创建、查看和取消自己的提醒。到期时，bot 根据会话情况决定是否发消息。 |
+| `heartbeat.chat_reminders_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 聊天提醒。用户可创建、查看和取消自己的提醒。到期时，AI伙伴根据会话情况决定是否发消息。 |
 | `heartbeat.conversation_affinity_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 会话亲和度偏好。主动聊天时优先选择亲和度较高的 QQ 会话。关闭后仍显示亲和度。 |
 | `heartbeat.emoji_selection_cancel_wait_seconds` | `number` | `1.0` | minimum=0.1, maximum=5.0 | 可编辑 / 即时 | 表情取消等待（秒）。取消表情选择后最多再等多久；超时只发文字。 |
 | `heartbeat.emoji_selection_grace_seconds` | `number` | `0.8` | minimum=0, maximum=5 | 可编辑 / 即时 | 表情等待宽限（秒）。正文就绪后最多等多久让表情一起发。超过时先发文字；启用补发后，仍可在本轮稍后发表情。 |
@@ -118,7 +118,7 @@
 | `heartbeat.impulse_repeat_penalty` | `number` | `0.25` | minimum=0, maximum=1 | 可编辑 / 重启 | 重复行动扣分。近期完成过的同类行动分数暂时降低。依赖 `heartbeat.impulse_arbiter_enabled`。 |
 | `heartbeat.inbox_attention_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 自主翻阅和特别关心调整。允许自主翻阅收件箱，并由规划器调整特别关心；关闭后仍会因重要来信唤醒。 |
 | `heartbeat.inbox_idle_before_reading_seconds` | `number` | `300.0` | minimum=0, maximum=3600 | 可编辑 / 即时 | 群聊空闲翻阅等待（秒）。收件箱巡检前需要连续空闲多久。设为 0 表示无需空闲等待，统一唤醒仍遵守大厅的等待期限。 |
-| `heartbeat.inbox_read_limit` | `integer` | `15` | minimum=1, maximum=200 | 可编辑 / 即时 | 每次进入会话处理的最新未读条数。成功接收本批后，更早的普通未读也会标为已读，仍可在收件箱查找。主人来信超出上限仍有后续处理机会。此项与每页显示条数、工作记忆分开。 |
+| `heartbeat.inbox_read_limit` | `integer` | `15` | minimum=1, maximum=200 | 可编辑 / 即时 | 每次进入会话处理的最新未读条数。成功接收本批后，更早的普通未读也会标为已读，仍可在收件箱查找。维护员来信超出上限仍有后续处理机会。此项与每页显示条数、工作记忆分开。 |
 | `heartbeat.inbox_residence_seconds` | `number` | `300.0` | minimum=0, maximum=3600 | 可编辑 / 即时 | 会话驻留时长（秒）。回复后留在当前会话继续接收消息的时间；设为零关闭，其他值为三十到三千六百秒。 |
 | `heartbeat.inbox_stale_message_seconds` | `number` | `1800.0` | minimum=0.0, maximum=86400.0 | 可编辑 / 即时 | 旧消息过期间隔（秒）。超过此时长的未读优先来信和被抢占退回的旧批次不再作为新消息自动触发回复；设为 0 表示不按时长过期。 |
 | `heartbeat.incomplete_reply_grace_minutes` | `integer` | `10` | minimum=1, maximum=1440 | 可编辑 / 即时 | 旧草稿核对宽限（分钟）。启动后核对超过宽限的未结清草稿，只检查已记录内容与回执，不自动补发。 |
@@ -129,7 +129,7 @@
 | `heartbeat.max_reply_messages` | `integer` | `4` | minimum=1 | 可编辑 / 即时 | 回复条数上限。一次回复最多拆成多少条。 |
 | `heartbeat.memos_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 备忘录。允许长期记录并手动维护正在推进的事项，不会按时间过期。 |
 | `heartbeat.memos_max_items` | `integer` | `20` | minimum=1, maximum=100 | 可编辑 / 即时 | 备忘录条数上限。所有会话共用此上限。满额时新增会替换最久未更新的一条。降低上限前先核对清单，确认后永久删除列出的备忘录。已有条数超出上限时保留全部备忘录，暂停新增，仍可编辑和删除。依赖 `heartbeat.memos_enabled`。 |
-| `heartbeat.mention_pull_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 聊天中提示其他会话的点名和特别关心。只控制驻留时的跨会话提示。关闭后仍可优先排队；特别关心不会授予主人权限。 |
+| `heartbeat.mention_pull_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 聊天中提示其他会话的点名和特别关心。只控制驻留时的跨会话提示。关闭后仍可优先排队；特别关心不会授予维护员权限。 |
 | `heartbeat.message_debounce_mode` | `off / fast / natural / steady` | `"steady"` | — | 可编辑 / 即时 | 等待连续来信。合并同一会话短时间内连续来信的等待档位：关闭不等待；快速安静 1 秒、活跃 3 秒、同人 1 秒、换人 0.5 秒；自然 2/5/2/0.5 秒；沉稳 4/7/4/2 秒。三档共用规则：裸图开批至少 4 秒，批次内纯表情包不延长，整批最多 8 秒，@或提及最多 1 秒。群聊和私聊共用一个档位。可选值为 `fast`（快速）、`natural`（自然）、`off`（关闭）、`steady`（沉稳）。 |
 | `heartbeat.nightly_reflection_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 自主反思。有新经历且自然空闲时可反思，白天和夜间均可进行。 |
 | `heartbeat.planner_context_max_tokens` | `integer` | `0` | minimum=0 | 可编辑 / 即时 | 规划上下文目标（Token）。0 按可用模型的窗口自动计算，未知时按 12000 估算。正整数可手动指定目标。为保留近期原文和摘要，实际输入可超过目标，但不会突破已知输入上限。上下文越长，模型用量可能越高。 |
@@ -141,7 +141,7 @@
 | `heartbeat.planner_max_rounds` | `integer` | `8` | minimum=1, maximum=32 | 可编辑 / 即时 | 规划工具轮数上限。一轮思考中最多执行多少轮工具查询，达到上限后停止继续查询。 |
 | `heartbeat.planner_max_total_calls` | `integer` | `12` | minimum=1, maximum=64 | 可编辑 / 即时 | 本次规划工具总上限。一次思考的所有规划轮次合计最多执行多少个工具调用。 |
 | `heartbeat.planner_message_steering` | `boolean` | `true` | — | 可编辑 / 即时 | 规划时如何处理新来信。普通模式等待完整规划结果，流式模式逐步接收。仅允许重来时，符合条件的新来信才会打断规划。重来可能增加模型调用，任何模式都可能选择不回复。 |
-| `heartbeat.planner_steering_max_interrupts` | `integer` | `0` | minimum=0, maximum=20 | 可编辑 / 即时 | 打断重来上限。仅在流式规划且允许重来时生效。达到上限后，bot 继续当前规划，再决定是否回复。 |
+| `heartbeat.planner_steering_max_interrupts` | `integer` | `0` | minimum=0, maximum=20 | 可编辑 / 即时 | 打断重来上限。仅在流式规划且允许重来时生效。达到上限后，AI伙伴继续当前规划，再决定是否回复。 |
 | `heartbeat.planner_subagent_async_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 后台执行并在完成时通知。交出任务后可以继续聊天，完成后结果送回并唤醒规划器。关闭后等待任务完成。依赖 `heartbeat.planner_subagent_enabled`。 |
 | `heartbeat.planner_subagent_enabled` | `boolean` | `true` | — | 可编辑 / 重启 | 允许委派查询和整理任务。可交给另一个模型独立使用已授权工具，完成后返回结论。可能额外调用模型并产生费用。 |
 | `heartbeat.planner_subagent_max_concurrent_per_session` | `integer` | `3` | minimum=1, maximum=8 | 隐藏 / 重启 | 单个会话可并行的委派任务上限。 |
@@ -422,7 +422,7 @@
 | 字段 | 类型 | 默认值 | 约束 | 控制台权限 / 生效方式 | 说明 |
 |---|---|---|---|---|---|
 | `qzone.allowed_friend_account_ids` | `array<string>` | `[]` | items(pattern=^[1-9][0-9]{0,19}$) | 可编辑 / 即时 | 浏览和互动的好友范围。空名单允许所有符合条件的好友。只影响浏览、点赞、评论和回复，不限制发帖读者。 |
-| `qzone.bot_work_directory` | `string` | `""` | — | 可编辑 / 重启 | Bot 个人工作目录。填写运行 Aureus 的本机绝对目录。保存并重启后，在 Gallery 子目录手动放入可公开发布的图片。留空关闭图库。 |
+| `qzone.bot_work_directory` | `string` | `""` | — | 可编辑 / 重启 | AI伙伴个人工作目录。填写运行 Aureus 的本机绝对目录。保存并重启后，在 Gallery 子目录手动放入可公开发布的图片。留空关闭图库。 |
 | `qzone.browse_cooldown_seconds` | `integer` | `0` | minimum=0, maximum=86400 | 可编辑 / 即时 | 浏览冷却（秒）。两次访问的最短间隔。0 表示无需等待，翻页不受影响。 |
 | `qzone.browse_enabled` | `boolean` | `true` | — | 可编辑 / 即时 | 允许浏览。允许查看空间动态。 |
 | `qzone.comment_cooldown_seconds` | `integer` | `1800` | minimum=60, maximum=86400 | 可编辑 / 即时 | 评论冷却（秒）。两次评论之间至少要等待多少秒。 |
@@ -595,7 +595,7 @@
 | `initiative.allow_friends` | `boolean` | `true` | — | 可编辑 / 即时 | 主动私聊好友。允许联系高好感且已开启自动回复的好友。 |
 | `initiative.allow_groups` | `boolean` | `true` | — | 可编辑 / 即时 | 主动群聊发言。允许大厅在已开启自动回复且满足静默和间隔要求的群聊主动发言。 |
 | `initiative.answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | 可编辑 / 即时 | 私聊回应时限（小时）。主动私聊首次确认送达后，时限内收到的首条有效来信算作回应。恰好到期算超时，新设置只用于新发出的联系。 |
-| `initiative.enabled` | `boolean` | `false` | — | 可编辑 / 重启 | 主动联系。开启后可主动联系符合条件的主人。关闭好友和群聊选项仍可联系主人；关闭总开关仍可浏览和回复来信。 |
+| `initiative.enabled` | `boolean` | `false` | — | 可编辑 / 重启 | 主动联系。开启后可主动联系符合条件的维护员。关闭好友和群聊选项仍可联系维护员；关闭总开关仍可浏览和回复来信。 |
 | `initiative.friend_min_affinity` | `number` | `55.0` | minimum=0.0, maximum=100.0 | 可编辑 / 即时 | 好友最低好感。主动私聊好友需要达到的好感度。 |
 | `initiative.give_up_after` | `integer` | `3` | minimum=1 | 可编辑 / 即时 | 未回应次数上限。连续多少次联系没有收到回应后停止尝试。 |
 | `initiative.group_answer_window_hours` | `number` | `6.0` | exclusiveMinimum=0 | 可编辑 / 即时 | 群聊回应时限（小时）。主动群聊首次确认送达后，时限内收到的首条有效群消息算作回应。恰好到期算超时。新设置只用于新发言，不改变群聊联系间隔。 |

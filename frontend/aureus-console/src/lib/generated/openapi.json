@@ -3,7 +3,7 @@
     "schemas": {
       "AccountLinkChange": {
         "additionalProperties": false,
-        "description": "维护者指定的平台账号。",
+        "description": "维护员指定的平台账号。",
         "properties": {
           "account_id": {
             "maxLength": 200,
@@ -973,7 +973,7 @@
       },
       "CatalogSettings": {
         "additionalProperties": false,
-        "description": "维护者分别选择词库启用与联网同步。",
+        "description": "维护员分别选择词库启用与联网同步。",
         "properties": {
           "auto_update": {
             "title": "Auto Update",
@@ -1465,7 +1465,7 @@
         "type": "integer"
       },
       "CrashSummary": {
-        "description": "写给维护者的崩溃摘要；字段都不包含异常正文。",
+        "description": "写给维护员的崩溃摘要；字段都不包含异常正文。",
         "properties": {
           "exception_type": {
             "title": "Exception Type",
@@ -3778,7 +3778,7 @@
         "type": "object"
       },
       "ExpressionQualityAction": {
-        "description": "维护者对模型拒绝的独立操作。",
+        "description": "维护员对模型拒绝的独立操作。",
         "enum": [
           "rescued",
           "withdrawn"
@@ -4257,7 +4257,7 @@
         "type": "object"
       },
       "GraphBatch": {
-        "description": "供维护者选择的已发布批次标识，不包含图资料和未授权计数。",
+        "description": "供维护员选择的已发布批次标识，不包含图资料和未授权计数。",
         "properties": {
           "batch_id": {
             "title": "Batch Id",
@@ -7806,7 +7806,7 @@
       },
       "JargonClassification": {
         "additionalProperties": false,
-        "description": "维护者修改词条定性，不更改释义或召回授权。",
+        "description": "维护员修改词条定性，不更改释义或召回授权。",
         "properties": {
           "entry_keys": {
             "items": {
@@ -8805,7 +8805,7 @@
         "type": "object"
       },
       "LanguageFields": {
-        "description": "可由维护者修改的语言内容。",
+        "description": "可由维护员修改的语言内容。",
         "properties": {
           "detail": {
             "maxLength": 160,
@@ -12906,7 +12906,7 @@
       },
       "NoteBody": {
         "additionalProperties": false,
-        "description": "维护者写入的注意事项。",
+        "description": "维护员写入的注意事项。",
         "properties": {
           "content": {
             "title": "Content",
@@ -12924,7 +12924,7 @@
             "title": "Expected Content"
           },
           "reason": {
-            "default": "维护者调整会话注意事项",
+            "default": "维护员调整会话注意事项",
             "maxLength": 300,
             "title": "Reason",
             "type": "string"
@@ -17426,7 +17426,7 @@
       },
       "RobotChange": {
         "additionalProperties": false,
-        "description": "维护者可设置、验证或取消机器人标记。",
+        "description": "维护员可设置、验证或取消机器人标记。",
         "properties": {
           "robot": {
             "title": "Robot",
@@ -18378,7 +18378,7 @@
       },
       "SettingsBody": {
         "additionalProperties": false,
-        "description": "维护者的完整会话设置。",
+        "description": "维护员的完整会话设置。",
         "properties": {
           "enabled": {
             "title": "Enabled",
@@ -19767,7 +19767,7 @@
       },
       "ThreadChange": {
         "additionalProperties": false,
-        "description": "维护者用人物真实来信创建话题。",
+        "description": "维护员用人物真实来信创建话题。",
         "properties": {
           "record_id": {
             "exclusiveMinimum": 0.0,
@@ -20224,7 +20224,7 @@
       },
       "TuningCase": {
         "additionalProperties": false,
-        "description": "一次维护者给定的关键词查询及期望事实。",
+        "description": "一次维护员给定的关键词查询及期望事实。",
         "properties": {
           "expected": {
             "items": {
@@ -25314,6 +25314,25 @@
           }
         },
         "summary": "Open Config Folder"
+      }
+    },
+    "/api/open-plugins-folder": {
+      "post": {
+        "description": "仅允许本机同源页面打开固定的用户插件目录。",
+        "operationId": "open_plugins_folder_api_open_plugins_folder_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Plugins Folder"
       }
     },
     "/api/organs/{organ}/index-progress": {

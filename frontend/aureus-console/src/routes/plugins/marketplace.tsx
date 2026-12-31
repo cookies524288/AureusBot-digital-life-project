@@ -4,14 +4,14 @@ import { Badge, DecisionButton, IconButton, Card, CardHeading, Checkbox, Dialog,
   Inline, ListRow, RecordList, Stack, Switch, Text } from '../../ui'
 import { CollectionNotice } from '../../ui/Collection'
 import { OptionRow } from '../../ui/Editing'
-import { canOpen, type LocalPluginPackage } from '../../plugins/plugin-manifest'
+import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import type {
   InstalledMarketplacePlugin, MarketplacePlugin, MarketplaceVersion,
 } from '../../plugins/marketplace-api'
 
 export type PluginAction = {
   plugin: LocalPluginPackage
-  action: 'confirm' | 'enable' | 'disable' | 'open' | 'close' | 'uninstall'
+  action: 'confirm' | 'enable' | 'disable' | 'uninstall'
 }
 
 const permissionNames: Record<string, string> = {
@@ -38,14 +38,13 @@ export function PermissionList({ ui, backend, compact }: { ui: readonly string[]
   ]} />
 }
 
-export function installedAction(plugin: LocalPluginPackage, active = false) {
+export function installedAction(plugin: LocalPluginPackage) {
   if (plugin.packageChanged) return '包内容已变化，原确认失效。请重新核对来源、整包摘要和权限。'
   if (!plugin.compatible) return '需要与当前 Aureus 兼容的版本。'
   const backend = plugin.backendState !== 'none'
   if (!plugin.trusted) return '尚未信任。请核对来源、整包摘要和权限。' + (backend ? '启用后后台任务可能立即运行。' : '')
   if (!plugin.enabled) return backend ? '已停用。再次启用后，后台任务可能立即运行。' : '已停用。'
-  if (!backend && !active) return '扩展界面未打开。'
-  return active ? '关闭扩展仅退出界面，保留信任和启用状态。' : '扩展界面未打开，后台任务仍可运行。'
+  return null
 }
 
 interface MarketplaceEntryProps {
@@ -233,7 +232,6 @@ export function PackagePermissions({ plugin }: { plugin: LocalPluginPackage }) {
 interface PackageActionsProps {
   plugin: LocalPluginPackage
   busy?: boolean
-  active?: boolean
   onAction: (action: PluginAction) => void
   onUpdate?: MarketplaceEntryProps['onUpdate']
   update?: ReturnType<typeof availableUpdate>
@@ -241,25 +239,22 @@ interface PackageActionsProps {
   onDetail?: () => void
 }
 
-export function PackageActions({ plugin, busy, active, onAction, update, onUpdate, detail, onDetail }: PackageActionsProps) {
+export function PackageActions({ plugin, busy, onAction, update, onUpdate, detail, onDetail }: PackageActionsProps) {
   const user = plugin.source === 'user'
-  const openable = canOpen(plugin)
-  if (detail && !user && !active && !openable) return null
+  if (detail && !user) return null
   const toggle = user && (plugin.enabled || (plugin.compatible && plugin.trusted))
   const label = plugin.enabled ? '停用' : '启用'
-  const control = <Switch checked={plugin.enabled} title={label} aria-label={label}
-    disabled={busy} onChange={() => onAction({ plugin, action: plugin.enabled ? 'disable' : 'enable' })} />
+  const hint = !user ? '内置插件由系统管理，暂不支持手动启停'
+    : toggle ? label : plugin.compatible ? '请先确认插件权限' : '插件版本不兼容'
+  const control = <Switch checked={plugin.enabled} title={hint} aria-label={label}
+    disabled={busy || !toggle} onChange={() => onAction({ plugin, action: plugin.enabled ? 'disable' : 'enable' })} />
   return <>
     {detail && toggle && <OptionRow label="启用插件">{control}</OptionRow>}
     <Inline role="group" justify="end" gap="sm" aria-label={plugin.manifest.name + ' 操作'}>
       {onDetail && <IconButton icon="info" label="详情" onClick={onDetail} />}
       {user && plugin.compatible && !plugin.trusted &&
         <DecisionButton choice="confirm" label="确认并启用" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })} />}
-      {active
-        ? <IconButton icon="close" label="关闭扩展" onClick={() => onAction({ plugin, action: 'close' })} />
-        : openable && <IconButton icon="arrowRight" label="打开扩展" variant="primary" disabled={busy}
-          onClick={() => onAction({ plugin, action: 'open' })} />}
-      {!detail && toggle && control}
+      {!detail && control}
       {!toggle && user && (plugin.packageChanged || plugin.trusted) &&
           <IconButton icon="pause" label="停用" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })} />}
       {update && <IconButton icon="update" label={'更新到 v' + update.version.version}

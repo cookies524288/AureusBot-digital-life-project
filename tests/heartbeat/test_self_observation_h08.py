@@ -113,12 +113,12 @@ async def test_h08_1_task_and_focus_match_real_activity(tmp_path: Path) -> None:
             timestamp=clock.now(),
             actor_type=ActorType.USER,
             event_type="message",
-            content="主人私聊",
+            content="维护员私聊",
             visibility=VisibilityScope.USER_ONLY,
         )
         owner_heard = _Heard(
             Perception(
-                "web", "local", "主人私聊", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
+                "web", "local", "维护员私聊", VisibilityScope.USER_ONLY, TrustLevel.VERIFIED_USER
             ),
             owner_rec,
             True,

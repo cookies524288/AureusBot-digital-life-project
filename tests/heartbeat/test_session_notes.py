@@ -411,8 +411,8 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
         organs=Organs(),
         identity=Identity.model_validate(
             {
-                "facts": {"name": "小豆", "birthday": "2026-11-27"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "facts": {"name": "AI伙伴", "birthday": "2026-11-27"},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -464,7 +464,7 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
             group_b.language_scope_key(), SessionSettings(enabled=False)
         )
         await deliver(
-            add_msg("group-a", "小豆在吗", sender="owner", trust=TrustLevel.VERIFIED_USER)
+            add_msg("group-a", "AI伙伴在吗", sender="owner", trust=TrustLevel.VERIFIED_USER)
         )
         await heart.beat()
         await heart.wait_for_thought()
@@ -474,7 +474,7 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
 
         heart._wake.clear()
         await deliver(add_msg("group-b", "静音群普通闲聊一"))
-        await deliver(add_msg("group-b", "静音群点名小豆", mentioned=True))
+        await deliver(add_msg("group-b", "静音群点名AI伙伴", mentioned=True))
         assert not heart._wake.is_set()
         assert not heart._pending
         assert len(store.list_messages(group_b)) == 2
@@ -494,9 +494,9 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
         assert requests
         for req in requests:
             assert "静音群普通闲聊一" not in req.prompt
-            assert "静音群点名小豆" not in req.prompt
+            assert "静音群点名AI伙伴" not in req.prompt
             assert "静音群普通闲聊一" not in req.system_context
-            assert "静音群点名小豆" not in req.system_context
+            assert "静音群点名AI伙伴" not in req.system_context
 
         await session_settings.set_settings(
             group_b.language_scope_key(), SessionSettings(enabled=True)
@@ -568,8 +568,8 @@ async def test_muting_active_residence_wakes_heartbeat_to_exit(
         organs=Organs(),
         identity=Identity.model_validate(
             {
-                "facts": {"name": "小豆", "birthday": "2026-11-27"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "facts": {"name": "AI伙伴", "birthday": "2026-11-27"},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -696,8 +696,8 @@ async def test_session_learning_switch_defaults_off_and_clears_buffer(
         organs=Organs(),
         identity=Identity.model_validate(
             {
-                "facts": {"name": "小豆", "birthday": "2026-11-27"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "facts": {"name": "AI伙伴", "birthday": "2026-11-27"},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),

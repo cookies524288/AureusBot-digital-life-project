@@ -1,4 +1,4 @@
-"""维护者只对已实际投递的回复所用的召回依据追加评价。"""
+"""维护员只对已实际投递的回复所用的召回依据追加评价。"""
 
 import asyncio
 from asyncio import Lock

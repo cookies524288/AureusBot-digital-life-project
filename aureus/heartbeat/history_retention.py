@@ -147,7 +147,7 @@ class HistoryRetention:
             self._pending[preview.scope.key] = preview
 
     def pending(self, key: ConversationKey) -> CleanupPreview | None:
-        """给能看该会话的维护者取得未过期的预览，不读取正文。"""
+        """给能看该会话的维护员取得未过期的预览，不读取正文。"""
         with self._pending_lock:
             preview = self._pending.get(key)
         return preview if preview and preview.expires_at > self._clock.now() else None

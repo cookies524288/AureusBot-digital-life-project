@@ -227,7 +227,7 @@ async def test_meme_lookup_preserves_source_precedence(
     monkeypatch.setattr(wiki, "lookup", local)
     monkeypatch.setattr(catalog, "lookup", mirror)
     assert await chat.lookup_meme_entry("蓝月亮针") == MemeMatch(
-        MemeEntry("蓝月亮针", "从合成词库取得的释义", "维护者配置的可公开本地词典"), "glossary"
+        MemeEntry("蓝月亮针", "从合成词库取得的释义", "维护员配置的可公开本地词典"), "glossary"
     )
     local.assert_not_called()
     for term in ("星环", "星轨饼", "是合成星轨饼吗"):
@@ -300,17 +300,17 @@ async def test_groups_limit_disclosure_and_dictionary_has_source(tmp_path: Path)
 
     async def actual(source: Perception) -> list[tuple[str, str]]:
         called.append(source)
-        return [(GROUP, "合成同名群"), (GROUP, "别名"), ("999", "主人可见群")]
+        return [(GROUP, "合成同名群"), (GROUP, "别名"), ("999", "维护员可见群")]
 
     chat.groups = actual
-    for query in ("", "同名", "主人可见群", "999"):
+    for query in ("", "同名", "维护员可见群", "999"):
         answer = await chat.run(member, ChatRequest("groups", query), writable=True)
-        assert "不能确认" in answer and "999" not in answer and "主人可见群" not in answer
+        assert "不能确认" in answer and "999" not in answer and "维护员可见群" not in answer
     for query in (GROUP, "合成同名群"):
         assert "是，我在" in await chat.run(member, ChatRequest("groups", query), writable=True)
     assert not called
     answer = json.loads(await chat.run(owner, ChatRequest("groups", ""), writable=True))
-    assert called == [owner] and answer["total"] == 2 and ["999", "主人可见群"] in answer["groups"]
+    assert called == [owner] and answer["total"] == 2 and ["999", "维护员可见群"] in answer["groups"]
     assert "从合成词库取得的释义" in await chat.run(
         member, ChatRequest("meme", "蓝月亮针是什么意思"), writable=True
     )

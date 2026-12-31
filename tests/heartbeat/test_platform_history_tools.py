@@ -135,7 +135,7 @@ async def test_private_fact_reaches_group_planner_and_replyer(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试", "birthday": "2026-11-24"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -673,7 +673,7 @@ async def test_actual_heartbeat_declares_scope_and_uses_tool_message(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试", "birthday": "2026-11-24"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -818,7 +818,7 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试", "birthday": "2026-11-24"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             },
         ),
@@ -960,7 +960,7 @@ async def test_open_member_plans_in_private_window(tmp_path: Path, friend: bool)
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试", "birthday": "2026-11-24"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),

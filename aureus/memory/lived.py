@@ -58,7 +58,7 @@ def episode_evidence(
 
 def episode_text(text: str, edited: bool) -> str:
     """Keep the verified action label separate from a maintainer's annotation."""
-    return f"维护者修订（不作为行动凭证）：{text}" if edited else text
+    return f"维护员修订（不作为行动凭证）：{text}" if edited else text
 
 
 def _topic(

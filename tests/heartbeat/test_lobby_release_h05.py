@@ -129,7 +129,7 @@ def _make_qq_env(
     assert isinstance(clock, ManualClock)
     people = PeopleDirectory(tmp_path / "people.db", clock)
     people.open()
-    people.ensure_user("主人", [("qq", OWNER)])
+    people.ensure_user("维护员", [("qq", OWNER)])
     heart._people = people
     closables: list[Any] = [people, rig.timeline, rig.ledger]
     store = InboxStore(tmp_path / "inbox.db", clock)
@@ -215,7 +215,7 @@ def _add_dm(
         TrustLevel.VERIFIED_USER if is_owner else TrustLevel.VERIFIED_CONTACT,
         MessageRoute(BOT, "private", sender_id, message_id),
     )
-    row = store.add(perception, conversation_name="主人" if is_owner else "朋友")
+    row = store.add(perception, conversation_name="维护员" if is_owner else "朋友")
     assert row is not None
     return row
 
@@ -473,14 +473,14 @@ async def test_h05_3_preserves_scheduled_wait_continuation_and_newer_session(
     heart, store, chat, _people, _clock, sent, closables = _make_qq_env(tmp_path, organs)
     try:
         # 1. Valid continuation and pending navigation protect current window.
-        heart._navigation.current = PlatformConversationEntry(OWNER_KEY, "主人")
+        heart._navigation.current = PlatformConversationEntry(OWNER_KEY, "维护员")
         heart._navigation.continuation = PlannerContinuation(rounds=1)
         heart._navigation.leave_idle_conversation()
         assert heart._navigation.current is not None
         heart._navigation.continuation = None
 
         heart._navigation.pending_entry = EnterPlatformConversation(
-            PlatformConversationEntry(OWNER_KEY, "主人"), 12
+            PlatformConversationEntry(OWNER_KEY, "维护员"), 12
         )
         heart._navigation.leave_idle_conversation()
         assert heart._navigation.current is not None
@@ -514,7 +514,7 @@ async def test_h05_3_preserves_scheduled_wait_continuation_and_newer_session(
         assert heart._navigation.current.key == OTHER_KEY
 
         # 3. Old receipt arriving after a newer turn on the same session preserves current window.
-        heart._navigation.current = PlatformConversationEntry(OWNER_KEY, "主人")
+        heart._navigation.current = PlatformConversationEntry(OWNER_KEY, "维护员")
         older_msg = _add_dm(store, "m2")
         store.mark_read([older_msg.id])
         older_rec = inbox_message_to_record(older_msg)

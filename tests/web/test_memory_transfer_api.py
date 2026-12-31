@@ -684,7 +684,7 @@ def test_memory_flow_uses_real_events_and_filters_before_paging(tmp_path: Path) 
                 ),
             ]
         )
-        user = people.ensure_user("维护者", [("web", "local")])
+        user = people.ensure_user("维护员", [("web", "local")])
         contact = people.imported_contact("qq", "200")
         assert contact is not None
         people.bind_verified_account(user, "qq", "200", contact)

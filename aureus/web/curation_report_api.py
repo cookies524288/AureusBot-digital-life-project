@@ -1,4 +1,4 @@
-"""维护者可见的策展运行报告。"""
+"""维护员可见的策展运行报告。"""
 
 import asyncio
 import json

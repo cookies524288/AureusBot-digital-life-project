@@ -18,6 +18,7 @@ export interface SettingsMatch {
 }
 
 export interface SettingsLayoutProps<Result extends SettingsMatch = SettingsMatch> {
+  embedded?: boolean
   idPrefix?: string
   tabs: readonly { key: string; title: string; description?: string }[]
   selected: string
@@ -34,7 +35,7 @@ export interface SettingsLayoutProps<Result extends SettingsMatch = SettingsMatc
   children: ReactNode
 }
 
-export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, selected, selectSection, draftCounts,
+export function SettingsLayout<Result extends SettingsMatch>({ embedded, idPrefix, tabs, selected, selectSection, draftCounts,
   searchLabel, search, setSearch, matches, locate, busy, sectionTitle, sectionActions, children }: SettingsLayoutProps<Result>) {
   const generated = useId()
   const id = idPrefix ?? generated
@@ -84,7 +85,7 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
     event.preventDefault()
   }
 
-  return <div className="full-config-workarea cfg-layout">
+  const layout = <div className="full-config-workarea cfg-layout">
     <aside id={`${id}-sidebar`} className="config-sidebar" onKeyDown={searchKeyDown}>
       <form className="cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
         <label className="ui-sr-only" htmlFor={`${id}-search`}>{searchLabel}</label>
@@ -137,4 +138,5 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
       </ScrollEdge>
     </Card>
   </div>
+  return embedded ? <div className="full-config-settings" data-embedded-settings>{layout}</div> : layout
 }

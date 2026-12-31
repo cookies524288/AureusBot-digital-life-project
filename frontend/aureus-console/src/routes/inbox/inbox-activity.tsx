@@ -104,7 +104,7 @@ export function InboxActivity({ entry, live, setTyping, onDenied }: {
   const current = sampleRound && round.data?.active ? round.data.round : null
   const awaitingLive = sampleRound && !round.data && !activity.data?.records.length
   const pending = !current && (activity.isPending || awaitingLive)
-  return <ThreadActivity label="Bot 活动" title={<><ShellIcon name="callDetail" />调用详情</>}
+  return <ThreadActivity label="AI伙伴活动" title={<><ShellIcon name="callDetail" />调用详情</>}
     status={online ? '实时' : '离线'} feedback={
       <RegionFeedback compact operation="活动" phase={failures.length ? activity.data || current ? 'stale' : 'error' : 'idle'}
         message={failures.length ? warning : undefined}

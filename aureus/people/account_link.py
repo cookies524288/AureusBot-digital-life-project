@@ -110,7 +110,7 @@ class AccountLink:
         if pending is None or pending.session != session or not pending.verified:
             raise PeopleError("当前会话没有通过 QQ 验证的绑定请求。")
         if challenge_id is not None and challenge_id != pending.challenge_id:
-            raise PeopleError("验证请求已更换，请重新核对主人账号。")
+            raise PeopleError("验证请求已更换，请重新核对维护员账号。")
         user = self._directory.find(*self._web_account)
         if user is None or not user.is_user:
             raise PeopleError("当前网页登录账号无法确认用户身份。")

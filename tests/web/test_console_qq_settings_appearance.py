@@ -408,8 +408,8 @@ return {avatar:config.web.qq_avatars_enabled,followup:config.heartbeat.qq_emoji_
         assert isinstance(command, str) and command.startswith("/aureus-link ")
         assert fixture.links is not None
         assert fixture.links.receive("123456", command, is_direct=True)
-        activate_settings(browser, "确认授予 QQ 123456 主人权限")
-        _evaluate(browser, "await wait(() => text('QQ 123456 已获主人权限'), '挑战确认');")
+        activate_settings(browser, "确认授予 QQ 123456 维护员权限")
+        _evaluate(browser, "await wait(() => text('QQ 123456 已获维护员权限'), '挑战确认');")
         assert _evaluate(browser, "return !!button('核对后保存')?.closest('.config-head-actions');")
 
 

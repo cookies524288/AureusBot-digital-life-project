@@ -40,6 +40,46 @@
   height: 100%;
   color: var(--text);
 }
+.ui-preview-card > button.ui-preview-open:has(> .ui-preview-copy) {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-md);
+  align-items: center;
+}
+.ui-preview-mark {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-xs);
+  width: 3.5rem;
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ui-preview-mark > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-group);
+  background: var(--surface-icon-tile);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--text);
+}
+
+.ui-preview-mark .ui-icon {
+  width: 2rem;
+  height: 2rem;
+}
+
+.ui-preview-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+}
 .ui-preview-heading, .ui-preview-details, .ui-preview-progress {
   display: flex;
   flex-wrap: wrap;

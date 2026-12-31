@@ -164,7 +164,7 @@ class PluginBackendHost:
         self._closed = False
 
     def bind_catalog_refresh(self, refresh: Callable[[], object]) -> None:
-        """在启动插件前绑定维护者授权的词库同步能力。"""
+        """在启动插件前绑定维护员授权的词库同步能力。"""
         self._catalog_refresh = refresh
 
     def bind_core_loop(self, loop: Any) -> None:

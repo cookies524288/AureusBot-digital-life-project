@@ -1,4 +1,4 @@
-"""本地维护者给具体 QQ 会话单独放行的素材；模型只能选择已存在的文件名。"""
+"""本地维护员给具体 QQ 会话单独放行的素材；模型只能选择已存在的文件名。"""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class ApprovedAssets:
             return ()
 
     def allows(self, key: ConversationKey, name: str) -> bool:
-        """实际发出前可再次核对维护者是否移除了对应授权。"""
+        """实际发出前可再次核对维护员是否移除了对应授权。"""
         if not _NAME.fullmatch(name):
             return False
         try:

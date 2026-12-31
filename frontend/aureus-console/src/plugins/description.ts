@@ -1,4 +1,3 @@
-import { isExtensionDestination } from '../lib/bookmarks'
 import { isRecord } from './plugin-manifest'
 
 type Row = Record<string, unknown>
@@ -27,6 +26,7 @@ export interface PluginRegistrations {
 }
 
 export type Description = PluginRegistrations & { readonly readsStatus: boolean }
+const pluginPath = /^\/extensions\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})*$/
 const collectionLimit = 32
 const itemLimit = 64
 const labelLimit = 80
@@ -139,7 +139,7 @@ export function parseDescription(input: unknown, pluginId: string, permissions: 
   const routes = collection<PluginRoute>('routes', (row, at, identity) => {
     fields(row, at, 'id', 'path', 'title', 'template', 'sections')
     const { path, template } = row
-    if (!isExtensionDestination(path) || (path !== root && !path.startsWith(root + '/')) || paths.has(path)) invalid(at + '.path')
+    if (typeof path !== 'string' || !pluginPath.test(path) || (path !== root && !path.startsWith(root + '/')) || paths.has(path)) invalid(at + '.path')
     paths.add(path)
     if (template !== 'resource' && template !== 'settings' && template !== 'status') invalid(at + '.template')
     return { ...identity, path, template, title: text(row.title, at + '.title'), sections: sections(row.sections, at) }

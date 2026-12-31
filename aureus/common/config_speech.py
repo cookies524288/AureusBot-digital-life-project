@@ -144,7 +144,7 @@ class StyleGuardConfig(BaseModel):
 
 
 class SpeechRule(BaseModel):
-    """一句由维护者配置的发言规则。"""
+    """一句由维护员配置的发言规则。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     text: str = Field(min_length=1, max_length=400)

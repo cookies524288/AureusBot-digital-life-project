@@ -44,7 +44,7 @@ def test_legacy_names_private_messages_and_roles() -> None:
         message(ActorType.PERSON, "2"),
         message(ActorType.PERSON, "3", person_name="历史名字"),
         message(ActorType.PERSON, "4", sender_name="同 名", sender_group_card=" 同\n名 "),
-        message(ActorType.USER, "5", sender_name="主人", sender_group_card="队长"),
+        message(ActorType.USER, "5", sender_name="维护员", sender_group_card="队长"),
         message(
             ActorType.PERSON,
             "6",
@@ -56,14 +56,14 @@ def test_legacy_names_private_messages_and_roles() -> None:
         message(ActorType.USER, "local", channel="terminal"),
         message(ActorType.PERSON, "7", channel="other", person_name="旧人", sender_name="旧名"),
     ]
-    selection = build_focus_select_request(records, "主人", UTC, PREFERENCE)
+    selection = build_focus_select_request(records, "维护员", UTC, PREFERENCE)
     summary = build_working_memory_summary_request("", records, PREFERENCE)
     expected = [
         ("旧显示名", "1", None),
         ("2", "2", None),
         ("历史名字", "3", None),
         ("同 名", "4", None),
-        ("主人", "5", "队长"),
+        ("维护员", "5", "队长"),
         ("小南", "6", None),
         ("me", None, None),
         ("local", None, None),
@@ -187,7 +187,7 @@ async def test_same_account_cards_and_namesakes_survive_reload_and_recovery(
                 await focus.select_page(
                     page,
                     scope_label=room,
-                    user_name="主人",
+                    user_name="维护员",
                     timezone=UTC,
                     preference=PREFERENCE,
                     now=NOW,

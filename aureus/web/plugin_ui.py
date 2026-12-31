@@ -476,7 +476,7 @@ def _read_state(state_file: PluginStateFile, plugin_id: str) -> PluginState:
     except (OSError, ValueError) as error:
         raise HTTPException(409, "插件状态文件无法读取。") from error
     if state is None:
-        raise HTTPException(409, "插件尚未由维护者确认。")
+        raise HTTPException(409, "插件尚未由维护员确认。")
     return state
 
 

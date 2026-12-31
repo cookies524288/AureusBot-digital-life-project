@@ -696,7 +696,7 @@ async def test_priority_path_merges_priority_and_same_conversation_backlog(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -779,7 +779,7 @@ async def test_queued_platform_messages_merge_by_route_and_visibility(tmp_path: 
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -921,7 +921,7 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
     identity = Identity.model_validate(
         {
             "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-            "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+            "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
             "persona": {"immutable": "温和。"},
         }
     )
@@ -1081,7 +1081,7 @@ async def test_active_conversation_merges_messages_arriving_during_debounce(
     identity = Identity.model_validate(
         {
             "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-            "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+            "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
             "persona": {"immutable": "温和。"},
         }
     )
@@ -1218,7 +1218,7 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
     identity = Identity.model_validate(
         {
             "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-            "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+            "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
             "persona": {"immutable": "温和。"},
         }
     )
@@ -1363,7 +1363,7 @@ async def test_bound_user_preempts_background_inbox_selection(tmp_path: Path) ->
     identity = Identity.model_validate(
         {
             "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-            "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+            "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
             "persona": {"immutable": "温和。"},
         }
     )
@@ -1441,7 +1441,7 @@ def test_mentions_wake_but_do_not_preempt(tmp_path: Path) -> None:
     people = PeopleDirectory(database, clock)
     people.open()
     try:
-        people.ensure_user("主人", [("qq", "owner")])
+        people.ensure_user("维护员", [("qq", "owner")])
         friend = people.meet("qq", "friend")
         attention = InboxAttention(
             InboxStore(database, clock),
@@ -1532,7 +1532,7 @@ async def test_priority_messages_include_mentions_and_dedupe(tmp_path: Path) -> 
             assert row is not None
             return row
 
-        owner_mentioned = save("owner", "点名主人", mentioned=True)
+        owner_mentioned = save("owner", "点名维护员", mentioned=True)
         mention = save("visitor", "点名助手", mentioned=True)
         ordinary = save("visitor", "普通消息")
         assert [row.id for row in (await attention.priority_messages()).messages] == [
@@ -1556,7 +1556,7 @@ async def test_targeted_group_message_wakes_without_autonomous_browsing(
     people = PeopleDirectory(database, clock)
     people.open()
     try:
-        people.ensure_user("主人", [("qq", "owner")])
+        people.ensure_user("维护员", [("qq", "owner")])
         visitor = people.meet("qq", "visitor")
         if trigger == "special":
             from aureus.attention.people import PeopleAttention
@@ -1573,7 +1573,7 @@ async def test_targeted_group_message_wakes_without_autonomous_browsing(
             identity=Identity.model_validate(
                 {
                     "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                    "user": {"name": "主人"},
+                    "user": {"name": "维护员"},
                     "persona": {"immutable": "温和。"},
                 }
             ),
@@ -1645,7 +1645,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
     ledger = Ledger(database, clock, calendar=calendar)
     ledger.open()
     try:
-        people.ensure_user("主人", [])
+        people.ensure_user("维护员", [])
         store = InboxStore(database, clock)
         stop = EmergencyStop(tmp_path / "halt.json", clock)
 
@@ -1674,7 +1674,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             identity=Identity.model_validate(
                 {
                     "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                    "user": {"name": "主人"},
+                    "user": {"name": "维护员"},
                     "persona": {"immutable": "温和。"},
                 }
             ),
@@ -1739,7 +1739,7 @@ async def test_read_unread_when_idle_and_wake_for_special_contact(tmp_path: Path
             heart.on_inbox_message(message)
             return perception
 
-        people.ensure_user("主人", [("qq", "owner")])
+        people.ensure_user("维护员", [("qq", "owner")])
         owner = receive("owner", "private-only", private=True)
         await heart.beat()
         await heart.wait_for_thought()
@@ -1871,7 +1871,7 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -1971,7 +1971,7 @@ async def test_idle_handoff_selects_authorized_priority_batch(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -2066,7 +2066,7 @@ async def test_pending_segments_survive_a_mention_from_another_group(tmp_path: P
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -2241,7 +2241,7 @@ async def test_new_attention_recovers_unread_mentions_but_skips_disallowed_route
 
 @pytest.mark.asyncio
 async def test_known_group_member_can_queue_but_never_preempt(tmp_path: Path) -> None:
-    """D167：已验证群成员可成为特别关心，但与主人保持不同权限。"""
+    """D167：已验证群成员可成为特别关心，但与维护员保持不同权限。"""
     clock = ManualClock(datetime(2026, 11, 23, tzinfo=UTC))
     database = tmp_path / "aureus.db"
     timeline = TimelineDatabase(database, clock)
@@ -2380,7 +2380,7 @@ async def test_planner_explicit_account_cannot_mark_user(tmp_path: Path) -> None
     people = PeopleDirectory(database, clock)
     people.open()
     try:
-        user = people.ensure_user("维护者", [("qq", "owner")])
+        user = people.ensure_user("维护员", [("qq", "owner")])
         attention = InboxAttention(
             InboxStore(database, clock),
             timeline,
@@ -2403,7 +2403,7 @@ async def test_planner_explicit_account_cannot_mark_user(tmp_path: Path) -> None
         assert not people.robots.is_robot(user.id)
         [event] = timeline.query(TimelineQuery(event_type="robot_mark_changed"))
         assert event.metadata["changed"] is False
-        assert "主人" in event.content
+        assert "维护员" in event.content
     finally:
         people.close()
         timeline.close()
@@ -2425,7 +2425,7 @@ async def test_take_in_perceptions_queues_mentions_before_contacts(tmp_path: Pat
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -2509,7 +2509,7 @@ async def test_take_in_perceptions_deduplicates_repeated_inbox_message(tmp_path:
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -2569,7 +2569,7 @@ def test_on_inbox_message_survives_person_lookup_failure(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -2668,7 +2668,7 @@ def test_on_inbox_message_does_not_preempt_for_a_mention(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),

@@ -1,4 +1,4 @@
-"""会话规则通过已认证的维护者接口管理。"""
+"""会话规则通过已认证的维护员接口管理。"""
 
 import threading
 from dataclasses import asdict

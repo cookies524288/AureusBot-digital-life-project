@@ -466,7 +466,7 @@ def register_expression_cluster_grants(
     display: ExpressionClusterDisplay | None,
     scopes: DisplayScopes | None,
 ) -> None:
-    """授权只接受已登录管理员在表达列表中明确选择的原件。"""
+    """授权只接受已登录维护员在表达列表中明确选择的原件。"""
 
     def active(token: str) -> bool:
         return session_is_active(token) and not auth.password_is_default

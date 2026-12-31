@@ -174,7 +174,7 @@ class ChatPluginTools:
         )
 
     def owner(self, source: Perception) -> bool:
-        """只接受当前仍绑定主人的本人普通私聊。"""
+        """只接受当前仍绑定维护员的本人普通私聊。"""
         route = source.route
         return (
             route is not None
@@ -224,7 +224,7 @@ class ChatPluginTools:
     async def lookup_meme_entry(self, query: str) -> MemeMatch | None:
         """Read the public glossary, local wiki and enabled mirror in that order."""
         local = tuple(
-            MemeEntry(name.strip(), meaning.strip(), "维护者配置的可公开本地词典")
+            MemeEntry(name.strip(), meaning.strip(), "维护员配置的可公开本地词典")
             for name, meaning in self.config.chat_meme_glossary.items()
             if name.strip() and meaning.strip()
         )
@@ -533,7 +533,7 @@ class ChatPluginTools:
         return item.target == item.source or self.owner(source.perception)
 
     def nudge(self, target: ConversationKey) -> PendingChat | None:
-        """返回仍在时限且来源与目标都获准的下一条主人叮嘱。"""
+        """返回仍在时限且来源与目标都获准的下一条维护员叮嘱。"""
         if not self.config.chat_nudges_enabled or not self.allows(target):
             return None
         with closing(open_connection(self.inbox.database_path, read_only=True)) as db:

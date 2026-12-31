@@ -52,7 +52,7 @@ const shared = {
         ui-directory ui-directory-panes ui-directory-list ui-directory-detail ui-fixed-toolbar ui-toolbar-body ui-floating-composer
         ui-task-frame ui-task-form ui-workbench ui-workbench-header ui-workbench-feedback
       `,
-      children: 'ui-page-header ui-page-header-main ui-page-header-actions ui-directory-back ui-thread-heading ui-card ui-previews ui-grid ui-btn ui-input ui-region-feedback ui-feedback-text ui-feedback-trigger ui-scroll-edge ui-tabs ui-tab-panel ui-sr-only ui-tab-list ui-nav-item ui-loading-dots ui-pager ui-pager-info',
+      children: 'ui-stack ui-page-header ui-page-header-main ui-page-header-actions ui-directory-back ui-thread-heading ui-card ui-previews ui-grid ui-btn ui-input ui-region-feedback ui-feedback-text ui-feedback-trigger ui-scroll-edge ui-tabs ui-tab-panel ui-sr-only ui-tab-list ui-nav-item ui-loading-dots ui-pager ui-pager-info',
     },
     'settings-layout': {
       roots: 'full-config-settings cfg-layout config-head-actions full-config-workarea config-detail-stack ui-field-tip ui-field-help',

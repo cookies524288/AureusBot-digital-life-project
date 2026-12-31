@@ -423,7 +423,7 @@ def _heartbeat(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "主人"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -666,7 +666,7 @@ async def test_summary_visible_in_every_conversation_with_route_local_dialogue(
     owner = Perception(
         "web",
         "user",
-        "维护者原话",
+        "维护员原话",
         VisibilityScope.USER_ONLY,
         TrustLevel.VERIFIED_USER,
     )

@@ -49,7 +49,7 @@ async def room(tmp_path: Path):
         identity=Identity.model_validate(
             {
                 "facts": {"name": "助手", "birthday": "2000-01-01"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),

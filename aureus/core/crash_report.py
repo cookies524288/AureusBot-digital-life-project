@@ -1,6 +1,6 @@
 """崩溃留痕：未捕获异常进日志、崩溃摘要文件，以及退出码约定（D205）。
 
-进程异常退出时，维护者要能看到原因，启动器要能据此决定是否自动重启。异常正文可能含
+进程异常退出时，维护员要能看到原因，启动器要能据此决定是否自动重启。异常正文可能含
 聊天内容、用户 ID 或密钥，所以只把异常类型和抛出位置写进摘要文件；完整异常链留在
 数据根目录的日志里。摘要文件写在日志目录，网页首页和启动器状态页读取它。
 """
@@ -27,13 +27,13 @@ from aureus.common.clock import Clock
 if TYPE_CHECKING:
     from loguru import Logger
 
-# 退出码：0 是维护者请求的正常退出，75 是重启，70（sysexits 的软件错误）是错误关停（D205）。
+# 退出码：0 是维护员请求的正常退出，75 是重启，70（sysexits 的软件错误）是错误关停（D205）。
 ABNORMAL_EXIT_CODE = 70
 RESTART_EXIT_CODE = 75
 
 # 启动器和 C# 之间的固定标记；后面跟 base64 编码的摘要 JSON，不含异常正文。
 CRASH_SUMMARY_MARKER = "AUREUS_CRASH_SUMMARY="
-# 摘要写不进去时提示维护者的固定文案。
+# 摘要写不进去时提示维护员的固定文案。
 CRASH_SUMMARY_FALLBACK_MESSAGE = "Aureus 异常退出，原因已记录到日志。"
 
 CRASH_SUMMARY_FILE_NAME = "last-crash.json"
@@ -47,7 +47,7 @@ _faulthandler_file: BinaryIO | None = None
 
 @dataclass(frozen=True)
 class CrashSummary:
-    """写给维护者的崩溃摘要；字段都不包含异常正文。"""
+    """写给维护员的崩溃摘要；字段都不包含异常正文。"""
 
     time: str
     exception_type: str

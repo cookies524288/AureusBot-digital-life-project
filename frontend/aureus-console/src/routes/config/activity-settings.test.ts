@@ -5,7 +5,7 @@ import type { ModelsView } from '../models/models-data'
 
 test('A separate master switch gates owner contact', () => {
   expect(audience({ enabled: false, allow_groups: true })).toContain('主动联系已关闭')
-  expect(audience({ enabled: true, allow_friends: false, allow_groups: false })).toContain('符合条件的主人。')
+  expect(audience({ enabled: true, allow_friends: false, allow_groups: false })).toContain('符合条件的维护员。')
   expect(audience({ enabled: true, allow_friends: true, allow_groups: true })).toContain('高好感好友、获准的群聊')
 })
 

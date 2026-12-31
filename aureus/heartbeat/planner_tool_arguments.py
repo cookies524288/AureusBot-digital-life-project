@@ -216,17 +216,17 @@ class _ChatArguments(_ToolArguments):
     text: str = Field(
         default="",
         max_length=200,
-        description="查询词、提醒意图，或主人叮嘱；不要写其他会话的原话。",
+        description="查询词、提醒意图，或维护员叮嘱；不要写其他会话的原话。",
     )
     seconds: int = Field(
         default=0, ge=0, le=31_536_000, description="距现在多少秒；叮嘱为有效期，最长 3600 秒。"
     )
     identifier: int = Field(default=0, ge=0, le=2**63 - 1, description="仅取消提醒使用其实际编号。")
     target_kind: Literal["group", "private"] | None = Field(
-        default=None, description="仅主人跨流可填；默认原会话。"
+        default=None, description="仅维护员跨流可填；默认原会话。"
     )
     target_id: str = Field(
-        default="", max_length=40, description="仅主人跨流时填写明确的目的群号或好友号。"
+        default="", max_length=40, description="仅维护员跨流时填写明确的目的群号或好友号。"
     )
 
 

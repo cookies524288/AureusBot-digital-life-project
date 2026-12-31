@@ -20,7 +20,7 @@ _MAX_BYTES = 16 * 1024 * 1024
 
 
 class CatalogSettings(BaseModel):
-    """维护者分别选择词库启用与联网同步。"""
+    """维护员分别选择词库启用与联网同步。"""
 
     model_config = ConfigDict(extra="forbid")
     enabled: bool
@@ -34,7 +34,7 @@ def register_meme_wiki_routes(
     require_ready: Callable[..., Awaitable[str]],
     same_origin: Callable[[Request], bool],
 ) -> None:
-    """接收维护者直接上传的 JSON 或 CSV。"""
+    """接收维护员直接上传的 JSON 或 CSV。"""
     wiki = MemeWiki(database)
     catalog = MemeCatalog(database)
 

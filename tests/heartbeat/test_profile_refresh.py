@@ -447,14 +447,14 @@ async def test_profile_refresh_publishes_preserves_marks_and_rechecks_sources(
                         kind=HistoricalKind.PROFILE_OVERRIDE,
                         subject_key="200",
                         source_key="manual",
-                        summary="维护者正文",
+                        summary="维护员正文",
                     )
                 ]
                 if manual
                 else []
             )
         )
-        original = "维护者正文" if manual else "既有画像"
+        original = "维护员正文" if manual else "既有画像"
         assert people.profile_recall.visible_profile_sections(person.id) == [original]
         rig.index.summary_scope_allowed = rig.source.allows_scope
         for offset, place, replaces in ((1, "晴桂巷", None), (3, "梧桐路", 1)):

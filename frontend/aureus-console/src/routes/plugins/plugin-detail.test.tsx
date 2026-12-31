@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 
 import { createConsoleQueryClient } from '../../lib/query'
+import { emptySnapshot } from '../../plugins/PluginManager'
+import * as runtime from '../../plugins/PluginRuntime'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import { PackageActions } from './marketplace'
 import { PluginDetail } from './plugin-detail'
@@ -20,12 +22,12 @@ const sample: LocalPluginPackage = {
   readme: '# 第一行\n\n<img src="https://example.org/image" />',
 }
 
-function render(plugin: LocalPluginPackage | null, initialTab: 'settings' | 'detail' = 'detail', active = false) {
+function render(plugin: LocalPluginPackage | null, initialTab: 'settings' | 'detail' = 'detail') {
   const client = createConsoleQueryClient()
   function Page() {
     return <PluginDetail plugin={plugin} snow={useSnowLuma(!plugin, 'localhost')} initialTab={initialTab}
-      active={active} onBack={() => {}}
-      actions={plugin && <PackageActions detail plugin={plugin} active={active} onAction={() => {}} />} />
+      onBack={() => {}}
+      actions={plugin && <PackageActions detail plugin={plugin} onAction={() => {}} />} />
   }
   const html = renderToStaticMarkup(<QueryClientProvider client={client}><Page /></QueryClientProvider>)
   client.clear()
@@ -34,16 +36,38 @@ function render(plugin: LocalPluginPackage | null, initialTab: 'settings' | 'det
 
 test('详情显示真实权限、摘要、排版后的说明和一个仓库入口，市场反馈留空', () => {
   const markup = render(sample)
-  for (const text of ['返回已安装', '扩展界面未打开', '后台任务仍可运行', '界面权限', 'console.read', '无后端能力',
+  for (const text of ['返回已安装', '界面权限', 'console.read', '无后端能力',
     '卸载', sample.packageSha256, '示例作者', '阅读', '整理书签', 'MIT', 'README', '第一行</h4>', '&lt;img', '市场反馈']) {
     expect(markup).toContain(text)
   }
   expect(markup).not.toMatch(/<img|评分|点赞|评论/)
   expect(markup.match(/href=/g)).toHaveLength(1)
   expect(markup).toContain('href="https://github.com/example/demo" target="_blank" rel="noopener noreferrer"')
-  const active = render(sample, 'detail', true)
-  expect(active).toContain('保留信任和启用状态')
-  expect(active).toContain('aria-label="关闭扩展"')
+  expect(markup).not.toMatch(/打开扩展|关闭扩展/)
+  expect(render(sample, 'settings')).not.toMatch(/打开扩展|关闭扩展/)
+})
+
+test('只有对应插件启用且可信时，设置页才内嵌声明内容', () => {
+  const pluginId = sample.manifest.id
+  const sections = [{ type: 'text' as const, text: '书签内容' }]
+  const contributions = vi.spyOn(runtime, 'usePluginContributions').mockReturnValue({
+    ...emptySnapshot, active: [sample],
+    routes: [{ pluginId, id: 'books', title: '书签页面', path: '/extensions/demo-card', template: 'resource', sections }],
+    panels: [{ pluginId, id: 'panel', title: '书签面板', slot: 'plugins', sections }],
+    commands: [{ pluginId, id: 'home', label: '查看书签', action: { kind: 'open_route', route: 'books' } }],
+    settings: [{ pluginId: 'other', id: 'other', label: '其他插件设置', sections }],
+  })
+  try {
+    const html = render(sample, 'settings')
+    for (const text of ['书签页面', '书签面板', '查看书签', '书签内容']) expect(html).toContain(text)
+    expect(html).not.toMatch(/其他插件设置|href="\/extensions\//)
+    expect(render(sample)).not.toContain('书签内容')
+    for (const change of [{ enabled: false }, { trusted: false }, { packageChanged: true }]) {
+      expect(render({ ...sample, ...change }, 'settings')).not.toContain('书签内容')
+    }
+  } finally {
+    contributions.mockRestore()
+  }
 })
 
 test('README 保留 Markdown 的语义结构，代码中的标签仍是文本', () => {

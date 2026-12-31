@@ -1,4 +1,4 @@
-"""临时人物库验证维护者人际接口与实际特别关心事件。"""
+"""临时人物库验证维护员人际接口与实际特别关心事件。"""
 
 import sqlite3
 from collections.abc import Iterator, Sequence
@@ -90,7 +90,7 @@ def test_people_routes_authentication_groups_and_special_updates(
     people = PeopleDirectory(path, rig.clock)
     people.open()
     try:
-        owner = people.ensure_user("主人", [("test", "local")])
+        owner = people.ensure_user("维护员", [("test", "local")])
         robot = people.meet("qq", "bot")
         contact = people.meet("qq", "human")
         people.robots.mark_robot(
@@ -310,7 +310,7 @@ def test_people_detail_preserves_profile_without_a_unique_platform(
     people_rig: tuple[Rig, PeopleDirectory],
 ) -> None:
     rig, people = people_rig
-    owner = people.ensure_user("主人", [("qq", "100"), ("web", "local")])
+    owner = people.ensure_user("维护员", [("qq", "100"), ("web", "local")])
     people.publish_history(
         [
             HistoricalRecord(
@@ -527,7 +527,7 @@ def test_people_account_link_detail_and_idempotent_split(
 ) -> None:
     rig, people = people_rig
     contact = people.meet("qq", "100")
-    owner = people.ensure_user("主人", [("qq", "owner")])
+    owner = people.ensure_user("维护员", [("qq", "owner")])
     people.robots.mark_robot(contact.id, by="maintainer", verified=True, reason="仅供测试")
     set_password(rig)
     url = f"/api/people/{contact.id}/links"

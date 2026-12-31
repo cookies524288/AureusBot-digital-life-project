@@ -131,7 +131,6 @@ export function Board({ children }: BoardProps) {
 
 export type SettingsPageProps = PageSlots & {
   children: ReactNode
-  extensions?: ReactNode
 } & ({
   workbench: true
   headingRef?: Ref<HTMLHeadingElement>
@@ -139,7 +138,7 @@ export type SettingsPageProps = PageSlots & {
 } | { workbench?: false; headingRef?: never; draftStatus?: never })
 
 export function SettingsPage({ title, headingId, headingRef, workbench, actions, draftStatus,
-  tools, feedback, dialogs, extensions, children }: SettingsPageProps) {
+  tools, feedback, dialogs, children }: SettingsPageProps) {
   const id = useId()
   const heading = headingId ?? id
   return <>
@@ -154,7 +153,6 @@ export function SettingsPage({ title, headingId, headingRef, workbench, actions,
       {feedback && <div className={workbench ? 'config-feedback' : 'ui-template-feedback'}>{feedback}</div>}
       {dialogs}
     </section>
-    {extensions}
   </>
 }
 

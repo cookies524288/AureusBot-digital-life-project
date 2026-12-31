@@ -1,3 +1,16 @@
+/* 将列表页和子页签剩余的高度交给设置布局，两栏各自滚动。 */
+.ui-template:has([data-embedded-settings]) {
+  height: 100%;
+  grid-template-rows: auto minmax(18rem, 1fr);
+}
+
+.ui-template :is(.ui-stack, .ui-tabs, .ui-tab-panel):has([data-embedded-settings]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .ui-template {
   display: grid;
   align-content: start;

@@ -16,9 +16,9 @@ class Facts(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(..., description="Bot 的名字")
+    name: str = Field(..., description="AI伙伴的名字")
     alias_names: list[str] = Field(
-        default_factory=list, description="昵称列表：用户可以用这些名字称呼 Bot"
+        default_factory=list, description="昵称列表：用户可以用这些名字称呼AI伙伴"
     )
     gender: str = Field(default="", description="性别；旧身份允许缺省或使用自由文本")
     birthday: str = Field(..., description="出生日期：YYYY-MM-DD 格式")
@@ -43,7 +43,7 @@ class User(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(..., description="Bot 对用户的称呼")
+    name: str = Field(..., description="AI伙伴对维护员的称呼")
     accounts: list[UserAccount] = Field(default_factory=list, description="用户在各平台的账号")
 
 

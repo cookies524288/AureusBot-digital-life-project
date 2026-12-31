@@ -208,7 +208,7 @@ def test_repeat_does_not_attach_to_manually_maintained_fact(
 ) -> None:
     assert _publish(rig, "first") == 1
     allows = rig.source.allows_scope
-    text = "维护者校正后的内容" if action == "correct" else None
+    text = "维护员校正后的内容" if action == "correct" else None
     plan = rig.index.preview_lifecycle(_FACT, action, text, allows, lambda: True)
     assert plan and rig.index.apply_lifecycle(
         str(plan["plan_id"]), allows, lambda: True, undo=False

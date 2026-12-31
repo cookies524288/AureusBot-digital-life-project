@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import {
-  LoadingDots, Card, CardHeading, Destination, Facts, Inline,
-  ReceiptAction, ResourcePage, Section, Stack, Tabs,
+  LoadingDots, Card, CardHeading, Facts, IconButton,
+  ReceiptAction, ResourcePage, Stack, Tabs,
 } from '../../ui'
 import { CollectionFeedback } from '../../ui/Collection'
 import { confirmPlugin, fetchPluginList, pluginListKey, setPluginEnabled, type PluginListResponse } from '../../plugins/plugin-api'
@@ -17,9 +17,8 @@ import {
   type MarketplaceVersion,
 } from '../../plugins/marketplace-api'
 import { getAuth } from '../../lib/auth'
-import { ApiError } from '../../lib/api'
-import { PluginActionView, PluginContributionView } from '../../plugins/PluginViews'
-import { usePluginContributions, usePluginErrors, usePluginRuntime } from '../../plugins/PluginRuntime'
+import { apiData, ApiError } from '../../lib/api'
+import { usePluginRuntime } from '../../plugins/PluginRuntime'
 import { useSnowLuma } from './snowluma'
 import { PluginListView } from './installed'
 import {
@@ -49,31 +48,6 @@ function denied(error: unknown) {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
-function PluginExtensions() {
-  const { panels, commands, navigation } = usePluginContributions()
-  const errors = usePluginErrors()
-
-  return <>
-    {navigation.length > 0 && <Section aria-label="扩展导航">
-      <CardHeading title="扩展导航" level={2} />
-      <Inline>{navigation.map(item =>
-        <Destination key={item.href} to={item.href}>{item.label}</Destination>)}</Inline>
-    </Section>}
-    {panels.map(panel => <Section key={`${panel.pluginId}:${panel.id}`} aria-label={panel.title}>
-      <CardHeading title={panel.title} level={2} />
-      <PluginContributionView contribution={panel} />
-    </Section>)}
-    {commands.length > 0 && <Section aria-label="插件命令">
-      <CardHeading title="插件命令" level={2} />
-      <Inline>
-        {commands.map(command => <PluginActionView key={`${command.pluginId}:${command.id}`}
-          owner={command} label={command.label} action={command.action} />)}
-      </Inline>
-    </Section>}
-    <PluginIssues title="扩展运行问题" errors={errors} />
-  </>
-}
-
 export default function PluginsPage({ initialTab = 'installed' }: { initialTab?: PluginTab }) {
   const session = getAuth()
   const queryClient = useQueryClient()
@@ -84,6 +58,15 @@ export default function PluginsPage({ initialTab = 'installed' }: { initialTab?:
   const [pendingUninstall, setPendingUninstall] = useState<LocalPluginPackage | null>(null)
   const [uninstallConfirmed, setUninstallConfirmed] = useState(false)
   const [receipt, setReceipt] = useState<PluginReceipt | null>(null)
+  const folder = useMutation({
+    mutationFn: () => apiData('/api/open-plugins-folder', { method: 'POST' }),
+    onError: error => {
+      if (getAuth() === session) setReceipt({ tab, phase: 'error', text: error.message })
+    },
+    onSuccess: () => {
+      if (getAuth() === session) setReceipt({ tab, phase: 'success', text: '已打开插件目录。' })
+    },
+  })
   const query = useQuery({ queryKey: pluginListKey, queryFn: ({ signal }) => fetchPluginList(signal) })
   const marketQuery = useQuery({ queryKey: marketplaceKey, queryFn: ({ signal }) => fetchMarketplace(signal) })
 
@@ -156,9 +139,7 @@ export default function PluginsPage({ initialTab = 'installed' }: { initialTab?:
   const busy = writing || current.isFetching || current.isError || listDenied
 
   function handlePluginAction({ plugin, action }: PluginAction) {
-    if (action === 'open') void runtime?.open(plugin)
-    else if (action === 'close') runtime?.stop(plugin.manifest.id)
-    else if (action === 'uninstall') {
+    if (action === 'uninstall') {
       setUninstallConfirmed(false)
       setPendingUninstall(plugin)
     } else {
@@ -203,6 +184,8 @@ export default function PluginsPage({ initialTab = 'installed' }: { initialTab?:
     }} />}
     list={<>
       <Tabs aria-label="插件页签" value={tab} onValueChange={next => setTab(next === 'installed' ? 'installed' : 'market')}
+        actions={<IconButton icon="folder" label="打开插件目录" disabled={folder.isPending}
+          onClick={() => folder.mutate()} />}
         items={[
           { id: 'installed', label: '已安装', content: tab === 'installed' && (installed ? <Stack>
             <PluginListView plugins={installed.plugins} hasErrors={installed.errors.length > 0}
@@ -217,7 +200,6 @@ export default function PluginsPage({ initialTab = 'installed' }: { initialTab?:
             : <MarketplaceListView plugins={market.plugins} busy={busy} onInstall={onInstall} onUpdate={onUpdate}
               onDetail={plugin => setSelectedMarketId(plugin.id)} /> : loading) },
         ]} />
-      {!listDenied && <PluginExtensions />}
     </>}
     dialogs={<>
       {pendingInstall && !marketDenied && !listDenied && <PermissionConfirm

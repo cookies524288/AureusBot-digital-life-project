@@ -1,6 +1,6 @@
 """人际 people：人物档案，按账号建（路线图 1.8，05 号文档第 3 节、第 8 节）。
 
-只认平台账号 ID，不认昵称：没见过的账号就是新的人，维护者确认的跨平台关联不替换账号归属。
+只认平台账号 ID，不认昵称：没见过的账号就是新的人，维护员确认的跨平台关联不替换账号归属。
 显示名只用来称呼，不参与认人；没有显示名时用「平台 + 账号」作临时称呼（D130）。
 用户的账号来自 identity.toml，由 ensure_user 登记。表 people 和 accounts 只属于这个子系统，
 放在 aureus.db 里。
@@ -184,7 +184,7 @@ class PeopleDirectory(AccountOwnership):
         return tuple(int(row[0]) for row in rows)
 
     def person_account_links(self, person_id: int) -> list[PersonAccountLink]:
-        """返回详情中可见的双向直接关联，不展示主人账号上的失效关联。"""
+        """返回详情中可见的双向直接关联，不展示维护员账号上的失效关联。"""
         rows = self._require_open().execute(
             """
             SELECT link.target_person_id, link.platform, link.account_id, owner.id, owner.name
@@ -216,7 +216,7 @@ class PeopleDirectory(AccountOwnership):
             raise PeopleError("未找到目标人物。")
         owner = self.find(platform, account_id, connection=conn)
         if target.is_user or (owner is not None and owner.is_user):
-            raise PeopleError("主人账号只能通过验证码绑定。")
+            raise PeopleError("维护员账号只能通过验证码绑定。")
         return owner
 
     def link_person_account(
@@ -227,7 +227,7 @@ class PeopleDirectory(AccountOwnership):
         *,
         check_access: Callable[[], None] | None = None,
     ) -> bool:
-        """为维护者建立一条关联，不转移账号或历史资料。"""
+        """为维护员建立一条关联，不转移账号或历史资料。"""
         self._require_open()
         platform, account_id = self._link_account_key(platform, account_id)
         with write_transaction(self._db_path, operation="people.link_person_account") as conn:
@@ -439,7 +439,7 @@ class PeopleDirectory(AccountOwnership):
         return self._meet_id(conn, platform, account_id)
 
     def browse_people(self, *, limit: int = 500) -> list[tuple[Person, list[tuple[str, str]]]]:
-        """查询人物与账号，主人优先，然后按首次记录倒序。"""
+        """查询人物与账号，维护员优先，然后按首次记录倒序。"""
         conn = self._require_open()
         rows = conn.execute(
             "SELECT id FROM people ORDER BY kind='user' DESC, first_seen DESC, id DESC LIMIT ?",

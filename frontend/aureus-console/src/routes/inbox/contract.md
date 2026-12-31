@@ -26,7 +26,7 @@
 QQ 入口支持右键、长按和键盘菜单。`platformSetting` 指向平台字段。[QQ 设置](qq-settings/index.tsx)复用 [RuntimeSettings](../config/settings.tsx) 和 [qqGroups](../config/qq-fields.ts)。连接与账号、会话范围、申请与邀请、原生动作、QQ 空间及高级排障均从服务端配置定义生成。
 
 - `GET /api/config` 提供只读约束、默认值和需要密码的分区。`PUT /api/config` 只提交变更的真实配置项。单项恢复使用 `POST /api/config/restore-default`，全局重置保留在全局设置。保存后，页面按服务端回执提示变更已生效或需要重启。
-- QQ 开关控制是否启用通道，实际连接状态来自 `/api/qq/status`。在插件页可以启停 SnowLuma、打开本机控制台。通过 QQ 验证主人身份时，先在私聊中完成挑战，再回到网页确认。页面分别管理手动授权和验证授权，且不缓存密码。
+- QQ 开关控制是否启用通道，实际连接状态来自 `/api/qq/status`。在插件页可以启停 SnowLuma、打开本机控制台。通过 QQ 验证维护员身份时，先在私聊中完成挑战，再回到网页确认。页面分别管理手动授权和验证授权，且不缓存密码。
 - [会话设置](session-settings.tsx)分开管理自动回复、学习、注意事项和人工固定提示。关闭自动回复也会停止主动联系，但已准入的 QQ 消息仍可能入库和参与反思。页面分别保存设置与注意事项的草稿。[群管理授权](group-moderation.tsx)仅对当前群生效，执行还需要 QQ 原生动作和平台管理权限。
 - [历史清理](inbox-retention.tsx)仅在当前 QQ 会话存在有效提议时可确认。先通过 `GET /api/inbox/history-cleanup` 核对范围、截止日期、记录与向量数量，再向同一地址提交当前密码及 `proposal_id`。服务端返回 409 时必须重新预览。页面收到完成回执后再刷新消息和提议。未读、新到记录、其他会话和仍被引用的媒体不在本次清理范围。
 

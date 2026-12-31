@@ -1,4 +1,4 @@
-"""MaiBot-MemeWiki 公共词库镜像，独立于维护者导入的词条（D364）。"""
+"""MaiBot-MemeWiki 公共词库镜像，独立于维护员导入的词条（D364）。"""
 
 import hashlib
 import re

@@ -1,7 +1,7 @@
 """长文分段与候选提取，移植 MaiBot 062d45c webui/services/text_learning.py，GPL-3.0。
 
 来源 https://github.com/Mai-with-u/MaiBot/blob/062d45c/src/webui/services/text_learning.py。
-改用 Aureus 器官网关；候选只有维护者确认导入时才落入语言库。
+改用 Aureus 器官网关；候选只有维护员确认导入时才落入语言库。
 """
 
 import asyncio
@@ -122,7 +122,7 @@ def learning_sources(text: str) -> dict[int, str]:
 async def extract_candidates(
     body: ExtractText, call: Callable[[OrganRequest], Awaitable[OrganResponse]]
 ) -> list[LearningTextCandidate]:
-    """调用已有安全网关，只返回可供维护者确认的候选。"""
+    """调用已有安全网关，只返回可供维护员确认的候选。"""
     sources = learning_sources(body.text)
     instructions = (
         "从用户提供的文段中学习可复用的表达方式。title 为适用情境，description 为表达方式。"

@@ -230,7 +230,7 @@ async def test_robot_mark_filters_learning_and_collection_until_removed(tmp_path
             if not marked:
                 assert people.robots.unmark_robot(sender.id, by="planner")
             [prompt] = prompt_speakers([record], people.robots.is_robot_account)
-            rendered = _dialogue_line(prompt, "主人", None)
+            rendered = _dialogue_line(prompt, "维护员", None)
             assert rendered.count("该用户为机器人，无需回复该消息") == int(marked)
             assert (
                 trimmed_learning_sample(record, people.robots.is_robot_account) is None

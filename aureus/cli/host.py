@@ -235,7 +235,7 @@ def run_host(
             runtime.stop()
             raise
         if runtime.supervisor.health.state == "failed":
-            # host 和加载/错误页保留，让维护者看到原因；C# 不会循环重启 host。
+            # host 和加载/错误页保留，让维护员看到原因；C# 不会循环重启 host。
             _report_failure(runtime.supervisor.health.error or "核心启动失败。", tray=tray)
         try:
             restart_requested = _wait_for_host_exit(runtime)

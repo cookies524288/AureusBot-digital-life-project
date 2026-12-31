@@ -61,7 +61,7 @@ export const settingHints: Record<string, string> = {
   'people.history_in_reply_enabled': '回复时参考与当前对话有关的迁入人物资料。',
   'people.profile_content_maintenance_in_reply_enabled': '关闭后，回复仅使用修订前的资料，维护记录仍保留。',
   'empathy.enabled': '根据来信情绪和证据调节自身反应。',
-  'initiative.enabled': '允许主动联系主人，好友和群聊另设开关。',
+  'initiative.enabled': '允许主动联系维护员，好友和群聊另设开关。',
   'initiative.answer_window_hours': '主动私聊送达后，时限内首条有效来信算作回应。',
   'initiative.group_answer_window_hours': '主动群聊消息送达后，时限内首条有效群消息算作回应。',
   'interests.enabled': '自主探索依赖兴趣管理，关闭前请先停止探索。',

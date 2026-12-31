@@ -98,7 +98,7 @@ class TerminalChannel:
             write_line: 打印一行的函数，默认是 print，测试时传假的。
             close_on_interrupt: 结束输入或 Ctrl+C 是否关闭 Aureus。
             request_restart: 请求关闭当前实例并重新启动。
-            request_stop: 维护者要求退出时调用；不给就直接请心跳停下。
+            request_stop: 维护员要求退出时调用；不给就直接请心跳停下。
         """
         self._heartbeat = heartbeat
         self._read_line = read_line

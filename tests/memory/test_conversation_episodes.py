@@ -270,7 +270,7 @@ async def test_refresh_changed_source_only(rig: Rig) -> None:
     batch = await worker.prepare()
     assert batch and await _segment(worker, batch)
     [event] = _search(rig)
-    plan = rig.index.preview_lifecycle(_FACT, "correct", "维护者核准的湖心岛", allows, lambda: True)
+    plan = rig.index.preview_lifecycle(_FACT, "correct", "维护员核准的湖心岛", allows, lambda: True)
     assert plan and rig.index.apply_lifecycle(
         str(plan["plan_id"]), allows, lambda: True, undo=False
     )

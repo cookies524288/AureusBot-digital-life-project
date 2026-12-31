@@ -56,7 +56,7 @@ async def test_persona_growth_optional_diary_and_whitelisted_high_affinity_frien
     heartbeat = env.growth()
     actor = {"message_type": "private", "trust": "verified_contact", "person_id": 9}
     env.timeline.append(
-        "message", "合成主人私聊", ActorType.USER, visibility=VisibilityScope.USER_ONLY
+        "message", "合成维护员私聊", ActorType.USER, visibility=VisibilityScope.USER_ONLY
     )
     env.timeline.append("diary_written", "今天的合成日记摘要", ActorType.ME)
     env.timeline.append(
@@ -79,7 +79,7 @@ async def test_persona_growth_optional_diary_and_whitelisted_high_affinity_frien
     tracker = heartbeat._persona_growth
     assert tracker is not None
     default = read_material(env.timeline, env.calendar, env.clock.now(), 6000)
-    assert len(default) == 1 and "主人私聊" in default[0].text
+    assert len(default) == 1 and "维护员私聊" in default[0].text
     tracker.config = PersonaGrowthConfig(
         include_diary=True,
         include_whitelisted_friends=True,
@@ -88,7 +88,7 @@ async def test_persona_growth_optional_diary_and_whitelisted_high_affinity_frien
     affinity = 80.0
     tracker._affinity = lambda _person: affinity
     assert [line.text.split("：")[-1] for line in tracker._material(env.clock.now())] == [
-        "合成主人私聊",
+        "合成维护员私聊",
         "今天的合成日记摘要",
         "白名单的合成私聊",
     ]

@@ -15,7 +15,7 @@ test('the same host sections escape literal markup in all three surfaces', () =>
     settings: [{ id: 'settings', label: '示例', sections }],
   }, 'demo', [])
   for (const item of [views.routes[0], views.panels[0], views.settings[0]]) {
-    const html = renderToStaticMarkup(<PluginContributionView contribution={item} />)
+    const html = renderToStaticMarkup(<PluginContributionView contribution={item} onBack={() => {}} />)
     expect(html).toContain('ui-facts')
     expect(html).toContain('&lt;svg')
     expect(html).toContain('&lt;b&gt;test&lt;/b&gt;')

@@ -89,11 +89,11 @@ test('QQ 空间工作目录支持填写和清空', () => {
     config: { qzone: { bot_work_directory: 'E:/Aureus' } },
     schema: { properties: { qzone: { $ref: '#/$defs/QzoneConfig' } }, $defs: { QzoneConfig: { properties: {
       bot_work_directory: { type: 'string', default: '',
-        'x-aureus-meta': { title: 'Bot 个人工作目录', hint: 'Gallery 子目录', tab: 'qq', group: 'qzone' } },
+        'x-aureus-meta': { title: 'AI伙伴个人工作目录', hint: 'Gallery 子目录', tab: 'qq', group: 'qzone' } },
     } } } },
   }
   const [field] = configFields(data, true, true)
-  expect(field).toMatchObject({ key: 'qzone.bot_work_directory', tab: 'qq', group: 'qzone', title: 'Bot 个人工作目录', defaultValue: '' })
+  expect(field).toMatchObject({ key: 'qzone.bot_work_directory', tab: 'qq', group: 'qzone', title: 'AI伙伴个人工作目录', defaultValue: '' })
   expect(searchConfig([field], 'Gallery', true)).toHaveLength(1)
   for (const path of ['E:/合成图库', '']) {
     expect(nestedChanges({ [field.key]: parseConfigValue(field, path).value })).toEqual({ qzone: { bot_work_directory: path } })

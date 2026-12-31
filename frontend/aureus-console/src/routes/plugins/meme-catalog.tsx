@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { accessDenied, configOptions, configSection } from '../config/config-data'
 import { apiData, ApiError, jsonPost } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
-import { LoadingDots, Badge, IconButton, CardHeading, Facts, Inline, NavItem, Section, Stack, Switch, Text, Timestamp } from '../../ui'
+import { LoadingDots, Badge, IconButton, CardHeading, Facts, Inline, NavItem, Stack, Text, Timestamp } from '../../ui'
 import { CollectionFeedback } from '../../ui/Collection'
-import { OptionRow } from '../../ui/Editing'
+import { PluginSwitchRow } from './plugin-switch-row'
 
 interface Catalog {
   enabled: boolean
@@ -53,10 +53,9 @@ export function MemeCatalogSettings() {
     const result = await catalog.refetch()
     if (denied && result.isSuccess) write.reset()
   }
-  return <Section aria-labelledby="meme-catalog-title" aria-busy={catalog.isFetching || write.isPending}>
-    <Stack gap="sm">
-      <CardHeading id="meme-catalog-title" title="上游梗词库"
-        actions={<NavItem href="/config?focus=heartbeat.chat_meme_lookup_enabled">查询通用梗</NavItem>} />
+  return <Stack aria-busy={catalog.isFetching || write.isPending}>
+    <Stack role="region" aria-label="词库管理">
+      <Inline justify="end"><NavItem href="/config?focus=heartbeat.chat_meme_lookup_enabled">查询通用梗</NavItem></Inline>
       <CollectionFeedback read={{
         operation: '词库状态', phase: readError ? 'error' : catalog.isPending ? 'pending' : 'idle',
         message: readError || (catalog.isPending ? <LoadingDots label="正在读取词库状态…" inline /> : undefined),
@@ -80,17 +79,20 @@ export function MemeCatalogSettings() {
           { label: '版本', value: data.version || '尚未下载' },
           { label: '最近更新', value: data.updated_at && <Timestamp value={data.updated_at} label={new Date(data.updated_at).toLocaleString()} /> },
         ]} />
-        <OptionRow label="启用上游词库查询" description="关闭后停止自动更新，保留已下载词条。">
-          <Switch id="meme-catalog-enabled" checked={data.enabled} disabled={locked}
-            onChange={event => write.mutate({ enabled: event.currentTarget.checked, auto_update: data.auto_update && event.currentTarget.checked })} />
-        </OptionRow>
-        <OptionRow label="自动联网更新词库" description="关闭界面后仍会自动联网。手动下载或更新也会联网。">
-          <Switch id="meme-catalog-auto" checked={data.auto_update} disabled={!data.enabled || locked}
-            onChange={event => write.mutate({ enabled: data.enabled, auto_update: event.currentTarget.checked })} />
-        </OptionRow>
+        <PluginSwitchRow id="meme-catalog-enabled" label="启用上游词库查询"
+          description="关闭后停止自动更新，保留已下载词条。" checked={data.enabled} disabled={locked}
+          defaultChecked={false} resetMessage="将关闭上游词库查询和自动更新，保留已下载词条。"
+          onChange={enabled => write.mutate({ enabled, auto_update: data.auto_update && enabled })} />
+        <PluginSwitchRow id="meme-catalog-auto" label="自动联网更新词库"
+          description="关闭界面后仍会自动联网。手动下载或更新也会联网。" checked={data.auto_update} disabled={!data.enabled || locked}
+          defaultChecked={false} resetMessage="将关闭自动联网更新，仍可手动更新词库。"
+          onChange={auto_update => write.mutate({ enabled: data.enabled, auto_update })} />
         <Inline justify="end"><IconButton icon={data.count ? 'update' : 'download'} label={data.count ? '立即更新' : '下载词库'}
           disabled={!data.enabled || locked} loading={refreshing} onClick={() => write.mutate('update')} /></Inline>
-        <CardHeading level={4} title="QQ 主人指令" />
+      </>}
+    </Stack>
+    {data && <Stack role="region" aria-label="QQ 维护员指令">
+        <CardHeading level={4} title="QQ 维护员指令" />
         <Inline gap="sm">
           <Text>/梗 词语</Text>
           {(!data.enabled || lookup !== true) && <Badge>
@@ -98,7 +100,6 @@ export function MemeCatalogSettings() {
           </Badge>}
         </Inline>
         <Text>仅限获准的私聊或当前正在看的群聊。</Text>
-      </>}
-    </Stack>
-  </Section>
+    </Stack>}
+  </Stack>
 }

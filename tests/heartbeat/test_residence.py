@@ -248,7 +248,7 @@ async def running_heart(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-27"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -270,7 +270,7 @@ async def running_heart(
     try:
         if people is not None:
             people.open()
-            people.ensure_user("维护者", [("qq", "owner")])
+            people.ensure_user("维护员", [("qq", "owner")])
             friend = people.meet("qq", "friend")
             timeline.append(
                 "special_contact_changed",
@@ -466,7 +466,7 @@ async def test_priority_conversations_run_before_queued_followup(
             save(store, "special", "两种条件都满足", sender="friend", mentioned=True)
         )
         heart.on_inbox_message(
-            save(store, "other", "伪造主人", sender="forged", trust=TrustLevel.VERIFIED_USER)
+            save(store, "other", "伪造维护员", sender="forged", trust=TrustLevel.VERIFIED_USER)
         )
         heart.on_inbox_message(
             save(store, "other", "未认证账号", sender="owner", trust=TrustLevel.UNVERIFIED)

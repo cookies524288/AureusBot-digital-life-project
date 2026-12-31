@@ -98,7 +98,7 @@ class AccountOwnership:
             "INSERT INTO people_account_merges (happened, summary) VALUES (?, ?)",
             (
                 self._clock.now().timestamp(),
-                f"维护者{action}人物关联：#{target_person_id} 与 #{owner_person_id}",
+                f"维护员{action}人物关联：#{target_person_id} 与 #{owner_person_id}",
             ),
         )
 

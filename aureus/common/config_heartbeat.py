@@ -439,7 +439,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "聊天提醒",
-            "用户可创建、查看和取消自己的提醒。到期时，bot 根据会话情况决定是否发消息。",
+            "用户可创建、查看和取消自己的提醒。到期时，AI伙伴根据会话情况决定是否发消息。",
             "heartbeat",
             effect="live",
             order=310,
@@ -448,8 +448,8 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
     chat_nudges_enabled: Annotated[
         bool,
         meta_field(
-            "主人的限时叮嘱",
-            "验证过的主人可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。",
+            "维护员的限时叮嘱",
+            "验证过的维护员可在私聊里给获准会话留叮嘱。该会话实际发言成功后，这条叮嘱就用掉。",
             "heartbeat",
             effect="live",
             order=311,
@@ -469,7 +469,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "查询 QQ 群",
-            "主人私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。",
+            "维护员私聊可问账号所在的群；群友只能按完整群名或群号确认当前群，不能列群。",
             "qq",
             group="scope",
             effect="live",
@@ -481,7 +481,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         meta_field(
             "查询通用梗",
             "允许聊天工具查本机词条和已启用的本地上游副本。查询本身不联网。"
-            "QQ 主人指令 /梗 还需在插件中启用上游词库。",
+            "QQ 维护员指令 /梗 还需在插件中启用上游词库。",
             "heartbeat",
             effect="live",
             order=314,
@@ -504,7 +504,7 @@ class HeartbeatConfig(HeartbeatPlanningConfig):
         bool,
         meta_field(
             "受托发送素材",
-            "bot 只能发送维护者为当前 QQ 会话授权的普通图片或文件。此功能无权访问其他本机文件。",
+            "AI伙伴只能发送维护员为当前 QQ 会话授权的普通图片或文件。此功能无权访问其他本机文件。",
             "heartbeat",
             order=316,
         ),

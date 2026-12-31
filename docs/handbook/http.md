@@ -2,11 +2,11 @@
 
 本页由代码声明生成。修改声明后运行 `uv run python scripts/export_handbook.py` 更新。[返回开发手册](README.md)
 
-离线导出的 OpenAPI 规范包含 226 条路径、261 项操作。表格按 `/api/` 后的首段路径分组。参数前缀表示来源，`path` 为路径，`query` 为查询字符串，`?` 表示可选。请求与响应的结构定义见 [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) 的 `components.schemas` 或[控制台类型索引](../../frontend/aureus-console/src/lib/generated/api-types.ts)。
+离线导出的 OpenAPI 规范包含 227 条路径、262 项操作。表格按 `/api/` 后的首段路径分组。参数前缀表示来源，`path` 为路径，`query` 为查询字符串，`?` 表示可选。请求与响应的结构定义见 [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) 的 `components.schemas` 或[控制台类型索引](../../frontend/aureus-console/src/lib/generated/api-types.ts)。
 
 响应类型标为“未声明”时，接口规范未说明具体结构。可按操作标识的前缀在 [Web 服务源码](../../aureus/web/)中定位处理函数。WebSocket 消息格式见[实时通信实现](../../aureus/web/chat_socket.py)。
 
-[background](#background) · [chat](#chat) · [config](#config) · [crash](#crash) · [data-management](#data-management) · [history](#history) · [inbox](#inbox) · [keys](#keys) · [live-round](#live-round) · [login](#login) · [logout](#logout) · [marketplace](#marketplace) · [memes](#memes) · [memos](#memos) · [models](#models) · [monitor](#monitor) · [open-config-folder](#open-config-folder) · [organs](#organs) · [overview](#overview) · [password](#password) · [people](#people) · [plugins](#plugins) · [power](#power) · [prompts](#prompts) · [qq-link](#qq-link) · [qq](#qq) · [qzone](#qzone) · [resources](#resources) · [restart](#restart) · [sessions](#sessions) · [settings](#settings) · [shutdown](#shutdown) · [snowluma](#snowluma) · [status](#status) · [terminal](#terminal) · [theme-packs](#theme-packs) · [timeline](#timeline) · [webui](#webui)
+[background](#background) · [chat](#chat) · [config](#config) · [crash](#crash) · [data-management](#data-management) · [history](#history) · [inbox](#inbox) · [keys](#keys) · [live-round](#live-round) · [login](#login) · [logout](#logout) · [marketplace](#marketplace) · [memes](#memes) · [memos](#memos) · [models](#models) · [monitor](#monitor) · [open-config-folder](#open-config-folder) · [open-plugins-folder](#open-plugins-folder) · [organs](#organs) · [overview](#overview) · [password](#password) · [people](#people) · [plugins](#plugins) · [power](#power) · [prompts](#prompts) · [qq-link](#qq-link) · [qq](#qq) · [qzone](#qzone) · [resources](#resources) · [restart](#restart) · [sessions](#sessions) · [settings](#settings) · [shutdown](#shutdown) · [snowluma](#snowluma) · [status](#status) · [terminal](#terminal) · [theme-packs](#theme-packs) · [timeline](#timeline) · [webui](#webui)
 
 ## background
 
@@ -151,6 +151,12 @@
 | 方法与路径 | 操作标识 | 参数 | 请求体 | 成功响应 |
 |---|---|---|---|---|
 | `POST /api/open-config-folder` | `open_config_folder_api_open_config_folder_post` | — | — | 200 `application/json` `OkResponse` |
+
+## open-plugins-folder
+
+| 方法与路径 | 操作标识 | 参数 | 请求体 | 成功响应 |
+|---|---|---|---|---|
+| `POST /api/open-plugins-folder` | `open_plugins_folder_api_open_plugins_folder_post` | — | — | 200 `application/json` `OkResponse` |
 
 ## organs
 

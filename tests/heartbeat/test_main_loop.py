@@ -1056,7 +1056,7 @@ async def test_local_source_can_mark_explicit_robot_without_qq_write_component(
     people = PeopleDirectory(factory.database_file, factory.clock)
     people.open()
     try:
-        owner = people.ensure_user("维护者", [("terminal", "local"), ("web", "user")])
+        owner = people.ensure_user("维护员", [("terminal", "local"), ("web", "user")])
         organs = RobotMarkOrgans(
             (True, "matrix", "special-bot"),
             (False, "matrix", "special-bot"),
@@ -1105,12 +1105,12 @@ async def test_local_source_can_mark_explicit_robot_without_qq_write_component(
         web_person = people.find("matrix", "web-bot")
         assert web_person is not None and people.robots.is_robot(web_person.id)
 
-        await harness.exchange("终端输入明确主人账号不可标记")
+        await harness.exchange("终端输入明确维护员账号不可标记")
         assert not people.robots.is_robot(owner.id)
         assert len(harness.records("robot_mark_changed")) == 5
         rejected = harness.records("robot_mark_changed")[-1]
         assert rejected.metadata["changed"] is False
-        assert "主人" in rejected.content
+        assert "维护员" in rejected.content
     finally:
         people.close()
 
@@ -1121,7 +1121,7 @@ async def test_routed_source_without_inbox_component_does_not_declare_robot_tool
     people = PeopleDirectory(factory.database_file, factory.clock)
     people.open()
     try:
-        people.ensure_user("维护者", [("qq", "owner")])
+        people.ensure_user("维护员", [("qq", "owner")])
         organs = ScriptedOrgans()
         harness = factory.make(organs=organs, people=people)
         harness.heartbeat.update_available_organs(frozenset({"planner", "chatter"}))

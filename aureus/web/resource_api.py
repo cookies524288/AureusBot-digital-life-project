@@ -69,7 +69,7 @@ type MemoryCategory = Literal[
 
 
 class LanguageFields(BaseModel):
-    """可由维护者修改的语言内容。"""
+    """可由维护员修改的语言内容。"""
 
     text: str = Field(max_length=MAX_TEXT)
     detail: str = Field(max_length=MAX_DETAIL)
@@ -112,7 +112,7 @@ class LearningBatch(ResourceRemoval):
 
 
 class JargonClassification(BaseModel):
-    """维护者修改词条定性，不更改释义或召回授权。"""
+    """维护员修改词条定性，不更改释义或召回授权。"""
 
     model_config = ConfigDict(extra="forbid")
     entry_keys: list[Annotated[str, Field(min_length=1, max_length=4096)]] = Field(

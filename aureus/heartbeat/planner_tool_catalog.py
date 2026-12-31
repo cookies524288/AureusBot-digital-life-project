@@ -584,7 +584,7 @@ def planner_tools(
                 "chat_lookup",
                 "只在当前获准会话使用：groups 实际群名单，meme 通用梗，assets 受托素材名，"
                 "reminders 自己的提醒，create_reminder/cancel_reminder 建立/取消，"
-                "owner_nudge 主人对获准会话的一次限时叮嘱。只承诺登记，不保证发言。",
+                "owner_nudge 维护员对获准会话的一次限时叮嘱。只承诺登记，不保证发言。",
                 create_model(
                     "ScopedChatArguments",
                     __base__=_ChatArguments,
@@ -645,7 +645,7 @@ def planner_tools(
             PlannerTool(
                 "propose_platform_history_cleanup",
                 "对当前会话旧已读历史提出清理并查看实际范围。"
-                "此工具不删除任何记录，只有维护者在网页核对并输入密码才执行。",
+                "此工具不删除任何记录，只有维护员在网页核对并输入密码才执行。",
                 _CleanupArguments,
                 _cleanup,
                 deferred=True,

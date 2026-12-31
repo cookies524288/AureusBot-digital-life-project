@@ -238,7 +238,7 @@ def test_group_respects_source_binding_disabled_bundle_and_owner_rebinding(
             ("disabled profile",),
         )
         conn.execute("DELETE FROM historical_person_keys WHERE person_key = ?", ("revoked",))
-    user = directory.ensure_user("主人", [("terminal", "local")])
+    user = directory.ensure_user("维护员", [("terminal", "local")])
     directory.bind_verified_account(user, "wechat", "second", second.id)
 
     assert [item.summary for item in directory.profile_recall.platform_profiles(first.id)] == [

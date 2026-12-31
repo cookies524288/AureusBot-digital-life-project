@@ -387,7 +387,7 @@ def qzone_status(self: Heartbeat) -> dict[str, object] | None:
 def set_chat_group_reader(
     self: Heartbeat, reader: GroupReader, *, is_owner: Callable[[str], bool]
 ) -> None:
-    """绑定通道的当前群名单与热更新后的真实主人身份。"""
+    """绑定通道的当前群名单与热更新后的真实维护员身份。"""
     self._is_qq_owner = is_owner
     if chat := self._conversation.chat_plugins:
         chat.groups, chat.is_owner = reader, is_owner

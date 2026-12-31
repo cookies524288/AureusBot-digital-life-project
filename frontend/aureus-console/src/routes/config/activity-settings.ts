@@ -5,7 +5,7 @@ type Values = Record<string, unknown>
 
 export function audience(values: Values) {
   if (!values.enabled) return '主动联系已关闭，仍可浏览和回复来信。'
-  return `可考虑联系：${['符合条件的主人', values.allow_friends && '高好感好友', values.allow_groups && '获准的群聊'].filter(Boolean).join('、')}。还需会话允许自动回复，并满足时机和额度限制。`
+  return `可考虑联系：${['符合条件的维护员', values.allow_friends && '高好感好友', values.allow_groups && '获准的群聊'].filter(Boolean).join('、')}。还需会话允许自动回复，并满足时机和额度限制。`
 }
 
 export function explorationStatus(interests: Values, exploration: Values, models?: ModelsView) {

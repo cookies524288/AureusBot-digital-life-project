@@ -18,13 +18,13 @@ function firstSeen(person: PersonCard) {
 }
 
 function robotStatus(person: PersonCard) {
-  return `${person.robot_source === 'planner' ? '规划器' : '维护者'}标记（${person.robot_verified ? '已锁定' : '未锁定'}）`
+  return `${person.robot_source === 'planner' ? '规划器' : '维护员'}标记（${person.robot_verified ? '已锁定' : '未锁定'}）`
 }
 
 export function PeopleCard({ card, open }: { card: PersonCard; open: () => void }) {
   const platforms = [...new Set(card.accounts.map(([platform]) => platformLabel(platform)))]
   return <PreviewCard title={card.name} icon="people" aria-haspopup="dialog" onOpen={open}
-    badges={<>{card.is_user && <Badge tone="ok">主人</Badge>}{card.special && <Badge>特别关心</Badge>}</>}
+    badges={<>{card.is_user && <Badge tone="ok">维护员</Badge>}{card.special && <Badge>特别关心</Badge>}</>}
     details={<>
       {platforms.length ? platforms.map(name => <Badge key={name}>{name}</Badge>) : '暂无账号'}
       {(card.account_count ?? 0) > 1 && Number.isInteger(card.platform_count) && <>
@@ -110,14 +110,14 @@ export function PersonEditor({ person, editing, pending, save }: {
       onCancel={() => setReview(undefined)} onConfirm={async () => {
         if (review && await save({ kind: 'profile-refresh', personId: person.person_id, ...review })) setReview(undefined)
       }} />}
-    <Stack gap="sm"><CardHeading title="跨平台关联" />{person.is_user ? <><Text>主人账号可手动授权或通过 QQ 私聊验证。</Text><NavItem href="/persona#owner-accounts">管理主人账号</NavItem></> : <>
+    <Stack gap="sm"><CardHeading title="跨平台关联" />{person.is_user ? <><Text>维护员账号可手动授权或通过 QQ 私聊验证。</Text><NavItem href="/persona#owner-accounts">管理维护员账号</NavItem></> : <>
       {person.links.length === 0 && <Text>暂无关联账号。</Text>}
       {person.links.map((link, index) => {
         const unique = counts.get(accountKey(link)) === 1
         return <Card key={index}>
           <Facts items={[
             { label: '账号', value: <>{link.platform}:{link.account_id}</> },
-            { label: '原主人', value: link.owner_name },
+            { label: '原归属人', value: link.owner_name },
             { label: '方向', value: link.direction === 'incoming' ? '由其他人物关联' : '本人物关联' },
           ]} />
           {unique ? permissions.link && <Inline justify="end"><IconButton icon="unlink" label="拆分" type="button" disabled={pending}

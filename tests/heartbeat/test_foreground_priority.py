@@ -36,7 +36,7 @@ async def test_resident_owner_vs_mention(tmp_path: Path, state: str) -> None:
         assert len(sent) == 1
         organs.reply = False
         trust = TrustLevel.UNVERIFIED if state == "unverified" else TrustLevel.VERIFIED_CONTACT
-        owner = save(store, "A", "主人提问", sender="owner", trust=trust)
+        owner = save(store, "A", "维护员提问", sender="owner", trust=trust)
         heart.on_inbox_message(owner)
         if state == "expired":
             clock.advance(timedelta(microseconds=1))
@@ -51,10 +51,10 @@ async def test_resident_owner_vs_mention(tmp_path: Path, state: str) -> None:
         assert not heart.is_thinking
         assert [message.content for message in sent] == ["第一段。", "第二段。"]
         if state == "withdrawn":
-            store.mark_recalled(owner.conversation, "主人提问")
+            store.mark_recalled(owner.conversation, "维护员提问")
         elif state == "revoked":
             assert heart._people
-            heart._people.ensure_user("维护者", [])
+            heart._people.ensure_user("维护员", [])
         assert sent[1].confirm_delivery
         sent[1].confirm_delivery()
         await heart.beat()
@@ -80,7 +80,7 @@ async def test_owner_during_repeated_mentions(tmp_path: Path) -> None:
         inbox = active_inbox(heart)
         start = save(store, "A", "开始")
         await inbox.read_selection(InboxSelection(start.conversation, 1), now=clock.now())
-        owners = [save(store, "A", f"主人来信{n}", sender="owner") for n in range(18)]
+        owners = [save(store, "A", f"维护员来信{n}", sender="owner") for n in range(18)]
         heart.on_inbox_message(owners[-1])
         mentions = []
         for n in range(3):

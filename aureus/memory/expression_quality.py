@@ -71,7 +71,7 @@ class ExpressionQualityDecision:
 
 
 class ExpressionQualityAction(StrEnum):
-    """维护者对模型拒绝的独立操作。"""
+    """维护员对模型拒绝的独立操作。"""
 
     RESCUED = "rescued"
     WITHDRAWN = "withdrawn"

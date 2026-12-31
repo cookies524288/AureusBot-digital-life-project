@@ -41,7 +41,7 @@ async def test_social_sources_follow_real_qq_records(ledger_rig, mode: str):
     from tests.heartbeat.test_main_loop import make_identity
 
     ledger, people, clock, path = ledger_rig
-    user = people.ensure_user("主人", [("qq", "owner")])
+    user = people.ensure_user("维护员", [("qq", "owner")])
     friend = people.meet("qq", "friend", "同名")
     room = mode != "unverified"
     key = ConversationKey(
@@ -575,7 +575,7 @@ async def test_mixed_qq_heartbeat_ranks_known_people_and_expands_selected_person
     from tests.planner_fixtures import plan_response
 
     ledger, people, clock, db = ledger_rig
-    people.ensure_user("主人", [("terminal", "local")])
+    people.ensure_user("维护员", [("terminal", "local")])
     known = {name: people.meet("qq", name, name).id for name in ("甲", "乙", "丙", "场外")}
     scope = ConversationKey("qq", "bot", "group", "room").language_scope_key()
     affinity = AffinityBook(db, clock, ledger.config, BudgetCalendar(UTC), min_confidence=0.3)

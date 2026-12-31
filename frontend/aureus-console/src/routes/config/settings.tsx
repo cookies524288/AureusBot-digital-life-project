@@ -6,7 +6,7 @@ import { LoadingDots, Button, CardHeading, ConfirmDialog, Disclosure, Facts, Fie
 import { ParameterName, SettingRow, focusSetting } from '../../ui/Editing'
 import { Icon } from '../../ui/icons/Icon'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiData, jsonPost } from '../../lib/api'
@@ -35,8 +35,7 @@ const consoleTabs = destinations.map(([key, title, description]) => ({ key, titl
 const consoleSection = (field: ConfigField) => scenarioFor(field).destination
 const platformSection = (field: ConfigField) => field.group
 
-export default function RuntimeSettings({ onBack, focusField, openEditor, openPlatform, extensions }: {
-  extensions?: ReactNode
+export default function RuntimeSettings({ onBack, focusField, openEditor, openPlatform }: {
   onBack?: () => void; focusField?: string; openEditor?: (editor: Editor) => void; openPlatform?: (key: string) => void
 }) {
   const full = onBack === undefined
@@ -370,7 +369,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       : await apiData<{ ok: boolean }>('/api/qq-link', { method: 'DELETE' })
     if (getAuth() !== currentSession) return
     client.setQueryData(challengeKey, null)
-    setMessage('account_id' in result ? `QQ ${result.account_id} 已获主人权限` : '验证码已撤销。')
+    setMessage('account_id' in result ? `QQ ${result.account_id} 已获维护员权限` : '验证码已撤销。')
   }
 
   function locate(match: { key: string; editor?: Editor }) {
@@ -416,7 +415,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     label={confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}
     variant="primary" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()} />
   return <SettingsPage workbench title={title} headingId="inbox-qq-settings-title" headingRef={heading}
-    extensions={extensions}
     draftStatus={`${saving ? '正在保存' : '未保存'} ${count} 项`}
     actions={full ? <>
       <Inline gap="xs" role="group" aria-label="常用操作">

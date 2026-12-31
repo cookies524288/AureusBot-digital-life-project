@@ -862,7 +862,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
         await replay.receive(event(5500, 2511, "一起商量截止时间", group=GROUP))
         await replay.step()
         topic = "私下约定的蓝色门牌提示"
-        monologue = f"我想参考主人叮嘱：{topic}；只回答当前群聊的问题。"
+        monologue = f"我想参考维护员叮嘱：{topic}；只回答当前群聊的问题。"
         saved = await query_from_chat(
             replay,
             monkeypatch,
@@ -883,7 +883,7 @@ async def test_owner_nudge_survives_silence_and_rejection_until_real_receipt(
             if len(seen) == 3:
                 # D440 retains genuine monologues, but never replays free-form tool arguments.
                 assert topic not in prompt.replace(monologue, "")
-            seen.append("【主人限时叮嘱·仅供本轮参考】" in prompt and topic in prompt)
+            seen.append("【维护员限时叮嘱·仅供本轮参考】" in prompt and topic in prompt)
             reply = len(seen) in (2, 3)
             return plan_response(
                 request,

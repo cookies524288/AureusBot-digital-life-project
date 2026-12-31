@@ -91,7 +91,7 @@ public sealed class SupervisorPolicy
         return SupervisorDecision.Restart(DelaySeconds(consecutiveCrashes), consecutiveCrashes);
     }
 
-    /// <summary>维护者点“重试”：清空退避和连续崩溃窗口，重新开始。</summary>
+    /// <summary>维护员点“重试”：清空退避和连续崩溃窗口，重新开始。</summary>
     public void Retry()
     {
         consecutiveCrashes = 0;

@@ -169,7 +169,7 @@ def open_people(
 
     用户的账号来自 identity.toml，再加上本机终端和登录后的网页：终端只有本机能用，
     网页要密码登录（D63 第 8 条），所以都默认就是用户。
-    账号已经登记在别人名下时报配置错误，不悄悄换主人。
+    账号已经登记在别人名下时报配置错误，不自动变更账号归属。
     """
     people, _ = _open_owner(paths, clock, identity, stack, history=None)
     return people

@@ -24,7 +24,7 @@ from aureus.web.session_settings_contracts import SessionNoteReceipt, SessionSet
 
 
 class SettingsBody(BaseModel):
-    """维护者的完整会话设置。"""
+    """维护员的完整会话设置。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool
@@ -61,12 +61,12 @@ class ModerationBody(BaseModel):
 
 
 class NoteBody(BaseModel):
-    """维护者写入的注意事项。"""
+    """维护员写入的注意事项。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     content: str
     expected_content: str | None = None
-    reason: str = Field(default="维护者调整会话注意事项", max_length=300)
+    reason: str = Field(default="维护员调整会话注意事项", max_length=300)
 
 
 class RollbackBody(BaseModel):
@@ -85,7 +85,7 @@ def register_session_settings_routes(
     *,
     bridge: Bridge,
 ) -> None:
-    """使用现有维护者认证和会话标识。"""
+    """使用现有维护员认证和会话标识。"""
     if store is None:
         return
     service = store
@@ -118,7 +118,7 @@ def register_session_settings_routes(
         scope: str, action: NoteAction, note_id: int | None, body: NoteBody | None
     ) -> dict[str, int]:
         key = get_key(scope)
-        content, reason = (body.content, body.reason) if body else ("", "维护者调整会话注意事项")
+        content, reason = (body.content, body.reason) if body else ("", "维护员调整会话注意事项")
         try:
 
             async def apply_note() -> int:

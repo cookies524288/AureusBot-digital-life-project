@@ -88,7 +88,7 @@ class LearningWorkbench:
             self._invalidate(name)
 
     def language_rows(self, kind: LanguageKind, *, removed: bool = False) -> list[LanguageEntry]:
-        """维护者可浏览全局语料，审批和删除状态仍独立。"""
+        """维护员可浏览全局语料，审批和删除状态仍独立。"""
         if self.language is None:
             raise ValueError("学习功能当前关闭。")
         return [
@@ -341,7 +341,7 @@ class LearningWorkbench:
     def create_language(
         self, kind: LanguageKind, text: str, detail: str, scope: str | None, example: str = ""
     ) -> dict[str, Any]:
-        """维护者明确创建的资料保存到同一语言库。"""
+        """维护员明确创建的资料保存到同一语言库。"""
         if self.language is None:
             raise ValueError("学习功能当前关闭。")
         if scope and scope not in self.scopes():

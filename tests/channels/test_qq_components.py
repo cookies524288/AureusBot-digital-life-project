@@ -453,7 +453,7 @@ async def test_snowluma_components_are_scoped_archived_and_replayed(tmp_path: Pa
             linked = projected.model_copy(
                 update={"metadata": {**projected.metadata, "person_name": person}}
             )
-            line = _dialogue_line(linked, "维护者", None)
+            line = _dialogue_line(linked, "维护员", None)
             assert f"不同昵称（群名片：群名片）（账号 {FRIEND}）" in line
             assert ("关联人物" in line) is (person == "另存的姓名")
         references = history.references(projected, set()).metadata["chat_references"]

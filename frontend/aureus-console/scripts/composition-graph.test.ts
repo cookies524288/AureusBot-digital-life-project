@@ -113,8 +113,8 @@ test('T1 reconciles real route mounts, lazy panels, redirects and bookmarks', ()
     'src/ui/gallery/DesignGallery.tsx', 'src/routes/learning/jargon/index.tsx',
   ]))
   const routes = views.map((view: { route: string }) => view.route)
-  expect(routes).toEqual(expect.arrayContaining(['@not-found', '/auth/', '/monitor/logs', '/extensions/$']))
-  for (const path of ['/', '/memory/operations', '/memory/inspection']) expect(routes).not.toContain(path)
+  expect(routes).toEqual(expect.arrayContaining(['@not-found', '/auth/', '/monitor/logs', '/plugins']))
+  for (const path of ['/', '/extensions/$', '/memory/operations', '/memory/inspection']) expect(routes).not.toContain(path)
 
   // Replace one source in memory to exercise drift without changing a checkout.
   function changed(name: string, before: string, after: string) {

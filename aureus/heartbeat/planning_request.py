@@ -84,7 +84,7 @@ def _activity_sections(
     if trace and trace.owner_nudge:
         trace.used_platform_history = True
         activity.append(
-            "\n【主人限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
+            "\n【维护员限时叮嘱·仅供本轮参考】不代发或复述私人原话，不覆盖权限；若当前不适合发言就停。"
             + json.dumps(trace.owner_nudge.note, ensure_ascii=False)
         )
     return tuple(activity)

@@ -4,7 +4,7 @@ import {
 } from '@tanstack/react-router'
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
-import { isExtensionDestination, isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
+import { isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, PICTURE_MEMORY_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './routes/monitor/paths'
 import { IconButton } from './ui/Button'
@@ -64,7 +64,6 @@ function AuthLayout() {
   const state = useAuth()
   const { next } = authRoute.useSearch()
   if (state.mode === 'ready') {
-    if (isExtensionDestination(next)) return <Navigate to="/extensions/$" params={{ _splat: next.slice('/extensions/'.length) }} replace />
     if (isLearningDestination(next)) return <Navigate to="/learning" search={validateLearningSearch(parseConsoleSearch(next.slice('/learning'.length)))} replace />
     return <Navigate to={next ?? '/overview'} replace />
   }
@@ -227,11 +226,6 @@ const pluginsRoute = createRoute({
   path: '/plugins',
   component: lazyRouteComponent(() => import('./routes/plugins')),
 })
-const pluginExtensionRoute = createRoute({
-  getParentRoute: () => protectedRoute,
-  path: '/extensions/$',
-  component: lazyRouteComponent(() => import('./routes/plugins/extension')),
-})
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -246,7 +240,7 @@ export function createConsoleRouter(history?: RouterHistory) {
         profilesRoute, memoryHomeRoute, picturesRoute, memoryTextRoute, memoryGraphRoute, memoryFlowRoute,
       ]),
       memoryOperationsRoute, memoryInspectionRoute, dataManagementRoute,
-      monitorWorkbenchRoute.addChildren([monitorRoute, monitorLogsRoute]), inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute, pluginExtensionRoute,
+      monitorWorkbenchRoute.addChildren([monitorRoute, monitorLogsRoute]), inboxRoute, configRoute, personaRoute, keysRoute, promptsRoute, modelsRoute, organsRoute, learningRoute, pluginsRoute,
     ])]),
     history,
     parseSearch: parseConsoleSearch,

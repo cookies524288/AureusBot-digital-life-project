@@ -1,4 +1,4 @@
-"""材质包的公开读取、静态服务和维护者管理接口（D310）。"""
+"""材质包的公开读取、静态服务和维护员管理接口（D310）。"""
 
 import asyncio
 from collections.abc import Awaitable, Callable

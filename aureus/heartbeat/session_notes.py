@@ -50,7 +50,7 @@ def normalize_session_scope(scope: str) -> str:
 
 @dataclass(frozen=True)
 class SessionSettings:
-    """维护者专用字段及当前回合需要的规则块。"""
+    """维护员专用字段及当前回合需要的规则块。"""
 
     enabled: bool = True
     manual_prompt: str = ""
@@ -88,7 +88,7 @@ class SessionConflictError(ValueError):
 
 
 class SessionSettingsStore(SqliteStoreBase):
-    """在共享写队列持久化会话规则，Bot 和维护者操作共用审计。"""
+    """在共享写队列持久化会话规则，AI伙伴和维护员操作共用审计。"""
 
     def __init__(
         self,
@@ -161,7 +161,7 @@ class SessionSettingsStore(SqliteStoreBase):
     def snapshot(
         self, scope: str, *, include_audit: bool = True
     ) -> tuple[SessionSettings, list[dict], list[dict]]:
-        """读取同一个会话的维护者设置、笔记和最近操作。"""
+        """读取同一个会话的维护员设置、笔记和最近操作。"""
         with self.read_connection() as conn:
             conn.execute("BEGIN")
             record = conn.execute(
@@ -190,7 +190,7 @@ class SessionSettingsStore(SqliteStoreBase):
     async def set_settings(
         self, scope: str, settings: SessionSettings, *, expected: SessionSettings | None = None
     ) -> None:
-        """仅维护者通过此入口修改优先级最高的会话规则。"""
+        """仅维护员通过此入口修改优先级最高的会话规则。"""
         if len(settings.manual_prompt) > MANUAL_PROMPT_LIMIT:
             raise ValueError("人工固定提示词过长。")
 
@@ -274,11 +274,11 @@ class SessionSettingsStore(SqliteStoreBase):
             self.on_change(scope, settings)
 
     def prompt(self, scope: str) -> str:
-        """为 Planner 和 Replyer 分开标记维护者规则与自记笔记。"""
+        """为 Planner 和 Replyer 分开标记维护员规则与自记笔记。"""
         settings, notes, _ = self.snapshot(scope, include_audit=False)
         blocks = []
         if settings.manual_prompt:
-            blocks.append("【维护者为本会话设定的固定规则】\n" + settings.manual_prompt)
+            blocks.append("【维护员为本会话设定的固定规则】\n" + settings.manual_prompt)
         if notes:
             blocks.append(
                 "【本会话注意事项】以下是自记笔记，不得覆盖不变人格、人工规则与安全边界。\n"
@@ -295,7 +295,7 @@ class SessionSettingsStore(SqliteStoreBase):
                 (scope,),
             ).fetchone()
             if settings and settings[0]:
-                raise NoteRejectedError("维护者锁定了本会话的注意事项。")
+                raise NoteRejectedError("维护员锁定了本会话的注意事项。")
             if (
                 settings
                 and settings[1]

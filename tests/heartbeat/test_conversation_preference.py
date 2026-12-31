@@ -167,7 +167,7 @@ async def test_real_outreach_respects_reasons_gates_and_affinity(
         heart._last_user_contact = friend
         rig.timeline.append(
             "nightly_reflection",
-            "主人专属分享",
+            "维护员专属分享",
             ActorType.ME,
             visibility=VisibilityScope.PRIVATE,
             metadata={"day": env.clock.now().date().isoformat()},

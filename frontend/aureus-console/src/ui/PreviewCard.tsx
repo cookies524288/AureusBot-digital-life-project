@@ -14,6 +14,7 @@ export interface PreviewCardProps {
   title?: string
   label?: string
   icon?: IconProps['name']
+  iconTile?: { name: IconProps['name']; caption?: string }
   badges?: ReactNode
   details?: ReactNode
   progress?: ReactNode
@@ -27,22 +28,29 @@ export interface PreviewCardProps {
   'aria-haspopup'?: 'dialog'
 }
 
-export function PreviewCard({ title, label, icon, badges, details, progress, body, actions, layout, footer,
+export function PreviewCard({ title, label, icon, iconTile, badges, details, progress, body, actions, layout, footer,
   onOpen, disabled, triggerRef, 'aria-haspopup': popup }: PreviewCardProps) {
+  const leading = iconTile && <span className="ui-preview-mark">
+    <span><Icon name={iconTile.name} /></span>
+    {iconTile.caption && <span>{iconTile.caption}</span>}
+  </span>
+  const content = <>
+    <span className="ui-preview-heading">
+      {icon && <Icon name={icon} />}
+      {title && <strong className="ui-preview-name">{title}</strong>}
+      {badges}
+      <Icon name="chevronRight" />
+    </span>
+    {details && <span className="ui-preview-details">{details}</span>}
+    {progress && <span className="ui-preview-progress">{progress}</span>}
+    {body && <span className="ui-preview-body">{body}</span>}
+  </>
   return <ListRow data-surface-frame="card">
     <div className="ui-preview-card ui-card" data-layout={layout}>
       <Button variant="ghost" className="ui-preview-open" data-motion-press="none"
         title={title} aria-label={label ?? title} aria-haspopup={popup}
         ref={triggerRef} onClick={onOpen} disabled={disabled}>
-        <span className="ui-preview-heading">
-          {icon && <Icon name={icon} />}
-          {title && <strong className="ui-preview-name">{title}</strong>}
-          {badges}
-          <Icon name="chevronRight" />
-        </span>
-        {details && <span className="ui-preview-details">{details}</span>}
-        {progress && <span className="ui-preview-progress">{progress}</span>}
-        {body && <span className="ui-preview-body">{body}</span>}
+        {leading ? <>{leading}<span className="ui-preview-copy">{content}</span></> : content}
       </Button>
       {actions}
       {footer && <div className="ui-preview-footer">{footer}</div>}

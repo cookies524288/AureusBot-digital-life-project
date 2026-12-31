@@ -34,7 +34,7 @@ class GraphAccess:
 
 @dataclass(frozen=True)
 class GraphBatch:
-    """供维护者选择的已发布批次标识，不包含图资料和未授权计数。"""
+    """供维护员选择的已发布批次标识，不包含图资料和未授权计数。"""
 
     batch_id: str
     instance: str

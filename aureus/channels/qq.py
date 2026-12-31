@@ -601,7 +601,7 @@ class QQChannel:
         self._read_asset, self._allows_asset = read, allows
 
     async def list_groups(self, perception: Perception) -> list[tuple[str, str]]:
-        """只有仍绑定的主人、本账号普通私聊可读取机器人实际所在群。"""
+        """只有仍绑定的维护员、本账号普通私聊可读取机器人实际所在群。"""
         socket = self._transport.socket
 
         def allowed() -> bool:

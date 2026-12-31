@@ -101,7 +101,7 @@ class WebConfig(BaseModel):
     theme_pack: Annotated[str, FILE_ONLY_FIELD] = Field(
         default="builtin-warm-paper", pattern=r"^[a-z0-9][a-z0-9-]{0,63}$"
     )
-    # 跨请求总览运行快照；默认关闭，维护者验收后显式启用（D261）。
+    # 跨请求总览运行快照；默认关闭，维护员验收后显式启用（D261）。
     overview_snapshot_cache_enabled: Annotated[bool, FILE_ONLY_FIELD] = False
     inbound_queue_limit: Annotated[
         int,
@@ -199,7 +199,7 @@ class QzoneConfig(BaseModel):
     bot_work_directory: Annotated[
         str,
         meta_field(
-            "Bot 个人工作目录",
+            "AI伙伴个人工作目录",
             "填写运行 Aureus 的本机绝对目录。保存并重启后，在 Gallery "
             "子目录手动放入可公开发布的图片。留空关闭图库。",
             "qq",
@@ -305,7 +305,7 @@ class QzoneConfig(BaseModel):
         if directory and (
             "\0" in directory or not path.is_absolute() or path.drive.startswith("\\\\")
         ):
-            raise ValueError("Bot 个人工作目录须填写本机绝对路径，或留空关闭公开图库")
+            raise ValueError("AI伙伴个人工作目录须填写本机绝对路径，或留空关闭公开图库")
         return directory
 
 

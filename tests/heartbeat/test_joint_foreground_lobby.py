@@ -155,7 +155,7 @@ async def _arrive_during_wait(
     manager.spawn(OWNER_KEY.parameters(), OWNER_KEY, original.perception, "查询", _finished)
     await asyncio.sleep(0)
     assert len(heart._subagent_callbacks) == 1
-    owner = _owner(env, "主人提问")
+    owner = _owner(env, "维护员提问")
     heart.on_inbox_message(owner)
     mention = env.inbox.add(
         Perception(
@@ -204,7 +204,7 @@ async def _drain_foreground(
             env.inbox.mark_recalled(OWNER_KEY, "original")
             continue
         if decision == "callback" and control == "owner_again":
-            followup = _owner(env, "主人补充")
+            followup = _owner(env, "维护员补充")
             organs.owner_id = followup.id
             heart.on_inbox_message(followup)
             await _step(heart)

@@ -20,13 +20,13 @@ test('本地搜索沿用名称、平台、账号和服务端分组顺序', () =>
   expect(filterPeople(cards, '不存在')).toEqual([])
 })
 
-test('主人不展示编辑；机器人不展示特别关心；未授权禁用全部', () => {
+test('维护员不展示编辑；机器人不展示特别关心；未授权禁用全部', () => {
   const overview = { enabled: true, special: [], robots: [], others: [] }
   expect(canEditPeople(overview)).toBe(false)
   expect(canEditPeople({ ...overview, enabled: false, can_change_special: true })).toBe(false)
   expect(canEditPeople({ ...overview, can_change_special: true })).toBe(true)
   const none = { link: false, special: false, robot: false }
-  expect(personActions(card(1, '主人', { is_user: true }), true)).toEqual(none)
+  expect(personActions(card(1, '维护员', { is_user: true }), true)).toEqual(none)
   expect(personActions(card(2, '机器人', { is_robot: true }), true)).toEqual({ ...none, link: true, robot: true })
   expect(personActions(card(3, '访客'), true)).toEqual({ link: true, robot: true, special: true })
   expect(personActions(card(3, '访客'), false)).toEqual(none)
@@ -56,14 +56,14 @@ test('概览单请求、详情按人读取，均透传取消信号', async () =>
 
 test('所有写操作按现有同源方法和字段发送，明确保留拒绝和空变更回执', async () => {
   const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ changed: true })))
-    .mockResolvedValueOnce(Response.json({ detail: '不能手动关联主人账号。' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ detail: '不能手动关联维护员账号。' }, { status: 409 }))
     .mockResolvedValueOnce(Response.json({ changed: false }))
   vi.stubGlobal('fetch', fetch)
   const address = { platform: ' qq ', account_id: ' synthetic + /  ' }
   expect(() => changePerson({ kind: 'register', address: { ...address, platform: ' ' } })).toThrow('请填写平台和账号')
   expect(fetch).not.toHaveBeenCalled()
   const link = { kind: 'link', personId: 1, address } as const
-  await expect(changePerson(link)).rejects.toMatchObject({ status: 409, message: '不能手动关联主人账号。' })
+  await expect(changePerson(link)).rejects.toMatchObject({ status: 409, message: '不能手动关联维护员账号。' })
   await expect(changePerson(link)).resolves.toEqual({ changed: false })
   await changePerson({ kind: 'unlink', personId: 8, address })
   await changePerson({ kind: 'special', personId: 8, special: false })

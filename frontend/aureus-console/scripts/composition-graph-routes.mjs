@@ -9,10 +9,10 @@ const groups = {
   C: ['/overview', '/timeline', '/chat', '@monitor-workbench', '/monitor', '/monitor/logs', '/inbox'],
   D: ['/people', '/learning', '@memory-workbench', '/memory', '/memory/text', '/memory/profiles',
     '/memory/images', '/memory/graph', '/data-management', '/memory/flow', '/memory/operations', '/memory/inspection'],
-  E: ['/plugins', '/extensions/$'],
+  E: ['/plugins'],
 }
 const redirects = new Map([['/', '/overview'], ['/memory/operations', '/memory/text'], ['/memory/inspection', '/memory/text']])
-const publicPath = path => path.startsWith('/') && !['/', '/auth', '/auth/', '/extensions/$'].includes(path)
+const publicPath = path => path.startsWith('/') && !['/', '/auth', '/auth/'].includes(path)
 
 function fail(message, node) {
   const file = node?.getSourceFile()

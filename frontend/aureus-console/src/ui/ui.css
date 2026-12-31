@@ -990,6 +990,9 @@ dialog::backdrop {
   justify-content: center;
   gap: var(--layout-inline-gap);
 }
+.ui-card[data-variant='summary'] {
+  --ui-container-bg: var(--surface-summary);
+}
 .ui-card[data-variant='summary'] > .ui-card-heading > h2 {
   flex-basis: 0;
   font-size: var(--text-h2);
@@ -1056,10 +1059,13 @@ dialog::backdrop {
   gap: var(--space-sm);
 }
 
+.ui-tabs-header,
 .ui-tab-list {
   position: relative;
   margin-bottom: var(--layout-stack-gap);
 }
+
+.ui-tabs-header > .ui-tab-list { margin-bottom: 0; }
 
 .ui-tab-indicator {
   position: absolute;

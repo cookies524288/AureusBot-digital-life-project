@@ -745,7 +745,7 @@ class LanguageStore(LanguageWorkbenchStore):
         recorded_at: datetime | None = None,
         allowed: Callable[[], bool] | None = None,
     ) -> str:
-        """新增一条维护者指定的语言参考，返回稳定标识。"""
+        """新增一条维护员指定的语言参考，返回稳定标识。"""
         content = content.validated(allow_empty_detail=kind == LanguageKind.JARGON)
         with write_transaction(self._path, operation="memory.language.add_entry") as connection:
             if allowed is not None and not allowed():

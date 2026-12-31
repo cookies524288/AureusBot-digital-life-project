@@ -289,7 +289,7 @@ def test_requested_quit_survives_a_shutdown_error(
         windows_launcher._launch(paths, fake=True, tray=True, opening_browser=False, owner_pid=None)
         is False
     )
-    # 维护者已经要求退出：收尾出错也只记日志，不写崩溃摘要、不让启动器自动重启。
+    # 维护员已经要求退出：收尾出错也只记日志，不写崩溃摘要、不让启动器自动重启。
     assert read_crash_summary(crash_summary_path(paths.log_dir)) is None
 
 

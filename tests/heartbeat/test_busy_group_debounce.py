@@ -47,7 +47,7 @@ from tests.prompt_assertions import dialogue_text
 
 _IDENTITY = {
     "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-    "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+    "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
     "persona": {"immutable": "温和。"},
 }
 
@@ -326,7 +326,7 @@ async def test_ready_prefetch_only_uses_profiles_of_current_contacts(
     monkeypatch.setattr(heart._conversation.recall, "_search_memory", search_memory)
     try:
         web = ("web", "local")
-        user = people.ensure_user("维护者", [web])
+        user = people.ensure_user("维护员", [web])
         heart.set_inbox_route_filter(lambda _key: True)
         messages = []
         for account, summary in (("2000", rebinding_profile), ("2001", stable_profile)):
@@ -468,7 +468,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
     previous = "当前平台较旧的版本"
     unrelated = "同名但未关联的其他平台画像"
     third = "同批第三人超过名额"
-    owner = "主人不能占用画像名额"
+    owner = "维护员不能占用画像名额"
     accounts = (
         ("qq", "2000", own),
         ("qq", "2001", previous),
@@ -477,7 +477,7 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         ("qq", "2003", third),
         ("qq", "owner", owner),
     )
-    people.ensure_user("维护者", [("qq", "owner")])
+    people.ensure_user("维护员", [("qq", "owner")])
     for platform, account, summary in accounts:
         people.meet(platform, account, "合成同名")
         people.publish_history(
@@ -1453,7 +1453,7 @@ def test_off_mode_never_records_a_deadline(tmp_path: Path) -> None:
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),

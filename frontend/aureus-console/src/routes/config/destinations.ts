@@ -10,7 +10,7 @@ export const destinations = [
   ['memory', '记忆与学习', '设置如何回忆、记录人物和学习表达'],
   ['body', '身体与情绪', '调节精力、疲劳和情绪反应'],
   ['pictures', '图片与表情', '设置如何识别图片、收集和发送表情'],
-  ['platforms', '平台与权限', '管理主人账号、QQ 空间和网页登录权限'],
+  ['platforms', '平台与权限', '管理维护员账号、QQ 空间和网页登录权限'],
   ['models', '模型与用量', '设置模型分工、服务商和调用限制'],
   ['advanced', '高级设置', '管理后台运行、工具权限和系统维护'],
 ] as const
@@ -90,7 +90,7 @@ export function scenarioFor(field: ConfigField): Placement {
 }
 
 export const editors = [
-  ['platforms', '主人账号与授权', '/persona', 'owner-accounts', '主人账户 主人帐号 主人权限 谁是主人 账号绑定 人设 主人账号 owner_grants'],
+  ['platforms', '维护员账号与授权', '/persona', 'owner-accounts', '维护员账户 维护员帐号 维护员权限 谁是维护员 账号绑定 人设 维护员账号 owner_grants'],
   ['platforms', '会话权限与群管理', '/inbox', '', '群管理 禁言 踢人 QQ 静音 学习权限 注意事项'],
   ['models', '服务商与模型', '/models', '', '模型管理 路线 速度测试 供应商'],
   ['models', '模型分工与顺序', '/organs', '', '器官 模型分配 绑定 顺序'],

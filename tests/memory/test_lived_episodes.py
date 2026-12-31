@@ -274,7 +274,7 @@ def test_lifecycle_rebuild_and_long_edits(lived: LivedRig) -> None:
     assert lived.index.update_resource("live", action.id, revised, None)
     [first] = lived.lived("更正")
     assert first.actor_label == original.actor_label and first.recall_key == original.recall_key
-    assert "维护者修订" in first.text and not lived.lived("小车")
+    assert "维护员修订" in first.text and not lived.lived("小车")
     assert lived.lived("点赞")[0].recall_key == first.recall_key
     assert lived.index.search(("空间已点赞",), (), 1)[0].actor_label == original.actor_label
     assert lived.index.recheck_resource_hits([first]) == [first]

@@ -337,7 +337,7 @@ def _legacy_overview(environment: OverviewEnv, special: frozenset[int]) -> dict:
 def test_people_overview_matches_previous_cards(overview_env: OverviewEnv) -> None:
     people, book = overview_env.people, overview_env.book
     assert book is not None
-    people.ensure_user("主人", [("qq", "owner")])
+    people.ensure_user("维护员", [("qq", "owner")])
     robot = people.meet("qq", "bot")
     people.robots.mark_robot(robot.id, by="maintainer", verified=True, reason="合成机器人")
     special = people.meet("qq", "special")
@@ -380,7 +380,7 @@ def test_people_overview_matches_previous_cards(overview_env: OverviewEnv) -> No
 def test_overview_linked_groups_match_recursive_query(
     directory: PeopleDirectory, tmp_path: Path
 ) -> None:
-    user = directory.ensure_user("主人", [("terminal", "local")])
+    user = directory.ensure_user("维护员", [("terminal", "local")])
     first = directory.meet("qq", "first")
     second = directory.meet("qq", "second")
     third = directory.meet("qq", "third")
@@ -442,7 +442,7 @@ def test_overview_history_counts_person_and_other_person(
 def test_overview_affinity_matches_current(overview_env: OverviewEnv) -> None:
     people, book = overview_env.people, overview_env.book
     assert book is not None
-    user = people.ensure_user("主人", [("terminal", "local")])
+    user = people.ensure_user("维护员", [("terminal", "local")])
     changed = people.meet("qq", "changed")
     quiet = people.meet("qq", "quiet")
     for _ in range(3):
@@ -507,7 +507,7 @@ def _seed_many(
     database = tmp_path / "aureus.db"
     people = PeopleDirectory(database, clock)
     people.open()
-    people.ensure_user("主人", [("terminal", "local")])
+    people.ensure_user("维护员", [("terminal", "local")])
     book = AffinityBook(database, clock, PeopleConfig(), BudgetCalendar(UTC), min_confidence=0.3)
     book.open()
     stamp = NOW.isoformat(timespec="microseconds")
@@ -609,7 +609,7 @@ def test_people_overview_uses_constant_queries(tmp_path: Path) -> None:
 def test_people_overview_500_fast(tmp_path: Path) -> None:
     environment = OverviewEnv(tmp_path)
     try:
-        environment.people.ensure_user("主人", [("terminal", "local")])
+        environment.people.ensure_user("维护员", [("terminal", "local")])
         _seed_large_into(environment)
         with environment.rig.client() as client:
             login(client, GOOD)

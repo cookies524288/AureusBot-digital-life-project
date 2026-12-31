@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getAuth } from '../../lib/auth'
 import { platformStatusRefresh, platformStatusSignal, queryKeys } from '../../lib/query'
 import { typedGet, typedPut } from '../../lib/typed-api'
-import { CardHeading, Inline, LoadingDots, NavItem, RegionFeedback, Section, Stack, Switch, Text } from '../../ui'
-import { OptionRow } from '../../ui/Editing'
+import { Inline, LoadingDots, NavItem, RegionFeedback, Stack, Switch } from '../../ui'
+import { PluginSwitchRow } from './plugin-switch-row'
 import type { FieldControlProps } from '../../ui/Field'
 import { Icon } from '../../ui/icons/Icon'
 import { accessDenied } from '../config/config-data'
@@ -79,17 +79,16 @@ export function SnowLumaFeedback({ control }: { control: SnowLumaControl }) {
 
 export function SnowLumaSettings({ control }: { control: SnowLumaControl }) {
   const { status, url, local } = control
-  return <Section aria-label="SnowLuma 设置">
-    <Stack gap="sm">
-      <CardHeading title="QQ 接入" />
-      <OptionRow label="启用 SnowLuma">
-        <SnowLumaSwitch control={control} />
-      </OptionRow>
-      {status && <Text role="status">{local ? status.message : '请在运行 Aureus 的电脑上管理 SnowLuma。'}</Text>}
+  return <Stack>
+    <Stack role="region" aria-label="SnowLuma 设置">
+      <PluginSwitchRow id="snowluma-enabled" label="启用 SnowLuma"
+        description={local ? status?.message : '请在运行 Aureus 的电脑上管理 SnowLuma。'}
+        checked={status?.enabled ?? false} disabled={control.disabled} onChange={control.change}
+        defaultChecked={false} resetMessage="将关闭 SnowLuma 并停止 QQ 接入，保留账号和连接配置。" />
       {url && <Inline>
         <NavItem href={url} target="_blank" rel="noopener noreferrer"><Icon name="link" />打开 SnowLuma 控制台</NavItem>
       </Inline>}
       <SnowLumaFeedback control={control} />
     </Stack>
-  </Section>
+  </Stack>
 }

@@ -230,7 +230,7 @@ class HeartbeatPlanningConfig(BaseModel):
         meta_field(
             "每次进入会话处理的最新未读条数",
             "成功接收本批后，更早的普通未读也会标为已读，仍可在收件箱查找。"
-            "主人来信超出上限仍有后续处理机会。此项与每页显示条数、工作记忆分开。",
+            "维护员来信超出上限仍有后续处理机会。此项与每页显示条数、工作记忆分开。",
             "heartbeat",
             effect="live",
             order=95,
@@ -250,7 +250,7 @@ class HeartbeatPlanningConfig(BaseModel):
         bool,
         meta_field(
             "聊天中提示其他会话的点名和特别关心",
-            "只控制驻留时的跨会话提示。关闭后仍可优先排队；特别关心不会授予主人权限。",
+            "只控制驻留时的跨会话提示。关闭后仍可优先排队；特别关心不会授予维护员权限。",
             "heartbeat",
             effect="live",
             order=57,
@@ -324,7 +324,7 @@ class HeartbeatPlanningConfig(BaseModel):
         int,
         meta_field(
             "打断重来上限",
-            "仅在流式规划且允许重来时生效。达到上限后，bot 继续当前规划，再决定是否回复。",
+            "仅在流式规划且允许重来时生效。达到上限后，AI伙伴继续当前规划，再决定是否回复。",
             "heartbeat",
             effect="live",
             order=98,

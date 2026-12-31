@@ -16,7 +16,7 @@ class GroupMembership:
 
 @dataclass(frozen=True)
 class GroupMembershipResult:
-    """主人可见的匹配结果，截断名单时仍能报告匹配总数。"""
+    """维护员可见的匹配结果，截断名单时仍能报告匹配总数。"""
 
     matches: tuple[GroupMembership, ...]
     total_matches: int

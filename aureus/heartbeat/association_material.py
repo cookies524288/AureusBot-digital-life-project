@@ -90,7 +90,7 @@ def memory_material(record: HistoricalMemory) -> Material | None:
 
 
 def jargon_material(entry: LanguageEntry) -> list[Material]:
-    """只接受明确来源、授权范围或维护者录入的公共词义。"""
+    """只接受明确来源、授权范围或维护员录入的公共词义。"""
     if not entry.can_reference_jargon() or entry.jargon_status == JargonStatus.NON_JARGON:
         return []
     origin = entry.restricted_scope or entry.learning_source

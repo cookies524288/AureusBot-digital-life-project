@@ -364,7 +364,7 @@ class ProfileRefresh:
     def details(
         self, person_id: int, allows: Callable[[SummaryScope], bool]
     ) -> dict[str, object] | None:
-        """仅返回当前维护者可见的自动画像与待确认草稿。"""
+        """仅返回当前维护员可见的自动画像与待确认草稿。"""
         with closing(open_connection(self.path, read_only=True)) as conn:
             conn.execute("BEGIN")
             if not profiles.available(conn):

@@ -100,7 +100,7 @@ internal sealed class LauncherControl : IDisposable
         {
             while (!stopping.IsCancellationRequested)
             {
-                // 创建失败是服务启动失败，不能静默退出；交给外层提示维护者。
+                // 创建失败是服务启动失败，不能静默退出；交给外层提示维护员。
                 NamedPipeServerStream server = CreateServer();
                 try
                 {
@@ -139,7 +139,7 @@ internal sealed class LauncherControl : IDisposable
         }
         catch (Exception error)
         {
-            // 控制通道不是启动器的生命线：托盘和看门狗仍然工作；但失败必须让维护者看见。
+            // 控制通道不是启动器的生命线：托盘和看门狗仍然工作；但失败必须让维护员看见。
             MessageBox.Show(
                 "本地控制通道已停止：" + error.Message + "\n请从托盘菜单重启或退出。",
                 "Aureus 本地控制",

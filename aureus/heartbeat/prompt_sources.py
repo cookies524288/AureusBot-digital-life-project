@@ -118,7 +118,10 @@ class _Original:
             and not hit.candidate_speaker
             and not hit.first_person
             and not hit.time_precision
-            and not hit.text.startswith("维护者修订（不作为行动凭证）：")
+            # 旧记录保留原称呼，两种修订都不能作为行动凭证。
+            and not hit.text.startswith(
+                ("维护员修订（不作为行动凭证）：", "维护者修订（不作为行动凭证）：")
+            )
             and all(
                 e.reference == hit.recall_key and e.source is None and e.status is None
                 for e in hit.evidence

@@ -1,4 +1,4 @@
-"""记忆的维护者覆盖和可重建全文索引。"""
+"""记忆的维护员覆盖和可重建全文索引。"""
 
 from datetime import datetime
 from pathlib import Path
@@ -90,7 +90,7 @@ def write_edit(
     is_enabled: bool | None,
     now: datetime,
 ) -> bool:
-    """原子保存维护者覆盖，返回有没有找到原来索引的条目。"""
+    """原子保存维护员覆盖，返回有没有找到原来索引的条目。"""
     if text is not None:
         text = text.strip()
         if not text or len(text) > MAX_MEMORY_TEXT:

@@ -326,7 +326,7 @@ const search = document.querySelector('#cf-search');
 for (const [words, key] of [
   ['发说说','qzone.post_enabled'], ['戳一戳','qq.poke_response_enabled'],
   ['好友申请','qq.friend_request_mode'], ['入群邀请','qq.group_invitation_mode'],
-  ['贴表情','heartbeat.qq_reaction_enabled'], ['主人账号','owner-accounts'],
+  ['贴表情','heartbeat.qq_reaction_enabled'], ['维护员账号','owner-accounts'],
   ['时区','time.timezone'], ['表情包频率','heartbeat.qq_emoji_followup_cooldown_seconds'],
   ['回复速度','heartbeat.typing_speed_multiplier'], ['主动联系','initiative.enabled'],
   ['heartbeat.inbox_debounce_max_restarts','heartbeat.planner_steering_max_interrupts'],

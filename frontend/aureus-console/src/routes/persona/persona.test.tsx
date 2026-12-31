@@ -33,7 +33,7 @@ describe('人设数据契约', () => {
         { platform: 'qq', id: '2', source: 'legacy' }, { platform: 'web', id: 'local', source: 'internal' }]}
       pronoun="Ta" password="" changed={false} onRevoke={noop} onChange={noop} onPassword={noop} onSave={noop} />)
     expect(html).toMatch(/qq:1<.*?>.*?手动填写<.*?>.*?私聊验证</)
-    expect(html).toContain('旧关联待核实，当前无主人权限')
+    expect(html).toContain('旧关联待核实，当前无维护员权限')
     expect(html).toContain('移除旧关联 qq:2')
     expect(html).toMatch(/web:local<.*?>.*?本机通道</)
     expect(html).toContain('id="owner-accounts"')

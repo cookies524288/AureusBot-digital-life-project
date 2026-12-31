@@ -242,7 +242,7 @@ async def test_qq_send_normalizes_animation_in_thread(
         visibility=VisibilityScope.PRIVATE,
         kind=MessageKind.REPLY,
         recipient_id="2000",
-        sender_name="小豆",
+        sender_name="AI伙伴",
         emoji_digest=digest,
         confirm_platform_delivery=delivered.append,
     )

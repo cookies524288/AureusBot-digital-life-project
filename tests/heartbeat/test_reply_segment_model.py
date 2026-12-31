@@ -99,7 +99,7 @@ async def test_replyer_splits_inline_without_calling_fast_model(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者"},
+                "user": {"name": "维护员"},
                 "persona": {"immutable": "温和。"},
             }
         ),

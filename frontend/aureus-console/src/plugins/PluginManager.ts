@@ -9,7 +9,7 @@ import { canOpen, type LocalPluginPackage } from './plugin-manifest'
 export type PluginOwner = PluginPanel | PluginRoute | PluginSettingsSection | PluginCommand
 export type Projection = 'pending' | 'failed' | 'unavailable' | boolean
 
-const statusDenied = '无权读取控制台运行状态，扩展已关闭。'
+const statusDenied = '无权读取控制台运行状态，已停止加载插件界面。'
 
 interface Opening {
   plugin: LocalPluginPackage
@@ -120,7 +120,7 @@ export class PluginManager {
       }
     } catch (error) {
       if (!this.current(item)) return
-      this.fail(item, error instanceof Error && error.message ? error.message : '扩展打开失败。')
+      this.fail(item, error instanceof Error && error.message ? error.message : '插件界面加载失败。')
     }
     this.publish()
   }

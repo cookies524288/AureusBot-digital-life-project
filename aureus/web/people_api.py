@@ -1,4 +1,4 @@
-"""D167 的维护者人际页；只输出人物摘要，不返回归档聊天与证据原件。"""
+"""D167 的维护员人际页；只输出人物摘要，不返回归档聊天与证据原件。"""
 
 import asyncio
 import sqlite3
@@ -43,7 +43,7 @@ class SpecialChange(BaseModel):
 
 
 class RobotChange(BaseModel):
-    """维护者可设置、验证或取消机器人标记。"""
+    """维护员可设置、验证或取消机器人标记。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     robot: bool
@@ -60,7 +60,7 @@ class VerifiedRobot(BaseModel):
 
 
 class AccountLinkChange(BaseModel):
-    """维护者指定的平台账号。"""
+    """维护员指定的平台账号。"""
 
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     platform: str = Field(min_length=1, max_length=64)
@@ -68,7 +68,7 @@ class AccountLinkChange(BaseModel):
 
 
 class ThreadChange(BaseModel):
-    """维护者用人物真实来信创建话题。"""
+    """维护员用人物真实来信创建话题。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     topic: str = Field(min_length=1, max_length=THREAD_TOPIC_MAX)
@@ -488,7 +488,7 @@ def register_people_routes(
                 person_id,
                 body.special,
                 by="maintainer",
-                reason="维护者在人际页调整",
+                reason="维护员在人际页调整",
                 active=lambda: active(_token),
             ),
             name="attention.set_special",
@@ -511,12 +511,12 @@ def register_people_routes(
                 robot,
                 by="maintainer",
                 verified=verified,
-                reason="维护者调整",
+                reason="维护员调整",
                 active=lambda: active(token),
             ),
             name="attention.set_robot",
         ):
-            raise HTTPException(409, "不能调整主人、重复或无效的标记。")
+            raise HTTPException(409, "不能调整维护员、重复或无效的标记。")
         notify()
         return {"changed": True, "reason": "已更新机器人标记。"}
 

@@ -84,7 +84,7 @@ def _open_running_web(paths: AureusPaths, *, tray: bool) -> bool:
 
 
 def _confirm_takeover(pid: int) -> bool:
-    """让维护者确认是否结束挂住的旧启动器（D144）。"""
+    """让维护员确认是否结束挂住的旧启动器（D144）。"""
     message = (
         f"另一个 Aureus 实例（进程 {pid}）正在运行，但网页已经无响应。\n"
         "它可能是上次重启后残留的进程。要结束这个进程树并继续启动吗？\n"
@@ -136,7 +136,7 @@ def _launcher_process(pid: int) -> tuple[str, datetime] | None:
 
 
 def _takeover_stale_instance(paths: AureusPaths) -> bool:
-    """核对并结束挂住的旧启动器；没有核对通过或维护者取消时不碰任何进程（D144）。"""
+    """核对并结束挂住的旧启动器；没有核对通过或维护员取消时不碰任何进程（D144）。"""
     pid_file = paths.home / _LOCK_PID_FILE
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
@@ -328,9 +328,9 @@ def _launch(
                     raise
                 except (ConfigError, HomePathError, VaultError, IdentityError, OSError) as error:
                     if stopping:
-                        # 维护者已经要求退出或重启：收尾再出错也按请求的退出码走（D205）。
+                        # 维护员已经要求退出或重启：收尾再出错也按请求的退出码走（D205）。
                         logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                            "关闭时出错，已按维护者要求退出"
+                            "关闭时出错，已按维护员要求退出"
                         )
                         return restarting
                     if not ready:
@@ -341,7 +341,7 @@ def _launch(
                 except BaseException as error:
                     if stopping:
                         logger.opt(exception=(type(error), error, error.__traceback__)).error(
-                            "关闭时出错，已按维护者要求退出"
+                            "关闭时出错，已按维护员要求退出"
                         )
                         return restarting
                     crash_exit = _record_crash(paths, the_clock, error)

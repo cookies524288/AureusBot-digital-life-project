@@ -127,7 +127,7 @@ def test_robot_marks_follow_verified_people_not_display_names(directory: PeopleD
     user = directory.ensure_user("同名", USER_ACCOUNTS)
     contact = directory.meet("qq", "bot", "同名")
     human = directory.meet("qq", "human", "同名")
-    assert not directory.robots.mark_robot(user.id, by="maintainer", verified=True, reason="主人")
+    assert not directory.robots.mark_robot(user.id, by="maintainer", verified=True, reason="维护员")
     assert not directory.robots.mark_robot(contact.id, by="planner", verified=True, reason="越权")
     assert directory.robots.mark_robot(
         contact.id, by="planner", verified=False, reason="自称机器人"
@@ -355,20 +355,20 @@ def test_person_link_creates_contact_and_audits_only_changes(tmp_path: Path) -> 
         assert conn.execute(
             "SELECT happened, summary FROM people_account_merges ORDER BY id"
         ).fetchall() == [
-            (NOW.timestamp(), f"维护者建立人物关联：#{contact.id} 与 #{owner.id}"),
-            (NOW.timestamp(), f"维护者拆分人物关联：#{contact.id} 与 #{owner.id}"),
+            (NOW.timestamp(), f"维护员建立人物关联：#{contact.id} 与 #{owner.id}"),
+            (NOW.timestamp(), f"维护员拆分人物关联：#{contact.id} 与 #{owner.id}"),
         ]
 
 
 def test_person_link_rejects_user_and_invalid_target_without_creating_account(
     directory: PeopleDirectory,
 ) -> None:
-    user = directory.ensure_user("主人", USER_ACCOUNTS)
+    user = directory.ensure_user("维护员", USER_ACCOUNTS)
     contact = directory.meet("qq", "101")
     for operation in (directory.link_person_account, directory.unlink_person_account):
-        with pytest.raises(PeopleError, match="主人账号只能通过验证码绑定"):
+        with pytest.raises(PeopleError, match="维护员账号只能通过验证码绑定"):
             operation(user.id, "wechat", "102")
-        with pytest.raises(PeopleError, match="主人账号只能通过验证码绑定"):
+        with pytest.raises(PeopleError, match="维护员账号只能通过验证码绑定"):
             operation(contact.id, "qq", "10000")
         with pytest.raises(PeopleError, match="未找到目标人物"):
             operation(contact.id + 1, "wechat", "102")
@@ -387,7 +387,7 @@ def test_person_link_does_not_connect_an_account_rebound_to_user(tmp_path: Path)
     directory = PeopleDirectory(path, ManualClock(NOW))
     directory.open()
     with closing(directory):
-        user = directory.ensure_user("主人", USER_ACCOUNTS)
+        user = directory.ensure_user("维护员", USER_ACCOUNTS)
         contact = directory.meet("qq", "101")
         original = directory.meet("wechat", "102")
         assert directory.link_person_account(contact.id, "wechat", "102")
@@ -413,7 +413,7 @@ def test_ensure_user_rejects_linked_contact_account_without_changing_ownership(
     related = directory.meet("wechat", "102")
     assert directory.link_person_account(related.id, "qq", "10000")
     with pytest.raises(PeopleError, match="已经登记在别人名下"):
-        directory.ensure_user("主人", USER_ACCOUNTS)
+        directory.ensure_user("维护员", USER_ACCOUNTS)
 
     owner = directory.find("qq", "10000")
     assert owner == contact
@@ -426,7 +426,7 @@ def test_unlink_rejects_account_rebound_to_user_without_deleting_link(tmp_path: 
     directory = PeopleDirectory(path, ManualClock(NOW))
     directory.open()
     with closing(directory):
-        user = directory.ensure_user("主人", USER_ACCOUNTS)
+        user = directory.ensure_user("维护员", USER_ACCOUNTS)
         contact = directory.meet("qq", "101")
         original = directory.meet("wechat", "102")
         assert directory.link_person_account(contact.id, "wechat", "102")
@@ -438,7 +438,7 @@ def test_unlink_rejects_account_rebound_to_user_without_deleting_link(tmp_path: 
             )
         directory.bind_verified_account(user, "wechat", "102", original.id)
 
-        with pytest.raises(PeopleError, match="主人账号只能通过验证码绑定"):
+        with pytest.raises(PeopleError, match="维护员账号只能通过验证码绑定"):
             directory.unlink_person_account(contact.id, "wechat", "102")
         assert directory.linked_person_ids(contact.id) == (contact.id,)
         with closing(sqlite3.connect(path)) as conn:

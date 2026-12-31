@@ -80,13 +80,11 @@ test('已安装清单按实际加载结果分组，状态条与列表同序，�
   }))
   const markup = renderToStaticMarkup(<PluginListView plugins={plugins} />)
   for (const text of ['阅读', '整理书签', '插件 6', '启用 6', '禁用 0', '加载中 2', '启动失败 1',
-    '待打开 · 1', '加载成功 · 1', '状态未知 1']) expect(markup).toContain(text)
+    '按需加载 · 1', '加载成功 · 1', '状态未知 1']) expect(markup).toContain(text)
   const strip = markup.split('ui-status-strip')[1].split('</div>')[0]
   expect([...strip.matchAll(/data-tone="(.*?)"/g)].map(match => match[1]))
     .toEqual(['ok', 'info', 'info', 'danger', 'accent', 'warn'])
   expect(markup.indexOf('>running<')).toBeLessThan(markup.indexOf('>starting<'))
-  expect(renderToStaticMarkup(<PluginListView plugins={[plugins[1]]} active={[plugins[1]]} />))
-    .toContain('加载成功 · 1')
 })
 
 test('市场刷新出错时保留可读条目，锁定更新操作，普通插件可以停用', () => {
@@ -134,10 +132,6 @@ test('插件操作显示确认对应的包摘要并区分启停状态', () => {
   expect(actions({ ...plugin, trusted: true, enabled: true })).toContain('aria-label="停用"')
   expect(actions({ ...plugin, compatible: false })).not.toContain('确认并启用')
   expect(actions({ ...plugin, source: 'builtin', trusted: true, enabled: true })).not.toContain('卸载')
-  const userActive = renderToStaticMarkup(
-    <PluginListView plugins={[{ ...plugin, trusted: true, enabled: true }]} active={[{ ...plugin, trusted: true, enabled: true }]} onAction={() => {}} />,
-  )
-  expect(userActive).toContain('aria-label="关闭扩展"')
 })
 
 test('单独呈现坏清单并区分空安装列表', () => {
@@ -172,29 +166,20 @@ test.each(['react', 'iframe'] as const)('旧版 %s 只保留管理操作，不�
   expect(render(true)).not.toContain('打开扩展')
 })
 
-test('只有来源和摘要一致的活动包才显示关闭操作，刷新时禁用写入但允许关闭', () => {
+test('清单保留设置入口，刷新时禁用写入，不提供独立的界面开关', () => {
   const enabled = { ...plugin, trusted: true, packageChanged: false, enabled: true }
-  const render = (active: LocalPluginPackage) => renderToStaticMarkup(
-    <PluginListView plugins={[enabled]} active={[active]} busy onAction={() => {}} />,
-  )
-  const current = render(enabled)
+  const current = renderToStaticMarkup(<PluginListView plugins={[enabled]} busy onAction={() => {}} />)
   expect(current).toMatch(/<input[^>]*aria-label="停用"[^>]*disabled/)
-  expect(current).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="关闭扩展"/)
-  for (const stale of [{ ...enabled, packageSha256: 'b'.repeat(64) }, { ...enabled, source: 'builtin' as const }]) {
-    expect(render(stale)).not.toContain('关闭扩展')
-    expect(render(stale)).toMatch(/<button[^>]*aria-label="打开扩展"[^>]*disabled/)
-  }
+  expect(current).toContain('aria-label="示例插件 设置"')
+  expect(current).not.toMatch(/打开扩展|关闭扩展/)
 })
 
-test('先显示能做的操作，核对本地包权限，关闭界面不撤销信任', () => {
+test('清单保留本地包状态和授权说明', () => {
   const enabled = { ...plugin, trusted: true, packageChanged: false, enabled: true }
-  const render = (item: LocalPluginPackage, active = false) => renderToStaticMarkup(
-    <PluginListView plugins={[item]} active={active ? [item] : []} onAction={() => {}} />,
+  const render = (item: LocalPluginPackage) => renderToStaticMarkup(
+    <PluginListView plugins={[item]} onAction={() => {}} />,
   )
-  expect(render(enabled)).not.toContain('扩展界面未打开')
-  expect(render(enabled)).toContain('aria-label="打开扩展"')
-  expect(render(enabled, true)).not.toContain('保留信任和启用状态')
-  expect(render(enabled, true)).toContain('aria-label="关闭扩展"')
+  expect(render(enabled)).not.toMatch(/打开扩展|关闭扩展|扩展界面未打开/)
   expect(render({ ...enabled, enabled: false })).toContain('已停用')
   expect(render({ ...enabled, compatible: false })).toContain('版本不兼容')
   expect(render({ ...enabled, compatible: false })).not.toContain('aria-label="打开扩展"')

@@ -32,7 +32,7 @@ class NoSearch:
 
 
 class SearxngSearch:
-    """从维护者配置的 SearXNG 搜索端点取得结果。"""
+    """从维护员配置的 SearXNG 搜索端点取得结果。"""
 
     def __init__(
         self, endpoint: str, timeout: float, *, transport: httpx.AsyncBaseTransport | None = None

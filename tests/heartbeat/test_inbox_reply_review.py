@@ -170,7 +170,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         identity=Identity.model_validate(
             {
                 "facts": {"name": "测试助手", "birthday": "2026-11-23"},
-                "user": {"name": "维护者", "accounts": [{"platform": "qq", "id": "owner"}]},
+                "user": {"name": "维护员", "accounts": [{"platform": "qq", "id": "owner"}]},
                 "persona": {"immutable": "温和。"},
             }
         ),
@@ -226,7 +226,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
                 },
             )
         timeline.append(
-            EVENT_MESSAGE, "维护者的私事", ActorType.USER, visibility=VisibilityScope.USER_ONLY
+            EVENT_MESSAGE, "维护员的私事", ActorType.USER, visibility=VisibilityScope.USER_ONLY
         )
         timeline.append(
             EVENT_MESSAGE, "尚未压缩的私事", ActorType.USER, visibility=VisibilityScope.USER_ONLY
@@ -234,7 +234,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
         selected = [
             record
             for record in timeline.query(TimelineQuery(event_type=EVENT_MESSAGE))
-            if record.content != "维护者的私事"
+            if record.content != "维护员的私事"
         ]
         await heart._focus_memory.record_rule_items(
             selected, reason="test", scope_label="room", now=clock.now()
@@ -317,7 +317,7 @@ async def test_interrupted_group_plan_keeps_review_route_and_global_summary(
             assert "我说的是周六下午" in text
             assert "已经用完一次打断" not in text
             assert "再审中的后来消息" not in text
-            assert "维护者的私事" not in text + request.system_context
+            assert "维护员的私事" not in text + request.system_context
             assert "尚未压缩的私事" in text
             assert ("请重新判断本批应回应哪句。" in text) is (request is review)
             assert _REVIEW_REASON not in text

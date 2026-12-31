@@ -703,7 +703,7 @@ class InboxAttention:
         )
 
     def special_ids(self) -> frozenset[int]:
-        """返回可调整的特别关心；主人单走绑定身份路径。"""
+        """返回可调整的特别关心；维护员单走绑定身份路径。"""
         return (
             self._people_attention.special_ids()
             if self._people_attention is not None

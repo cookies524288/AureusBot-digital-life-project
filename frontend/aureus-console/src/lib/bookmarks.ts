@@ -7,14 +7,8 @@ export const consoleDestinations = [
   MONITOR_STATUS_PATH, MONITOR_LOGS_PATH, '/inbox', '/config', '/persona', '/keys', '/prompts', '/models', '/organs', '/learning', '/plugins', '/data-management',
 ] as const
 
-type ExtensionDestination = `/extensions/${string}`
 type LearningDestination = `/learning?${string}`
-export type ConsoleDestination = typeof consoleDestinations[number] | ExtensionDestination | LearningDestination
-
-export function isExtensionDestination(value: unknown): value is ExtensionDestination {
-  return typeof value === 'string'
-    && /^\/extensions\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})*$/.test(value)
-}
+export type ConsoleDestination = typeof consoleDestinations[number] | LearningDestination
 
 export function isLearningDestination(value: unknown): value is LearningDestination {
   return typeof value === 'string' && /^\/learning\?[^#\u0000-\u0020\u007f]+$/.test(value)
@@ -22,7 +16,7 @@ export function isLearningDestination(value: unknown): value is LearningDestinat
 
 export function parseConsoleDestination(value: unknown): ConsoleDestination | undefined {
   if (isLearningDestination(value)) return value
-  return isExtensionDestination(value) ? value : consoleDestinations.find(path => path === value)
+  return consoleDestinations.find(path => path === value)
 }
 
 export function resolveRootBookmark(hash: string) {

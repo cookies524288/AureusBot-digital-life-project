@@ -247,7 +247,7 @@ function SessionEditor({ conversation, path, title, close }: { conversation: Con
         {!!snapshot.notes.length && <RecordList label="会话注意事项">{snapshot.notes.map(item => <ListRow key={item.id}>
           <Text preserve>{item.content}</Text>
           <Inline gap="xs" justify="end">
-            <Badge>{item.source === 'bot' ? 'Bot' : '维护者'}</Badge>
+            <Badge>{item.source === 'bot' ? 'AI伙伴' : '维护员'}</Badge>
             <IconButton icon="edit" label={`编辑注意事项 ${item.id}`} disabled={blocked || Boolean(note.content) || note.id != null}
               onClick={() => { editNote({ id: item.id, content: item.content, original: item.content }); noteInput.current?.focus() }} />
             <IconButton icon="trash" variant="danger" label={`移除注意事项 ${item.id}`} disabled={blocked || note.id === item.id}

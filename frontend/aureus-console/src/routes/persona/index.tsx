@@ -153,8 +153,8 @@ export default function PersonaPage() {
       <BaselineEditor grants={settings.owner_grants} onRevoke={account => {
         try {
           const payload = revokeOwner(settings.layers.facts.user, account, password)
-          request({ confirmation: '确认移除 ' + account.platform + ':' + account.id + ' 的全部主人授权和旧关联？立即生效，保留聊天历史。恢复时需重新授权。',
-            success: '已移除该账号的主人授权和旧关联。', target: { section: 'baseline' }, write: () => writePersona('', payload) })
+          request({ confirmation: '确认移除 ' + account.platform + ':' + account.id + ' 的全部维护员授权和旧关联？立即生效，保留聊天历史。恢复时需重新授权。',
+            success: '已移除该账号的维护员授权和旧关联。', target: { section: 'baseline' }, write: () => writePersona('', payload) })
         } catch (failure) { setError(errorText(failure)) }
       }} fields={fields} originalGender={original.gender} pronoun={settings.bot_pronoun} password={password}
         changed={(Object.keys(fields) as (keyof BaselineFields)[]).some(key => fields[key] !== original[key])}
@@ -167,7 +167,7 @@ export default function PersonaPage() {
             }
             const payload = baselineWrite(fields, original, password)
             request({ confirmation: fields.accounts === original.accounts ? '确定要保存设定的修改吗？'
-                : '确认将手动主人账号改为「' + (fields.accounts.trim() || '空') + '」？新增账号将立即获得主人权限。移除手动授权不会撤销独立的私聊验证。' , success: '设定已保存。', target: { section: 'baseline' },
+                : '确认将手动维护员账号改为「' + (fields.accounts.trim() || '空') + '」？新增账号将立即获得维护员权限。移除手动授权不会撤销独立的私聊验证。' , success: '设定已保存。', target: { section: 'baseline' },
               write: () => writePersona('', { ...payload, expected_accounts: drafts.accountBase ?? settings.layers.facts.user.accounts }) })
           } catch (failure) { setError(errorText(failure)) }
         }} />

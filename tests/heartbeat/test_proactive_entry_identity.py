@@ -158,7 +158,7 @@ def _make_env(
                 kind=HistoricalKind.PROFILE_SNAPSHOT,
                 source_key=f"snapshot-{OWNER_QQ}",
                 subject_key=OWNER_QQ,
-                summary="主人常在晚上聊咖啡",
+                summary="维护员常在晚上聊咖啡",
             ),
             HistoricalRecord(
                 instance="synthetic",
@@ -173,7 +173,7 @@ def _make_env(
                 kind=HistoricalKind.PROFILE_SNAPSHOT,
                 source_key="snapshot-local",
                 subject_key="local",
-                summary="主人常在晚上聊咖啡",
+                summary="维护员常在晚上聊咖啡",
             ),
             HistoricalRecord(
                 instance="synthetic",
@@ -194,7 +194,7 @@ def _make_env(
     )
     agenda.add(
         owner.id,
-        "问主人咖啡豆到了吗",
+        "问维护员咖啡豆到了吗",
         due_at=NOW + timedelta(hours=2),
         source_record_id=None,
         feedback_id=None,
@@ -350,17 +350,17 @@ def _append_inbox(
     [
         (
             OWNER_KEY,
-            "问主人咖啡豆到了吗",
+            "问维护员咖啡豆到了吗",
             "你对用户的好感",
-            "主人常在晚上聊咖啡",
+            "维护员常在晚上聊咖啡",
             "咖啡话题",
             False,
         ),
         (
             WEB_KEY,
-            "问主人咖啡豆到了吗",
+            "问维护员咖啡豆到了吗",
             "你对用户的好感",
-            "主人常在晚上聊咖啡",
+            "维护员常在晚上聊咖啡",
             "咖啡话题",
             False,
         ),
@@ -374,9 +374,9 @@ def _append_inbox(
         ),
         (
             OWNER_KEY,
-            "问主人咖啡豆到了吗",
+            "问维护员咖啡豆到了吗",
             "你对用户的好感",
-            "主人常在晚上聊咖啡",
+            "维护员常在晚上聊咖啡",
             "咖啡话题",
             True,
         ),
@@ -527,7 +527,7 @@ async def test_h02_3_rejected_delivery_records_no_accounting_or_commitment(tmp_p
     env = _make_env(tmp_path, organs=organs)
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         await env.heartbeat.beat()
         [outgoing] = env.sent
@@ -552,7 +552,7 @@ async def test_h02_3_identity_change_before_delivery_aborts(tmp_path: Path) -> N
     env = _make_env(tmp_path, organs=organs)
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         # Simulate account ownership changing before outcome collection/delivery.
         new_contact = env.people.meet("qq", "300003", "新绑定者")
@@ -589,7 +589,7 @@ async def test_h02_3_cancelled_delivery_during_typing_delay_records_nothing(
         env.heartbeat._conversation.platform_history.allows = lambda _key: state["allow"]
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         await env.heartbeat.beat()
         assert len(env.sent) == 1
@@ -621,7 +621,7 @@ async def test_h02_3_permission_revoked_before_delivery_aborts(tmp_path: Path) -
         env.heartbeat._conversation.platform_history.allows = lambda _key: state["allow"]
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         state["allow"] = False
         await env.heartbeat.beat()
@@ -688,7 +688,7 @@ async def test_h02_3_inflight_owner_rebind_preserves_delivery_and_blocks_settlem
     env = _make_env(tmp_path, organs=organs)
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         await env.heartbeat.beat()
         [out] = env.sent
@@ -737,7 +737,7 @@ async def test_h02_3_inflight_permission_loss_preserves_delivery_and_blocks_sett
         env.heartbeat._session_enabled = lambda key: state["allow"]
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         await env.heartbeat.beat()
         [out] = env.sent
@@ -772,7 +772,7 @@ async def test_h02_3_deferred_settlement_rechecks_after_confirm_before_flush(
     env = _make_env(tmp_path, organs=organs)
     try:
         before_streak = env.social.interaction(env.owner_id).unanswered_outbound_streak
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         await env.heartbeat.beat()
         [out] = env.sent
@@ -821,7 +821,7 @@ async def test_h02_3_mid_settlement_rebind_blocks_remaining_writes(tmp_path: Pat
 
     env.social.note_interaction = note_then_rebind  # type: ignore[method-assign]
     try:
-        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "主人"))
+        await navigation_enter.enter(env.heartbeat._navigation, _enter_entry(OWNER_KEY, "维护员"))
         await env.heartbeat.wait_for_thought()
         await env.heartbeat.beat()
         [out] = env.sent

@@ -71,7 +71,7 @@ COMMANDS = {
         partial(_clear, hard=True),
     ),
     "/梗": ChatCommand(
-        "查询梗百科（仅 QQ 主人，需开启查询通用梗和上游词库）",
+        "查询梗百科（仅 QQ 维护员，需开启查询通用梗和上游词库）",
         _meme,
         "词语",
         ChatPluginTools.meme_command_enabled,
@@ -201,7 +201,7 @@ async def execute_command(
             return frozenset()
         answer, cleared = await command.run(host, source, message.id if message else None)
     except (sqlite3.Error, WriteGateTimeoutError):
-        logger.exception("维护者指令处理失败")
+        logger.exception("维护员指令处理失败")
         return frozenset()
     if allowed():
         host._deliver(

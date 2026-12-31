@@ -17,7 +17,7 @@ from .onebot_transport import OneBotError, OneBotTransport, OneBotUnsupportedErr
 
 @dataclass(frozen=True)
 class DesktopError(Exception):
-    """可以显示给维护者的错误；不透传连接端的内容。"""
+    """可以显示给维护员的错误；不透传连接端的内容。"""
 
     status: int
     detail: str
@@ -309,7 +309,7 @@ class QQDesktop:
             raise DesktopError(502, f"QQ 未能完成{label}，{detail}") from None
 
     def _visibility(self, key: ConversationKey) -> VisibilityScope:
-        """仅将主人私聊归入用户专属可见范围（D356）。"""
+        """仅将维护员私聊归入用户专属可见范围（D356）。"""
         if key.kind == "group":
             return VisibilityScope.GROUP
         if self._is_owner is not None and self._is_owner(key.recipient_id):

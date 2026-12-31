@@ -69,7 +69,7 @@ class PluginStateFile:
         return states
 
     def confirm(self, plugin_id: str, manifest_version: str) -> PluginState:
-        """记录维护者确认的当前包摘要；不执行或导入插件代码。"""
+        """记录维护员确认的当前包摘要；不执行或导入插件代码。"""
         if not _valid_plugin_id(plugin_id):
             raise ValueError("插件 ID 格式无效。")
         digest = package_digest(self._plugins_dir / plugin_id)

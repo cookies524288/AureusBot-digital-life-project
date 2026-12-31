@@ -8,6 +8,7 @@
    浅色 --text-2 比 --text 浅但仍达标，所以 --text 同步压深一档。 */
 :root,
 [data-ui-preview-theme] {
+  --surface-icon-tile: rgb(128 128 128 / 5%);
   --background: from var(--bg) h s l;
   --foreground: from var(--text) h s l;
   --card: from var(--surface) h s l;
@@ -36,6 +37,7 @@
   --bg: #fbf6e8;
   --text: #47585e;
   --surface: #fefbf3;
+  --surface-summary: #fff8ea;
   --surface-2: #f1ead8;
   --rule: #dfd7c3;
   --text-2: #5b6b70;
@@ -211,6 +213,7 @@
   --bg: #282d2f;
   --text: #f0ede6;
   --surface: #343a3d;
+  --surface-summary: var(--surface);
   --surface-2: #3f4649;
   --rule: #4c5356;
   --text-2: #b6bab4;

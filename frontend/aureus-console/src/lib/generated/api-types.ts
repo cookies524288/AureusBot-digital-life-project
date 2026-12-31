@@ -4078,6 +4078,10 @@ export interface ApiEndpoints {
     response: components["schemas"]["OkResponse"];
     responseContent: "application/json";
   };
+  "POST /api/open-plugins-folder": {
+    response: components["schemas"]["OkResponse"];
+    responseContent: "application/json";
+  };
   "GET /api/organs/{organ}/index-progress": {
     path: {
       "organ": string;

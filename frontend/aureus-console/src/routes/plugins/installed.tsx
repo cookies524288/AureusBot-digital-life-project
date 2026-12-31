@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 import type { MarketplacePlugin, MarketplaceVersion } from '../../plugins/marketplace-api'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
-import { usePluginContributions } from '../../plugins/PluginRuntime'
 import {
   Badge, Button, Card, CardHeading, Dialog, EmptyState, Field, FilterBar, IconButton, Inline,
   Select, Stack, StatusStrip, Switch, Text,
@@ -16,20 +15,20 @@ const states = {
   loaded: { label: '加载成功', tone: 'ok' },
   loading: { label: '加载中', tone: 'info' },
   failed: { label: '启动失败', tone: 'danger' },
-  idle: { label: '待打开', tone: 'accent' },
+  idle: { label: '按需加载', tone: 'accent' },
   disabled: { label: '未启用', tone: 'neutral' },
   unknown: { label: '状态未知', tone: 'warn' },
 } as const
 type State = keyof typeof states
 
-function packageState(plugin: LocalPluginPackage, active: boolean, opening: boolean, failed: boolean): State {
+function packageState(plugin: LocalPluginPackage): State {
   if (!plugin.enabled) return 'disabled'
-  if (failed || plugin.backendState === 'failed') return 'failed'
-  if (opening || plugin.backendState === 'starting' || plugin.backendState === 'restarting') return 'loading'
+  if (plugin.backendState === 'failed') return 'failed'
+  if (plugin.backendState === 'starting' || plugin.backendState === 'restarting') return 'loading'
   if (plugin.backendState === 'running') return 'loaded'
   if (plugin.backendState !== 'none') return 'unknown'
   if (!plugin.uiCompatible) return 'failed'
-  return active ? 'loaded' : 'idle'
+  return 'idle'
 }
 
 function adapterState({ status, readError, loading, busy }: SnowLumaControl): State {
@@ -45,7 +44,6 @@ interface Entry {
   category: string
   summary: string
   state: State
-  active: boolean
   enabled?: boolean
   update?: ReturnType<typeof availableUpdate>
 }
@@ -122,39 +120,34 @@ interface InstalledProps {
   busy?: boolean
   onAction?: (action: PluginAction) => void
   onUpdate?: (plugin: MarketplacePlugin, version: MarketplaceVersion) => void
-  active?: readonly LocalPluginPackage[]
   hasErrors?: boolean
   marketError?: string
 }
 
 type Selection = { id: string | null; tab: 'detail' | 'settings' | 'list' }
 
-export function PluginListView({ plugins, snow, market, busy, active, onAction, onUpdate, hasErrors, marketError }: InstalledProps) {
-  const runtime = usePluginContributions()
+export function PluginListView({ plugins, snow, market, busy, onAction, onUpdate, hasErrors, marketError }: InstalledProps) {
   const [filters, setFilters] = useState(emptyFilters)
   const [selected, select] = useState<Selection | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const official = new Map(market?.map(item => [item.id, item]))
   const entries: Entry[] = plugins.map(plugin => {
     const { id, name, category, summary } = plugin.manifest
-    const opened = (active ?? runtime.active).some(item => item.manifest.id === id && item.source === plugin.source
-      && item.packageSha256 === plugin.packageSha256)
-    const state = packageState(plugin, opened, runtime.opening.has(id), runtime.errors.some(error => error.id === id))
     return {
       plugin, name, category: category ?? '通用扩展', summary: summary || official.get(id)?.summary || '暂无简介',
-      enabled: plugin.enabled, active: opened, state, update: availableUpdate(plugin, official.get(id)),
+      enabled: plugin.enabled, state: packageState(plugin), update: availableUpdate(plugin, official.get(id)),
     }
   })
   if (snow) entries.push({
     plugin: null, name: 'SnowLuma', category: '适配器', summary: snowLumaSummary,
-    enabled: snow.status?.enabled, state: adapterState(snow), active: false,
+    enabled: snow.status?.enabled, state: adapterState(snow),
   })
-  function actions({ plugin, active, update }: Entry, detail = false) {
+  function actions({ plugin, update }: Entry, detail = false) {
     if (!plugin) return snow && <Inline role="group" justify="end" gap="sm" aria-label="SnowLuma 操作">
       <IconButton icon="info" label="详情" onClick={() => select({ id: null, tab: 'detail' })} />
       <SnowLumaSwitch control={snow} />
     </Inline>
-    return onAction && <PackageActions plugin={plugin} busy={busy} active={active} update={update} detail={detail}
+    return onAction && <PackageActions plugin={plugin} busy={busy} update={update} detail={detail}
       onAction={onAction} onDetail={detail ? undefined : () => select({ id: plugin.manifest.id, tab: 'detail' })}
       onUpdate={onUpdate} />
   }
@@ -164,7 +157,7 @@ export function PluginListView({ plugins, snow, market, busy, active, onAction, 
     else if (selected?.tab === 'list') trigger.current?.focus()
   }, [selected, Boolean(current)])
   if (current && selected.tab !== 'list' && snow) return <PluginDetail plugin={current.plugin} snow={snow}
-    active={current.active} initialTab={selected.tab} actions={current.plugin && actions(current, true)}
+    initialTab={selected.tab} actions={current.plugin && actions(current, true)}
     onBack={() => select({ id: selected.id, tab: 'list' })} />
   if (!entries.length) return <EmptyState role="status" title={hasErrors ? '没有可显示的插件。' : '尚未安装本地插件。'} />
 
@@ -192,11 +185,12 @@ export function PluginListView({ plugins, snow, market, busy, active, onAction, 
             const { plugin, name, category, summary, update } = item
             const manifest = plugin?.manifest
             return <PreviewCard key={manifest?.id ?? 'host:snowluma'} title={name} label={name + ' 设置'}
-              layout="row" icon={plugin ? 'plugin' : 'link'} body={summary}
+              layout="row" body={summary}
+              iconTile={{ name: plugin ? 'plugin' : 'link', caption: manifest && 'v' + manifest.version }}
               badges={<><Badge>{category}</Badge><Badge tone={tone}>{label}</Badge>
                 {update && <Badge tone="accent">有更新</Badge>}</>}
               details={plugin ? <>
-                <Badge>v{plugin.manifest.version}</Badge>{plugin.manifest.id}
+                {plugin.manifest.id}
                 <Badge>{plugin.source === 'builtin' ? '内置只读' : plugin.trusted ? '已确认' : '未确认'}</Badge>
                 {!plugin.compatible && <Badge tone="warn">版本不兼容</Badge>}
                 {plugin.trusted && !plugin.enabled && <Badge>已停用</Badge>}

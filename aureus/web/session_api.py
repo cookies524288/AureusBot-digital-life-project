@@ -123,7 +123,7 @@ def _register_qq_link_routes(
     ) -> dict[str, str]:
         try:
             if body is None:
-                raise PeopleError("请核对并确认授予此账号主人权限。")
+                raise PeopleError("请核对并确认授予此账号维护员权限。")
             account_id = await bridge.call(
                 lambda: links.confirm(token, challenge_id=body.challenge_id),
                 name="qq_link.confirm",
@@ -404,6 +404,28 @@ def register_config_folder_route(
     same_origin: Callable[[Request], bool],
 ) -> None:
     """Open the configured folder only for a local same-origin request."""
+
+    @app.post("/api/open-plugins-folder", response_model=OkResponse)
+    async def open_plugins_folder(
+        request: Request, _token: Annotated[str, Depends(require_ready)]
+    ) -> dict[str, bool]:
+        """仅允许本机同源页面打开固定的用户插件目录。"""
+        if not _local_terminal_request(request) or not same_origin(request):
+            raise HTTPException(403, detail="请从本机网页打开插件目录。")
+
+        def open_directory() -> None:
+            directory = config_files.paths.plugins_dir
+            directory.mkdir(exist_ok=True)
+            if directory.is_symlink() or directory.is_junction():
+                raise OSError("插件目录不能是链接。")
+            os.startfile(directory)
+
+        try:
+            await asyncio.to_thread(open_directory)
+        except OSError as error:
+            logger.warning("打开插件目录失败（%s）", type(error).__name__)
+            raise HTTPException(500, detail="无法打开插件目录，请查看日志。") from None
+        return {"ok": True}
 
     @app.post("/api/open-config-folder", response_model=OkResponse)
     async def open_config_folder(

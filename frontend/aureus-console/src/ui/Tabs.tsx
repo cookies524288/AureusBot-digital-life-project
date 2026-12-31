@@ -1,6 +1,7 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type CSSProperties, type ReactNode } from 'react'
 
 import { uiClassName } from './class-name'
+import { Inline } from './Inline'
 import { Destination } from './NavItem'
 import { ScrollEdge } from './ScrollEdge'
 import { revealPanel } from './motion/updates'
@@ -48,6 +49,7 @@ export interface TabsProps extends Omit<ComponentPropsWithRef<'div'>, 'children'
   readingScope?: string
   items: readonly TabItem[]
   footer?: ReactNode
+  actions?: ReactNode
   value?: string
   defaultValue?: string
   onValueChange?: (value: string) => void
@@ -196,7 +198,7 @@ export function TabStrip(props: TabStripProps) {
 
 /** 水平页签，方向键移动焦点时同步打开对应内容。 */
 export function Tabs({
-  items, value, defaultValue, onValueChange, footer, className, readingScope,
+  items, value, defaultValue, onValueChange, footer, actions, className, readingScope,
   'aria-label': label, 'aria-labelledby': labelledBy, ...props
 }: TabsProps) {
   const outlet = useContext(PanelContext)
@@ -230,10 +232,11 @@ export function Tabs({
     </div>
   ))
 
+  const strip = <TabStrip items={items} current={selected?.id} label={label} labelledBy={labelledBy}
+    tabId={tabId} panelId={panelId} select={select} />
   return (
     <div {...props} className={uiClassName('ui-tabs', className)}>
-      <TabStrip items={items} current={selected?.id} label={label} labelledBy={labelledBy}
-        tabId={tabId} panelId={panelId} select={select} />
+      {actions ? <Inline className="ui-tabs-header" justify="between">{strip}{actions}</Inline> : strip}
       {/* 工作台仅在滚动面板外绘制边缘，内嵌页签跟随正文滚动。 */}
       {outlet ? <PanelContext.Provider value={null}><ScrollEdge>{panels}</ScrollEdge></PanelContext.Provider> : panels}
       {footer && <div data-tabs-footer>{footer}</div>}

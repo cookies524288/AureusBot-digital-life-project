@@ -324,7 +324,7 @@ internal sealed class LauncherWindow : IDisposable
         );
     }
 
-    /// <summary>10 分钟内连续崩溃 5 次后停下，等维护者处理或重试。</summary>
+    /// <summary>10 分钟内连续崩溃 5 次后停下，等维护员处理或重试。</summary>
     public void ShowCrashLoop(string details, bool announce)
     {
         waiting = false;
