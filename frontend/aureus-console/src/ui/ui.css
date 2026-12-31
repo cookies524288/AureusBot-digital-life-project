@@ -993,6 +993,10 @@ dialog::backdrop {
 .ui-card[data-variant='summary'] {
   --ui-container-bg: var(--surface-summary);
 }
+.ui-card[data-variant='summary']:has(> .ui-card-heading) {
+  padding-inline: calc(var(--layout-row-pad-x) + var(--space-xs));
+  --ui-container-border: var(--shell-stitch);
+}
 .ui-card[data-variant='summary'] > .ui-card-heading > h2 {
   flex-basis: 0;
   font-size: var(--text-h2);
