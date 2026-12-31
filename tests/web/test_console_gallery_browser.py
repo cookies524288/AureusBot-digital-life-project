@@ -329,10 +329,19 @@ if (details.clientHeight < 3 * row || tabs.clientHeight < row)
   throw Error('设置详情、分区或反馈区域被压缩');
 if (!feedback?.textContent.includes('重启后生效') || !feedback.getBoundingClientRect().height)
   throw Error('待重启设置提示不可见');
+const search = document.querySelector('#cf-search');
+const panel = document.querySelector('.cfg-search-results .ui-picker-panel');
+const bounds = panel.getBoundingClientRect();
+if (search.ariaExpanded !== String(!!search.value) || !!bounds.height !== !!search.value ||
+    bounds.left < -1 || bounds.right > innerWidth + 1 || bounds.bottom > innerHeight + 1)
+  throw Error('设置搜索面板未随搜索词开合或超出屏幕');
 for (const region of [details, tabs, feedback, font, reset]) {
   const rect = region.getBoundingClientRect();
-  const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-  if (!region.contains(center))
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+  const center = document.elementFromPoint(x, y);
+  // 搜索面板悬浮在目录上方，短屏时还会覆盖部分反馈区。
+  const covered = x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom;
+  if (!(covered ? panel : region).contains(center))
     throw Error('设置区域被遮挡 ' + region.className + '，命中 ' + center?.className);
 }
 """
@@ -356,11 +365,9 @@ if (result.top < listbox.top - 1 || result.bottom > listbox.bottom + 1)
         _evaluate(
             browser,
             _VIEW
-            + """
-const field = document.querySelector('#cf-search');
-await wait(() => !field.value, '重置搜索');
-focused(field);
-""",
+            + "await wait(() => !document.querySelector('#cf-search').value, '重置搜索');"
+            + check_layout
+            + "focused(search);",
         )
         browser.command("Input.insertText", text="模型")
         _evaluate(
@@ -368,7 +375,7 @@ focused(field);
             _VIEW
             + """
 const clear = await wait(() => document.querySelector(
-  'button[aria-label=清空设置搜索]:not([hidden])'), '清空按钮');
+  '[role=button][aria-label=清空设置搜索]:not([hidden])'), '清空按钮');
 clear.focus();
 focused(clear);
 """,
