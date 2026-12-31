@@ -42,14 +42,24 @@ const rects = group => buttons(group).map(node => node.getBoundingClientRect());
 const names = group => buttons(group).map(node =>
   node.getAttribute('aria-label') || node.textContent.trim());
 const full = toolbar.querySelector('h1').textContent === '设置';
-const first = full
-  ? ['深色主题', '修改密码', '打开配置文件夹'] : ['返回平台桌面', '打开配置文件夹'];
-if (names(common).join() !== first.join() || names(save)[0] !== '放弃修改' ||
-    !names(save)[1].endsWith('保存') ||
-    !(common.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING) ||
-    [...buttons(common), ...buttons(save)].some(node => node.tabIndex !== 0))
-  throw Error('Settings toolbar keyboard order changed');
-if (innerWidth === 375) {
+if (full) {
+  if (names(common).join() !== '深色主题,修改密码,打开配置文件夹' ||
+      names(save)[0] !== '放弃修改' || !names(save)[1].endsWith('保存') ||
+      !(common.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING) ||
+      [...buttons(common), ...buttons(save)].some(node => node.tabIndex !== 0))
+    throw Error('Settings toolbar keyboard order changed');
+} else {
+  const actions = toolbar.querySelector('[role=group][aria-label="QQ 设置操作"]');
+  const [submit, ...rest] = names(actions);
+  if (!submit.endsWith('保存') || rest.join() !== '放弃修改,打开配置文件夹,返回平台桌面' ||
+      buttons(actions).some(node => node.tabIndex !== 0))
+    throw Error('QQ 设置操作的键盘顺序有误');
+  if (rects(actions).some((box, index, row) =>
+      box.left < (index ? row[index - 1].right : headingBox.right) || box.right > innerWidth ||
+      box.top !== row[0].top || box.top >= headingBox.bottom || box.bottom <= headingBox.top))
+    throw Error('QQ 设置操作应与标题同排且互不遮挡');
+}
+if (full && innerWidth === 375) {
   const top = rects(common);
   const [discard, submit] = rects(save);
   if (top.some(box => box.left < headingBox.right || box.top >= headingBox.bottom ||
@@ -116,6 +126,9 @@ if (document.querySelector('.qq-settings-save') || details.scrollWidth > details
 const field = key => document.getElementById('config-setting-qzone.' + key)
   .closest('.ui-setting-row');
 const service = field('enabled'), friends = field('allowed_friend_account_ids');
+// 分区入场时不同行的上浮动画会错开，等两行回到布局位置再测量。
+await wait(() => !service.getAnimations().length && !friends.getAnimations().length,
+  'QQ 空间设置行入场结束');
 if (friends.getBoundingClientRect().top < service.getBoundingClientRect().bottom - 1)
   throw Error('Friend scope and QQ Zone switch must occupy separate rows');
 const switchRight = key => field(key).querySelector('.ui-switch').getBoundingClientRect().right;
@@ -250,7 +263,7 @@ await wait(() => details.open && tip.innerText.includes('heartbeat.split_reply_e
             " 'Space dismisses the tooltip');",
         )
         columns = (
-            "return ['.config-sidebar', '.cfg-detail-column'].map(selector => "
+            "return ['.config-sidebar', '.cfg-detail-card'].map(selector => "
             "document.querySelector(selector).getBoundingClientRect().width);"
         )
         side, body = cast(list[float], _evaluate(browser, columns))
