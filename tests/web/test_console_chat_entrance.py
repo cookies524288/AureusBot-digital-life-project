@@ -119,8 +119,18 @@ button('返回最新消息').click();
 await wait(() => !button('返回最新消息') && chatRows(reply).length === 1,
   'exactly one copy after explicit return');
 await new Promise(requestAnimationFrame);
-if (log.scrollHeight - log.scrollTop - log.clientHeight > 1 ||
-    document.activeElement !== log || log.getAnimations({subtree:true}).length)
-  throw Error('latest page lost focus, replayed entry or missed the last message');
+// 工具行收起时阅读区会平移并展开。首帧和整个过渡期间，消息本身都不能重播。
+await wait(() => {
+  const feed = log.querySelector('.ui-message-feed');
+  if (!feed) throw Error('返回最新后缺少消息列表');
+  if (feed.getAnimations({subtree: true}).length) throw Error('返回最新后消息入场动画重播');
+  if (document.activeElement !== log) throw Error('返回最新后阅读区失去焦点');
+  const bottom = log.scrollHeight - log.scrollTop - log.clientHeight;
+  if (Math.abs(bottom) > 1) throw Error(`返回最新后距底部 ${bottom}px`);
+  const copies = chatRows(reply).length;
+  if (copies !== 1) throw Error(`返回最新后迟到回复显示了 ${copies} 次`);
+  return !log.getAnimations().length;
+}, '返回最新后阅读区布局动画未结束');
+if (log.getAnimations({subtree: true}).length) throw Error('返回最新后阅读区仍有残留动画');
 """,
         )
