@@ -32,7 +32,7 @@ export function QzoneSettingsRows({ fields, render }: { fields: ConfigField[]; r
             </Disclosure>
           </FieldHelp> : title} />
         {items.filter(item => !limits.includes(item)).map(render)}
-        {!!limits.length && <Disclosure summary="高级选项">
+        {!!limits.length && <Disclosure data-advanced-options="" summary="高级选项">
           {limits.map(field => <Text key={field.key}>已保存{field.field.endsWith('_per_day')
             ? (field.original === -1 ? '每日不限' : '每日上限 ' + field.original + ' 次') : '最短间隔 ' + field.original + ' 秒'}</Text>)}
           {limits.map(render)}

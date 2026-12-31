@@ -496,7 +496,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
             </Stack>}
             {selected === 'qzone' ? <QzoneSettingsRows fields={qqSection.fields} render={renderField} /> : <>
               {qqSection.fields.filter(field => !scenarioFor(field).advanced).map(renderField)}
-              {qqSection.fields.some(field => !field.readonly && scenarioFor(field).advanced) && <Disclosure summary={`${qqSection.title}的高级选项`}>
+              {qqSection.fields.some(field => !field.readonly && scenarioFor(field).advanced) && <Disclosure
+                data-advanced-options="" summary={`${qqSection.title}的高级选项`}>
                 {qqSection.fields.filter(field => !field.readonly && scenarioFor(field).advanced).map(renderField)}
               </Disclosure>}
               {qqSection.fields.some(field => field.readonly) && <Disclosure summary={`查看${qqSection.title}的部署信息（只读）`}>
@@ -526,22 +527,26 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
               onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}
               options={[{ value: 'pixel', label: '全部像素（默认）' }, { value: 'mixed', label: '混合' }, { value: 'system', label: '全部系统' }]} />
           </SettingRow>}
-          {sections.map(([group, { normal, advanced }]) => <Stack key={group} role="region" aria-label={group}>
-            <CardHeading level={4} title={group === '网页登录与保护' ? <FieldHelp id="login-help" title={group}>
-              同一来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次后锁定 {String(value('web.login_lockout_seconds'))} 秒。
-            </FieldHelp> : group === '器官调用保护' ? <FieldHelp id="guard-help" title={group}>{value('safety.runaway_guard_enabled')
-              ? `每个器官单独限频，连续失败 ${value('safety.max_consecutive_failures')} 次后暂停 ${value('safety.failure_pause_seconds')} 秒。`
-              : '关闭限频和失败暂停后，月度额度与并发限制仍然有效。'}</FieldHelp>
-              : group === '模型测试频率' ? <FieldHelp id="test-help" title={group}>
-                测试共用独立的每分钟额度，调用模型可能产生费用。
-                <Disclosure summary="测试规则"><Text>测试不占器官额度，也不会因连续失败暂停。</Text></Disclosure>
-              </FieldHelp> : group} />
-            {normal.some(field => field.key === 'chinese_typo.enabled') && <TypoCorrection fields={fields} draft={draft.values} change={updateFields} />}
-            {normal.map(renderField)}
-            {advanced.length > 0 && <Disclosure summary={`${advanced.every(field => field.readonly) ? '查看诊断信息' : '高级选项'}（${advanced.length}）`}>
-              {advanced.map(renderField)}
-            </Disclosure>}
-          </Stack>)}
+          {sections.map(([group, { normal, advanced }]) => {
+            const diagnostic = advanced.every(field => field.readonly)
+            return <Stack key={group} role="region" aria-label={group}>
+              <CardHeading level={4} title={group === '网页登录与保护' ? <FieldHelp id="login-help" title={group}>
+                同一来源 IP 在 {String(value('web.login_window_seconds'))} 秒内登录失败 {String(value('web.login_max_failures'))} 次后锁定 {String(value('web.login_lockout_seconds'))} 秒。
+              </FieldHelp> : group === '器官调用保护' ? <FieldHelp id="guard-help" title={group}>{value('safety.runaway_guard_enabled')
+                ? `每个器官单独限频，连续失败 ${value('safety.max_consecutive_failures')} 次后暂停 ${value('safety.failure_pause_seconds')} 秒。`
+                : '关闭限频和失败暂停后，月度额度与并发限制仍然有效。'}</FieldHelp>
+                : group === '模型测试频率' ? <FieldHelp id="test-help" title={group}>
+                  测试共用独立的每分钟额度，调用模型可能产生费用。
+                  <Disclosure summary="测试规则"><Text>测试不占器官额度，也不会因连续失败暂停。</Text></Disclosure>
+                </FieldHelp> : group} />
+              {normal.some(field => field.key === 'chinese_typo.enabled') && <TypoCorrection fields={fields} draft={draft.values} change={updateFields} />}
+              {normal.map(renderField)}
+              {advanced.length > 0 && <Disclosure data-advanced-options={diagnostic ? undefined : ''}
+                summary={`${diagnostic ? '查看诊断信息' : '高级选项'}（${advanced.length}）`}>
+                {advanced.map(renderField)}
+              </Disclosure>}
+            </Stack>
+          })}
         </Stack>}
         {data && full && selected === 'basics' && <AppearancePanel />}
         {data && full && selected === 'advanced' && <Stack role="region" aria-label="全站维护">

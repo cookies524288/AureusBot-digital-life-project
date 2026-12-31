@@ -114,6 +114,9 @@
 .cfg-layout .cfg-details :where(h3, h4, label, summary, dt, .ui-setting-label) {
   color: var(--cfg-option);
 }
+.cfg-layout .cfg-details [data-advanced-options] > summary {
+  color: var(--cfg-text-2);
+}
 .cfg-layout .cfg-details :is(input, select, textarea) {
   --text: var(--cfg-text-2);
 }
