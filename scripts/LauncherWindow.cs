@@ -5,30 +5,92 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
 internal sealed class TrayMenu : ContextMenuStrip
 {
+    private readonly MenuShadow shadow;
+
     public TrayMenu()
     {
         ShowImageMargin = false;
-        DropShadowEnabled = true;
         if (SystemInformation.HighContrast)
             return;
+        // 避免系统的窄投影与自绘柔影叠加。
+        DropShadowEnabled = false;
+        shadow = new MenuShadow();
+        Opened += delegate { shadow.ShowBehind(this); };
+        Closed += delegate { shadow.Hide(); };
+        Disposed += delegate { shadow.Hide(); };
         BackColor = Color.FromArgb(253, 250, 241);
         ForeColor = Color.FromArgb(71, 88, 94);
         Renderer = new PaperRenderer();
-        Padding = new Padding(2, 6, 2, 6);
+        var menuFont = new Font(Font.FontFamily, Font.SizeInPoints * 1.2f, Font.Style, GraphicsUnit.Point);
+        Font = menuFont;
+        Disposed += delegate { menuFont.Dispose(); };
+        AutoSize = false;
+        ItemAdded += delegate { LayoutRows(); };
         SizeChanged += delegate { UpdateCorners(); };
         UpdateCorners();
+    }
+
+    private static int RowInset(Font font)
+    {
+        return Math.Max(6, font.Height / 3);
+    }
+
+    private static int RowHeight(Font font)
+    {
+        return font.Height + 4 * RowInset(font);
+    }
+
+    // 默认菜单布局只按系统文字槽分配行宽，扩大窗口不会同步扩大绘制和点击区域。
+    private void LayoutRows()
+    {
+        int inset = RowInset(Font);
+        int textWidth = 0;
+        foreach (ToolStripItem item in Items)
+            textWidth = Math.Max(textWidth, TextRenderer.MeasureText(item.Text, item.Font).Width);
+        var row = new Size(textWidth + 2 * (inset + Font.Height), RowHeight(Font));
+        SuspendLayout();
+        try
+        {
+            Padding = new Padding(0, inset / 2, 0, inset / 2);
+            foreach (ToolStripItem item in Items)
+            {
+                item.AutoSize = false;
+                item.Margin = Padding.Empty;
+                item.Padding = Padding.Empty;
+                item.Size = row;
+            }
+            ClientSize = new Size(row.Width + Padding.Horizontal, row.Height * Items.Count + Padding.Vertical);
+        }
+        finally
+        {
+            ResumeLayout(true);
+        }
+    }
+
+    private static Rectangle PillBounds(ToolStripItem item, ToolStrip menu)
+    {
+        int inset = RowInset(menu.Font);
+        var box = new Rectangle(Point.Empty, item.Size);
+        box.Inflate(-inset, -inset / 2);
+        return box;
+    }
+
+    private static int MenuRadius(ToolStrip menu)
+    {
+        return RowHeight(menu.Font) / 2 - RowInset(menu.Font) / 2;
     }
 
     private void UpdateCorners()
     {
         if (Width < 1 || Height < 1)
             return;
-        using (var shape = RoundedBox(ClientRectangle, Font.Height * 2 / 3))
+        using (var shape = RoundedBox(ClientRectangle, MenuRadius(this)))
             Region = new Region(shape);
     }
 
@@ -44,6 +106,91 @@ internal sealed class TrayMenu : ContextMenuStrip
         return path;
     }
 
+    // 独立的逐像素透明窗口让投影越过菜单圆角，不激活、不参与鼠标命中。
+    private sealed class MenuShadow : NativeWindow
+    {
+        private const int Layered = 0x80000, Transparent = 0x20, ToolWindow = 0x80;
+        private const int NoActivate = 0x08000000, Topmost = 0x8, Popup = unchecked((int)0x80000000);
+        private const uint ShowWithoutActivation = 0x0040 | 0x0010;
+        private const uint AlphaBlend = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Blend
+        {
+            public byte Operation, Flags, Opacity, AlphaFormat;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Point position,
+            ref Size size, IntPtr source, ref Point origin, uint key, ref Blend blend, uint flags);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+        [DllImport("gdi32.dll", SetLastError = true)]
+        private static extern IntPtr CreateCompatibleDC(IntPtr device);
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr device, IntPtr bitmap);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr bitmap);
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr device);
+
+        public void Hide()
+        {
+            if (Handle != IntPtr.Zero)
+                DestroyHandle();
+        }
+
+        public void ShowBehind(TrayMenu menu)
+        {
+            Hide();
+            const int spread = 12;
+            var bounds = menu.Bounds;
+            bounds.Inflate(spread, spread);
+            bounds.Offset(0, spread / 6);
+            using (var image = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            {
+                using (var graphics = Graphics.FromImage(image))
+                {
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    var box = new Rectangle(spread, spread, menu.Width, menu.Height);
+                    // 由内向外递减每层不透明度，让外缘平滑消失。
+                    for (int i = 0; i < spread; i++)
+                    {
+                        int alpha = (int)Math.Ceiling(4.0 * (spread - i) / spread);
+                        using (var shape = RoundedBox(box, MenuRadius(menu) + i))
+                        using (var brush = new SolidBrush(Color.FromArgb(alpha, 93, 79, 55)))
+                            graphics.FillPath(brush, shape);
+                        box.Inflate(1, 1);
+                    }
+                }
+                CreateHandle(new CreateParams { Style = Popup, ExStyle = Layered | Transparent | ToolWindow | NoActivate | Topmost });
+                var position = bounds.Location;
+                var size = bounds.Size;
+                var origin = Point.Empty;
+                var blend = new Blend { Opacity = 255, AlphaFormat = 1 };
+                IntPtr bitmap = image.GetHbitmap(Color.FromArgb(0));
+                IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+                IntPtr previous = IntPtr.Zero;
+                try
+                {
+                    if (dc == IntPtr.Zero || (previous = SelectObject(dc, bitmap)) == IntPtr.Zero ||
+                        !UpdateLayeredWindow(Handle, IntPtr.Zero, ref position, ref size, dc, ref origin, 0, ref blend, AlphaBlend) ||
+                        !SetWindowPos(Handle, menu.Handle, bounds.X, bounds.Y, size.Width, size.Height, ShowWithoutActivation))
+                    {
+                        System.Diagnostics.Trace.TraceWarning("托盘菜单投影绘制失败，系统错误码 {0}", Marshal.GetLastWin32Error());
+                        Hide();
+                    }
+                }
+                finally
+                {
+                    if (previous != IntPtr.Zero) SelectObject(dc, previous);
+                    if (dc != IntPtr.Zero) DeleteDC(dc);
+                    DeleteObject(bitmap);
+                }
+            }
+        }
+    }
+
     private sealed class PaperRenderer : ToolStripRenderer
     {
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
@@ -51,15 +198,44 @@ internal sealed class TrayMenu : ContextMenuStrip
             e.Graphics.Clear(e.ToolStrip.BackColor);
         }
 
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            // 外投影由 MenuShadow 绘制，圆角内的阴影逐层减淡，上沿叠一条柔光。
+            var box = e.ToolStrip.ClientRectangle;
+            box.Width--;
+            box.Height--;
+            int radius = MenuRadius(e.ToolStrip);
+            int depth = Math.Max(3, e.ToolStrip.Font.Height / 5);
+            var mode = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            for (int i = 0; i < depth && box.Width > 1 && box.Height > 1; i++)
+            {
+                int alpha = 30 * (depth - i) * (depth - i) / (depth * depth);
+                using (var shape = RoundedBox(box, Math.Max(1, radius - i)))
+                using (var shade = new Pen(Color.FromArgb(alpha, 103, 78, 38)))
+                {
+                    e.Graphics.DrawPath(shade, shape);
+                    if (i == 1)
+                    {
+                        using (var light = new LinearGradientBrush(box, Color.FromArgb(210, Color.White),
+                            Color.FromArgb(0, Color.White), LinearGradientMode.Vertical))
+                        using (var highlight = new Pen(light))
+                            e.Graphics.DrawPath(highlight, shape);
+                    }
+                }
+                box.Inflate(-1, -1);
+            }
+            e.Graphics.SmoothingMode = mode;
+        }
+
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
             if (!e.Item.Selected || !e.Item.Enabled)
                 return;
-            var box = new Rectangle(Point.Empty, e.Item.Size);
-            box.Inflate(-3, -1);
+            var box = PillBounds(e.Item, e.ToolStrip);
             if (box.Width <= 0 || box.Height <= 0)
                 return;
-            using (var shape = RoundedBox(box, e.Item.Font.Height / 2))
+            using (var shape = RoundedBox(box, MenuRadius(e.ToolStrip)))
             using (var brush = new SolidBrush(Color.FromArgb(245, 235, 204)))
             {
                 var mode = e.Graphics.SmoothingMode;
@@ -71,6 +247,10 @@ internal sealed class TrayMenu : ContextMenuStrip
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
+            var text = PillBounds(e.Item, e.ToolStrip);
+            text.Inflate(-e.ToolStrip.Font.Height, 0);
+            e.TextRectangle = text;
+            e.TextFormat = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.Left;
             e.TextColor = !e.Item.Enabled ? SystemColors.GrayText :
                 e.Item.Selected ? Color.FromArgb(125, 94, 0) : e.ToolStrip.ForeColor;
             base.OnRenderItemText(e);
