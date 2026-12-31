@@ -119,6 +119,7 @@ def test_bench_reuses_only_the_initial_scale(tmp_path: Path) -> None:
     stored = marker.read_bytes()
     assert json.loads(stored) == {
         "seeded": True,
+        "index_seeded": True,
         "scale": asdict(SCALE),
         "emoji_count": SCALE.emojis,
     }
@@ -139,11 +140,32 @@ def test_bench_reuses_only_the_initial_scale(tmp_path: Path) -> None:
     assert marker.read_bytes() == stored
 
 
+def test_expression_snapshot_is_complete_before_benchmark_and_preserved(tmp_path: Path) -> None:
+    """初始快照可直接检索，复用时不重建，也不修补残缺快照。"""
+    with bench.open_environment(tmp_path, SCALE) as env:
+        index = env.index
+        entries = env.vector_entries
+        assert len(index.indexed(bench.INDEX_SPACE, entries)) == SCALE.vectors
+        env.publish_vectors()
+        latest = index.indexed(bench.INDEX_SPACE, entries)
+    with bench.open_environment(tmp_path, SCALE) as reused:
+        assert reused.index.indexed(bench.INDEX_SPACE, reused.vector_entries) == latest
+    partial = latest[:-1]
+    index.rebuild(
+        bench.INDEX_SPACE, [row.entry for row in partial], [row.vector for row in partial]
+    )
+    with pytest.raises(RuntimeError, match="--workdir"), bench.open_environment(tmp_path, SCALE):
+        pytest.fail("缺失活动向量的压测库不应被复用")
+    assert index.missing(bench.INDEX_SPACE, entries) == [latest[-1].entry]
+
+
 @pytest.mark.parametrize(
     "override",
     [
         {"seeded": False},
         {"seeded": 1},
+        {"index_seeded": False},
+        {"index_seeded": 1},
         {"emoji_count": 1},
         {"emoji_count": 4},
         {"emoji_count": 5.0},
@@ -157,13 +179,25 @@ def test_bench_reuses_only_the_initial_scale(tmp_path: Path) -> None:
 def test_invalid_bench_state_rejected_before_opening_database(
     tmp_path: Path, override: dict[str, object]
 ) -> None:
-    state = {"seeded": True, "scale": asdict(SCALE), "emoji_count": SCALE.emojis, **override}
+    state = {
+        "seeded": True,
+        "index_seeded": True,
+        "scale": asdict(SCALE),
+        "emoji_count": SCALE.emojis,
+        **override,
+    }
     _assert_state_rejected(tmp_path, json.dumps(state))
 
 
 @pytest.mark.parametrize("marker", ["{", "[]", '{"seeded": true, "emoji_count": 5}'])
 def test_damaged_or_legacy_bench_state_rejected(tmp_path: Path, marker: str) -> None:
     _assert_state_rejected(tmp_path, marker)
+
+
+def test_legacy_marker_only_supports_inbox_benchmark(tmp_path: Path) -> None:
+    marker = json.dumps({"seeded": True, "scale": asdict(SCALE), "emoji_count": SCALE.emojis})
+    _assert_state_rejected(tmp_path, marker)
+    assert bench._read_bench_state(tmp_path / bench.STATE_FILE_NAME, SCALE) == SCALE.emojis
 
 
 def _assert_state_rejected(workdir: Path, marker: str) -> None:
@@ -604,12 +638,17 @@ async def test_inbox_page_borrows_only_for_legacy_lookahead(
 
 def test_expression_batches_commit_across_reopens_and_wraparound(tmp_path: Path) -> None:
     """同一合成库重开、跨轮和不足一批的尾部都要实际发布。"""
+
+    def snapshot(environment: bench.BenchEnvironment) -> dict[str, tuple[float, ...]]:
+        rows = environment.index.indexed(bench.INDEX_SPACE, environment.vector_entries)
+        return {row.entry.entry_key: tuple(row.vector) for row in rows}
+
     batch = bench.INDEX_BATCH_SIZE
     scale = replace(SCALE, expressions=batch + 1, vectors=batch + 1)
-    previous: dict[str, tuple[float, ...]] = {}
     for sizes in ((batch, 1), (batch, 1, batch), (1,)):
         with bench.open_environment(tmp_path, scale) as env:
             writes = bench.WriteStats(database=env.paths.database_file)
+            previous = snapshot(env)
             for expected in sizes:
                 sqlite.add_write_timing_observer(writes.record)
                 try:
@@ -621,11 +660,9 @@ def test_expression_batches_commit_across_reopens_and_wraparound(tmp_path: Path)
                 assert isinstance(stages, int) and stages >= 1
                 assert report["memory.expression_index_commit"]["committed_count"] == 1
                 assert "memory.expression_index_cancel" not in report
-                current = {
-                    row.entry.entry_key: tuple(row.vector)
-                    for row in env.index.indexed(bench.INDEX_SPACE, env.vector_entries)
-                }
-                assert sum(previous.get(key) != value for key, value in current.items()) == expected
+                current = snapshot(env)
+                assert current.keys() == previous.keys()
+                assert sum(previous[key] != value for key, value in current.items()) == expected
                 previous = current
 
 

@@ -5,7 +5,7 @@
 的并发方式请求学习页和平台会话。不发网络请求、不调模型、不读 `aureus_home/`。
 
 用法：`uv run python scripts/bench_web_load.py --workdir E:/somewhere --duration 60`。
-第二次运行同一个 `--workdir` 会沿用已有假数据，只重新压测。
+同一规模可以复用 `--workdir`。旧版目录没有活动索引初始化标记，请换新目录生成。
 分窗模式在上述命令中替换时长，并指定全新报告路径：
 短测：`--duration 6 --window-seconds 2 --jsonl-report short.jsonl`。
 24 小时：`--duration 86400 --window-seconds 60 --jsonl-report day.jsonl`。
@@ -65,7 +65,6 @@ from aureus.memory import (
     LanguageStore,
 )
 from aureus.memory.emoji import emoji_media_type
-from aureus.memory.expression_ranking import fingerprint
 from aureus.memory.expression_snapshot import read_generation
 from aureus.memory.language import LanguageEntry, LanguageSample
 from aureus.memory.workbench_id_backfill import (
@@ -232,7 +231,9 @@ def open_environment(
     paths = AureusPaths(workdir.resolve())
     state_file = paths.home / STATE_FILE_NAME
     reuse = state_file.exists()
-    emoji_count = _read_bench_state(state_file, scale) if reuse else scale.emojis
+    emoji_count = (
+        _read_bench_state(state_file, scale, require_index=True) if reuse else scale.emojis
+    )
     if reuse:
         if not paths.database_file.exists():
             raise RuntimeError(
@@ -273,10 +274,23 @@ def open_environment(
         if reuse:
             print(f"沿用 {paths.home} 里的假数据。", flush=True)
         else:
-            emoji_count = _seed(paths, clock, language, scale)
+            emoji_count = _seed(paths, clock, scale)
+        vector_entries, vector_values = _load_vectors(language, scale)
+        if len(vector_entries) != min(scale.vectors, scale.expressions) or (
+            reuse and index.missing(INDEX_SPACE, vector_entries)
+        ):
+            raise RuntimeError("压测表达或活动索引不完整，请换一个 --workdir 重新生成。")
+        if not reuse:
+            print(f"生成表达索引向量 {len(vector_entries)} 条…", flush=True)
+            index.rebuild(INDEX_SPACE, vector_entries, vector_values)
             state_file.write_text(
                 json.dumps(
-                    {"seeded": True, "scale": asdict(scale), "emoji_count": emoji_count},
+                    {
+                        "seeded": True,
+                        "index_seeded": True,
+                        "scale": asdict(scale),
+                        "emoji_count": emoji_count,
+                    },
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
@@ -291,9 +305,12 @@ def open_environment(
                 EmojiWorkbenchIdSource(emojis),
             ]
         ).run()
-        vector_entries, vector_values = _load_vectors(language, scale)
         with read_only_connection(paths.database_file) as connection:
             generation = read_generation(connection, INDEX_SPACE)
+        # 本空间只有压测写入，首代是全量初始化，之后每个发布批次增加一代。
+        if vector_entries and generation < 1:
+            raise RuntimeError("压测表达索引缺少提交记录，请换一个 --workdir 重新生成。")
+        published_batches = generation - 1
         app = _build_app(paths, clock, timeline, sessions, language, emojis, inbox)
         yield BenchEnvironment(
             paths,
@@ -307,7 +324,7 @@ def open_environment(
             app,
             emoji_count,
             vector_entries,
-            _publish_writer(index, vector_entries, vector_values, generation),
+            _publish_writer(index, vector_entries, vector_values, published_batches),
             first_conversation,
             wiring,
             revision,
@@ -326,16 +343,22 @@ def _require_empty_database(database: Path) -> None:
         )
 
 
-def _read_bench_state(state_file: Path, scale: Scale) -> int:
+def _read_bench_state(state_file: Path, scale: Scale, *, require_index: bool = False) -> int:
     """仅复用与请求规模完全相同、且可核实来源的合成数据目录。"""
-    invalid = f"{state_file} 初始化标记缺失或与本次规模不符；请另选一个 --workdir。"
+    invalid = f"{state_file} 初始化标记缺失、版本过旧或与本次规模不符，请另选一个 --workdir。"
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise RuntimeError(invalid) from error
-    if not isinstance(state, dict) or set(state) != {"seeded", "scale", "emoji_count"}:
+    if not isinstance(state, dict) or state.get("seeded") is not True:
         raise RuntimeError(invalid)
-    if state["seeded"] is not True:
+    # 仅复用收件箱的写入争用测试仍可读取旧格式。
+    fields = {"seeded", "scale", "emoji_count"}
+    if require_index or "index_seeded" in state:
+        fields.add("index_seeded")
+        if state.get("index_seeded") is not True:
+            raise RuntimeError(invalid)
+    if set(state) != fields:
         raise RuntimeError(invalid)
     saved_scale = state["scale"]
     expected_scale = asdict(scale)
@@ -357,8 +380,8 @@ def _conversation_key(index: int) -> ConversationKey:
     return ConversationKey(INBOX_PLATFORM, INBOX_ACCOUNT, "group", f"bench-group-{index}")
 
 
-def _seed(paths: AureusPaths, clock: Clock, language: LanguageStore, scale: Scale) -> int:
-    """生成语言、表情、收件箱和向量假数据，返回表情张数。
+def _seed(paths: AureusPaths, clock: Clock, scale: Scale) -> int:
+    """生成语言、表情、收件箱假数据，返回表情张数。
 
     基础行直接按 200 行一批写入数据库，是为了让基准生成时间可控、可重复；工作台
     编号随后由启动整理任务补齐（D208），列表读取本身不写库。
@@ -369,8 +392,6 @@ def _seed(paths: AureusPaths, clock: Clock, language: LanguageStore, scale: Scal
     _seed_emojis(paths.database_file, paths.memory_dir, clock, scale)
     print(f"生成收件箱 {scale.inbox_messages} 条…", flush=True)
     _seed_inbox(paths.database_file, clock, scale)
-    print(f"生成表达索引向量 {scale.vectors} 条…", flush=True)
-    _seed_vectors(paths.database_file, language, scale)
     return scale.emojis
 
 
@@ -531,34 +552,6 @@ def _vector_values(seed: int, count: int) -> list[tuple[float, ...]]:
     return [
         tuple(randomizer.uniform(-1.0, 1.0) for _ in range(VECTOR_DIMENSION)) for _ in range(count)
     ]
-
-
-def _seed_vectors(database: Path, language: LanguageStore, scale: Scale) -> None:
-    """直接写入向量初始快照；分簇留给后台的真实发布路径计算。"""
-    entries = _expression_entries(language, scale.vectors)
-    values = _vector_values(scale.seed, len(entries))
-    for start in range(0, len(entries), SEED_BATCH_SIZE):
-        rows = [
-            (
-                INDEX_SPACE,
-                entry.entry_key,
-                fingerprint(entry),
-                json.dumps(values[start + offset]),
-                VECTOR_DIMENSION,
-                0,
-            )
-            for offset, entry in enumerate(entries[start : start + SEED_BATCH_SIZE])
-        ]
-        with write_transaction(database, operation="bench.seed_vectors") as connection:
-            connection.executemany(
-                """INSERT INTO expression_runtime_vectors
-                       (space, entry_key, fingerprint, vector, dimension, cluster)
-                   VALUES (?, ?, ?, ?, ?, ?)
-                   ON CONFLICT (space, entry_key) DO UPDATE SET
-                       fingerprint = excluded.fingerprint, vector = excluded.vector,
-                       dimension = excluded.dimension, cluster = excluded.cluster""",
-                rows,
-            )
 
 
 def _load_vectors(
@@ -828,17 +821,17 @@ def _publish_writer(
     index: ExpressionVectorIndex,
     entries: list[LanguageEntry],
     values: list[tuple[float, ...]],
-    generation: int,
+    published_batches: int,
 ) -> Callable[[], None]:
     """每 30 秒发布一小批表达向量；整张快照比对仍是当前代码的真实开销。"""
     batches = math.ceil(len(entries) / INDEX_BATCH_SIZE)
 
     def write() -> None:
-        nonlocal generation
+        nonlocal published_batches
         if not entries:
             return
-        # 本空间只有压测写入。按已提交的代数续跑，每轮反向微调，避免重复向量被去重。
-        cycle, batch = divmod(generation, batches)
+        # 每轮反向微调，避免重复向量被去重。
+        cycle, batch = divmod(published_batches, batches)
         start = batch * INDEX_BATCH_SIZE
         shift = -VECTOR_SHIFT if cycle % 2 else VECTOR_SHIFT
         batch_entries = entries[start : start + INDEX_BATCH_SIZE]
@@ -846,7 +839,7 @@ def _publish_writer(
             (vector[0] + shift, *vector[1:]) for vector in values[start : start + INDEX_BATCH_SIZE]
         ]
         index.publish(INDEX_SPACE, batch_entries, batch_values)
-        generation += 1
+        published_batches += 1
 
     return write
 
