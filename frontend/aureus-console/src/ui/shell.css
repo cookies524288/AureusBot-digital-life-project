@@ -5,9 +5,11 @@
 .console-skip:not(:focus) { clip-path: inset(50%); }
 html:has(#root > .desktop-titlebar) { --titlebar-height:36px; }
 .desktop-titlebar {
-  display:flex; height:var(--titlebar-height); position:relative; z-index:var(--layer-skip);
+  display:flex; height:var(--titlebar-height); position:relative;
   background:var(--mat-nav-bg); user-select:none;
 }
+/* 顶栏底色让主面板的上缘阴影自然延伸，仅将窗口操作和拖动区置顶。 */
+.desktop-titlebar > :is(.desktop-drag, .ui-btn) { z-index:var(--layer-skip); }
 .desktop-drag { flex:1; }
 #root > .desktop-titlebar .desktop-drag { -webkit-app-region:drag; app-region:drag; }
 .desktop-back .ui-icon { transform:scaleX(-1); }

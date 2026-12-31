@@ -20,7 +20,7 @@ test.each([true, false])('文字记忆批选框保留移除资格和召回状态
   expect(commands).not.toContain('data-wrap')
   expect([...commands.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(match => match[1]))
     .toEqual(['查询文字记忆', '刷新文字记忆', '重置'])
-  expect(html).toMatch(/<button[^>]*aria-label="永久移除所选"[^>]*disabled=""[^>]*><svg[^]*?<\/svg><\/button>/)
+  expect(html).toMatch(/<button[^>]*aria-label="永久移除所选"[^>]*disabled=""[^>]*><span data-button-face=""><svg[^]*?<\/svg><\/span><\/button>/)
   expect(html).toContain('>已选 0 条<')
   const checks = html.match(/<input[^>]*aria-label="选择第 \d+ 条记忆"[^>]*>/g) ?? []
   expect(checks).toHaveLength(items.length)

@@ -78,7 +78,7 @@ test('已锁定机器人标记登记沿用 qq 默认值、既有字段长度和�
   const markup = renderToStaticMarkup(<AccountForm action="register" defaultPlatform="qq" disabled={false} onAddress={vi.fn()} />)
   expect(markup).toMatch(/<input[^>]*maxLength="64"[^>]*value="qq"/)
   expect(markup).toContain('maxLength="200"')
-  expect(markup).toMatch(/<button[^>]*data-decision="confirm"[^>]*aria-label="确认登记"[^>]*type="submit"[^>]*>确认<\/button>/)
+  expect(markup).toMatch(/<button[^>]*data-decision="confirm"[^>]*aria-label="确认登记"[^>]*type="submit"[^>]*><span data-button-face="">确认<\/span><\/button>/)
 })
 
 

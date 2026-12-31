@@ -45,7 +45,7 @@ test('全局设置和 QQ 设置各自保留草稿、校验错误和密码提示'
   expect(settings(false)).toContain('<span>会话范围</span><span class="count">改了 1 项</span>')
   expect(settings(false)).toContain('<span>QQ 原生动作</span><span class="count">改了 1 项</span>')
   expect(settings(false)).toContain('当前网页密码')
-  expect(settings(false)).toContain('随机贴表情白名单</button> 表情格式错误')
+  expect(settings(false)).toContain('随机贴表情白名单</span></button> 表情格式错误')
   expect(settings(true)).toContain('未保存 0 项')
   expect(settings(true)).not.toContain('当前网页密码')
   client.setQueryData(['config', 'draft', 'global'], {

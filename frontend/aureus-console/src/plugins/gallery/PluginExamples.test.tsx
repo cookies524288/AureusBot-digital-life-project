@@ -25,7 +25,7 @@ test.each([
     navigate={vi.fn()} select={vi.fn()} />)
   expect(html.match(/class="ui-template"/g)).toHaveLength(1)
   expect(html).toContain('>' + title + '</h1>')
-  expect(html).toMatch(/<button[^>]*autofocus[^>]*aria-label="返回插件页"[^>]*><svg/)
+  expect(html).toMatch(/<button[^>]*autofocus[^>]*aria-label="返回插件页"[^>]*><span data-button-face=""><svg/)
   expect(html).toContain('class="ui-facts"')
   expect(html).toContain(field)
   expect(html).toContain(text)

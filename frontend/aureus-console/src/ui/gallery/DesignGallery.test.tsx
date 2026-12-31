@@ -16,7 +16,7 @@ test('画廊以可达页签展示部件及禁用、出错、加载状态', () =>
   expect(markup).toMatch(/role="tab"[^>]+aria-selected="false"[^>]*>图标<\/button>/)
   expect(markup).toMatch(/role="tab"[^>]+aria-selected="false"[^>]*>动效<\/button>/)
   expect(markup).toContain('aria-invalid="true"')
-  expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>禁用<\/button>/)
+  expect(markup).toMatch(/<button[^>]*disabled=""[^>]*><span data-button-face="">禁用<\/span><\/button>/)
   expect(markup).toContain('aria-busy="true"')
 })
 
@@ -65,7 +65,7 @@ test('预览主题只标记样本区域，选择按钮表明当前亮暗状态',
   for (const theme of ['light', 'dark'] as const) {
     const markup = renderToStaticMarkup(<DesignGallery initialTheme={theme} />)
     expect(markup).toContain(`class="ui-gallery-preview" data-ui-preview-theme="${theme}"`)
-    expect(markup).toMatch(new RegExp(`aria-pressed="true"[^>]*>${theme === 'light' ? '浅色' : '深色'}<`))
+    expect(markup).toMatch(new RegExp(`aria-pressed="true"[^>]*><span data-button-face="">${theme === 'light' ? '浅色' : '深色'}<`))
   }
 })
 
@@ -80,7 +80,7 @@ test('每个动效独立提供完整的预设、即时模式及操作，打开�
     const options = Array.from(sample!.matchAll(/<option[^>]*>([^<]+)<\/option>/g), match => match[1])
     expect(options).toEqual(MOTION_SLOTS[slot])
     expect(options).toContainEqual(expect.stringMatching(/^(instant|none)$/))
-    expect(sample).toMatch(/aria-label="试播[^"]+"[^>]*><svg/)
+    expect(sample).toMatch(/aria-label="试播[^"]+"[^>]*><span data-button-face=""><svg/)
     expect(sample).not.toMatch(/aria-label="停止"|data-motion-(pressed|expanded|hovered)|ui-anim-(item-enter|tab-switch)/)
   }
 })
@@ -103,7 +103,7 @@ test('画廊展示可选择行、筛选、表单入口和有无明细的摘要',
   expect(markup).toContain('aria-pressed="true" aria-label="本地主机"')
   expect(markup).toContain('aria-pressed="false" aria-label="备用主机"')
   expect(markup).toContain('aria-label="查看本地主机"')
-  expect(markup).toMatch(/<button[^>]+aria-label="清除筛选"[^>]*disabled=""[^>]*><svg/)
+  expect(markup).toMatch(/<button[^>]+aria-label="清除筛选"[^>]*disabled=""[^>]*><span data-button-face=""><svg/)
   expect(markup).toContain('编辑示例')
   expect(markup).toContain('>连接说明</button>')
   expect(markup).toContain('只统计已通过检查的主机。')
@@ -126,7 +126,7 @@ test('步骤样本展示计量口径、错误说明和可展开的原始信息',
 test('只有宿主提供示例时可选插件，未选中时不挂载', () => {
   const gallery = renderToStaticMarkup(<DesignGallery />)
   expect(gallery).toContain('>查找示例</button>')
-  expect(gallery).toMatch(/aria-pressed="false"[^>]*>窄屏预览<\/button>/)
+  expect(gallery).toMatch(/aria-pressed="false"[^>]*><span data-button-face="">窄屏预览<\/span><\/button>/)
   expect(gallery).not.toContain('>插件</button>')
   expect(gallery).not.toContain('用法与来源')
   const initial = renderToStaticMarkup(<DesignGallery pluginPreview="插件示例内容" />)

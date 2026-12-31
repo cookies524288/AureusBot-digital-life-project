@@ -31,7 +31,7 @@ test('选择与筛选控件保持原生、可命名，行操作不嵌套在选�
   expect(markup).toContain('role="search" aria-label="查找地址"')
   expect(markup).toMatch(/<input[^>]+aria-label="查找地址"[^>]+type="search"[^>]+value="本机"/)
   expect(markup).toMatch(/type="checkbox"[^>]+disabled=""[^>]+checked=""/)
-  expect(markup).toMatch(/aria-pressed="true" aria-label="本机" aria-describedby="([^"]+)"[^>]*><span>本机<\/span><span id="\1">内网<\/span><\/button><button[^>]*>打开/)
+  expect(markup).toMatch(/aria-pressed="true" aria-label="本机" aria-describedby="([^"]+)"[^>]*><span data-button-face=""><span>本机<\/span><span id="\1">内网<\/span><\/span><\/button><button[^>]*><span data-button-face="">打开/)
 })
 
 test('事实保留顺序、零值与布尔值，空内容不占位，摘要仅在有明细时可展开', () => {

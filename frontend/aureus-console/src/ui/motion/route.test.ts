@@ -84,6 +84,7 @@ function routeFixture(reducedMotion = false, reveal?: Parameters<typeof revealRe
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -192,6 +193,7 @@ test('减少动态效果时路由提交后直接显示', () => {
 })
 
 test('切页等首屏加载完成，屏外占位不阻塞，切走后取消等待', () => {
+  vi.useFakeTimers()
   let check: () => void
   let changed: () => void
   const disconnect = vi.fn()
@@ -212,8 +214,20 @@ test('切页等首屏加载完成，屏外占位不阻塞，切走后取消等�
   const start = () => revealReadyRoute(page as unknown as HTMLElement, undefined, { switching: true, preset: 'instant' })
   const stop = start()
   stop()
+  vi.advanceTimersByTime(150)
+  expect(page.inert).toBe(true)
   expect(cancel).toHaveBeenCalledWith(1)
   expect(disconnect).toHaveBeenCalledOnce()
+  const slow = start()
+  check!()
+  vi.advanceTimersByTime(149)
+  expect(page.inert).toBe(true)
+  vi.advanceTimersByTime(1)
+  expect(page.inert).toBe(false)
+  slow()
+
+  page.inert = true
+  page.dataset.routeWaiting = 'switching'
   const cleanup = start()
   check!()
   expect(page.inert).toBe(true)

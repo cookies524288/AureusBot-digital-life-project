@@ -89,9 +89,11 @@ const menu = getComputedStyle(field, '::picker(select)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (menu.animationName !== (reduced ? 'none' : 'motion-panel-reveal'))
   throw Error('Unexpected picker motion');
-if (parseFloat(menu.borderRadius) <= 0 ||
-    menu.borderRadius !== getComputedStyle(field).borderRadius)
-  throw Error('Picker corners do not match the field');
+const optionRadius = parseFloat(getComputedStyle(field.options[0]).borderRadius);
+const radius = optionRadius + parseFloat(menu.paddingTop) + parseFloat(menu.borderTopWidth);
+if (!(optionRadius > 0) || Math.abs(parseFloat(menu.borderRadius) - radius) > 1 ||
+    parseFloat(getComputedStyle(field).borderRadius) < optionRadius)
+  throw Error('下拉框圆角应贴合胶囊选项和内边距');
 const rows = [...field.options].map(option => option.getBoundingClientRect());
 if (!rows.every(row => row.height > 0 && row.top >= 0 && row.bottom <= innerHeight &&
     row.left >= 0 && row.right <= innerWidth)) throw Error('Clipped picker');
@@ -546,19 +548,21 @@ const style = getComputedStyle(card);
 if (matchMedia('(prefers-reduced-motion: no-preference)').matches &&
     style.zIndex !== style.getPropertyValue('--layer-local-overlay').trim())
   throw Error('Card no longer stacks above adjacent content');
-return [style.position, card.getBoundingClientRect().top - {start["top"]}];
+const frame = card.closest('[data-surface-frame]');
+return [getComputedStyle(frame).position, frame.getBoundingClientRect().top - {start["top"]},
+  card.getBoundingClientRect().top - {start["top"]}];
 """,
         )
-        assert result == [position, lift]
+        assert result == [position, 0, lift]
 
     if path.startswith("/learning"):
-        hover(".ui-collection-content > .ui-card", "relative", -2)
+        hover(".ui-collection-content > [data-surface-frame] > .ui-card", "static", -2)
     hover(scope, "sticky", -2)
     _evaluate(
         page,
         """
 const route = document.querySelector(
-  '.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-tab-panel:not([hidden])')
+  '.ui-workbench > .ui-scroll-edge > .ui-tabs > .ui-scroll-edge > .ui-tab-panel:not([hidden])')
   ?? document.querySelector('.console-route');
 route.scrollTo({top:500, behavior:'instant'});
 await wait(() => route.scrollTop === 500, 'Scroll past scope');
@@ -618,14 +622,14 @@ return {logo, title, entries:[...nav.querySelectorAll('.shell-label')].map(e=>e.
     assert result["title"]["actual"] == result["title"]["expected"]
     assert result["title"]["initialFilter"] == "blur(5px)"
     assert result["filter"] == "blur(0px)"
-    assert result["backdrop"] == "blur(2px)" and result["color"] == "rgba(0, 0, 0, 0)"
+    assert result["backdrop"] == "blur(4px)" and result["color"] == "rgba(0, 0, 0, 0)"
     assert result["edge"] == "none"
     page.command("Input.dispatchMouseEvent", type="mouseMoved", x=400, y=200)
     _evaluate(
         page,
         "await wait(() => getComputedStyle(document.querySelector('.shell-backdrop'))"
-        ".backdropFilter "
-        "=== 'blur(0px)', '背景复原');",
+        ".opacity "
+        "=== '0', '背景复原');",
     )
 
 
@@ -831,7 +835,7 @@ reads.recent[4](timeout('重试超时'));
 await inspect('最近动态', '重试超时');
 if (!activity(0)) throw Error('重试超时恢复已撤权记录');
 link('/monitor').click();
-await wait(() => reads.snapshot.length === 3 && ready()?.dataset.page === 'monitor',
+await wait(() => reads.snapshot.length === 3 && ready()?.querySelector('#monitor-status-panel'),
   '观察页在快照挂起时入场');
 link('/timeline').click();
 await wait(() => window.releaseTimeline, '时间线首读');
@@ -874,7 +878,8 @@ link('/overview').click();
 await wait(() => heading('总览') && !route.inert && !records().length, '离开时间线');
 link('/timeline').click();
 await wait(() => location.pathname === '/timeline' && heading('时间线') &&
-  route.inert && !route.hasAttribute('data-route-waiting') && records().length === 4,
+  !route.inert && !route.hasAttribute('data-route-waiting') && records().length === 4 &&
+  route.querySelector('h1')?.getAnimations().length,
   '缓存内容原位入场开始');
 const noSkeleton = !viewport.querySelector('.console-route-skeleton');
 const rootsStatic = [document.querySelector('.console-nav'), viewport, route].every(node =>
@@ -884,31 +889,28 @@ const blurs = [...document.querySelectorAll('svg[data-aureus-route-blur] feGauss
 const animations = route.getAnimations({subtree: true})
   .filter(animation => !(animation instanceof CSSAnimation || animation instanceof CSSTransition));
 const effects = animations.map(animation => animation.effect);
-const titleBlock = route.querySelector('.ui-page-header-main:has(> #console-timeline-title)');
+const titleBlock = route.querySelector('#console-timeline-title');
 const title = effects.find(effect => effect.target === titleBlock);
 const {duration, delay, easing} = title.getTiming();
 const focus = title.getKeyframes().map(frame => [
-  frame.offset, Number(frame.opacity), frame.filter,
+  frame.computedOffset, Number(frame.opacity), frame.filter,
 ]);
-const stationary = effects.every(effect => effect.getKeyframes().every(frame =>
-  !frame.translate && !frame.scale && !frame.transform && !frame.clipPath));
-const bodyEffects = effects.filter(effect => effect.getTiming().duration === 400);
+const bounded = effects.every(effect => effect.getKeyframes().every(frame =>
+  !frame.scale && !frame.transform && !frame.clipPath &&
+  (!frame.translate || ['0px 12px', '0px', '0px 0px'].includes(frame.translate))));
+const bodyEffects = effects.filter(effect =>
+  effect !== title && effect.getTiming().duration === 600);
 const bodyDelays = bodyEffects.map(effect => effect.getTiming().delay);
-const bodySharp = bodyEffects.every(effect =>
-  effect.getTiming().duration === 400 && effect.getTiming().easing === easing &&
-  effect.getKeyframes().every(frame => !frame.filter));
 const refresh = route.querySelector('button[aria-label="刷新时间线"]');
 const action = animations.find(animation => animation.effect.target.contains(refresh));
 if (!action) throw Error('Missing animated Timeline action');
 for (const effect of new Set([...bodyEffects, action.effect])) {
   const [first, last] = effect.getKeyframes();
   if (effect.getTiming().fill !== 'backwards' || Number(last.opacity) <= 0 ||
-      Math.abs(Number(first.opacity) / Number(last.opacity) - .72) > .001)
-    throw Error('A delayed action or body would flash during entrance');
+      Number(first.opacity) !== 0 || first.filter !== 'blur(8px)' || last.filter !== 'none')
+    throw Error('切页内容应逐行聚焦并淡入');
 }
 action.currentTime = 0;
-if (!refresh.checkVisibility({opacityProperty: true, visibilityProperty: true}))
-  throw Error('Timeline action hidden in first frame');
 const bounds = () => {
   const {x, y, width, height} = refresh.getBoundingClientRect();
   return [x, y, width, height];
@@ -917,7 +919,7 @@ const before = bounds();
 const timing = action.effect.getTiming();
 action.currentTime = timing.delay + timing.duration / 2;
 const middle = bounds();
-await wait(() => !route.inert, '动画结束后恢复交互');
+await wait(() => animations.every(a => a.playState !== 'running'), '切页动画结束');
 const after = bounds();
 if (!refresh.isConnected || [before, middle].some(rect => rect.some((v, i) => v !== after[i])))
   throw Error(JSON.stringify({before, middle, after}));
@@ -926,12 +928,12 @@ if (!refresh.contains(document.elementFromPoint(x + w / 2, y + h / 2)))
   throw Error('Timeline refresh target is obscured');
 return {
   noSkeleton,
-  stationary,
+  bounded,
   rootsStatic,
   blurPools: blurs.length,
   title: {duration, delay, easing, focus},
   bodyCount: bodyEffects.length,
-  bodySharp,
+
   delayRange: [Math.min(...bodyDelays), Math.max(...bodyDelays)],
   bodyWaveCount: new Set(bodyDelays).size,
 };
@@ -939,23 +941,18 @@ return {
     )
     assert isinstance(result, dict)
     assert result["noSkeleton"]
-    assert result["stationary"]
+    assert result["bounded"]
     assert result["rootsStatic"]
     assert result["blurPools"] == 0
     assert result["title"] == {
-        "duration": 460,
+        "duration": 600,
         "delay": 0,
-        "easing": "cubic-bezier(0.28, 0.2, 0.23, 1)",
-        "focus": [
-            [0, 0, "blur(5px)"],
-            [0.84, 0.88, "blur(1.4px)"],
-            [1, 1, "none"],
-        ],
+        "easing": "cubic-bezier(0.22, 0.8, 0.3, 1)",
+        "focus": [[0, 0, "blur(8px)"], [1, 1, "none"]],
     }
-    assert result["bodyCount"] > 0
-    assert result["bodySharp"]
-    assert result["delayRange"] == [70, 210]
-    assert 1 < result["bodyWaveCount"] <= 5
+    assert result["bodyCount"] >= 4
+    assert result["delayRange"][0] == 50 and result["delayRange"][1] <= 300
+    assert result["bodyWaveCount"] > 1
     _set_motion_preference(page, reduced=True)
     result = _evaluate(
         page,
@@ -1002,15 +999,17 @@ const change = async tab => {
 };
 if (animations().length) throw Error('panel replayed on initial route');
 await change(second);
-const [only, other] = animations();
-if (!only || other || only.effect.target !== panel || only.animationName !== 'motion-tab-reveal')
-  throw Error('panel did not own a single reveal');
-await only.finished;
+const reveals = () => animations().filter(a => panel.contains(a.effect.target) &&
+  a.effect.getKeyframes()[0].filter === 'blur(8px)');
+const initial = reveals();
+if (!initial.length || new Set(initial.map(a => a.effect.target)).size !== initial.length)
+  throw Error('设置内容没有逐项聚焦或重复播放');
+await wait(() => !animations().length, '设置入场结束');
 await change(first);
-const current = animations()[0];
-if (current?.animationName !== 'motion-tab-reveal') throw Error('reverse switch failed');
+const current = reveals()[0];
+if (!current) throw Error('reverse switch failed');
 current.pause();
-window.interruptedPanel = {panel, first, second, change, animations, current};
+window.interruptedPanel = {panel, first, second, change, animations, current, reveals};
 """,
         )
         _set_motion_preference(browser, reduced=True)
@@ -1028,16 +1027,14 @@ if (animations().length || getComputedStyle(panel).opacity !== '1')
         _evaluate(
             browser,
             """
-const {panel, first, second, change, animations} = interruptedPanel;
+const {panel, first, second, change, animations, reveals} = interruptedPanel;
 await new Promise(requestAnimationFrame);
 if (animations().length) throw Error('restoring motion replayed a completed switch');
 await change(first);
-const previous = animations()[0];
+const previous = reveals();
 await change(second);
-const [current, extra] = animations();
-if (extra || current?.animationName !== 'motion-tab-reveal' || current === previous)
+if (!previous.length || !reveals().length || previous.some(a => a.playState !== 'idle'))
   throw Error('rapid reversal did not replace the previous reveal');
-await current.finished;
 await wait(() => !animations().length, 'rapid switches settled');
 if (second.ariaCurrent !== 'true' || getComputedStyle(panel).opacity !== '1')
   throw Error('rapid switch left stale or invisible content');

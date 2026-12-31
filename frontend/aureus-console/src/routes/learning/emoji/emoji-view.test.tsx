@@ -44,8 +44,8 @@ test.each([['  ', '待识别'], ['合成表情', '已识别']])('Sticker recogni
   expect(html).toContain(`>${status}<`)
   expect(html).toContain('多个标签用逗号分隔')
   expect(html).not.toContain('清空标签')
-  expect(html).toMatch(/<button[^>]*data-decision="cancel"[^>]*>取消<\/button>/)
-  expect(html).toMatch(/<button[^>]*aria-label="保存"[^>]*><svg/)
+  expect(html).toMatch(/<button[^>]*data-decision="cancel"[^>]*><span data-button-face="">取消<\/span><\/button>/)
+  expect(html).toMatch(/<button[^>]*aria-label="保存"[^>]*><span data-button-face=""><svg/)
 })
 
 test('Gallery cards have a status, selection and three quick actions', () => {

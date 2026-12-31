@@ -12,10 +12,10 @@ test('危险表单使用确认文字并保持危险样式，普通表单显示�
   for (const danger of [true, false]) {
     const html = renderToStaticMarkup(<FormDialog open busy={false} title="修改" danger={danger}
       cancelLabel="取消" submitLabel="提交" onClose={() => {}} onSubmit={() => {}}>确认操作</FormDialog>)
-    expect(html).toMatch(/data-decision="cancel"[^>]*>取消<\/button>.*type="submit"/)
+    expect(html).toMatch(/data-decision="cancel"[^>]*><span data-button-face="">取消<\/span><\/button>.*type="submit"/)
     const submit = html.match(/<button[^>]+type="submit"[^>]*>.*?<\/button>/)?.[0]
     expect(submit).toContain(danger ? 'ui-btn-danger' : 'ui-btn-primary')
-    expect(submit).toContain(danger ? '>确认</button>' : ICON_PATHS.save)
+    expect(submit).toContain(danger ? '>确认</span></button>' : ICON_PATHS.save)
   }
 })
 

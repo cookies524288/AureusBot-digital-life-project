@@ -1,8 +1,4 @@
-"""新壳普通动作按钮的 3D 立体感：真实浏览器里的计算样式合同。
-
-旧壳（aureus/web/static/index.html）的 .btn 用 2px 底边加顶部内高光表示可按压，
-悬停上浮、按下回落。本测试只读取计算样式，不构建或改写仓库里的静态发布文件。
-"""
+"""在真实浏览器中分别核对按钮视觉层的柔和阴影和扁平控件。"""
 
 # ruff: noqa: E501
 
@@ -24,7 +20,13 @@ from tests.web.test_timeline_api import GOOD
 pytestmark = pytest.mark.browser
 
 # 在真实页面里插入与各页结构一致的探针节点，再读取浏览器算出的 box-shadow。
-PROBE = """
+FACE = """
+const faceStyle = node => getComputedStyle(node.querySelector(':scope > [data-button-face]') ?? node);
+"""
+
+PROBE = (
+    FACE
+    + """
 const probe = (root, html, selector) => {
   const host = document.createElement('div');
   host.className = root;
@@ -32,18 +34,18 @@ const probe = (root, html, selector) => {
   document.body.append(host);
   const node = host.querySelector(selector);
   if (!node) { host.remove(); throw Error('缺少探针节点：' + selector); }
-  const shadow = getComputedStyle(node).boxShadow;
+  const shadow = faceStyle(node).boxShadow;
   host.remove();
   return shadow;
 };
 const measure = selector => {
   const node = document.querySelector(selector);
   if (!node) throw Error('缺少页面元素：' + selector);
-  return getComputedStyle(node).boxShadow;
+  return faceStyle(node).boxShadow;
 };
 const refreshShadow = selector => {
   const node = document.querySelector(selector);
-  const style = getComputedStyle(node);
+  const style = faceStyle(node);
   if (node.offsetWidth !== node.offsetHeight || !node.offsetWidth || !node.querySelector('.ui-icon'))
     throw Error(selector + ' 刷新图标或点击范围丢失');
   const clear = 'rgba(0, 0, 0, 0)';
@@ -52,18 +54,19 @@ const refreshShadow = selector => {
   return style.boxShadow;
 };
 """
+)
 
 
 def _assert_depth(shadow: str, label: str) -> None:
-    assert "0px 2px 0px" in shadow, f"{label} 缺少 2px 底边：{shadow}"
-    assert "0px 1px 0px" in shadow and "inset" in shadow, f"{label} 缺少顶部内高光：{shadow}"
+    assert "0px 1px 3px" in shadow, f"{label} 缺少柔和阴影：{shadow}"
+    assert "inset" in shadow, f"{label} 缺少顶部内高光：{shadow}"
 
 
 def _assert_flat(shadow: str, label: str) -> None:
-    assert "0px 2px 0px" not in shadow, f"{label} 不应有立体底边：{shadow}"
+    assert "0px 1px 3px" not in shadow, f"{label} 不应有立体底边：{shadow}"
 
 
-def test_console_action_buttons_keep_legacy_depth(tmp_path: Path) -> None:
+def test_console_action_buttons_keep_soft_depth(tmp_path: Path) -> None:
     with (
         _console_service(tmp_path, ready_password=True) as service,
         source_console(service.origin, tmp_path / "vite-source") as origin,
@@ -116,7 +119,7 @@ const retry = await wait(() => heading('总览') && status()?.dataset.phase === 
 await document.fonts.ready;
 const slot = status();
 const height = slot.closest('article').offsetHeight;
-const shadow = getComputedStyle(retry).boxShadow;
+const shadow = faceStyle(retry).boxShadow;
 retry.click();
 await wait(() => !retry.isConnected && document.querySelector('article[aria-label="精力"]') &&
   document.querySelector('button[aria-label="刷新最近动态"]:enabled'), '总览重试成功');
@@ -221,7 +224,7 @@ await wait(() => heading('密钥库') && button('重新读取') &&
                 PROBE
                 + """
 return {
-  reread: getComputedStyle(button('重新读取')).boxShadow,
+  reread: faceStyle(button('重新读取')).boxShadow,
   rename: probe('ui-template', '<div class="ui-inline"><button class="ui-btn ui-btn-icon" aria-label="改名"></button></div>', 'button'),
 };
 """,
@@ -307,7 +310,7 @@ window.fetch = (input, init) => {
                 PROBE
                 + """
 const action = await wait(() => button('重新读取配置'), '器官重试');
-const retry = getComputedStyle(action).boxShadow;
+const retry = faceStyle(action).boxShadow;
 action.click();
 const node = await wait(() => document.querySelector('.ui-flow-node[data-node=planner]'), '器官节点');
 node.click();
@@ -316,7 +319,7 @@ await wait(() => button('合成模型'), '模型选项');
 const pickerOption = measure('.ui-picker [role=option]');
 button('工具列表').click();
 const close = await wait(() => document.querySelector('dialog.ui-dialog[open] [aria-label="关闭详情"]'), '器官详情');
-return {retry, pickerOption, close:getComputedStyle(close).boxShadow,
+return {retry, pickerOption, close:faceStyle(close).boxShadow,
   openRefresh:measure('[aria-label="刷新器官"]'),
   node:measure('.ui-flow-node[aria-label=CORE]'),
   picker:measure('.ui-picker [aria-haspopup=listbox]')};
@@ -340,11 +343,11 @@ return {retry, pickerOption, close:getComputedStyle(close).boxShadow,
                 PROBE
                 + """
 const card = await wait(() => document.querySelector('.ui-preview-open[aria-label="合成人物"]'), '人物卡');
-const title = getComputedStyle(card).boxShadow;
+const title = faceStyle(card).boxShadow;
 card.click();
 const action = await wait(() => document.querySelector(
   '[aria-label=人物详情] button[aria-label=重试]'), '人物详情重试');
-const retry = getComputedStyle(action).boxShadow;
+const retry = faceStyle(action).boxShadow;
 action.click();
 await wait(() => button('关联账号'), '关联账号');
 return {title, retry, refresh:refreshShadow('[aria-label="刷新人物列表"]'),
@@ -397,13 +400,13 @@ const refresh = document.querySelector('button[aria-label="刷新人设"]');
 if (refresh !== retry ||
     !['x', 'y', 'width', 'height'].every(k => refresh.getBoundingClientRect()[k] === before[k]))
   throw Error('人设重读后刷新按钮被替换或移动');
-const sample = { reload, version:getComputedStyle(version).boxShadow,
+const sample = { reload, version:faceStyle(version).boxShadow,
   refresh:refreshShadow('button[aria-label="刷新人设"]'),
   restore:measure('button[aria-label="锁定可变人格：恢复默认"]') };
 version.click();
 await wait(() => document.querySelector('dialog[open]') && button('取消'), '人设回退确认');
-sample.cancel = getComputedStyle(button('取消')).boxShadow;
-sample.confirm = getComputedStyle(button('确认')).boxShadow;
+sample.cancel = faceStyle(button('取消')).boxShadow;
+sample.confirm = faceStyle(button('确认')).boxShadow;
 button('取消').click();
 return sample;
 """,
@@ -418,13 +421,14 @@ return sample;
             dict[str, str],
             _evaluate(
                 browser,
-                """
+                FACE
+                + """
 (await wait(() => heading('插件') && button('已安装'), '插件页')).click();
 const card = await wait(() => [...document.querySelectorAll('[aria-label=插件列表] > li')]
   .find(row => row.querySelector('h2')?.textContent === '官方只读示例'), '内置插件');
 if (card.querySelector('iframe') || document.querySelector('[aria-label=观察记录]'))
   throw Error('内置贡献不应在明确打开前渲染');
-const depth = label => getComputedStyle([...card.querySelectorAll('button')]
+const depth = label => faceStyle([...card.querySelectorAll('button')]
   .find(node => node.ariaLabel === label)).boxShadow;
 return { detail: depth('详情'), open: depth('打开扩展') };
 """,
@@ -452,9 +456,10 @@ window.fetch = (input, init) => {
             str,
             _evaluate(
                 browser,
-                """
+                FACE
+                + """
 const retry = await wait(() => button('重新读取整理状态'), '工作台状态重试');
-return getComputedStyle(retry).boxShadow;
+return faceStyle(retry).boxShadow;
 """,
             ),
         )
@@ -545,11 +550,11 @@ catalogReady = true;
 catalogButton.click();
 (await wait(() => document.querySelector('[aria-label="进入 QQ 会话"]'), '收件箱')).click();
 const messageButton = await retry('消息读取');
-const messageShadow = getComputedStyle(messageButton).boxShadow;
+const messageShadow = faceStyle(messageButton).boxShadow;
 messagesReady = true;
 messageButton.click();
 const imageButton = await wait(() => button('重试图片'), '重试图片');
-const imageRetry = getComputedStyle(imageButton).boxShadow;
+const imageRetry = faceStyle(imageButton).boxShadow;
 previewReady = true;
 imageButton.click();
 await wait(() => document.querySelector('.ui-media-thumbnail button img')?.naturalWidth, '图片预览');
@@ -560,7 +565,7 @@ return {
   catalog,
   back: measure('button[aria-label="返回会话列表"]'),
   retry: messageShadow,
-  older: getComputedStyle(older).boxShadow,
+  older: faceStyle(older).boxShadow,
   toggle: measure('.ui-media button[aria-expanded]'),
   imageRetry,
   imagePreview: measure('.ui-media-thumbnail button'),

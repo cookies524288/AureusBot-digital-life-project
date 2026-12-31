@@ -390,10 +390,21 @@ export function startRouteEntrance(page: HTMLElement, options: RouteEntranceOpti
   }
 }
 
-// 路由提交时查询可能仍在进行。只等首屏占位，隐藏面板和屏外懒加载不阻塞入场。
+// 快请求等内容就绪后入场，慢请求先展示页面和加载提示，避免整页透明且无法操作。
+const routeContentWaitMs = 150
 function waitForRouteContent(page: HTMLElement, enter: () => void) {
   const observer = new MutationObserver(schedule)
+  const timer = setTimeout(show, routeContentWaitMs)
   let frame = 0
+  function cancel() {
+    clearTimeout(timer)
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+  }
+  function show() {
+    cancel()
+    enter()
+  }
   function schedule() {
     if (!frame) frame = requestAnimationFrame(check)
   }
@@ -408,15 +419,11 @@ function waitForRouteContent(page: HTMLElement, enter: () => void) {
     }
     const pending = Array.from(page.querySelectorAll('.ui-loading-dots')).some(visible)
     if (pending && !Array.from(page.querySelectorAll('[data-phase="error"],[role="alert"]')).some(visible)) return
-    observer.disconnect()
-    enter()
+    show()
   }
   observer.observe(page, { childList: true, subtree: true, attributeFilter: ['hidden', 'open', 'class', 'style', 'data-phase', 'role'] })
   schedule()
-  return () => {
-    observer.disconnect()
-    cancelAnimationFrame(frame)
-  }
+  return cancel
 }
 
 export function revealReadyRoute(page: HTMLElement, reveal: (enter: () => void) => (() => void) | void = enter => enter(), options: RouteEntranceOptions = {}) {

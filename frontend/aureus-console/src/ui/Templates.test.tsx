@@ -59,7 +59,7 @@ test('a standalone task owns its landmark, labelled form and independent seconda
   </TaskPage>)
   expect(markup).toMatch(/^<main .*aria-labelledby="archive".*<h1 id="archive">★归档<\/h1>/)
   expect(markup).toMatch(/<form [^>]*aria-labelledby="archive".*type="submit".*确认.*<\/form>.*<a /)
-  expect(markup).toMatch(/<a [^>]*href="\/list"[^>]*download=""[^>]*aria-label="下载清单"[^>]*data-tooltip="下载清单"[^>]*><svg/)
+  expect(markup).toMatch(/<a [^>]*href="\/list"[^>]*download=""[^>]*aria-label="下载清单"[^>]*data-tooltip="下载清单"[^>]*><span data-button-face=""><svg/)
   const pending = renderToStaticMarkup(<TaskPage title="准备中" announcement="status" />)
   expect(pending).toMatch(/role="status".*准备中/)
   expect(pending).not.toMatch(/<form|<main/)

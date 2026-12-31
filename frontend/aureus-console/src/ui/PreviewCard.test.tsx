@@ -14,7 +14,7 @@ test('The preview opens details separately from its side action', () => {
   expect(html).toContain('aria-label="笔记"')
   expect(html).toContain('aria-haspopup="dialog"')
   expect(html).toContain('原文'.repeat(100))
-  expect(html).toMatch(/disabled=""[^>]*>.*周末.*<\/button><button[^>]*>收藏<\/button>/)
+  expect(html).toMatch(/disabled=""[^>]*>.*周末.*<\/button><button[^>]*><span data-button-face="">收藏<\/span><\/button>/)
 })
 
 test('Directory exposes the active choice and an independent count', () => {

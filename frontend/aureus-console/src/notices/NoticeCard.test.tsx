@@ -27,7 +27,7 @@ test('错误提示沿用 notice-card 的结构、角色和按钮，且不自动�
   expect(markup).toContain('合成模型 · 合成厂商')
   expect(markup).toContain('class="ui-btn ui-btn-icon btn notice-info"')
   expect(markup).toContain('aria-label="查看详情"')
-  expect(markup).toMatch(/data-tooltip="查看详情"[^>]*><svg/)
+  expect(markup).toMatch(/data-tooltip="查看详情"[^>]*><span data-button-face=""><svg/)
   expect(markup).toContain('class="ui-btn ui-btn-icon btn notice-close"')
   expect(markup).toContain('aria-label="关闭提示"')
   expect(markup).not.toContain('class="notice-progress"')

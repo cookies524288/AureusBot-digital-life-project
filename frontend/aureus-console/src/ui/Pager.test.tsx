@@ -6,12 +6,12 @@ import { Pager, pagerTarget } from './Pager'
 test('Pager 在已知总页数模式下渲染页码与边界禁用状态', () => {
   const first = renderToStaticMarkup(<Pager page={1} totalPages={5} onPageChange={vi.fn()} />)
   expect(first).toContain('第 1 / 5 页')
-  expect(first).toMatch(/<button[^>]*aria-label="上一页"[^>]*disabled=""[^>]*><svg/)
-  expect(first).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="下一页"[^>]*><svg/)
+  expect(first).toMatch(/<button[^>]*aria-label="上一页"[^>]*disabled=""[^>]*><span data-button-face=""><svg/)
+  expect(first).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="下一页"[^>]*><span data-button-face=""><svg/)
 
   const last = renderToStaticMarkup(<Pager page={5} totalPages={5} onPageChange={vi.fn()} />)
   expect(last).toContain('第 5 / 5 页')
-  expect(last).toMatch(/<button[^>]*aria-label="下一页"[^>]*disabled=""[^>]*><svg/)
+  expect(last).toMatch(/<button[^>]*aria-label="下一页"[^>]*disabled=""[^>]*><span data-button-face=""><svg/)
 })
 
 test('翻页等待期间保留可聚焦的翻页按钮和只读跳页输入', () => {
@@ -28,7 +28,7 @@ test('Pager 支持游标模式与自定义文案', () => {
   )
   expect(markup).toContain('第 3 批')
   expect(markup).toContain('data-tooltip="更早"')
-  expect(markup).toMatch(/<button[^>]*aria-label="更新"[^>]*disabled=""[^>]*><svg/)
+  expect(markup).toMatch(/<button[^>]*aria-label="更新"[^>]*disabled=""[^>]*><span data-button-face=""><svg/)
 })
 
 test('已知总页数的跳页表单有可读名称，并拒绝超出范围和非整数页码', () => {

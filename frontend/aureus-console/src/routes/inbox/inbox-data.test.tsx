@@ -134,7 +134,7 @@ describe('未挂载收件箱首页 API 及分页合同', () => {
     expect(html).toContain('平台桌面')
     expect(html).toContain('aria-label="进入 QQ 会话"')
     expect(html).toMatch(/<button[^>]+aria-expanded="false"[^>]*><svg [^>]*class="ui-icon"[^>]*>.*?<\/svg>QQ 空间<\/button>/)
-    expect(html).toMatch(/<button[^>]*aria-label="QQ 设置"[^>]*><svg[^>]*>.*?<\/svg><\/button>/)
+    expect(html).toMatch(/<button[^>]*aria-label="QQ 设置"[^>]*><span data-button-face=""><svg[^>]*>.*?<\/svg><\/span><\/button>/)
     expect(html).toContain('右键或长按打开平台设置')
     expect(html).toContain('未归类历史')
     expect(html).not.toContain('旧壳')
