@@ -4,7 +4,7 @@ import {
   ActionRow, ActivityIdle, ActivityList, Badge, Button, ButtonGroup, Card, CardHeading, Checkbox, ConfirmDialog,
   DecisionButton, Dialog, Disclosure, Divider, Drawer, EmptyState, Facts, type FeedbackPhase, Field, FieldHelp, FilePicker,
   ButtonLabel, FilterBar, FlowEdge, FormDialog, FormRow, Grid, IconButton, Inline, Input, ListRow, Meter, Metrics, NavItem, NoticeCard, NoticeSurface,
-  Outcome, PageFrame, PageHeader, Pager, Panel, Progress, ReceiptAction, RecordList,
+  Outcome, PageFrame, PageHeader, Pager, Panel, Progress, StatusStrip, ReceiptAction, RecordList,
   LoadingDots, RegionFeedback, SearchField, Section, Select, SelectableRow, Stack, StageRow, Summary, Switch, Tabs, Text, Textarea,
 } from '..'
 import { densityLabels, type Density } from '../../lib/density'
@@ -194,6 +194,8 @@ function ComponentSamples() {
           <Badge tone="danger">错误</Badge><Badge tone="info">信息</Badge><Badge tone="accent">重点</Badge>
         </div>
         <Progress aria-label="示例进度" value={page} max={3} />
+        <StatusStrip items={[{ label: '已保存', tone: 'ok' }, { label: '进行中', tone: 'info' },
+          { label: '失败', tone: 'danger' }, { label: '暂停', tone: 'neutral' }]} />
         <Meter label="示例电量" variant="battery" percent={page * 30} />
         <ActivityList label="近期动态" items={[{
           id: page, title: ['更新索引', '检查连接', '保存草稿'][page - 1], dateTime: '2026-12-26', time: '10:12',

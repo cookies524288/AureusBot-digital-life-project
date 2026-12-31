@@ -45,7 +45,8 @@ export function LearningExamples() {
         </AssetGrid>
       </AssetWorkspace>
     </Stack> : <PreviewList cards label="资料示例">
-      <PreviewCard title="示例图" body="展开查看完整内容" aria-haspopup="dialog" onOpen={() => setOpened(true)} />
+      <PreviewCard title="示例图" layout="row" body="展开查看完整内容" aria-haspopup="dialog" onOpen={() => setOpened(true)}
+        footer={<Badge>示例资料</Badge>} />
     </PreviewList>}
     {opened && <Dialog open title="示例图" onOpenChange={setOpened}
       actions={<IconButton icon="close" label="关闭" onClick={() => setOpened(false)} />}>

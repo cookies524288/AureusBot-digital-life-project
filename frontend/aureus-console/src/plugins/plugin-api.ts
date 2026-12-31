@@ -1,6 +1,6 @@
 import { apiData, jsonPost } from '../lib/api'
 import { parseDescription } from './description'
-import { canOpen, isRecord, validatePluginManifest, type LocalPluginPackage } from './plugin-manifest'
+import { backendStates, canOpen, isRecord, validatePluginManifest, type LocalPluginPackage } from './plugin-manifest'
 
 export const pluginListKey = ['plugins', 'list'] as const
 
@@ -72,6 +72,8 @@ function parsePluginEntry(value: unknown): LocalPluginPackage {
     || typeof value.ui_compatible !== 'boolean'
     || (value.ui_error !== null && (typeof value.ui_error !== 'string' || !value.ui_error.trim()))
     || value.ui_compatible !== (value.ui_error === null)
+    || (value.readme != null && typeof value.readme !== 'string')
+    || (value.readme_error != null && typeof value.readme_error !== 'string')
     || !Array.isArray(value.backend_permissions)
     || !value.backend_permissions.every(item => typeof item === 'string' && item.trim())
     || typeof value.trusted !== 'boolean'
@@ -82,6 +84,8 @@ function parsePluginEntry(value: unknown): LocalPluginPackage {
 
   const manifest = value.manifest
   validatePluginManifest(manifest)
+  const backendState = backendStates.find(state => state === value.backend_state)
+  if (value.backend_state !== undefined && !backendState) throw new Error('插件后端状态无效。')
   if (value.manifest_version !== manifest.version
     || typeof value.package_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(value.package_sha256)) {
     throw new Error('插件确认版本或包摘要无效。')
@@ -97,6 +101,9 @@ function parsePluginEntry(value: unknown): LocalPluginPackage {
     uiCompatible: value.ui_compatible,
     uiError: value.ui_error,
     backendPermissions: value.backend_permissions,
+    backendState,
+    readme: value.readme,
+    readmeError: value.readme_error,
   }
 }
 

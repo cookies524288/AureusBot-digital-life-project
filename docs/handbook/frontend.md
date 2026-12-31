@@ -42,7 +42,7 @@
 | `/learning` | [学习](../../frontend/aureus-console/src/routes/learning/index.tsx) · [查询参数](../../frontend/aureus-console/src/routes/learning/learning-search.ts) | `useLearningSearchParams` 保存 `overview`、`emoji`、`expression`、`jargon` 及筛选状态，子页按需加载。 |
 | `/config`、`/persona`、`/prompts` | [设置](../../frontend/aureus-console/src/routes/config/index.tsx) · [身份](../../frontend/aureus-console/src/routes/persona/index.tsx) · [提示词](../../frontend/aureus-console/src/routes/prompts/index.tsx) | `focus` 定位设置。身份和人格分层编辑。提示词按模板保留草稿与预览。 |
 | `/models`、`/organs`、`/keys` | [服务商和模型](../../frontend/aureus-console/src/routes/models/index.tsx) · [器官绑定](../../frontend/aureus-console/src/routes/organs/index.tsx) · [密钥](../../frontend/aureus-console/src/routes/keys/index.tsx) | 分开显示本地配置兼容性、当前生效的绑定和网络探测结果。 |
-| `/plugins`、`/extensions/$` | [插件](../../frontend/aureus-console/src/routes/plugins/index.tsx) · [扩展页](../../frontend/aureus-console/src/routes/plugins/extension.tsx) | 只有用户在本次登录后打开扩展，控制台才注册该扩展的页面。宿主管理的 SnowLuma 入口单独实现。 |
+| `/plugins`、`/extensions/$` | [插件](../../frontend/aureus-console/src/routes/plugins/index.tsx) · [扩展页](../../frontend/aureus-console/src/routes/plugins/extension.tsx) | 已安装清单包含 SnowLuma 适配器。只有用户在本次登录后打开扩展，控制台才注册该扩展的页面。 |
 
 新增静态页时，同步调整 `consoleDestinations`、延迟加载的路由、导航、后端 [CONSOLE_PAGE_PATHS](../../aureus/web/console_assets.py) 和[固定页巡检](../../tests/web/audit_pages.py)。从导航进入、直接访问、刷新以及登录后返回，都应到达同一页面。鼠标或键盘触发预加载时只取路由模块，进入页面后再读取数据。
 
@@ -191,13 +191,17 @@
 
 ## 插件与宿主
 
-普通扩展使用[声明式界面](plugin-ui.md)。[插件管理页](../../frontend/aureus-console/src/routes/plugins/index.tsx)和[市场](../../frontend/aureus-console/src/routes/plugins/marketplace.tsx)分开显示界面权限、后端权限、版本和来源。读取失败时保留仍有权查看的目录并暂停修改。访问被拒时，清除选择和相关视图。
+[插件管理页](../../frontend/aureus-console/src/routes/plugins/index.tsx)默认打开「已安装」。搜索和「有更新」可以与「更多筛选」中的分类、状态组合使用。「清除筛选」恢复完整清单。状态条的每一格对应一个条目，文字计数和分组说明加载结果。启用允许插件运行，加载成功还要有相应的运行记录。关闭扩展界面会移除它在控制台注册的内容，后台任务仍可运行。
+
+点击插件主体，或用键盘聚焦后按回车，进入[设置](../../frontend/aureus-console/src/routes/plugins/plugin-detail.tsx)。用 `Tabs` 切换到「详情」，核对作者、版本、来源、摘要、权限和[包内说明](plugin-ui.md#插件说明)。列表用 `PreviewCard` 的 `layout="row"` 排列图标、简介和操作，`footer` 显示权限或错误提示。启停、更新和卸载按钮独立于进入设置的按钮。`StatusStrip` 与文字计数配合展示不同状态。内置插件只读，用户安装的插件更新前需确认新包的权限和摘要。卸载会移除程序包、授权和插件数据，确认前请先备份。
+
+普通扩展使用[声明式界面](plugin-ui.md)。[市场](../../frontend/aureus-console/src/routes/plugins/marketplace.tsx)提供版本和权限预览。读取失败时保留仍有权查看的目录并暂停相关修改。访问被拒时，清除选择和相关视图。
 
 1. [parseDescription](../../frontend/aureus-console/src/plugins/description.ts) 检查路由、面板、命令、设置、导航和引用。既有 React 或 iframe 界面只展示兼容性提示，不加载可执行入口。
 2. 每次用户打开插件界面，[PluginManager](../../frontend/aureus-console/src/plugins/PluginManager.ts) 都会创建控制器和注册集合。[PluginRuntime](../../frontend/aureus-console/src/plugins/PluginRuntime.tsx) 跟踪登录会话和软件包列表。关闭界面、停用插件、退出登录、权限变更或更新软件包后，宿主取消旧请求并移除相关内容。
 3. [PluginContributionView](../../frontend/aureus-console/src/plugins/PluginViews.tsx) 和 [PluginSections](../../frontend/aureus-console/src/plugins/PluginSections.tsx) 只渲染允许的内容与动作。`console.read` 当前只支持 `incremental_updates`。未收到布尔值时显示不可用。读取被拒绝后，依赖该状态的扩展需要重新打开。
 
-宿主管理 [SnowLumaCard 与 SnowLumaSettings](../../frontend/aureus-console/src/routes/plugins/snowluma.tsx)，复用 `PreviewCard`、`Dialog`、`Switch` 和 `NavItem`。只有在本机登录后才可更改开关。读取状态成功后，若 SnowLuma 已运行、没有待处理的写入且地址为有效的 `http://127.0.0.1:<端口>/`，页面才显示控制台链接。扫码和账号管理由 SnowLuma 控制台处理。详见[托管边界](backend.md#snowluma)。
+宿主管理 [SnowLuma](../../frontend/aureus-console/src/routes/plugins/snowluma.tsx)。列表和设置共享状态，只有在本机登录后才可更改开关。读取状态成功后，若 SnowLuma 已运行、没有待处理的写入且地址为有效的 `http://127.0.0.1:<端口>/`，页面才显示控制台链接。扫码和账号管理由 SnowLuma 控制台处理。详见[托管边界](backend.md#snowluma)。
 
 ## 构建与发布
 

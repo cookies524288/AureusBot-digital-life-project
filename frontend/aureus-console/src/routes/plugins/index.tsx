@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import {
-  LoadingDots, Card, CardHeading, Destination, EmptyState, Facts, Inline, ListRow, RecordList,
+  LoadingDots, Card, CardHeading, Destination, Facts, Inline,
   ReceiptAction, ResourcePage, Section, Stack, Tabs,
 } from '../../ui'
 import { CollectionFeedback } from '../../ui/Collection'
@@ -19,23 +19,16 @@ import {
 import { getAuth } from '../../lib/auth'
 import { ApiError } from '../../lib/api'
 import { PluginActionView, PluginContributionView } from '../../plugins/PluginViews'
-import { useActivePlugins, usePluginContributions, usePluginErrors, usePluginRuntime } from '../../plugins/PluginRuntime'
-import { SnowLumaCard } from './snowluma'
+import { usePluginContributions, usePluginErrors, usePluginRuntime } from '../../plugins/PluginRuntime'
+import { useSnowLuma } from './snowluma'
+import { PluginListView } from './installed'
 import {
-  InstalledPackage,
-  InstalledPluginDetail,
   MarketplaceDetailView,
   MarketplaceListView,
   PermissionConfirm,
   UninstallConfirmView,
   type PluginAction,
 } from './marketplace'
-
-interface PluginListProps extends PluginListResponse {
-  readonly onAction?: (action: PluginAction) => void
-  readonly busy?: boolean
-  readonly active?: readonly LocalPluginPackage[]
-}
 
 function PluginIssues({ title, errors }: { title: string; errors: PluginListResponse['errors'] }) {
   if (!errors.length) return null
@@ -45,24 +38,6 @@ function PluginIssues({ title, errors }: { title: string; errors: PluginListResp
       <Facts items={errors.map(({ id, reason }) => ({ label: id, value: reason }))} />
     </Stack>
   </Card>
-}
-
-function isActive(plugin: LocalPluginPackage, active: readonly LocalPluginPackage[]) {
-  return active.some(item => item.manifest.id === plugin.manifest.id && item.source === plugin.source
-    && item.packageSha256 === plugin.packageSha256)
-}
-
-export function PluginListView({ plugins, errors, onAction, busy, active = [] }: PluginListProps) {
-  return <Stack>
-    {plugins.length === 0
-      ? <EmptyState title={errors.length ? '没有可显示的插件。' : '尚未安装本地插件。'} role="status" />
-      : <RecordList label="插件列表" layout="entries">
-        {plugins.map(plugin => <ListRow layout="entry" key={plugin.manifest.id}>
-          <InstalledPackage plugin={plugin} active={isActive(plugin, active)} onAction={onAction} busy={busy} />
-        </ListRow>)}
-      </RecordList>}
-    <PluginIssues title="清单读取问题" errors={errors} />
-  </Stack>
 }
 
 type PluginTab = 'market' | 'installed'
@@ -99,14 +74,12 @@ function PluginExtensions() {
   </>
 }
 
-export default function PluginsPage() {
+export default function PluginsPage({ initialTab = 'installed' }: { initialTab?: PluginTab }) {
   const session = getAuth()
   const queryClient = useQueryClient()
   const runtime = usePluginRuntime()
-  const active = useActivePlugins()
-  const [tab, setTab] = useState<PluginTab>('market')
+  const [tab, setTab] = useState<PluginTab>(initialTab)
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null)
-  const [selectedInstalledId, setSelectedInstalledId] = useState<string | null>(null)
   const [pendingInstall, setPendingInstall] = useState<InstallRequest | null>(null)
   const [pendingUninstall, setPendingUninstall] = useState<LocalPluginPackage | null>(null)
   const [uninstallConfirmed, setUninstallConfirmed] = useState(false)
@@ -141,7 +114,7 @@ export default function PluginsPage() {
       if (getAuth() !== session) return
       runtime?.stop(plugin.id)
       setPendingInstall(null)
-      setReceipt({ tab: 'market', phase: 'success', text: `已${mode === 'update' ? '更新' : '安装'}插件「${plugin.name}」` })
+      setReceipt({ tab, phase: 'success', text: `已${mode === 'update' ? '更新' : '安装'}插件「${plugin.name}」` })
     },
     onSettled: refreshPackages,
   })
@@ -158,12 +131,13 @@ export default function PluginsPage() {
 
   const listDenied = denied(query.error)
   const marketDenied = denied(marketQuery.error)
+  const snow = useSnowLuma(tab === 'installed' && !listDenied)
   const installed = listDenied ? undefined : query.data
   const market = marketDenied ? undefined : marketQuery.data
   useEffect(() => {
     if (listDenied) {
       setPendingUninstall(null)
-      setSelectedInstalledId(null)
+      setPendingInstall(null)
       setReceipt(value => value?.tab === 'installed' ? null : value)
     }
   }, [listDenied])
@@ -178,14 +152,12 @@ export default function PluginsPage() {
   const current = tab === 'market' ? marketQuery : query
   const available = tab === 'market' ? market : installed
   const selectedMarket = market?.plugins.find(plugin => plugin.id === selectedMarketId)
-  const selectedInstalled = installed?.plugins.find(plugin => plugin.manifest.id === selectedInstalledId)
   const writing = mutation.isPending || installMutation.isPending || uninstallMutation.isPending
-  const busy = writing || current.isFetching || current.isError
+  const busy = writing || current.isFetching || current.isError || listDenied
 
   function handlePluginAction({ plugin, action }: PluginAction) {
     if (action === 'open') void runtime?.open(plugin)
     else if (action === 'close') runtime?.stop(plugin.manifest.id)
-    else if (action === 'detail') setSelectedInstalledId(plugin.manifest.id)
     else if (action === 'uninstall') {
       setUninstallConfirmed(false)
       setPendingUninstall(plugin)
@@ -201,6 +173,14 @@ export default function PluginsPage() {
   function onUpdate(plugin: MarketplacePlugin, version: MarketplaceVersion) {
     setPendingInstall({ plugin, version, mode: 'update' })
   }
+  function refreshList() {
+    void current.refetch()
+    if (tab === 'installed') {
+      void marketQuery.refetch()
+      void snow.refresh()
+    }
+  }
+
   const result = receipt?.tab === tab && available ? receipt : undefined
   const changing = tab === 'installed' && installed && mutation.isPending
   const label = tab === 'market' ? '官方插件市场' : '插件清单'
@@ -209,8 +189,8 @@ export default function PluginsPage() {
   const stale = current.error && available
 
   return <ResourcePage headingId="plugins-title" title="插件"
-    actions={<ReceiptAction operation={refresh} label={refresh} compact icon="refresh" onClick={() => void current.refetch()}
-      phase={current.isFetching || writing ? 'pending' : 'idle'} />}
+    actions={<ReceiptAction operation={refresh} label={refresh} compact icon="refresh" onClick={refreshList}
+      phase={current.isFetching || writing || (tab === 'installed' && marketQuery.isFetching) ? 'pending' : 'idle'} />}
     headerFeedback={<CollectionFeedback change={{
       operation: '插件操作', announcement: result?.phase === 'error' ? 'alert' : 'status',
       phase: changing ? 'pending' : result?.phase ?? 'idle',
@@ -222,24 +202,25 @@ export default function PluginsPage() {
       detail: stale ? current.error?.message : undefined,
     }} />}
     list={<>
-      {!(tab === 'market' ? selectedMarket : selectedInstalled) && <SnowLumaCard />}
       <Tabs aria-label="插件页签" value={tab} onValueChange={next => setTab(next === 'installed' ? 'installed' : 'market')}
         items={[
+          { id: 'installed', label: '已安装', content: tab === 'installed' && (installed ? <Stack>
+            <PluginListView plugins={installed.plugins} hasErrors={installed.errors.length > 0}
+              snow={snow} market={market?.plugins} marketError={marketQuery.error?.message}
+              onUpdate={marketQuery.isFetching || marketQuery.isError ? undefined : onUpdate}
+              onAction={handlePluginAction} busy={busy} />
+            <PluginIssues title="清单读取问题" errors={installed.errors} />
+          </Stack> : loading) },
           { id: 'market', label: '市场', content: tab === 'market' && (market ? selectedMarket
             ? <MarketplaceDetailView plugin={selectedMarket} busy={busy} onInstall={onInstall} onUpdate={onUpdate}
               onBack={() => setSelectedMarketId(null)} />
             : <MarketplaceListView plugins={market.plugins} busy={busy} onInstall={onInstall} onUpdate={onUpdate}
               onDetail={plugin => setSelectedMarketId(plugin.id)} /> : loading) },
-          { id: 'installed', label: '已安装', content: tab === 'installed' && (installed ? selectedInstalled
-            ? <InstalledPluginDetail plugin={selectedInstalled} onBack={() => setSelectedInstalledId(null)}
-              onAction={handlePluginAction} busy={busy} active={isActive(selectedInstalled, active)} />
-            : <PluginListView plugins={installed.plugins} errors={installed.errors} active={active}
-              onAction={handlePluginAction} busy={busy} /> : loading) },
         ]} />
       {!listDenied && <PluginExtensions />}
     </>}
     dialogs={<>
-      {pendingInstall && !marketDenied && <PermissionConfirm
+      {pendingInstall && !marketDenied && !listDenied && <PermissionConfirm
         key={`${pendingInstall.plugin.id}:${pendingInstall.version.packageSha256}:${pendingInstall.mode}`}
         plugin={pendingInstall.plugin} version={pendingInstall.version} mode={pendingInstall.mode}
         busy={installMutation.isPending} error={installMutation.error?.message}

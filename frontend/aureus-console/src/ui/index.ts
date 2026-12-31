@@ -25,7 +25,7 @@ export {
   ButtonLabel, LoadingDots, ReceiptAction, RegionFeedback, type ReceiptActionProps, type RegionFeedbackProps, type FeedbackPhase,
 } from './Feedback'
 export { Badge, type BadgeProps, type StatusTone } from './Badge'
-export { Progress, type ProgressProps } from './Progress'
+export { Progress, StatusStrip, type ProgressProps } from './Progress'
 export { FlowEdge, TileFace, useTileTracking } from './Tile'
 export { Meter, type MeterProps } from './Meter'
 export { ActivityIdle } from './ActivityIdle'

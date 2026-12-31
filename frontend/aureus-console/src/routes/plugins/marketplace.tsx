@@ -1,17 +1,17 @@
 import { useState } from 'react'
 
 import { Badge, DecisionButton, IconButton, Card, CardHeading, Checkbox, Dialog, EmptyState, Facts,
-  Inline, ListRow, RecordList, Stack, Text } from '../../ui'
+  Inline, ListRow, RecordList, Stack, Switch, Text } from '../../ui'
 import { CollectionNotice } from '../../ui/Collection'
+import { OptionRow } from '../../ui/Editing'
 import { canOpen, type LocalPluginPackage } from '../../plugins/plugin-manifest'
 import type {
   InstalledMarketplacePlugin, MarketplacePlugin, MarketplaceVersion,
 } from '../../plugins/marketplace-api'
-import { MemeCatalogSettings } from './meme-catalog'
 
 export type PluginAction = {
   plugin: LocalPluginPackage
-  action: 'confirm' | 'enable' | 'disable' | 'open' | 'close' | 'detail' | 'uninstall'
+  action: 'confirm' | 'enable' | 'disable' | 'open' | 'close' | 'uninstall'
 }
 
 const permissionNames: Record<string, string> = {
@@ -31,18 +31,20 @@ function permissionLines(scopes: readonly string[], empty: string) {
   }).join('\n')
 }
 
-function PermissionList({ ui, backend, compact }: { ui: readonly string[]; backend: readonly string[]; compact?: boolean }) {
+export function PermissionList({ ui, backend, compact }: { ui: readonly string[]; backend: readonly string[]; compact?: boolean }) {
   return <Facts items={[
     { label: '界面权限', value: permissionLines(ui, compact ? '' : '无额外界面权限') },
     { label: '后端能力', value: permissionLines(backend, compact ? '' : '无后端能力') },
   ]} />
 }
 
-function installedAction(plugin: LocalPluginPackage, active = false) {
+export function installedAction(plugin: LocalPluginPackage, active = false) {
   if (plugin.packageChanged) return '包内容已变化，原确认失效。请重新核对来源、整包摘要和权限。'
   if (!plugin.compatible) return '需要与当前 Aureus 兼容的版本。'
-  if (!plugin.trusted) return '尚未信任。请核对来源、整包摘要和权限，启用后后台任务可能立即运行。'
-  if (!plugin.enabled) return '已停用。再次启用后，后台任务可能立即运行。'
+  const backend = plugin.backendState !== 'none'
+  if (!plugin.trusted) return '尚未信任。请核对来源、整包摘要和权限。' + (backend ? '启用后后台任务可能立即运行。' : '')
+  if (!plugin.enabled) return backend ? '已停用。再次启用后，后台任务可能立即运行。' : '已停用。'
+  if (!backend && !active) return '扩展界面未打开。'
   return active ? '关闭扩展仅退出界面，保留信任和启用状态。' : '扩展界面未打开，后台任务仍可运行。'
 }
 
@@ -101,7 +103,7 @@ function ReleaseFacts({ version }: { version: MarketplaceVersion }) {
 function MarketplaceEntry({ plugin, onDetail, onInstall, onUpdate, busy }: MarketplaceEntryProps & {
   plugin: MarketplacePlugin; onDetail?: (plugin: MarketplacePlugin) => void
 }) {
-  const latest = plugin.versions.find(version => version.version === plugin.latestVersion && version.compatible)
+  const latest = latestRelease(plugin)
   const installed = plugin.installed
   return <>
     <CardHeading level={2} title={plugin.name} status={<Badge>{installed ? installedLabel(installed) : '未安装'}</Badge>} />
@@ -204,61 +206,69 @@ export function UninstallConfirmView({
   </Dialog>
 }
 
-interface InstalledPluginProps {
-  readonly plugin: LocalPluginPackage
-  readonly busy?: boolean
-  readonly active?: boolean
-  readonly onAction?: (action: PluginAction) => void
+function latestRelease(plugin: MarketplacePlugin) {
+  return plugin.versions.find(version => version.version === plugin.latestVersion
+    && version.packageSha256 === plugin.latestPackageSha256 && version.compatible)
 }
 
-export function InstalledPackage({ plugin, busy, active, onAction, detail }: InstalledPluginProps & { detail?: boolean }) {
-  const user = plugin.source === 'user'
-  const confirm = user && plugin.compatible && !plugin.trusted
-  const verify = detail || confirm
-  const openable = canOpen(plugin)
+export function availableUpdate(plugin: LocalPluginPackage, market?: MarketplacePlugin) {
+  const local = market?.installed
+  if (!market?.updateAvailable || market.id !== plugin.manifest.id || !local || local.error
+    || plugin.source !== 'user' || local.source !== plugin.source
+    || local.packageSha256 !== plugin.packageSha256 || local.manifestVersion !== plugin.manifest.version) return
+  const version = latestRelease(market)
+  if (version) return { market, version }
+}
+
+export function PackagePermissions({ plugin }: { plugin: LocalPluginPackage }) {
   return <>
-    <CardHeading level={2} title={plugin.manifest.name} status={<Badge>{user ? '用户安装' : '内置只读'}</Badge>} />
-    <Inline gap="xs">
-      <Text>{plugin.manifest.id}</Text><Badge>v{plugin.manifest.version}</Badge>
-      <Badge tone={plugin.compatible ? 'ok' : 'warn'}>{plugin.compatible ? '兼容' : '版本不兼容'}</Badge>
-      {user && <Badge tone={plugin.trusted ? 'neutral' : 'warn'}>{plugin.trusted ? '已确认' : '未确认'}</Badge>}
-      <Badge tone={plugin.enabled ? 'ok' : 'neutral'}>{plugin.enabled ? '已启用' : plugin.trusted ? '已停用' : '未启用'}</Badge>
-    </Inline>
-    {!plugin.uiCompatible && <Text>{plugin.uiError}</Text>}
-    {(!plugin.trusted || !plugin.enabled || !plugin.compatible || plugin.packageChanged
-      || (detail && openable)) && <Text>{installedAction(plugin, active)}</Text>}
-    {verify && <>
-      <Facts items={[
-        { label: '兼容范围', value: plugin.manifest.compatibility.aureus },
-        { label: '整包摘要', value: plugin.packageSha256 },
-      ]} />
-      <PermissionList ui={plugin.manifest.ui.permissions} backend={plugin.backendPermissions} />
-    </>}
-    {onAction && (!detail || user || active || openable) && <Inline role="group" justify="end" gap="sm">
-      {!detail && <IconButton icon="info" label="详情" onClick={() => onAction({ plugin, action: 'detail' })} />}
-      {confirm && <DecisionButton choice="confirm" label="确认并启用" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })} />}
-      {user && plugin.compatible && plugin.trusted && !plugin.enabled &&
-        <IconButton icon="play" label="启用" disabled={busy} onClick={() => onAction({ plugin, action: 'enable' })} />}
-      {user && (plugin.enabled || plugin.packageChanged || (plugin.trusted && !plugin.compatible)) &&
-        <IconButton icon="pause" label="停用" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })} />}
+    <Facts items={[
+      { label: '兼容范围', value: plugin.manifest.compatibility.aureus },
+      { label: '整包摘要', value: plugin.packageSha256 },
+    ]} />
+    <PermissionList ui={plugin.manifest.ui.permissions} backend={plugin.backendPermissions} />
+  </>
+}
+
+interface PackageActionsProps {
+  plugin: LocalPluginPackage
+  busy?: boolean
+  active?: boolean
+  onAction: (action: PluginAction) => void
+  onUpdate?: MarketplaceEntryProps['onUpdate']
+  update?: ReturnType<typeof availableUpdate>
+  detail?: boolean
+  onDetail?: () => void
+}
+
+export function PackageActions({ plugin, busy, active, onAction, update, onUpdate, detail, onDetail }: PackageActionsProps) {
+  const user = plugin.source === 'user'
+  const openable = canOpen(plugin)
+  if (detail && !user && !active && !openable) return null
+  const toggle = user && (plugin.enabled || (plugin.compatible && plugin.trusted))
+  const label = plugin.enabled ? '停用' : '启用'
+  const control = <Switch checked={plugin.enabled} title={label} aria-label={label}
+    disabled={busy} onChange={() => onAction({ plugin, action: plugin.enabled ? 'disable' : 'enable' })} />
+  return <>
+    {detail && toggle && <OptionRow label="启用插件">{control}</OptionRow>}
+    <Inline role="group" justify="end" gap="sm" aria-label={plugin.manifest.name + ' 操作'}>
+      {onDetail && <IconButton icon="info" label="详情" onClick={onDetail} />}
+      {user && plugin.compatible && !plugin.trusted &&
+        <DecisionButton choice="confirm" label="确认并启用" disabled={busy} onClick={() => onAction({ plugin, action: 'confirm' })} />}
       {active
         ? <IconButton icon="close" label="关闭扩展" onClick={() => onAction({ plugin, action: 'close' })} />
         : openable && <IconButton icon="arrowRight" label="打开扩展" variant="primary" disabled={busy}
           onClick={() => onAction({ plugin, action: 'open' })} />}
-      {user && <IconButton icon="trash" label="卸载" aria-haspopup="dialog" disabled={busy}
+      {!detail && toggle && control}
+      {!toggle && user && (plugin.packageChanged || plugin.trusted) &&
+          <IconButton icon="pause" label="停用" disabled={busy} onClick={() => onAction({ plugin, action: 'disable' })} />}
+      {update && <IconButton icon="update" label={'更新到 v' + update.version.version}
+        aria-haspopup="dialog" variant="primary" disabled={busy || !onUpdate}
+        onClick={() => onUpdate?.(update.market, update.version)} />}
+      {user && <IconButton icon="trash" label="卸载" aria-haspopup="dialog" variant="danger" disabled={busy}
         onClick={() => onAction({ plugin, action: 'uninstall' })} />}
-    </Inline>}
+    </Inline>
   </>
-}
-
-export function InstalledPluginDetail({ plugin, onBack, onAction, busy, active }: InstalledPluginProps & { onBack: () => void }) {
-  return <Stack>
-    <Inline><IconButton icon="chevronLeft" label="返回已安装" onClick={onBack} /></Inline>
-    <Card aria-label="已安装详情"><Stack gap="sm">
-      <InstalledPackage plugin={plugin} busy={busy} active={active} onAction={onAction} detail />
-    </Stack></Card>
-    {plugin.source === 'builtin' && plugin.manifest.id === 'meme-wiki' && <MemeCatalogSettings />}
-  </Stack>
 }
 
 function installedLabel(installed: InstalledMarketplacePlugin): string {

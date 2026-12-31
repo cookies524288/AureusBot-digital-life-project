@@ -22,12 +22,13 @@ interface Opening {
 
 interface Snapshot extends PluginRegistrations {
   active: readonly LocalPluginPackage[]
+  opening: ReadonlySet<string>
   errors: readonly PluginListError[]
   projections: ReadonlyMap<string, Projection>
 }
 
 export const emptySnapshot: Snapshot = {
-  active: [], errors: [], projections: new Map(),
+  active: [], opening: new Set(), errors: [], projections: new Map(),
   routes: [], navigation: [], panels: [], settings: [], commands: [],
 }
 
@@ -76,6 +77,7 @@ export class PluginManager {
     }
     this.snapshot = {
       active: openings.filter(item => !item.failure).map(item => item.plugin),
+      opening: new Set(openings.filter(item => !item.failure && !item.description).map(item => item.plugin.manifest.id)),
       errors: openings.flatMap(({ plugin, failure }) => failure ? [{ id: plugin.manifest.id, reason: failure }] : []),
       projections,
       routes: descriptions.flatMap(item => item.routes),

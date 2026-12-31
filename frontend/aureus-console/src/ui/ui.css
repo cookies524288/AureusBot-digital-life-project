@@ -1192,6 +1192,21 @@ dialog::backdrop {
   border-inline-start: 3px solid var(--ui-tone-border);
 }
 
+.ui-status-strip {
+  display: flex;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  gap: min(2px, 0.2%);
+  background: var(--mat-progress-track);
+}
+.ui-status-strip > span { flex: 1; background: var(--text-2); }
+.ui-status-strip > [data-tone='ok'] { background: var(--ok); }
+.ui-status-strip > [data-tone='warn'] { background: var(--warn); }
+.ui-status-strip > [data-tone='danger'] { background: var(--danger); }
+.ui-status-strip > [data-tone='info'] { background: var(--info); }
+.ui-status-strip > [data-tone='accent'] { background: var(--gold); }
+
 .ui-progress {
   max-width: 100%;
   height: 8px;

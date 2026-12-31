@@ -19,16 +19,18 @@ export interface PreviewCardProps {
   progress?: ReactNode
   body?: string
   actions?: ReactNode
+  layout?: 'row'
+  footer?: ReactNode
   onOpen: () => void
   disabled?: boolean
   triggerRef?: Ref<HTMLButtonElement>
   'aria-haspopup'?: 'dialog'
 }
 
-export function PreviewCard({ title, label, icon, badges, details, progress, body, actions,
+export function PreviewCard({ title, label, icon, badges, details, progress, body, actions, layout, footer,
   onOpen, disabled, triggerRef, 'aria-haspopup': popup }: PreviewCardProps) {
   return <ListRow data-surface-frame="card">
-    <div className="ui-preview-card ui-card">
+    <div className="ui-preview-card ui-card" data-layout={layout}>
       <Button variant="ghost" className="ui-preview-open" data-motion-press="none"
         title={title} aria-label={label ?? title} aria-haspopup={popup}
         ref={triggerRef} onClick={onOpen} disabled={disabled}>
@@ -43,6 +45,7 @@ export function PreviewCard({ title, label, icon, badges, details, progress, bod
         {body && <span className="ui-preview-body">{body}</span>}
       </Button>
       {actions}
+      {footer && <div className="ui-preview-footer">{footer}</div>}
     </div>
   </ListRow>
 }

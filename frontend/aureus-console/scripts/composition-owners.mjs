@@ -23,7 +23,7 @@ const shared = {
     EmptyState: 'div p', Field: 'div label', FieldHelp: 'div b', FilePicker: 'input', FormRow: 'div label span',
     Grid: 'div', Inline: 'div', Input: 'input', ListRow: 'ul li', NavItem: 'a', NoticeSurface: 'div',
     PageFrame: 'div', PageHeader: 'header div h1 p', Pager: 'button span form nav', Panel: 'div',
-    Progress: 'progress', ScrollEdge: 'div', SearchField: 'span', Section: 'section', Select: 'span select option optgroup div',
+    Progress: 'progress div span', ScrollEdge: 'div', SearchField: 'span', Section: 'section', Select: 'span select option optgroup div',
     Stack: 'div', Switch: 'label input span', Tabs: 'div span button nav h2', Textarea: 'textarea',
     'icons/Icon': 'svg path img span', 'icons/marks': 'svg circle image path g',
   },

@@ -59,7 +59,7 @@ export const examples = [
   ...controls('步骤与用时', 'Metrics Outcome StageRow', '展开失败步骤查看原因和原文。'),
   ...controls('反馈与弹层', 'NoticeSurface EmptyState Dialog ConfirmDialog Drawer',
     '打开弹层后按 Esc 关闭，焦点回到触发按钮。', { 'ui/Dialog': 'ModalSurface' }),
-  ...controls('状态与数据', 'Badge Progress Meter ActivityList RecordList ListRow Disclosure Pager',
+  ...controls('状态与数据', 'Badge Progress StatusStrip Meter ActivityList RecordList ListRow Disclosure Pager',
     '翻页更新进度和近期动态。'),
   ...controls('导航与页头', 'PageHeader NavItem Tabs useTabIndicator', '聚焦页签后用左右方向键切换。',
     { 'ui/Tabs': 'TabStrip' }),

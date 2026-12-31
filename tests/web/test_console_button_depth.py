@@ -425,7 +425,7 @@ return sample;
                 + """
 (await wait(() => heading('插件') && button('已安装'), '插件页')).click();
 const card = await wait(() => [...document.querySelectorAll('[aria-label=插件列表] > li')]
-  .find(row => row.querySelector('h2')?.textContent === '官方只读示例'), '内置插件');
+  .find(row => row.querySelector('.ui-preview-name')?.textContent === '官方只读示例'), '内置插件');
 if (card.querySelector('iframe') || document.querySelector('[aria-label=观察记录]'))
   throw Error('内置贡献不应在明确打开前渲染');
 const depth = label => faceStyle([...card.querySelectorAll('button')]

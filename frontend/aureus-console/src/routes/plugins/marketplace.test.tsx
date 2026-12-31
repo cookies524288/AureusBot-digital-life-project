@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import type { MarketplacePlugin } from '../../plugins/marketplace-api'
 import {
-  InstalledPluginDetail,
+  availableUpdate,
   MarketplaceDetailView,
   MarketplaceListView,
   PermissionConfirmView,
@@ -178,42 +178,20 @@ test('卸载确认说明删除文件和授权数据，并要求再次确认', ()
   expect(confirmed).not.toContain('disabled=""')
 })
 
-test('已安装详情提供卸载入口和当前界面权限', () => {
-  const markup = renderToStaticMarkup(<InstalledPluginDetail
-    plugin={installedPackage}
-    onBack={() => {}}
-    onAction={() => {}}
-  />)
-
-  expect(markup).toContain('扩展界面未打开')
-  expect(markup).toContain('后台任务仍可运行')
-  const active = renderToStaticMarkup(<InstalledPluginDetail plugin={installedPackage} active
-    onBack={() => {}} onAction={() => {}} />)
-  expect(active).toContain('保留信任和启用状态')
-  expect(active).toContain('aria-label="关闭扩展"')
-  expect(markup).toContain('界面权限')
-  expect(markup).toContain('console.read')
-  expect(markup).toContain('卸载')
-  expect(markup).toContain(digest)
-})
-
-test('内置插件详情无可用操作时不占用空行', () => {
-  const markup = renderToStaticMarkup(<InstalledPluginDetail
-    plugin={{ ...installedPackage, source: 'builtin', uiCompatible: false, uiError: '界面不兼容' }}
-    onBack={() => {}} onAction={() => {}} />)
-  expect(markup).toContain('界面不兼容')
-  expect(markup).not.toMatch(/<div[^>]*role="group"[^>]*><\/div>/)
-})
-
-test('列出有序后端声明，只有空权限列表才代表无后端能力', () => {
-  const render = (backendPermissions: string[]) => renderToStaticMarkup(<InstalledPluginDetail
-    plugin={{ ...installedPackage, backendPermissions }}
-    onBack={() => {}} onAction={() => {}} />)
-  expect(render([])).toContain('无后端能力')
-  const granted = render(['model', 'other'])
-  expect(granted).not.toContain('无后端能力')
-  expect(granted).toContain('调用模型，可能产生费用（model）')
-  expect(granted).toContain('未识别权限（other）')
+test('更新入口需与市场同一安装包和兼容发布版对应', () => {
+  const market = {
+    ...marketplacePlugin, updateAvailable: true,
+    installed: {
+      ...installedPackage, manifestVersion: installedPackage.manifest.version, error: null,
+    },
+  }
+  expect(availableUpdate(installedPackage, market)?.version).toBe(marketplacePlugin.versions[0])
+  for (const mismatch of [
+    { id: 'other' }, { updateAvailable: false }, { latestPackageSha256: 'c'.repeat(64) },
+    { installed: { ...market.installed, source: 'builtin' as const } },
+    { installed: { ...market.installed, packageSha256: 'c'.repeat(64) } },
+    { versions: [{ ...market.versions[0], compatible: false }] },
+  ]) expect(availableUpdate(installedPackage, { ...market, ...mismatch })).toBeUndefined()
 })
 
 test('更新失败时保留所选版本的权限和摘要；更新或卸载期间锁定操作', () => {

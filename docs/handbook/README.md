@@ -64,7 +64,7 @@
 
 | 要解决的问题 | 阅读入口 | 检索线索 |
 |---|---|---|
-| 查找 SnowLuma 控制台、启动条件和自动连接范围 | [插件卡片](frontend.md#插件与宿主) · [托管与备份](backend.md#snowluma) | `SnowLumaCard`、`SnowLumaStatus`、`read_binding` |
+| 查找 SnowLuma 控制台、启动条件和自动连接范围 | [适配器设置](frontend.md#插件与宿主) · [托管与备份](backend.md#snowluma) | `SnowLumaSettings`、`SnowLumaStatus`、`read_binding` |
 | 核实 OneBot 账号、引用和合并转发 | [QQ 消息与原生动作](behavior.md#qq-消息与原生动作) · [QQ 设置](config.md#qq) | `OneBotTransport`、`QQHeartbeatCallbacks`、`should_quote`、`read_merged_forward` |
 | 复核好友申请、群邀请和群管理授权 | [QQ 权限](behavior.md#qq-消息与原生动作) | `qq_requests`、`qq_group_ban`、`qq_group_kick` |
 | 核实空间访问、评论和删除的条件 | [QQ 空间](behavior.md#主动联系与-qq-空间) · [空间参数](config.md#qzone) | `visit_qzone`、`qzone_browse_feeds`、`qzone_delete_post` |
@@ -89,6 +89,7 @@
 | 调整图标、主题、动效和用户偏好 | [主题与动效](frontend.md#主题与动效) · [组件边界检查](frontend.md#组件边界检查) | `applyActiveThemePack`、`watchMotionPreset`、`check:ui` |
 | 重现等待期间按钮移位、遮挡和滚动问题 | [单项交互](console-audit.md#单项交互检查) · [首次读取与刷新](console-audit.md#首次读取与刷新) | `test_console_layout_stability.py`、`elementFromPoint` |
 | 检查设置、账号验证、容量预览和恢复 | [设置与授权](frontend.md#设置与授权) | `RuntimeSettings`、`OwnerVerification`、`CapacityReview`、`ResetPreview` |
+| 查找插件、核对加载状态、管理适配器 | [插件与宿主](frontend.md#插件与宿主) · [插件说明](plugin-ui.md#插件说明) · [SnowLuma](backend.md#snowluma) | `StatusStrip`、`PreviewCard`、`PluginDetail`、`backend_state` |
 | 创建插件界面 | [阅读清单示例](plugin-ui.md#创建阅读清单) · [字段契约](plugin-ui.md#描述文件契约) | `manifest.json`、`entry.json`、`schemaVersion` |
 | 为插件添加只读状态，处理升级和关闭 | [只读状态](plugin-ui.md#添加只读状态) · [兼容性](plugin-ui.md#兼容性与故障排查) | `console.read`、`incremental_updates`、`PluginManager` |
 | 检查插件后端权限、运行方式与技能目录 | [插件运行与授权](backend.md#插件运行与授权) | `PluginBackendHost`、`PluginPermissions`、`read_catalog` |

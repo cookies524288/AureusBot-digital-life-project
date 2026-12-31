@@ -5,18 +5,22 @@ import { expect, test } from 'vitest'
 import { ApiError } from '../../lib/api'
 import { createConsoleQueryClient, queryKeys } from '../../lib/query'
 import type { EndpointResponse } from '../../lib/typed-api'
-import { SnowLumaSettings } from './snowluma'
+import { SnowLumaSettings, useSnowLuma } from './snowluma'
 
 const key = [...queryKeys.plugins, 'snowluma']
 const running: EndpointResponse<'GET /api/snowluma'> = {
   enabled: true, running: true, console_url: 'http://127.0.0.1:5099/', message: '请在控制台登录 QQ。', restart_required: false,
 }
 
+function Settings({ hostname, enabled }: { hostname: string; enabled: boolean }) {
+  return <SnowLumaSettings control={useSnowLuma(enabled, hostname)} />
+}
+
 function fixture() {
   const client = createConsoleQueryClient()
   client.setQueryDefaults(key, { retryOnMount: false, refetchOnMount: false })
-  const render = (hostname = '127.0.0.1') => renderToStaticMarkup(
-    <QueryClientProvider client={client}><SnowLumaSettings hostname={hostname} onClose={() => {}} /></QueryClientProvider>,
+  const render = (hostname = '127.0.0.1', enabled = true) => renderToStaticMarkup(
+    <QueryClientProvider client={client}><Settings hostname={hostname} enabled={enabled} /></QueryClientProvider>,
   )
   return { client, render }
 }
@@ -38,6 +42,10 @@ test('SnowLuma 只在本机展示运行中的控制台入口，登录留给控�
   expect(remote).toMatch(/<input[^>]*disabled/)
   expect(remote).toMatch(/<input[^>]*checked/)
   expect(remote).not.toContain('href=')
+  const disabled = render('localhost', false)
+  expect(disabled).not.toContain(running.message)
+  expect(disabled).toMatch(/<input[^>]*disabled/)
+  expect(disabled).not.toMatch(/<input[^>]*checked|href=/)
   for (const url of [null, 'http://127.0.0.1:5099/?secret=x', 'http://127.0.0.1:65536/',
     'http://127.0.0.1:5099@example.org/', 'javascript:alert(1)']) {
     client.setQueryData(key, { ...running, console_url: url })

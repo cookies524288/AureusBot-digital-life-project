@@ -3,6 +3,11 @@ export type PluginPermission = 'console.read'
 export interface PluginManifest {
   readonly id: string
   readonly name: string
+  readonly category?: string
+  readonly summary?: string
+  readonly author?: string
+  readonly license?: string
+  readonly repository?: string
   readonly version: string
   readonly apiVersion: string
   readonly compatibility: { readonly aureus: string }
@@ -12,6 +17,8 @@ export interface PluginManifest {
     readonly permissions: readonly PluginPermission[]
   }
 }
+
+export const backendStates = ['none', 'unknown', 'starting', 'running', 'stopping', 'stopped', 'restarting', 'failed'] as const
 
 export interface LocalPluginPackage {
   readonly manifest: PluginManifest
@@ -24,6 +31,14 @@ export interface LocalPluginPackage {
   readonly uiCompatible: boolean
   readonly uiError: string | null
   readonly backendPermissions: readonly string[]
+  readonly backendState?: typeof backendStates[number]
+  readonly readme?: string | null
+  readonly readmeError?: string | null
+}
+
+export function isGitHubRepository(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^https:\/\/github\.com\/[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?\/(?!\.{1,2}$)[a-zA-Z0-9_.-]{1,100}$/.test(value)
 }
 
 export function canOpen(plugin: LocalPluginPackage) {
@@ -55,6 +70,13 @@ export function validatePluginManifest(manifest: unknown): asserts manifest is P
     throw new Error('插件 manifest 缺少名称、版本或兼容范围。')
   }
   if (manifest.apiVersion !== '1') throw new Error(`不支持插件 API 版本：${manifest.apiVersion}`)
+  for (const key of ['category', 'summary', 'author', 'license']) {
+    const value = manifest[key]
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) throw new Error('插件说明字段无效。')
+  }
+  if (manifest.repository !== undefined && !isGitHubRepository(manifest.repository)) {
+    throw new Error('插件仓库地址无效。')
+  }
   const ui = manifest.ui
   if (!isRecord(ui) || (ui.host !== 'declarative' && ui.host !== 'react' && ui.host !== 'iframe')) {
     throw new Error('插件宿主声明无效。')

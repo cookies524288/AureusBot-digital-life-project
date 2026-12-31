@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { accessDenied, configOptions, configSection } from '../config/config-data'
 import { apiData, ApiError, jsonPost } from '../../lib/api'
+import { getAuth } from '../../lib/auth'
 import { LoadingDots, Badge, IconButton, CardHeading, Facts, Inline, NavItem, Section, Stack, Switch, Text, Timestamp } from '../../ui'
 import { CollectionFeedback } from '../../ui/Collection'
 import { OptionRow } from '../../ui/Editing'
@@ -22,20 +23,26 @@ type Settings = Pick<Catalog, 'enabled' | 'auto_update'>
 
 export function MemeCatalogSettings() {
   const client = useQueryClient()
-  const catalog = useQuery({ queryKey, queryFn: ({ signal }) => apiData<Catalog>(path, { signal }) })
+  const session = getAuth()
   const write = useMutation({
     mutationFn: (settings: Settings | 'update') => settings === 'update'
       ? apiData<Catalog>(`${path}/update`, { method: 'POST' })
       : apiData<Catalog>(path, { ...jsonPost(settings), method: 'PUT' }),
-    onSuccess: result => client.setQueryData(queryKey, result),
+    onSuccess: result => {
+      if (getAuth() === session) client.setQueryData(queryKey, result)
+    },
     onError: error => {
-      if (!accessDenied(error)) void client.invalidateQueries({ queryKey })
+      if (getAuth() !== session) return
+      // 切换子页会卸载设置，写入撤权时必须同时移除之前读取的词库。
+      if (accessDenied(error)) client.removeQueries({ queryKey })
+      else void client.invalidateQueries({ queryKey })
     },
   })
+  const denied = accessDenied(write.error)
+  const catalog = useQuery({ queryKey, enabled: !denied, queryFn: ({ signal }) => apiData<Catalog>(path, { signal }) })
   const settings = useQuery(configOptions)
   const saved = settings.data && configSection(settings.data.config, 'heartbeat').chat_meme_lookup_enabled
   const lookup = settings.isError ? undefined : settings.data?.pending_runtime?.['heartbeat.chat_meme_lookup_enabled'] ?? saved
-  const denied = accessDenied(write.error)
   const data = denied || accessDenied(catalog.error) ? undefined : catalog.data
   const unavailable = catalog.error instanceof ApiError && catalog.error.status === 404
   const readError = unavailable ? '词库状态不可用' : catalog.error?.message || (denied ? write.error?.message : undefined)

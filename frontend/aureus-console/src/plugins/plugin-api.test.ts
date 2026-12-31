@@ -83,6 +83,19 @@ test('sends the displayed version and package hash for confirmation', async () =
   }
 })
 
+test('解析说明与运行状态，不接受伪装成仓库的链接或未知运行状态', () => {
+  const metadata = { ...manifest, category: '示例', summary: '测试说明', author: '示例作者', license: 'MIT',
+    repository: 'https://github.com/demo/example' }
+  const entry = { ...wirePackage, manifest: metadata, readme: '# 示例', readme_error: null, backend_state: 'running' }
+  const result = parsePluginListResponse({ plugins: [
+    entry, { ...entry, backend_state: 'ready' }, { ...entry, readme: 5 },
+    ...['https://github.com/demo/..', 'https://github.com.evil.test/a/b', 'javascript:alert(1)', 'https://github.com/a/b?x']
+      .map(repository => ({ ...entry, manifest: { ...metadata, repository } })),
+  ], errors: [] })
+  expect(result.plugins).toMatchObject([{ manifest: metadata, readme: '# 示例', readmeError: null, backendState: 'running' }])
+  expect(result.errors).toHaveLength(6)
+})
+
 test('isolates package entries lacking a consistent confirmation identity', () => {
   for (const override of [{ package_sha256: 'invalid' }, { manifest_version: '2.0.0' }]) {
     expect(parsePluginListResponse({ plugins: [{ ...wirePackage, ...override }], errors: [] })).toEqual({

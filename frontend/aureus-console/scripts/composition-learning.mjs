@@ -7,7 +7,7 @@ export const learning = {
   styles: { PreviewCard: './preview-card.css', Collection: './collection.css', AssetGrid: './asset-grid.css' },
   layouts: {
     'preview-card': {
-      roots: 'ui-previews ui-preview-card ui-preview-open ui-preview-heading ui-preview-name ui-preview-details ui-preview-progress ui-preview-body',
+      roots: 'ui-previews ui-preview-card ui-preview-open ui-preview-heading ui-preview-name ui-preview-details ui-preview-progress ui-preview-body ui-preview-footer',
       children: 'ui-resource-list ui-icon',
     },
     collection: {

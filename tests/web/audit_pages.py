@@ -180,7 +180,7 @@ window.dispatchEvent(new PopStateEvent('popstate', {state:history.state}));
                 "text('合成表情示例') && emojiFixture.thumbnailReads === 2",
                 fixture=EMOJI_FIXTURE,
             )
-            visit("/plugins", "插件", "button('已安装') && text('官方市场暂时没有可用插件')")
+            visit("/plugins", "插件", "button('已安装')?.ariaSelected === 'true' && text('梗百科')")
             visit(
                 "/extensions/audit/home",
                 "audit 扩展页",
