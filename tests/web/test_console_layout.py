@@ -85,10 +85,20 @@ const active = document.activeElement.getBoundingClientRect();
 const view = details.getBoundingClientRect();
 if (active.top < view.top || active.bottom > view.bottom || active.right > view.right + 1)
   throw Error('Located field clipped');
-details.scrollTop = details.scrollHeight;
+// 长分区返回短分区时保留阅读位置，主动滚回顶部后再释放留白。
+const settled = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+details.scrollTo({top: details.scrollHeight, behavior: 'instant'});
+await settled();
+const position = details.scrollTop;
+if (position <= 0) throw Error('未滚动到搜索所在分区下方');
 button('返回基础设置').click();
-await wait(() => details.scrollTop === 0 &&
+await wait(() => details.querySelector('section[aria-label=基础设置]') &&
   button('基础设置')?.getAttribute('aria-current') === 'true', 'return to first section');
+await settled();
+if (Math.abs(details.scrollTop - position) > 1) throw Error('返回基础设置时阅读位置跳动');
+details.scrollTo({top: 0, behavior: 'instant'});
+await settled();
+if (details.scrollTop !== 0) throw Error('基础设置无法滚回顶部');
 if (details.scrollWidth > details.clientWidth + 1) throw Error('Settings overflow');
 """,
         )
@@ -147,14 +157,18 @@ for (const path of ['/overview', '/chat', '/monitor', '/timeline', '/inbox', '/p
       throw Error(`${path} ${key}=${current[key]}, expected ${models[key]} from Models`);
   }
   if (path === '/config') {
-    const fields = await wait(() => document.querySelector('#cf-details:enabled'), 'settings');
+    const fields = await wait(() => document.querySelector(
+      '#cf-details:has(> fieldset:enabled)'), 'settings');
     const frame = fields.closest('.console-route');
     const directory = frame.querySelector('.config-sidebar').getBoundingClientRect();
     const bottom = frame.getBoundingClientRect().bottom - parseFloat(models.paddingBottom);
-    // The scroller extends into its gutter to paint shadows outside the content edge.
+    // 底卡与页面内容下缘对齐，滚动区铺满卡片内侧。
     const editor = fields.getBoundingClientRect();
-    const contentBottom = editor.bottom - parseFloat(getComputedStyle(fields).paddingBottom);
+    const card = fields.closest('.cfg-detail-card');
+    const contentBottom = card.getBoundingClientRect().bottom;
+    const border = parseFloat(getComputedStyle(card).borderBottomWidth);
     if (Math.abs(contentBottom - bottom) > 1 ||
+        Math.abs(editor.bottom + border - bottom) > 1 ||
         (innerWidth > 820 && Math.abs(directory.bottom - bottom) > 1) ||
         (innerWidth <= 820 && directory.bottom > editor.top))
       throw Error(`Settings: directory=${directory.bottom} editor=${contentBottom} want=${bottom}`);
@@ -437,7 +451,11 @@ const snapshotCards = () => [...board.children].filter(el => !el.hidden\
     }};
   }});
 
-const checkMasonry = (gap) => {{
+const checkMasonry = async (gap) => {{
+  // 网格坐标先更新，等卡片移到目标位置后再测量屏幕间距。
+  await wait(() => [...board.children].every(card => !card.getAnimations().some(
+    motion => Number.isFinite(motion.effect.getComputedTiming().endTime)
+  )), '卡片完成重排');
   const cards = snapshotCards();
   const byCol = new Map();
   const bottoms = [0, 0];
@@ -499,28 +517,27 @@ if ({width} > 640) {{
       && recent && +recent.style.getPropertyValue('--packed-row-span') === recent.offsetHeight;
   }}, 'Impulse and recent activity cards placed in masonry');
   const gap = Math.round(parseFloat(getComputedStyle(board).columnGap) || 0);
-  const initial = checkMasonry(gap);
+  const initial = await checkMasonry(gap);
   // Grow the shorter of the first two cards enough to force the third into the other column.
   const third = initial[2];
   const shorter = initial[+third.col - 1].el;
   shorter.style.minHeight = Math.max(initial[0].height, initial[1].height) + 100 + 'px';
   await wait(() => third.el.style.getPropertyValue('--packed-col') !== third.col,
     'Previous assignments released after a height change');
-  checkMasonry(gap);
+  await checkMasonry(gap);
   shorter.style.removeProperty('min-height');
   await wait(() => third.el.style.getPropertyValue('--packed-col') === third.col,
     'Original arrangement restored');
-  checkMasonry(gap);
+  await checkMasonry(gap);
 
   await appendCard();
-  const afterAppend = checkMasonry(gap);
+  const afterAppend = await checkMasonry(gap);
 
   const summary = board.querySelector('[aria-label="状态摘要"] details > summary');
   if (summary) {{
     summary.click();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await new Promise(resolve => setTimeout(resolve, 350));
-    checkMasonry(gap);
+    await checkMasonry(gap);
   }}
   return {{ layout: board.dataset.layout, count: afterAppend.length }};
 }}

@@ -624,6 +624,7 @@ checkIcon(provider, '添加厂商');
 const glyph = control => control.querySelector('path').getAttribute('d');
 if (glyph(add) === glyph(provider))
   throw Error('Model and provider creation need distinct icons');
+await settle(table.closest('.console-route'));
 const check = track(add, provider, filter, search);
 const pixels = pending.querySelector('[aria-hidden]');
 const animation = pixels.getAnimations().find(a => a.animationName === 'motion-loading-dots');
