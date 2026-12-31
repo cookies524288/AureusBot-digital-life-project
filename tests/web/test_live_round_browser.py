@@ -119,6 +119,7 @@ window.fetch = async (path, options) => {
           {organ:'reranker', model:'排序模型', duration_ms:80, status:'completed'},
           {organ:'replyer', model:'回复模型', duration_ms:700, status:'completed'},
         ]}},
+    ...(window.followup ?? []).map(item => ({...record, actor:'me', ...item})),
   ],reply_monologues:[{plan_id:11, content:other ? '另一会话的独白' : monologue}]});
 };
 """
@@ -308,6 +309,41 @@ const next = await wait(() => {
 if (next.querySelector('details[open]') || next.textContent.includes(model) ||
     next.textContent.includes(monologue) ||
     next.textContent.includes(passage)) throw Error('disclosure or evidence leaked between scopes');
+""",
+        )
+
+
+@pytest.mark.parametrize("width", [375, 1440])
+def test_overview_keeps_reply_monologue_until_next_round(
+    tmp_path: Path, built_console: None, width: int
+) -> None:
+    with (
+        app_fixture(tmp_path) as (origin, _, _),
+        _console_browser(tmp_path / "browser", origin, width, 844) as browser,
+    ):
+        browser.command("Page.addScriptToEvaluateOnNewDocument", source=COMPLETED_ROUND)
+        _login_to(browser, "/overview")
+        _wait_head(browser, "总览")
+        _evaluate(
+            browser,
+            """
+const panel = await wait(() => document.querySelector('[aria-label="调用阶段"]'), '调用详情');
+const planner = await wait(() => panel.querySelector('.ui-stage-row > summary'), '规划');
+planner.click();
+await wait(() => panel.innerText.includes('独白结尾'), '展开独白');
+const refresh = () => document.querySelector('[aria-label="刷新最近动态"]');
+window.followup = [{id:13, round_id:10, event_type:'reply_reference',
+  content:'已复查送达的回复，决定结束本轮',
+  metadata:{actions:[{action:'stop', status:'completed'}]}}];
+refresh().click();
+await wait(() => panel.textContent.includes('结束规划'), '同轮送达复查');
+if (!planner.isConnected || !planner.parentElement.open || !panel.innerText.includes('独白结尾'))
+  throw Error('结束规划后已展开的回复独白丢失');
+followup.push({id:14, round_id:14, event_type:'judgment', content:'下一轮判断', metadata:{}});
+await wait(() => refresh().ariaBusy === 'false', '可刷新');
+refresh().click();
+await wait(() => panel.textContent.includes('轮次 #14'), '下一轮到达');
+if (panel.textContent.includes(monologue)) throw Error('下一轮仍展示旧独白');
 """,
         )
 

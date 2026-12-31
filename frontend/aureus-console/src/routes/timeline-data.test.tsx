@@ -516,7 +516,26 @@ describe('时间线真实接口与显示合同', () => {
     expect(html).not.toContain('完成');
   });
 
-  test('历史调用详情只显示同轮最终规划的独白，保留规划中断', () => {
+  test('送达后复查和结束仍展示本轮最近的回复独白，换轮或失去授权后清空', () => {
+    const plan = (id: number, content: string) => record(id, 'reply_reference', { round_id: 10, content });
+    const records = [record(10), plan(11, '建议回复'), plan(12, '建议回复'), plan(13, '建议等待后再判断'),
+      plan(14, '已复查送达的回复，决定结束本轮')];
+    const replies = [{ plan_id: 12, content: '本轮第二次独白' }, { plan_id: 11, content: '本轮第一次独白' }];
+    const live = { id: 10, calls: [], tools: [], started_at: null, conversation: null, stage_timings: {},
+      total_end_to_end_ms: null, total_first_token_ms: null,
+      suggestion: { should_reply: false, intent: '', reason: '', length: null, monologue: '结束动作独白' } };
+    for (const snapshot of [live, { ...live, suggestion: { ...live.suggestion, should_reply: true, monologue: ' ' } }, null]) {
+      const html = renderToStaticMarkup(<RoundFlow compact records={records} live={snapshot} replyMonologues={replies} />);
+      expect(stageContent(html, '规划')).toContain('本轮第二次独白');
+      expect(html).not.toMatch(/本轮第一次独白|结束动作独白/);
+    }
+    expect(renderToStaticMarkup(<RoundFlow compact records={records} live={null} replyMonologues={[]} />))
+      .not.toContain('独白');
+    expect(renderToStaticMarkup(<RoundFlow compact records={[...records, record(15)]} live={null} replyMonologues={replies} />))
+      .not.toContain('独白');
+  });
+
+  test('历史调用详情只显示同轮回复独白，保留规划中断', () => {
     const previous = record(9, 'reply_reference', { round_id: 8 });
     const plan = record(11, 'reply_reference', {
       round_id: 10,

@@ -180,8 +180,13 @@ export function describeRound(round: NonNullable<ReturnType<typeof latestRound>>
   const actions = plans.flatMap(record => visiblePlanActions(objectEntries(record.metadata.actions)));
   const judgments = events.filter(record => record.event_type === 'judgment');
   const suggestion = current?.suggestion;
-  const monologue = suggestion?.should_reply ? suggestion.monologue
-    : replyMonologues?.find(item => item.plan_id === finalPlan?.id)?.content;
+  // 送达复查的等待或结束也会写入规划记录，独白仍归属本轮最近的有效回复。
+  let monologue = suggestion?.should_reply ? suggestion.monologue : undefined;
+  if (!monologue?.trim()) {
+    const byPlan = new Map(replyMonologues?.map(item => [item.plan_id, item.content]));
+    const reply = newest.find(event => event.event_type === 'reply_reference' && byPlan.get(event.id)?.trim());
+    monologue = reply && byPlan.get(reply.id);
+  }
   const deliveries = deliverySummaries(events.filter(record =>
     record.event_type === 'reply_delivered' || record.event_type === 'reply_delivery_failed'));
   const settled = deliveries.length

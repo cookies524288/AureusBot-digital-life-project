@@ -73,6 +73,8 @@
 
 [RoundFlow](../../frontend/aureus-console/src/routes/round-flow.tsx) 展示决策结果和各阶段用时。[轮次选择](../../frontend/aureus-console/src/routes/round-data.ts)区分当前活动与最近一次完成的记录。[耗时明细](../../frontend/aureus-console/src/routes/round-timing.tsx)中的 `total_first_token_ms` 从收件等待结束算到首次确认送达，`total_end_to_end_ms` 从通道收到消息时起算。保留零值，缺失值留空。要确认全部片段是否送达，查看逐段回执。
 
+总览和观察台的「调用详情」只显示当前轮次有权读取的回复独白。同轮有多次回复时显示最近一条非空独白。送达后的复查、等待或结束不会清空它。切换轮次或会话时，上一轮的独白不会带入。
+
 [deliverySummaries](../../frontend/aureus-console/src/routes/delivery-summary.ts) 按回复 ID 分组，对有序号的片段去重，单独统计非文本动作。遇到 `planned_emoji` 时还要核对表情结果。缺少标识、序号不连续或回执冲突时，显示「无法确定」。
 
 总览用[实时读取](../../frontend/aureus-console/src/routes/live-round-data.ts)跟踪全局轮次。跟踪期间，同一查询连续失败三次后显示提示，只统计已结束的请求，取消不计入。查询成功或跟踪结束时清除提示。
