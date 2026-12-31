@@ -13,12 +13,14 @@ export interface ThreadLayoutProps {
   label: string
   active?: string
   showThread: boolean
+  wheelSwitch?: boolean
   children: ReactNode
 }
 
 /** Keep both panes mounted when switching views on a small screen. */
-export function ThreadLayout({ directory, label, active, showThread, children }: ThreadLayoutProps) {
-  const indicator = useTabIndicator<HTMLElement>(active, directory, '.ui-thread-entry[data-selected=true]', '.ui-thread-open')
+export function ThreadLayout({ directory, label, active, showThread, wheelSwitch = true, children }: ThreadLayoutProps) {
+  const indicator = useTabIndicator<HTMLElement>(active, directory, '.ui-thread-entry[data-selected=true]',
+    wheelSwitch && '.ui-thread-open')
   const pane = useRef<HTMLElement>(null)
   const identity = (isValidElement(children) ? children.key : null) ?? active
   const previous = useRef(identity)

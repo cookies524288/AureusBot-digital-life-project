@@ -70,7 +70,7 @@
   --mat-switch-thumb-bg: var(--text-2);
   --mat-switch-thumb-bg-checked: var(--bg);
   --switch-raised-shadow: 0 1px 3px color-mix(in srgb, var(--mat-btn-default-edge) 65%, transparent),
-    inset 0 1px 3px color-mix(in srgb, var(--mat-btn-highlight) 45%, transparent);
+    inset 0 1px 3px color-mix(in srgb, var(--mat-btn-highlight) 30%, transparent);
   --mat-switch-track-shadow: var(--switch-raised-shadow);
   --mat-switch-thumb-shadow: var(--switch-raised-shadow);
 

@@ -1,11 +1,82 @@
 using System;
 using System.Collections.Concurrent;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Windows.Forms;
+
+internal sealed class TrayMenu : ContextMenuStrip
+{
+    public TrayMenu()
+    {
+        ShowImageMargin = false;
+        DropShadowEnabled = true;
+        if (SystemInformation.HighContrast)
+            return;
+        BackColor = Color.FromArgb(253, 250, 241);
+        ForeColor = Color.FromArgb(71, 88, 94);
+        Renderer = new PaperRenderer();
+        Padding = new Padding(2, 6, 2, 6);
+        SizeChanged += delegate { UpdateCorners(); };
+        UpdateCorners();
+    }
+
+    private void UpdateCorners()
+    {
+        if (Width < 1 || Height < 1)
+            return;
+        using (var shape = RoundedBox(ClientRectangle, Font.Height * 2 / 3))
+            Region = new Region(shape);
+    }
+
+    private static GraphicsPath RoundedBox(Rectangle box, int radius)
+    {
+        int diameter = Math.Min(radius * 2, Math.Min(box.Width, box.Height));
+        var path = new GraphicsPath();
+        path.AddArc(box.Left, box.Top, diameter, diameter, 180, 90);
+        path.AddArc(box.Right - diameter, box.Top, diameter, diameter, 270, 90);
+        path.AddArc(box.Right - diameter, box.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(box.Left, box.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    private sealed class PaperRenderer : ToolStripRenderer
+    {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            e.Graphics.Clear(e.ToolStrip.BackColor);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled)
+                return;
+            var box = new Rectangle(Point.Empty, e.Item.Size);
+            box.Inflate(-3, -1);
+            if (box.Width <= 0 || box.Height <= 0)
+                return;
+            using (var shape = RoundedBox(box, e.Item.Font.Height / 2))
+            using (var brush = new SolidBrush(Color.FromArgb(245, 235, 204)))
+            {
+                var mode = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.FillPath(brush, shape);
+                e.Graphics.SmoothingMode = mode;
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = !e.Item.Enabled ? SystemColors.GrayText :
+                e.Item.Selected ? Color.FromArgb(125, 94, 0) : e.ToolStrip.ForeColor;
+            base.OnRenderItemText(e);
+        }
+    }
+}
 
 internal sealed class LauncherWindow : IDisposable
 {
@@ -128,7 +199,7 @@ internal sealed class LauncherWindow : IDisposable
     {
         if (supervisorTray != null)
             return;
-        supervisorMenu = new ContextMenuStrip();
+        supervisorMenu = new TrayMenu();
         var open = new ToolStripMenuItem("打开状态页");
         open.Click += delegate { Open(); };
         supervisorReplace = new ToolStripMenuItem("立即重启");

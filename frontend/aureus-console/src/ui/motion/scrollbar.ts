@@ -12,6 +12,11 @@ interface Thumb {
   hold?: number
 }
 
+function scrollbarOwner(node: HTMLElement) {
+  if (!node.hasAttribute('data-edge-owner')) return node
+  return node.parentElement?.querySelector<HTMLElement>(':scope > [data-edge-rail]') ?? node
+}
+
 function nearEdge(target: Element, x: number, y: number) {
   const scope = target.closest('.console-layout')
   if (!scope) return null
@@ -23,7 +28,7 @@ function nearEdge(target: Element, x: number, y: number) {
     const rect = node.getBoundingClientRect()
     if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue
     const style = getComputedStyle(node)
-    if (vertical && x >= rect.right - EDGE_ZONE && /^(auto|scroll)$/.test(style.overflowY)) return node
+    if (vertical && x >= rect.right - EDGE_ZONE && /^(auto|scroll)$/.test(style.overflowY)) return scrollbarOwner(node)
     if (horizontal && y >= rect.bottom - EDGE_ZONE && /^(auto|scroll)$/.test(style.overflowX)) return node
   }
   return null
@@ -102,8 +107,9 @@ export function trackScrollbarEdge() {
   }
 
   function scroll(event: Event) {
-    const node = event.target
-    if (!(node instanceof HTMLElement) || !node.closest('.console-layout')) return
+    const target = event.target
+    if (!(target instanceof HTMLElement) || !target.closest('.console-layout')) return
+    const node = scrollbarOwner(target)
     const thumb = stateFor(node)
     const held = thumb.hold !== undefined
     window.clearTimeout(thumb.hold)

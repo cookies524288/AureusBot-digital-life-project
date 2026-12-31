@@ -219,7 +219,7 @@ internal static class WindowsLauncher
     // The independently started owner keeps its own lifecycle. Only close the attached desktop.
     private static async Task WaitForOwner(Process owner, LauncherWindow window, LauncherRequestQueue requests)
     {
-        using (var menu = new ContextMenuStrip())
+        using (var menu = new TrayMenu())
         using (var tray = new NotifyIcon())
         {
             bool exit = false;
@@ -460,9 +460,8 @@ internal static class WindowsLauncher
         const string attachPrefix = "AUREUS_WEB_ATTACH=";
         const string errorPrefix = "AUREUS_WEB_ERROR=";
         using (var smallIcon = new Icon(window.Icon, SystemInformation.SmallIconSize))
-        using (var menuIcon = smallIcon.ToBitmap())
         using (var tray = new NotifyIcon())
-        using (var menu = new ContextMenuStrip())
+        using (var menu = new TrayMenu())
         {
             Stopwatch restartRequestedAt = null;
             Stopwatch exitRequestedAt = null;
@@ -481,7 +480,7 @@ internal static class WindowsLauncher
                 exitRequestedAt = Stopwatch.StartNew();
                 process.StandardInput.Close();
             };
-            var open = menu.Items.Add("打开桌面端", menuIcon);
+            var open = menu.Items.Add("打开桌面端");
             open.Click += delegate { window.Open(); };
             var restart = menu.Items.Add("重启");
             var exit = menu.Items.Add("退出");

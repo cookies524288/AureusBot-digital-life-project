@@ -147,11 +147,10 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
     const rangeHint = field.key === 'vision.high_detail_images_per_request' && range ? `取值范围 ${range.trim()} 张` : range
     const notes = [field.readonlyReason, warning, rangeHint, settingDetails[field.key], savedZone,
       visionDetailStatus, example, activity, memory, parentPending && '前提更改待重启，当前仍使用原值。']
-    return <SettingRow key={field.key} label={
+    return <SettingRow key={field.key} label={<>
         <FieldHelp id={`${id}-help`} title={field.title}>
-          <Text id={`${id}-hint`}>{hint}</Text>
+          <Text>{effect}</Text>
           <SettingDetails disabled={Boolean(dependencyReason)} live={live}>
-            <Text>{effect}</Text>
             <ParameterName name={field.key} />
             {dependencyReason && <Text id={`${id}-dependency`}>{dependencyReason}</Text>}
             {notes.map((note, index) => note && <Text key={index}>{note}</Text>)}
@@ -161,7 +160,8 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
             {model && <Text>{model} <NavItem href="/organs">查看模型分工</NavItem></Text>}
           </SettingDetails>
         </FieldHelp>
-      }
+        <Text id={`${id}-hint`}>{hint}</Text>
+      </>}
       reset={field.canRestore && <IconButton size="sm" icon="reset"
           disabled={Boolean(dependencyReason || draft.pending)} label={`恢复${field.title}默认值`} onClick={() => setRestoreTarget(field)} />}
       feedback={<>

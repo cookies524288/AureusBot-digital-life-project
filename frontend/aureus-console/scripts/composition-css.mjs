@@ -70,7 +70,7 @@ function ownsRule(file, rule) {
       if (file === motion && rule.parent.name === 'keyframes') return /^(?:from|to|[\d.]+%)$/.test(part)
       if (file === motion && motionSelectors.test(part)) return true
       if (file === motion && part === '.notice-card.leaving') return true
-      if (file === controls && /^(?:dialog::backdrop|\[data-layout-width='(?:standard|wide|full)'\])$/.test(part)) return true
+      if (file === controls && /^(?:\[data-surface-frame\]|dialog::backdrop|\[data-layout-width='(?:standard|wide|full)'\])$/.test(part)) return true
       if (!/^(?:\.|:(?:is|where)\(|dialog\.|details:not\()/.test(part) || /[\\#]|\[class\b/.test(part)) return false
       const classes = [...part.matchAll(/\.([-\w]+)/g)]
       return classes.length && classes.every(([, name]) => controlClasses.has(name) || file === motion && motionClasses.has(name))

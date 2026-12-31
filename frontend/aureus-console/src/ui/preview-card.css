@@ -15,7 +15,7 @@
   overflow-wrap: anywhere;
 }
 @media (hover: hover) {
-  .ui-preview-card:has(button:enabled):hover {
+  .ui-previews [data-surface-frame]:hover > .ui-preview-card:has(button:enabled) {
     background-color: var(--mat-btn-ghost-bg-hover);
     --ui-container-shadow: var(--preview-soft-shadow);
   }

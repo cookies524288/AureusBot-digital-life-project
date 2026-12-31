@@ -1,7 +1,7 @@
 import { currentMotionPreset, watchMotionPreset } from './presets'
 
-const selector = '.ui-card,.ui-panel,.ui-tab-panel,.ui-toolbar-body,.ui-directory-detail,.cfg-section-body,.ui-event-group,.ui-media-card'
-const fixed = 'nav,dialog,[hidden],.ui-page-header,.ui-tab-list,.ui-workbench-header,.ui-packed,.ui-editor-sidebar'
+const selector = '[data-surface-frame],.ui-tab-panel,.ui-toolbar-body,.ui-directory-detail,.cfg-section-body,.ui-event-group'
+const fixed = 'nav,dialog,[hidden],.ui-page-header,.ui-tab-list,.ui-workbench-header,.ui-packed,.ui-editor-sidebar,[data-surface-frame]:has(> .ui-editor-sidebar, > .ui-collection-sidebar, > [data-layout-fixed])'
 const limit = 96
 const resets = new WeakMap<Element, () => void>()
 

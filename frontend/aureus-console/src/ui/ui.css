@@ -33,7 +33,8 @@
   justify-content: center;
   gap: var(--space-xs);
   min-height: var(--ui-touch);
-  padding: 0.45rem 0.9rem;
+  --button-padding: 0.45rem 0.9rem;
+  padding: var(--button-padding);
   border: 1px solid var(--ui-btn-border);
   border-radius: var(--radius-pill);
   border-image: var(--mat-btn-border-image);
@@ -105,11 +106,12 @@
 
 .ui-btn-sm {
   min-height: var(--ui-touch);
-  padding: 0.3rem 0.65rem;
+  --button-padding: 0.3rem 0.65rem;
   font-size: var(--text-meta);
 }
 
 .ui-btn-icon {
+  --button-padding: 0;
   min-width: var(--ui-touch);
   padding: 0;
   flex: none;
@@ -131,7 +133,8 @@
 
 /* D545: calc-size uses the padded border box. Composite rows and explicit widths own their layout. */
 :where(.ui-btn:not([data-full-width], [aria-haspopup='listbox'], [role='option'], [data-order],
-  [popovertarget]:not(.ui-btn-icon), :empty, :has(> :not(.ui-icon, .ui-receipt-slot, .ui-loading-dots)))) {
+  [popovertarget]:not(.ui-btn-icon), :empty, :has(> :not([data-button-face], .ui-icon, .ui-receipt-slot, .ui-loading-dots)),
+  :has(> [data-button-face] > :not(.ui-icon, .ui-receipt-slot, .ui-loading-dots)))) {
   --action-height: var(--ui-action-height, var(--ui-touch));
   min-width: var(--action-height);
   max-width: 100%;
@@ -143,6 +146,43 @@
 .ui-btn:where([data-square]:not([data-order], [role='option'], [aria-haspopup='listbox'])) {
   width: var(--action-height);
   padding-inline: 0;
+}
+
+/* 原生控件固定命中范围，内层独立绘制按钮并随按压移动。 */
+.ui-btn:has(> [data-button-face]) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.ui-btn > [data-button-face] {
+  display: inherit;
+  grid-template-columns: inherit;
+  align-self: stretch;
+  align-items: inherit;
+  justify-content: inherit;
+  gap: inherit;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--button-padding);
+  border: 1px solid var(--ui-btn-border);
+  border-radius: inherit;
+  border-image: var(--mat-btn-border-image);
+  background: var(--ui-btn-bg);
+  box-shadow: var(--ui-motion-press-rest-shadow, var(--ui-btn-rest-shadow));
+  pointer-events: none;
+}
+.ui-btn[data-square] > [data-button-face] { padding-inline: 0; }
+@media (hover: hover) {
+  .ui-btn:hover:not(:disabled, [aria-disabled='true']):has(> [data-button-face]) {
+    background: none;
+    box-shadow: none;
+  }
+  .ui-btn:hover:not(:disabled, [aria-disabled='true']) > [data-button-face] {
+    background: var(--ui-btn-bg-hover);
+    border-color: var(--ui-btn-border-hover);
+    box-shadow: var(--ui-motion-press-rest-shadow, var(--ui-btn-hover-shadow));
+  }
 }
 
 /* 缝线页头：左下两段金线缝边，右侧放操作按钮。 */
@@ -441,7 +481,7 @@
 
 .ui-switch-track {
   position: relative;
-  width: 42px;
+  width: 38px;
   height: 24px;
   border-radius: var(--radius-pill);
   background: var(--mat-switch-track-bg);
@@ -467,7 +507,7 @@
 }
 
 .ui-switch input:checked + .ui-switch-track::after {
-  transform: translateX(18px);
+  transform: translateX(14px);
   background: var(--mat-switch-thumb-bg-checked);
 }
 
@@ -725,6 +765,10 @@ dialog::backdrop {
 }
 
 .ui-scroll-edge {
+  /* 每个滚动区独立计算留白，避免内层列表继承页面的渐隐高度。 */
+  --shadow-top: 0px;
+  --shadow-bottom: initial;
+  --ui-edge-end: var(--ui-scrollbar-width);
   position: relative;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -733,7 +777,43 @@ dialog::backdrop {
 }
 .ui-scroll-edge[data-fill] { flex: 1; }
 /* 让浮起的卡片在滚动内容内部排序，避免遮住上下渐变。 */
-.ui-scroll-edge > * { isolation: isolate; }
+.ui-scroll-edge > * {
+  isolation: isolate;
+  /* 仅由有阴影留白的滚动区启用，嵌套滚动区各自判断是否到达边缘。 */
+  --fade-top: var(--shadow-top);
+  --fade-bottom: var(--shadow-bottom, var(--shadow-top));
+  --ui-shadow-mask: linear-gradient(to bottom, transparent, black var(--fade-top),
+    black calc(100% - var(--fade-bottom)), transparent);
+}
+.ui-scroll-edge > .ui-page-frame:not([data-layout-bleed]):has(section > fieldset > [data-surface-frame='card']) {
+  --shadow-top: var(--layout-page-y);
+  mask-image: var(--ui-shadow-mask);
+}
+/* 原生滚动条在独立的同级轨道中滚动。正文保留等宽内边距，阴影可绘制到外框。 */
+@media (forced-colors: none) {
+  @supports (scrollbar-width: none) and selector(::-webkit-scrollbar) {
+    .ui-scroll-edge > .ui-page-frame:not([data-layout-bleed]) {
+      --ui-card-gutter: var(--ui-scrollbar-width);
+      --ui-card-scrollbar: none;
+      scrollbar-width: none;
+      padding-inline-end: calc(var(--layout-page-x) + var(--ui-card-gutter));
+    }
+  }
+}
+.ui-scroll-edge > [data-edge-rail] {
+  position: absolute;
+  inset: 0 0 0 auto;
+  background: transparent;
+  /* 留出一像素给占位元素，避免原生滑块占满宽度后滚动内容变成零宽。 */
+  width: calc(var(--ui-scrollbar-width) + 1px);
+  overflow: hidden scroll;
+  scrollbar-width: auto;
+  z-index: calc(var(--layer-local-overlay) + 1);
+}
+.ui-scroll-edge > [data-edge-rail][hidden] { display: none; }
+.ui-scroll-edge:has(> [data-edge-owner]) { --ui-edge-end: 0px; }
+.ui-scroll-edge > [data-scrolled] { --fade-top: 0px; }
+.ui-scroll-edge > [data-scroll-below] { --fade-bottom: 0px; }
 /* 列表溢出前后保持相同的可用宽度。页面外框由外壳按版式单独处理。 */
 .ui-scroll-edge > :where(:not([data-edge-blur], .ui-page-frame)) { scrollbar-gutter: stable; }
 .ui-scroll-edge > [data-edge-blur] { display: none; }
@@ -744,7 +824,7 @@ dialog::backdrop {
   .ui-scroll-edge:has(> [data-scroll-below]:not([hidden], [inert])) > [data-edge-blur]::after {
     content: '';
     position: absolute;
-    inset-inline: 0 var(--ui-scrollbar-width);
+    inset-inline: 0 var(--ui-edge-end);
     height: min(25%, var(--ui-scroll-edge-height));
     z-index: var(--layer-local-overlay);
     pointer-events: none;
@@ -753,17 +833,21 @@ dialog::backdrop {
   }
   .ui-scroll-edge::before, .ui-scroll-edge > [data-edge-blur]::before {
     top: 0;
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
     --edge-direction: to bottom;
   }
   .ui-scroll-edge::after, .ui-scroll-edge > [data-edge-blur]::after {
     bottom: 0;
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
     --edge-direction: to top;
   }
 }
 /* 内侧先轻微失焦，外侧叠加短距离浓雾，避免整条边缘被底色盖住。 */
 @supports (backdrop-filter: blur(1px)) {
   @media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
-    .ui-scroll-edge > [data-edge-blur] { display: contents; }
+    .ui-scroll-edge > [data-edge-blur] { display: contents; border-radius: inherit; }
     .ui-scroll-edge:has(> [data-scrolled]:not([hidden]))::before,
     .ui-scroll-edge:has(> [data-scroll-below]:not([hidden], [inert]))::after {
       background: transparent;
@@ -846,6 +930,12 @@ dialog::backdrop {
 }
 
 /* 容器、分隔与图标 */
+/* 外层参与排版与命中检测，内层保留材质、内容和裁剪。 */
+[data-surface-frame] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
 :is(.ui-card, .ui-section, .ui-panel) {
   min-width: 0;
   gap: var(--ui-container-gap);
@@ -903,8 +993,11 @@ dialog::backdrop {
   --ui-container-bg: var(--gold-soft);
   --ui-container-border: var(--edge-strong);
 }
-.ui-card[data-variant='preview'] {
+:where([data-surface-frame]):has(> .ui-card[data-variant='preview']) {
   flex: 1 1 0px;
+  min-height: 10rem;
+}
+.ui-card[data-variant='preview'] {
   min-height: 10rem;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -1109,7 +1202,7 @@ dialog::backdrop {
   mask: repeating-linear-gradient(to right, #000 0 calc(100% / 12 - 2px), transparent 0 calc(100% / 12));
 }
 
-.ui-list-row:where(:not(.ui-card)) {
+.ui-list-row:where(:not([data-surface-frame])) {
   min-width: 0;
   padding: var(--space-sm);
   --row-divider: var(--mat-divider-color);
@@ -1121,7 +1214,7 @@ dialog::backdrop {
 }
 
 /* 将普通列表的下边线移到相邻两行的间距中点。 */
-:where(ul[data-layout='default']) > .ui-list-row:not(.ui-card):has(+ .ui-list-row:not(.ui-card)) {
+:where(ul[data-layout='default']) > .ui-list-row:not([data-surface-frame]):has(+ .ui-list-row:not([data-surface-frame])) {
   padding-block-end: calc(var(--space-sm) + var(--layout-stack-gap) / 2);
   margin-block-end: calc(var(--layout-stack-gap) / -2);
 }
@@ -1202,6 +1295,8 @@ dialog::backdrop {
   min-height: var(--ui-touch);
   cursor: pointer;
 }
+/* 操作行的间距由 gap 控制，勾选框多出的点击区域留在起始侧。 */
+.ui-inline > .ui-asset-pick:not(:last-child) { justify-items: end; }
 .ui-asset-check {
   width: 1.15rem;
   height: 1.15rem;

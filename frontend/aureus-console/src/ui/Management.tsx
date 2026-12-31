@@ -29,7 +29,8 @@ export function DirectoryEntries({ label, items, selected, onSelect, empty, navi
   children?: ReactNode
 }) {
   const indicator = useTabIndicator<HTMLDivElement>(selected,
-    items.map(item => item.id).join('|'), '.ui-directory-choice:is([aria-pressed="true"], [aria-current="true"])', '.ui-directory-choice')
+    items.map(item => item.id).join('|'), '.ui-directory-choice:is([aria-pressed="true"], [aria-current="true"])',
+    navigation ? false : '.ui-directory-choice')
   useReadingPosition(indicator.ref, 'directory-list:' + label)
   const groups = new Map<string, Entry[]>()
   for (const item of items) {

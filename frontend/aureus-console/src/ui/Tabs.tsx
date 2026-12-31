@@ -76,14 +76,15 @@ export function tabForKey(items: readonly TabChoice[], current: string, key: str
 export function useTabIndicator<ElementType extends HTMLElement>(
   selectedId: string | undefined, layoutKey: ReactNode,
   selector = ':scope > [aria-selected="true"], :scope > [aria-current="page"]',
-  choices = ':scope > button, :scope > a[href]',
+  choices: string | false = ':scope > button, :scope > a[href]',
 ) {
   const listRef = useRef<ElementType>(null)
   const [indicator, setIndicator] = useState<TabIndicatorRect | null>(null)
 
   useLayoutEffect(() => {
     const list = listRef.current
-    if (!list) return
+    if (!list || choices === false) return
+    const wheelSelector = choices
     let distance = 0
     let lastWheel = -Infinity
     let lastChange = -Infinity
@@ -92,7 +93,7 @@ export function useTabIndicator<ElementType extends HTMLElement>(
       const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
       const active = list.querySelector(selector)
       if (!active || !delta) return
-      const tabs = Array.from(list.querySelectorAll<HTMLElement>(choices))
+      const tabs = Array.from(list.querySelectorAll<HTMLElement>(wheelSelector))
         .filter(tab => tab.getClientRects().length && !tab.matches(':disabled') &&
           (active.contains(tab) || tab.getAttribute('aria-disabled') !== 'true'))
       const index = tabs.findIndex(tab => active.contains(tab))

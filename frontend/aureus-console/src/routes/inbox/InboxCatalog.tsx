@@ -125,6 +125,7 @@ export default function InboxCatalog({ readThread, openPlatformSettings }: Catal
     {catalog && showing !== 'desktop' && !groups.length && <Text role="status">{showing === 'qq' && !catalog.enabled
       ? 'QQ 收件箱未启用，请返回平台桌面打开 QQ 设置。' : '暂无可查看的消息。'}</Text>}
     {showing !== 'desktop' && groups.length > 0 && <ThreadLayout active={selected?.name} showThread={threadOpen}
+      wheelSwitch={showing !== 'qq'}
       label="收件箱会话" directory={groups.map(group => <Stack key={group.title} gap="xs" role="region" aria-label={group.title}>
         <CardHeading level={2} title={group.title} />
         <RecordList label={group.title} layout="entries">{group.entries.map(entry => {

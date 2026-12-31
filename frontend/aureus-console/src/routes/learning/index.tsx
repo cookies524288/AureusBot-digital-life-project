@@ -24,7 +24,7 @@ export default function LearningWorkbench() {
   const [overviewVisited, setOverviewVisited] = useState(tab === 'overview')
   if (tab === 'overview' && !overviewVisited) setOverviewVisited(true)
   return <ResourcePage workbench panelFeedback title="学习" headingId="learning-title"
-    panel={<Tabs value={tab} readingScope={readingScope} data-fill={tab === 'emoji' || undefined} aria-label="学习"
+    panel={<Tabs value={tab} readingScope={readingScope} data-card-viewport="" data-fill={tab === 'emoji' || undefined} aria-label="学习"
       onValueChange={value => update(search => search.set('tab', value))}
       items={(Object.keys(panes) as LearningTab[]).map(id => {
         const { label, Component } = panes[id]

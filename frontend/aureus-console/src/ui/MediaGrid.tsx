@@ -77,13 +77,15 @@ export function MediaCard({ title, preview, description, onOpen, disabled, check
   title: string; preview: ReactNode; description?: ReactNode; onOpen: () => void
 }) {
   const ref = useProtectedHeight<HTMLButtonElement>(checking)
-  return <Button className="ui-media-card" aria-haspopup="dialog" onClick={onOpen}
-    ref={ref} disabled={disabled || checking} aria-busy={checking}
-    aria-label={checking ? '正在核对图片权限' : description ? undefined : title}>
-    <span className="ui-media-frame">{!checking && preview}</span>
-    {!checking && <strong className="ui-media-label">{title}</strong>}
-    {!checking && description && <span className="ui-media-description">{description}</span>}
-  </Button>
+  return <div data-surface-frame="media">
+    <Button framed className="ui-media-card" aria-haspopup="dialog" onClick={onOpen}
+      ref={ref} disabled={disabled || checking} aria-busy={checking}
+      aria-label={checking ? '正在核对图片权限' : description ? undefined : title}>
+      <span className="ui-media-frame">{!checking && preview}</span>
+      {!checking && <strong className="ui-media-label">{title}</strong>}
+      {!checking && description && <span className="ui-media-description">{description}</span>}
+    </Button>
+  </div>
 }
 
 export function MediaPager({ visible, children }: { visible: boolean; children: ReactNode }) {

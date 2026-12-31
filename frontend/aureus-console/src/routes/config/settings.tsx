@@ -416,26 +416,29 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   }, [fields, draft.raw, sectionFor])
 
   const section = tabs.find(tab => tab.key === selected)
+  const folderButton = <IconButton icon="folder" label="打开配置文件夹" disabled={busy} onClick={() => void perform(async () => {
+    await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
+  })} />
+  const discardButton = <IconButton icon="close" label="放弃修改" disabled={controlsBlocked || (!count && !invalid)} onClick={discard} />
+  const saveButton = <IconButton icon={confirmation ? 'eye' : draft.failed ? 'refresh' : 'save'}
+    label={confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}
+    variant="primary" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()} />
   return <SettingsPage workbench title={title} headingId="inbox-qq-settings-title" headingRef={heading}
     extensions={extensions}
     draftStatus={`${saving ? '正在保存' : '未保存'} ${count} 项`}
-    actions={<>
+    actions={full ? <>
       <Inline gap="xs" role="group" aria-label="常用操作">
-        {full ? <>
-          <ThemeToggle />
-          <IconButton icon="password" label="修改密码" disabled={busy} onClick={requestPasswordChange} />
-        </> : <IconButton icon="home" label="返回平台桌面" onClick={onBack} disabled={busy} />}
-        <IconButton icon="folder" label="打开配置文件夹" disabled={busy} onClick={() => void perform(async () => {
-          await apiData('/api/open-config-folder', { method: 'POST' }); setMessage('已打开配置文件夹。')
-        })} />
+        <ThemeToggle />
+        <IconButton icon="password" label="修改密码" disabled={busy} onClick={requestPasswordChange} />
+        {folderButton}
       </Inline>
       <Inline gap="xs" role="group" aria-label="保存操作">
-        <IconButton icon="close" label="放弃修改" disabled={controlsBlocked || (!count && !invalid)} onClick={discard} />
-        <IconButton icon={confirmation ? 'eye' : draft.failed ? 'refresh' : 'save'}
-          label={confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}
-          variant="primary" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()} />
+        {discardButton}{saveButton}
       </Inline>
-    </>}
+    </> : <Inline gap="xs" role="group" aria-label="QQ 设置操作" data-qq-actions="">
+      {saveButton}{discardButton}{folderButton}
+      <IconButton icon="home" label="返回平台桌面" onClick={onBack} disabled={busy} />
+    </Inline>}
     feedback={<>
       {needsPassword && <Input ref={password} required type="password" aria-label="当前网页密码"
         placeholder="保存前请输入当前网页密码" autoComplete="current-password" disabled={busy} />}
@@ -457,7 +460,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     </>}>
     {!denied && <SettingsLayout idPrefix="cf" tabs={tabs} selected={selected} selectSection={selectSection} draftCounts={draftCounts}
         sectionTitle={<FieldHelp id="config-section-help" title={section?.title ?? '设置'}>
-          {section?.description}
           <Disclosure summary="保存与生效">
             <Text>普通设置自动保存，生效时间见各项说明。</Text>
             {!full && (selected === 'connection' || selected === 'advanced') &&
@@ -512,10 +514,12 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
             </Stack>}
           </>}
           {full && selected === 'basics' && <SettingRow
-            label={<FieldHelp id="config-font-help" title={fontField.title}>
+            label={<>
+              <FieldHelp id="config-font-help" title={fontField.title}>
+                <ParameterName name={fontField.key} />
+              </FieldHelp>
               <Text id="config-font-hint">{fontField.hint}</Text>
-              <Disclosure summary="参数详情"><ParameterName name={fontField.key} /></Disclosure>
-            </FieldHelp>}
+            </>}
             reset={<IconButton size="sm" icon="reset" label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)} />}
             feedback={previousFont && <IconButton icon="undo" label="撤销字体修改" size="sm" type="button" onClick={() => updateFont(previousFont)} />}>
             <Select id={fieldId(fontField.key)} aria-label={fontField.title} aria-describedby="config-font-hint" value={font}

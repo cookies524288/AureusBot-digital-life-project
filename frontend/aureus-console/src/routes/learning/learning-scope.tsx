@@ -26,7 +26,8 @@ export function LearningScope({ label, chats, active, total, pending, select }: 
   const items = [
     { id: '', label: '全部聊天', count: total ?? '—' },
     ...chats.map(({ id, chat, count }) => ({
-      id, label: chat.chat_name || id, subtitle: chat.account_id ?? undefined, count: count ?? '—',
+      id, label: chat.chat_name || id, subtitle: chat.account_id ?? undefined,
+      count: count !== undefined && count > 99 ? '99+' : count ?? '—',
       note: chat.is_legacy && <Badge>历史来源</Badge>,
     })),
   ]

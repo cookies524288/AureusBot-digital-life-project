@@ -126,8 +126,11 @@
 .ui-terminal-time { font-size: var(--text-meta); }
 .ui-terminal-screen .ui-region-feedback { flex: 1; }
 .ui-terminal-actions { min-width: 0; max-width: 62%; }
-.ui-terminal-actions .ui-btn { color: var(--mat-terminal-bar-text); border-color: transparent; }
-.ui-terminal-actions .ui-btn:hover:not(:disabled) { background: var(--mat-terminal-bar-hover); }
+.ui-terminal-actions .ui-btn {
+  color: var(--mat-terminal-bar-text);
+  --ui-btn-border: transparent;
+  --ui-btn-bg-hover: var(--mat-terminal-bar-hover);
+}
 .ui-terminal-actions .ui-region-feedback { max-width: 100%; }
 .ui-terminal-screen .ui-disclosure-summary { white-space: normal; overflow-wrap: anywhere; }
 @container terminal (width < 24rem) {

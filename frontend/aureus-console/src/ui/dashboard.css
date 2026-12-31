@@ -18,7 +18,7 @@
 }
 .ui-dashboard-actions > span:first-child::before,
 .ui-dashboard-actions time { grid-area: 1 / 1; }
-.ui-dashboard-card { align-self: start; inline-size: 100%; }
+[data-surface-frame]:has(> .ui-dashboard-card) { align-self: start; inline-size: 100%; }
 .ui-dashboard-card > .ui-card-heading .ui-region-feedback { flex: 1 1 6em; }
 .ui-dashboard-card > .ui-card-heading {
   min-block-size: calc(max(44px, var(--ui-touch)) + 2 * var(--space-xs) + 1px);
@@ -109,6 +109,8 @@
   max-height: min(60dvh, 420px);
   overflow: auto;
   scrollbar-gutter: stable;
+  scrollbar-width: var(--ui-card-scrollbar, revert-layer);
+  padding-inline-end: var(--ui-card-gutter, 0px);
   overflow-wrap: anywhere;
   font-size: var(--text-caption);
   line-height: 1.6;
@@ -121,7 +123,7 @@
   --metrics-secondary-align: end;
   max-height: min(42dvh, 360px);
   margin-inline-start: calc(-1 * var(--space-xs-plus));
-  padding-inline-end: var(--space-xs-plus);
+  padding-inline-end: calc(var(--space-xs-plus) + var(--ui-card-gutter, 0px));
 }
 .ui-bounded-feed[data-compact] > * { padding-inline: var(--space-xs-plus); }
 .ui-dashboard-body .ui-scroll-edge:has(> .ui-bounded-feed:not([data-compact])) {
@@ -129,6 +131,7 @@
 }
 .ui-dashboard-body .ui-bounded-feed:not([data-compact]) {
   padding-inline: var(--layout-header-gap);
+  padding-inline-end: calc(var(--layout-header-gap) + var(--ui-card-gutter, 0px));
 }
 .ui-bounded-feed[data-reserve='brief'] {
   font-size: var(--text-label);

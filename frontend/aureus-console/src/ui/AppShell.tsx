@@ -122,7 +122,7 @@ export function Navigation({ home, sections, commands, current, onSelect }: Navi
       }}>
       <div className="shell-brand">
         {onSelect
-          ? <Button variant="ghost" className="shell-brand-link" aria-label={home.label}
+          ? <Button variant="ghost" data-motion-press="none" className="shell-brand-link" aria-label={home.label}
             onClick={() => selectDestination(home.to)}>{brand}</Button>
           : <Link to={home.to} className="shell-brand-link" aria-label={home.label} onClick={() => selectDestination(home.to)}>{brand}</Link>}
       </div>

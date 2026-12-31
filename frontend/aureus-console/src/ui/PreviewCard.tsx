@@ -27,20 +27,22 @@ export interface PreviewCardProps {
 
 export function PreviewCard({ title, label, icon, badges, details, progress, body, actions,
   onOpen, disabled, triggerRef, 'aria-haspopup': popup }: PreviewCardProps) {
-  return <ListRow className="ui-preview-card ui-card">
-    <Button variant="ghost" className="ui-preview-open" data-motion-press="none"
-      title={title} aria-label={label ?? title} aria-haspopup={popup}
-      ref={triggerRef} onClick={onOpen} disabled={disabled}>
-      <span className="ui-preview-heading">
-        {icon && <Icon name={icon} />}
-        {title && <strong className="ui-preview-name">{title}</strong>}
-        {badges}
-        <Icon name="chevronRight" />
-      </span>
-      {details && <span className="ui-preview-details">{details}</span>}
-      {progress && <span className="ui-preview-progress">{progress}</span>}
-      {body && <span className="ui-preview-body">{body}</span>}
-    </Button>
-    {actions}
+  return <ListRow data-surface-frame="card">
+    <div className="ui-preview-card ui-card">
+      <Button variant="ghost" className="ui-preview-open" data-motion-press="none"
+        title={title} aria-label={label ?? title} aria-haspopup={popup}
+        ref={triggerRef} onClick={onOpen} disabled={disabled}>
+        <span className="ui-preview-heading">
+          {icon && <Icon name={icon} />}
+          {title && <strong className="ui-preview-name">{title}</strong>}
+          {badges}
+          <Icon name="chevronRight" />
+        </span>
+        {details && <span className="ui-preview-details">{details}</span>}
+        {progress && <span className="ui-preview-progress">{progress}</span>}
+        {body && <span className="ui-preview-body">{body}</span>}
+      </Button>
+      {actions}
+    </div>
   </ListRow>
 }

@@ -59,12 +59,12 @@ export function AssetCard({ label, title, status, preview, previewRef, retry, co
   const trigger = useAssetPress(() => { if (!disabled) onSelect(true) }, onOpen)
   return <Card className="ui-asset-card" aria-label={label} data-selected={selected || undefined}>
     <figure className="ui-asset-frame" ref={previewRef}>
-      <Button className="ui-asset-open" variant="ghost" aria-label={'查看' + label} aria-haspopup="dialog" {...trigger}>
+      <Button data-motion-press="none" className="ui-asset-open" variant="ghost" aria-label={'查看' + label} aria-haspopup="dialog" {...trigger}>
         {preview}
       </Button>
       {retry && <IconButton icon="refresh" label="重试图片" size="sm" onClick={retry} />}
     </figure>
-    <Button className="ui-asset-info" variant="ghost" onClick={onOpen} aria-label={label + ' 完整信息'} aria-haspopup="dialog">
+    <Button data-motion-press="none" className="ui-asset-info" variant="ghost" onClick={onOpen} aria-label={label + ' 完整信息'} aria-haspopup="dialog">
       <span className="ui-asset-title">{title}</span>
       <span className="ui-asset-meta">
         {status}

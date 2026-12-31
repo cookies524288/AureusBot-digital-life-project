@@ -45,7 +45,7 @@ export function CollectionList({ label, readingKey, children }: { label: string;
 export function CollectionOption({ label, description, count, active, onSelect, ref }: {
   label: string; description?: ReactNode; count: ReactNode; active: boolean; onSelect: () => void; ref?: Ref<HTMLButtonElement>
 }) {
-  return <Button className="ui-collection-option" variant="ghost" ref={ref}
+  return <Button data-motion-press="none" className="ui-collection-option" variant="ghost" ref={ref}
     aria-current={active ? 'true' : undefined} onClick={onSelect}>
     <span className="ui-collection-copy"><strong>{label}</strong>{description && <small>{description}</small>}</span>
     <span className="ui-collection-count">{count}</span>

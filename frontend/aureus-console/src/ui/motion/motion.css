@@ -137,16 +137,26 @@ dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
 [data-motion-press='flat'] { --ui-motion-press-shadow: var(--shadow-press-active); }
 [data-motion-press='none'] { --ui-motion-press-shadow: none; --motion-button-transition: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .ui-btn:not(:disabled, [aria-disabled='true']) { transition: var(--motion-button-transition); }
+  .ui-btn:not(:disabled, [aria-disabled='true']),
+  .ui-btn:not(:disabled, [aria-disabled='true']) > [data-button-face] {
+    transition: var(--motion-button-transition);
+  }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .ui-btn:not(:disabled, [aria-disabled='true']):hover { transform: var(--ui-motion-press-hover); }
+  .ui-btn:not(:disabled, [aria-disabled='true']):hover > [data-button-face],
+  :where([data-surface-frame='media']):hover > .ui-btn:not(:disabled, [aria-disabled='true']) {
+    transform: var(--ui-motion-press-hover);
+  }
 }
-.ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) {
+.ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]):not(:has(> [data-button-face])),
+.ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) > [data-button-face] {
   box-shadow: var(--ui-motion-press-shadow);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) { transform: var(--ui-motion-press-active); }
+  .ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) > [data-button-face],
+  :where([data-surface-frame='media']) > .ui-btn:not(:disabled, [aria-disabled='true']):is(:active, [data-motion-pressed]) {
+    transform: var(--ui-motion-press-active);
+  }
 }
 
 :root, [data-motion-notice='fade-progress'] {
@@ -352,7 +362,7 @@ dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
     animation: none !important;
   }
   .notice-progress { display: none; }
-  .ui-btn, .ui-switch-track, .ui-switch-track::after, .ui-anim-nav-expand, .console-nav, .console-nav::after,
+  .ui-btn, .ui-btn > [data-button-face], .ui-switch-track, .ui-switch-track::after, .ui-anim-nav-expand, .console-nav, .console-nav::after,
   .shell-brand-link, .shell-label, .shell-group::before, .shell-group::after,
   .console-nav .shell-item, .console-nav .shell-item::before, .shell-backdrop { transition: none !important; }
 }
@@ -416,8 +426,8 @@ dialog.ui-drawer[open]::backdrop, dialog[data-drawer][open]::backdrop {
 [data-motion-card-hover='none'] { --motion-card-lift: none; --motion-card-transition: none; }
 :where(.ui-card, .ui-panel) { transition: var(--motion-card-transition); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  /* Keep the stacking default weaker than layout rules such as sticky directories. */
-  :where(:is(.ui-card, .ui-panel):hover:not([aria-disabled='true']):is([tabindex='0'], [role='button'],
+  /* 外层保持原位，内层上浮时下边沿仍能命中外层。 */
+  :where([data-surface-frame]:hover) > :where(:is(.ui-card, .ui-panel):not([aria-disabled='true']):is([tabindex='0'], [role='button'],
     :has(a[href], summary, :is(button, input, select, textarea):enabled:not([aria-disabled='true'])))) {
     position: relative;
     z-index: var(--layer-local-overlay);

@@ -23,12 +23,13 @@ export function readPosition(area: HTMLElement, nearEndPixels = 2, capture = tru
   const ratio = range > 0 ? Math.min(1, top / range) : 0
   const nearLatest = range > 0 && range - top <= nearEndPixels
   const position: ReadingPosition = { top, ratio, nearLatest }
-  if (!capture || nearLatest || range <= 0) return position
+  if (!capture) return position
   const bounds = area.getBoundingClientRect()
   const summary = area.querySelector<HTMLElement>('#console-summary-title')
-  if (summary && summary.getBoundingClientRect().top <= bounds.top && scrollArea(summary.parentElement) === area) {
+  if (summary && summary.getBoundingClientRect().top < bounds.bottom && scrollArea(summary.parentElement) === area) {
+    position.nearLatest = false
     position.summaryOffset = (summary.getBoundingClientRect().top - bounds.top) / (area.currentCSSZoom ?? 1)
-  } else {
+  } else if (!nearLatest && range > 0) {
     const record = captureMessageAnchor(area, 'record')
     if (record && record.offset * (area.currentCSSZoom ?? 1) < bounds.height) position.record = record
   }

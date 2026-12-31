@@ -19,6 +19,8 @@
   background: var(--surface-2);
   border-inline-end: 1px solid var(--rule);
   padding: var(--space-2xs);
+  padding-inline-end: calc(var(--space-2xs) + var(--ui-card-gutter, 0px));
+  scrollbar-width: var(--ui-card-scrollbar, revert-layer);
   container-type: inline-size;
 }
 .ui-thread-list h2 { font-size: var(--text-label); margin: var(--layout-row-pad-y) var(--layout-row-pad-x) var(--space-xs); color: var(--text-2); }
@@ -66,7 +68,11 @@
 .ui-thread-pane { display: flex; flex-direction: column; container: thread / inline-size; }
 .ui-thread-pane > .ui-fixed-toolbar[data-fill] { gap: 0; }
 .ui-threads > .ui-scroll-edge { --mat-scroll-edge-bg: var(--surface-2); }
-.ui-thread-pane .ui-toolbar-body { padding: var(--layout-inline-gap) var(--space-xs-plus); }
+.ui-thread-pane .ui-toolbar-body {
+  padding: var(--layout-inline-gap) var(--space-xs-plus);
+  padding-inline-end: calc(var(--space-xs-plus) + var(--ui-card-gutter, 0px));
+  scrollbar-width: var(--ui-card-scrollbar, revert-layer);
+}
 .ui-thread-heading {
   display: flex;
   align-items: center;

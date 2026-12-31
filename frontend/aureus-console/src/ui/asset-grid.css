@@ -35,11 +35,12 @@
 .ui-asset-grid[data-size=small] { --tile-width: 10rem; --tile-height: calc(10rem + var(--ui-touch)); }
 .ui-asset-grid[data-size=large] { --tile-width: 16rem; --tile-height: calc(17rem + var(--ui-touch)); }
 .ui-asset-workspace[data-automatic=true] .ui-asset-grid { flex: 1; }
-.ui-asset-grid > :not(.ui-asset-card) { grid-column: 1 / -1; align-self: center; justify-self: center; }
+.ui-asset-grid > :not([data-surface-frame]) { grid-column: 1 / -1; align-self: center; justify-self: center; }
 
 .ui-asset-grid > .ui-loading-dots:only-child { grid-row: 1 / -1; }
 
-.ui-asset-grid > .ui-asset-card {
+.ui-asset-grid > [data-surface-frame] { min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.ui-asset-grid .ui-asset-card {
   --asset-action-size: 28px;
   display: grid;
   min-height: 0;

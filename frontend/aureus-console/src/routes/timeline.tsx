@@ -2,7 +2,7 @@ import { LoadingDots, Card, CardHeading, ConversationPage, Destination, EmptySta
   IconButton, Inline, ReceiptAction, RegionFeedback, Select, Stack, Text } from '../ui'
 import { readPosition, restorePosition, type ReadingPosition } from '../ui/reading'
 import { EventBoundary, EventFilters, EventGroup, EventStream } from '../ui/EventStream'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
 import { runActiveRequest } from '../lib/wait';
@@ -85,6 +85,22 @@ function MemorySource({ id }: { id: number }) {
   />;
 }
 
+const RollingSummary = memo(function RollingSummary({ summary }: Pick<TimelinePage, 'summary'>) {
+  const summaries = Object.entries(summary);
+  if (!summaries.length) return null;
+  return <Card data-layout-fixed="" aria-labelledby="console-summary-title"><Stack>
+    <CardHeading level={2} id="console-summary-title" title="滚动摘要" />
+    {summaries.map(([source, text]) => {
+      const { title, facts } = summarySource(source);
+      return <Stack key={source} gap="xs">
+        <CardHeading title={title} />
+        {facts && <Facts items={facts} />}
+        <Text preserve="full">{text}</Text>
+      </Stack>;
+    })}
+  </Stack></Card>;
+});
+
 function TimelineAudit() {
   const client = useQueryClient();
   const [selection, setSelection] = useState(() => client.getQueryData<TimelineSelection>(viewKey) ?? defaultSelection);
@@ -101,6 +117,11 @@ function TimelineAudit() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const visibleData = accessRevoked(olderError) ? undefined : data;
+  // 摘要属于整条时间线，筛选结果只替换事件记录。
+  const [heldSummary, setHeldSummary] = useState<TimelinePage['summary']>();
+  const denied = accessRevoked(query.error) || accessRevoked(olderError);
+  if (denied && heldSummary) setHeldSummary(undefined);
+  const summary = denied ? undefined : heldSummary ?? visibleData?.summary;
   const ready = query.isPlaceholderData ? undefined : visibleData;
   const position = useRef<ReadingPosition | undefined>(undefined);
   const displayed = useRef<TimelineSelection | undefined>(undefined);
@@ -123,7 +144,8 @@ function TimelineAudit() {
     if (!scroll || !ready) return;
     if (displayed.current !== selection) {
       const saved = client.getQueryData<ReadingPosition>(positionKey(selection));
-      if (saved) restorePosition(scroll, saved);
+      if (inherited.current?.summaryOffset !== undefined) restorePosition(scroll, inherited.current);
+      else if (saved) restorePosition(scroll, saved);
       else if (inherited.current) restorePosition(scroll, inherited.current, 'switch');
       else scroll.scrollTop = scroll.scrollHeight;
       displayed.current = selection;
@@ -151,7 +173,8 @@ function TimelineAudit() {
   function select(next: TimelineSelection) {
     if (next.hours === selection.hours && next.types === selection.types) return;
     const scroll = scrollRef.current;
-    if (ready && scroll && scroll.scrollHeight > scroll.clientHeight) {
+    setHeldSummary(summary);
+    if (scroll && (ready || query.isPlaceholderData)) {
       position.current = readPosition(scroll, nearLatestPixels);
       inherited.current = position.current;
     }
@@ -189,10 +212,11 @@ function TimelineAudit() {
 
   function refresh() {
     setOlderError(undefined);
-    void runActiveRequest(() => query.refetch());
+    void runActiveRequest(() => query.refetch()).then(result => {
+      if (result.isSuccess) setHeldSummary(result.data.summary);
+    });
   }
 
-  const summaries = Object.entries(visibleData?.summary ?? {});
   const error = olderError ?? query.error;
   const busy = query.isFetching || query.isPlaceholderData || loadingOlder;
   return <ConversationPage fill title="时间线" headingId="console-timeline-title"
@@ -206,9 +230,9 @@ function TimelineAudit() {
         anchor.current = reading ? readPosition(event.currentTarget, neverFollowLatest) : position.current;
       }
     }}
-    feed={<Stack inert={query.isPlaceholderData}>
+    feed={<Stack>
       {query.isPending && <LoadingDots label="正在读取时间线…" />}
-      {visibleData && <>
+      {visibleData && <Stack inert={query.isPlaceholderData}>
         {(visibleData.has_more || visibleData.next_before_id !== null) && <Inline justify="center">
           {visibleData.has_more && <IconButton icon="refresh" label="还有新记录，继续同步" size="sm" disabled={busy} onClick={refresh} />}
           {visibleData.next_before_id !== null && <ReceiptAction icon="history" operation="加载更早的记录" label="加载更早的"
@@ -218,18 +242,8 @@ function TimelineAudit() {
         {visibleData.records.length
           ? <EventStream ref={listRef} busy={busy}><TimelineRecords data={visibleData} /></EventStream>
           : <EmptyState title="这个时间范围里没有记录。" />}
-        {summaries.length > 0 && <Card aria-labelledby="console-summary-title"><Stack>
-          <CardHeading level={2} id="console-summary-title" title="滚动摘要" />
-          {summaries.map(([source, text]) => {
-            const { title, facts } = summarySource(source);
-            return <Stack key={source} gap="xs">
-              <CardHeading title={title} />
-              {facts && <Facts items={facts} />}
-              <Text preserve="full">{text}</Text>
-            </Stack>;
-          })}
-        </Stack></Card>}
-      </>}
+      </Stack>}
+      {summary && <RollingSummary summary={summary} />}
     </Stack>}
     activity={<RegionFeedback operation="同步时间线" phase={error ? 'error' : 'idle'} announcement="alert"
       message={error ? displayError(error) : undefined}

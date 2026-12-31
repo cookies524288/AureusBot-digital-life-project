@@ -15,7 +15,7 @@ const read = path => readFileSync(path, 'utf8')
 const staticEntries = {
   'index.html': '98b9fa398d825ecfd5c83d94328e529aa04d795240d7af047afb80f93177f667',
   'vite.config.ts': 'dcc55a1370a5802a2a82052e1087ffc008475d59b6170631bd6cb4a96f81941a',
-  '../../aureus/web/static/startup-shell.html': '6a82d5e54daafffcd401021496a9273f13ad0ed06f29e5628b3098bd296f53ee',
+  '../../aureus/web/static/startup-shell.html': 'db36523cc6ea7fba5771043a4e3db9351dea085d6ac02661fc6d2427587ad0e7',
   '../../aureus/web/static/startup-theme.html': 'dbd3615fb4abbe4dd38351f335595e7a330e5290ac65296f31c975344c2708fa',
 }
 

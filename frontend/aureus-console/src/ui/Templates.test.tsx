@@ -21,7 +21,7 @@ test('shared templates omit unused slots and leave frame ownership with the host
 test('dashboard cards remain direct children and status is independently readable', () => {
   const board = renderToStaticMarkup(<DashboardPage title="总览" cards={<><Card>A</Card><Card>B</Card></>}
     feedback={<Text role="status">暂停</Text>} panel="记录" />)
-  expect(board).toMatch(/role="status">暂停.*class="ui-grid"[^>]*><div data-card="" class="ui-card">A<\/div><div data-card="" class="ui-card">B/)
+  expect(board).toMatch(/role="status">暂停.*class="ui-grid"[^>]*><div data-surface-frame="card"><div data-card="" class="ui-card">A<\/div><\/div><div data-surface-frame="card"><div data-card="" class="ui-card">B/)
   expect(board.indexOf('记录')).toBeGreaterThan(board.indexOf('暂停'))
 })
 

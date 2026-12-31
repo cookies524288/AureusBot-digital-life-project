@@ -9,6 +9,9 @@ export interface ButtonProps extends ComponentPropsWithRef<'button'> {
   iconOnly?: boolean
   fullWidth?: boolean
   loading?: boolean
+  'data-motion-press'?: 'none' | 'flat' | 'tactile-3d'
+  /** 已有独立命中层的复合控件保留自己的内容布局。 */
+  framed?: boolean
 }
 
 const glyphs = new Intl.Segmenter()
@@ -23,8 +26,9 @@ function squareContent(children: ReactNode) {
 
 /** 统一操作按钮，纯图标按钮由调用者提供可读名称。 */
 export function Button({
-  variant = 'default', size = 'md', iconOnly = false, fullWidth, loading = false, className, disabled, title, type = 'button', ...props
+  variant = 'default', size = 'md', iconOnly = false, fullWidth, loading = false, framed, className, disabled, title, type = 'button', ...props
 }: ButtonProps) {
+  const layered = !framed && props['data-motion-press'] !== 'none' && props['data-motion-press'] !== 'flat'
   return (
     <button
       data-tooltip={title}
@@ -37,7 +41,9 @@ export function Button({
         size === 'sm' && 'ui-btn-sm', iconOnly && 'ui-btn-icon', className)}
       aria-busy={loading || props['aria-busy']}
       disabled={disabled || loading}
-    />
+    >
+      {layered ? <span data-button-face="">{props.children}</span> : props.children}
+    </button>
   )
 }
 
@@ -80,6 +86,6 @@ export interface DownloadButtonProps {
 export function DownloadButton({ href, label, icon = 'download', variant }: DownloadButtonProps) {
   return <a href={href} download aria-label={label} data-tooltip={label} data-square
     className={uiClassName('ui-btn', 'ui-btn-icon', variant === 'primary' && 'ui-btn-primary')}>
-    <Icon name={icon} />
+    <span data-button-face=""><Icon name={icon} /></span>
   </a>
 }

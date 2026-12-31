@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } fr
 
 import { Button, IconButton } from './Button'
 import { Card } from './Card'
+import { Text } from './Composites'
 import { ScrollEdge } from './ScrollEdge'
 import { SearchField } from './SearchField'
 import { revealPanel } from './motion/updates'
@@ -18,7 +19,7 @@ export interface SettingsMatch {
 
 export interface SettingsLayoutProps<Result extends SettingsMatch = SettingsMatch> {
   idPrefix?: string
-  tabs: readonly { key: string; title: string }[]
+  tabs: readonly { key: string; title: string; description?: string }[]
   selected: string
   selectSection: (key: string) => void
   draftCounts: ReadonlyMap<string, number>
@@ -43,7 +44,7 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
   const indicator = useTabIndicator<HTMLElement>(selected,
     tabs.map(tab => `${tab.title}:${draftCounts.get(tab.key) ?? 0}`).join('|'), ':scope > [aria-current="true"]')
   const tabList = indicator.ref
-  const details = useRef<HTMLFieldSetElement>(null)
+  const details = useRef<HTMLDivElement>(null)
   const previous = useRef(selected)
   useReadingPosition(details, 'settings:' + id + ':' + selected)
   useLayoutEffect(() => {
@@ -116,22 +117,24 @@ export function SettingsLayout<Result extends SettingsMatch>({ idPrefix, tabs, s
         })}
       </nav></ScrollEdge>
     </aside>
-    <ScrollEdge className="cfg-detail-column">
-      <fieldset ref={details} id={`${id}-details`} className="cfg-details" role="region" aria-label="设置项"
-        tabIndex={0} disabled={busy}>
-        <legend className="ui-sr-only">配置字段</legend>
-        <Stack className="config-detail-stack">
-          <Card>
-            <div className="cfg-section-head">
-              <h3>{sectionTitle ?? section?.title}</h3>
-              {sectionActions}
-            </div>
-            <section className="cfg-section-body" aria-label={section?.title}>
-              {children}
-            </section>
-          </Card>
-        </Stack>
-      </fieldset>
-    </ScrollEdge>
+    <Card className="cfg-detail-card">
+      <ScrollEdge className="cfg-detail-column">
+        <div ref={details} id={`${id}-details`} className="cfg-details" role="region" aria-label="设置项" tabIndex={0}>
+          <fieldset disabled={busy}>
+            <legend className="ui-sr-only">配置字段</legend>
+            <Stack className="config-detail-stack">
+              <div className="cfg-section-head">
+                <h3>{sectionTitle ?? section?.title}</h3>
+                {sectionActions}
+                {section?.description && <Text>{section.description}</Text>}
+              </div>
+              <section className="cfg-section-body" aria-label={section?.title}>
+                {children}
+              </section>
+            </Stack>
+          </fieldset>
+        </div>
+      </ScrollEdge>
+    </Card>
   </div>
 }

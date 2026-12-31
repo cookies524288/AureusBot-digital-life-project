@@ -6,5 +6,7 @@ export type PanelProps = ComponentPropsWithRef<'div'>
 
 /** 承载一组工具或数据的面板。 */
 export function Panel({ className, ...props }: PanelProps) {
-  return <div {...props} className={uiClassName('ui-panel', className)} />
+  return <div data-surface-frame="panel">
+    <div {...props} className={uiClassName('ui-panel', className)} />
+  </div>
 }

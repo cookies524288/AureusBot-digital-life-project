@@ -13,7 +13,7 @@ import { media } from './composition-media.mjs'
 // Grants are exact. A file in ui/ cannot draw simply because it lives beside an owner.
 const shared = {
   drawing: {
-    Badge: 'span', Button: 'button a', ButtonGroup: 'div', Card: 'div', ConfirmDialog: 'div',
+    Badge: 'span', Button: 'button a span', ButtonGroup: 'div', Card: 'div', ConfirmDialog: 'div',
     Dialog: 'dialog div h2 form fieldset p', Disclosure: 'details summary div', Divider: 'hr', Drawer: '',
     Controls: 'label input div span', Composites: 'header h2 h3 h4 dl dt dd div p strong span',
     Feedback: 'div span', NoticeCard: 'div span strong',
@@ -43,6 +43,7 @@ const shared = {
       children: 'error ok leaving btn ui-btn',
     },
     templates: {
+      selectors: ['[data-surface-frame]:has(> .ui-template-task)'],
       roots: `
         ui-template ui-template-task ui-template-feedback ui-template-stream ui-resource-list ui-resource-heading ui-resource-feedback
         ui-directory ui-directory-panes ui-directory-list ui-directory-detail ui-fixed-toolbar ui-toolbar-body ui-floating-composer
@@ -54,8 +55,8 @@ const shared = {
       roots: 'full-config-settings cfg-layout config-head-actions full-config-workarea config-detail-stack ui-field-tip ui-field-help',
       children: `
         full-config-head-row config-draft-status config-toolbar config-feedback config-sidebar cfg-search ui-search-field
-        cfg-search-state cfg-search-results nav-item cfg-tab-column cfg-tabs count cfg-path cfg-detail-column cfg-details
-        cfg-section-head cfg-section-body ui-inline ui-btn ui-switch
+        cfg-search-state cfg-search-results nav-item cfg-tab-column cfg-tabs count cfg-path cfg-detail-card cfg-detail-column cfg-details
+        cfg-section-head cfg-section-body ui-inline ui-btn ui-switch ui-stack ui-setting-row ui-setting-label ui-setting-control ui-select-wrap
       `,
       selectors: ["[data-theme='dark'] .cfg-layout"],
     },
