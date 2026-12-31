@@ -234,7 +234,7 @@ if (!add || !send?.disabled || !add.querySelector('svg') || !send.querySelector(
 const sample = document.createElement('span');
 sample.hidden = true;
 sample.style.cssText = 'background: var(--surface); box-shadow: var(--shadow-card);' +
-  'color: var(--text); border: 1px solid var(--bg)';
+  'color: var(--chat-send-bg); border: 1px solid var(--bg)';
 form.append(sample);
 const {backgroundColor, boxShadow, color, borderColor} = getComputedStyle(sample);
 sample.remove();
@@ -246,19 +246,23 @@ const check = () => {
   const css = getComputedStyle(form);
   const radius = parseFloat(css.borderBottomRightRadius);
   const centerY = right.top + right.height / 2;
+  // 两个圆钮各向内收 2px，扩展命中区仍贴合外框。
+  const inset = 2;
   if (left.top < draft.bottom || left.top + left.height / 2 !== centerY ||
-      left.left !== draft.left || right.right !== draft.right || frame.bottom > innerHeight)
+      left.left !== draft.left + inset || right.right !== draft.right - inset ||
+      frame.bottom > innerHeight)
     throw Error('Actions are not on opposite ends below the draft');
   if (right.height !== 36 || right.width !== 36 || left.height !== 36 || left.width !== 36 ||
       send.querySelector('svg').clientWidth !== 20 || add.querySelector('svg').clientWidth !== 24 ||
       parseFloat(getComputedStyle(send).borderRadius) < right.width / 2 ||
-      frame.right - right.right !== 12 || frame.bottom - right.bottom !== 12 ||
-      left.left - frame.left !== 12 || frame.bottom - left.bottom !== 12 ||
-      frame.right - right.left - right.width / 2 !== radius || frame.bottom - centerY !== radius)
-    throw Error('Send circle is not concentric with the composer corner');
-  if (getComputedStyle(send).backgroundColor !== color ||
+      frame.right - right.right !== 12 + inset || frame.bottom - right.bottom !== 12 ||
+      left.left - frame.left !== 12 + inset || frame.bottom - left.bottom !== 12 ||
+      frame.right - right.left - right.width / 2 !== radius + inset ||
+      frame.bottom - centerY !== radius)
+    throw Error('圆钮与输入框圆角间距不符');
+  if (getComputedStyle(send.querySelector('[data-button-face]')).backgroundColor !== color ||
       getComputedStyle(send.querySelector('svg')).color !== borderColor)
-    throw Error('Send must use the current text and paper colors');
+    throw Error('发送按钮应使用中性底色和纸面色图标');
   const input = getComputedStyle(field);
   if (!backgroundColor.startsWith('rgb(') || css.backgroundColor !== backgroundColor ||
       css.backgroundImage !== 'none' || boxShadow === 'none' || css.boxShadow !== boxShadow ||

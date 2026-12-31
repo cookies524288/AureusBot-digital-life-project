@@ -172,6 +172,8 @@ await wait(() => getComputedStyle(details, '::details-content').overflow === 'vi
   '摘要展开完成');
 const trigger = action('连接说明');
 trigger.scrollIntoView({ block: 'center', behavior: 'instant' });
+// 正文滚动后，ScrollEdge 的同步轨道会在下一帧派发滚动事件并关闭已打开的提示。
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 check(hidden() && tip().role === 'tooltip', '关联提示，按需读取状态');
 action('编辑示例').focus({preventScroll: true});
 """)

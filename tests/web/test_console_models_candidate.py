@@ -397,11 +397,11 @@ edit.scrollIntoView({block:'center'});
 const verbs = ['测试', '编辑', '删除'];
 for (const verb of verbs) {
   const control = action(verb);
-  const rect = control.getBoundingClientRect(), svg = control.firstElementChild;
+  const rect = control.getBoundingClientRect(), svg = control.querySelector('svg.ui-icon');
   check(control.getAttribute('aria-label') === `${verb}模型 fixture-row`, '名称包含具体模型');
   const touch = innerWidth <= 820 ? 44 : 36;
   check(rect.width >= touch && rect.height >= touch, '按钮触控规格');
-  check(svg.getAttribute('aria-hidden') === 'true', '图标对读屏隐藏');
+  check(svg?.getAttribute('aria-hidden') === 'true', '图标对读屏隐藏');
   const iconRect = svg.getBoundingClientRect();
   check(iconRect.width === 16 && iconRect.height === 16, '像素图标规格');
 }
@@ -432,7 +432,7 @@ check(document.activeElement === action('编辑') &&
                     browser,
                     CONTROLS
                     + f"""
-const shift = () => getComputedStyle(action('编辑')).transform;
+const shift = () => getComputedStyle(action('编辑').querySelector('[data-button-face]')).transform;
 await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 === {hover},
   '悬停位移');
 """,
@@ -448,7 +448,7 @@ await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 ===
                     browser,
                     CONTROLS
                     + f"""
-const shift = () => getComputedStyle(action('编辑')).transform;
+const shift = () => getComputedStyle(action('编辑').querySelector('[data-button-face]')).transform;
 await wait(() => new DOMMatrix(shift() === 'none' ? undefined : shift()).m42 === {pressed},
   '按压位移');
 """,
@@ -1457,8 +1457,11 @@ for (const badge of badges) {
 const css = getComputedStyle(table);
 const sample = document.createElement('span');
 sample.style.borderRadius = 'var(--mat-card-radius)';
+sample.style.backgroundColor = 'var(--surface-summary)';
+sample.style.color = 'var(--mat-card-bg)';
+sample.style.borderColor = 'var(--shell-stitch)';
 table.parentElement.append(sample);
-const radius = getComputedStyle(sample).borderTopLeftRadius;
+const {borderTopLeftRadius: radius, backgroundColor, color, borderColor} = getComputedStyle(sample);
 sample.remove();
 const rounded = node => ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight']
   .every(side => getComputedStyle(node)['border' + side + 'Radius'] === radius);
@@ -1490,8 +1493,10 @@ check(panel?.querySelector('h2')?.innerText === 'South' &&
 const providerTitleStyle = getComputedStyle(panel.querySelector('h2'));
 const address = getComputedStyle(panel.querySelector('.ui-text'));
 const bodySize = parseFloat(getComputedStyle(document.body).fontSize);
-check(getComputedStyle(panel).backgroundColor === getComputedStyle(sidebar).backgroundColor,
-  '厂商操作栏与目录底色一致');
+check(getComputedStyle(panel).backgroundColor === backgroundColor &&
+  getComputedStyle(panel).borderColor === borderColor &&
+  getComputedStyle(sidebar).backgroundColor === color,
+  '厂商操作栏使用摘要底色与加深边框，目录保留卡片底色');
 check(parseFloat(providerTitleStyle.fontSize) > bodySize &&
   Number(providerTitleStyle.fontWeight) >= 700,
   '厂商名称大于正文且加粗');

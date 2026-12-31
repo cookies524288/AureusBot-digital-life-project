@@ -189,7 +189,7 @@ const panel = document.getElementById(active.getAttribute('aria-controls'));
 const rows = nodes => new Set([...nodes].map(node =>
   Math.round(node.getBoundingClientRect().top))).size;
 if (rows(tabs.querySelectorAll('[role=tab]')) !== 1) throw Error('学习页签换行');
-const toolbar = document.querySelector('.ui-collection-content > .ui-card');
+const toolbar = document.querySelector('.ui-collection-content > [data-surface-frame] > .ui-card');
 if (document.querySelector('.ui-collection-feedback')) throw Error('表达页空闲时保留反馈占位');
 if (rows(toolbar.querySelectorAll('.ui-button-group > button')) > 2) throw Error('按钮超过两排');
 const sort = toolbar.querySelector('select[data-tooltip*="缺少活动时间"]');
