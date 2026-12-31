@@ -602,6 +602,33 @@ async def test_inbox_page_borrows_only_for_legacy_lookahead(
             assert pool.take_count() == 1
 
 
+def test_expression_batches_commit_across_reopens_and_wraparound(tmp_path: Path) -> None:
+    """同一合成库重开、跨轮和不足一批的尾部都要实际发布。"""
+    batch = bench.INDEX_BATCH_SIZE
+    scale = replace(SCALE, expressions=batch + 1, vectors=batch + 1)
+    previous: dict[str, tuple[float, ...]] = {}
+    for sizes in ((batch, 1), (batch, 1, batch), (1,)):
+        with bench.open_environment(tmp_path, scale) as env:
+            writes = bench.WriteStats(database=env.paths.database_file)
+            for expected in sizes:
+                sqlite.add_write_timing_observer(writes.record)
+                try:
+                    env.publish_vectors()
+                finally:
+                    sqlite.remove_write_timing_observer(writes.record)
+                report = writes.report(reset=True)
+                stages = report["memory.expression_index_stage"]["committed_count"]
+                assert isinstance(stages, int) and stages >= 1
+                assert report["memory.expression_index_commit"]["committed_count"] == 1
+                assert "memory.expression_index_cancel" not in report
+                current = {
+                    row.entry.entry_key: tuple(row.vector)
+                    for row in env.index.indexed(bench.INDEX_SPACE, env.vector_entries)
+                }
+                assert sum(previous.get(key) != value for key, value in current.items()) == expected
+                previous = current
+
+
 @pytest.mark.asyncio
 async def test_runtime_wiring_reports_actual_writers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -633,7 +660,7 @@ async def test_runtime_wiring_reports_actual_writers(
                 for action in (
                     bench._inbox_writer(env.inbox),
                     bench._language_writer(env.language),
-                    bench._publish_writer(env.index, env.vector_entries, env.vector_values),
+                    env.publish_vectors,
                     bench._timeline_writer(env.timeline),
                 ):
                     await asyncio.to_thread(action)

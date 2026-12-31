@@ -42,6 +42,7 @@ from aureus.channels import WebChannel
 from aureus.common import AureusPaths, Clock, SystemClock, WebConfig
 from aureus.common.sqlite import (
     add_write_timing_observer,
+    read_only_connection,
     register_read_pool,
     remove_write_timing_observer,
     unregister_read_pool,
@@ -65,6 +66,7 @@ from aureus.memory import (
 )
 from aureus.memory.emoji import emoji_media_type
 from aureus.memory.expression_ranking import fingerprint
+from aureus.memory.expression_snapshot import read_generation
 from aureus.memory.language import LanguageEntry, LanguageSample
 from aureus.memory.workbench_id_backfill import (
     EmojiWorkbenchIdSource,
@@ -125,6 +127,7 @@ MESSAGE_PAGE_LIMIT = 50
 VECTOR_DIMENSION = 32
 INDEX_SPACE = "bench.expression"
 INDEX_BATCH_SIZE = 20
+VECTOR_SHIFT = 0.01
 # 直接写库的批次上限；短事务之间释放写门闩（D210 的同一原则）。
 SEED_BATCH_SIZE = 200
 # 审批和缩略图用的表情样本数。
@@ -180,7 +183,7 @@ class BenchEnvironment:
     app: FastAPI
     emoji_count: int
     vector_entries: list[LanguageEntry]
-    vector_values: list[tuple[float, ...]]
+    publish_vectors: Callable[[], None]
     first_conversation: ConversationKey
     wiring: Wiring
     revision: str | None
@@ -289,6 +292,8 @@ def open_environment(
             ]
         ).run()
         vector_entries, vector_values = _load_vectors(language, scale)
+        with read_only_connection(paths.database_file) as connection:
+            generation = read_generation(connection, INDEX_SPACE)
         app = _build_app(paths, clock, timeline, sessions, language, emojis, inbox)
         yield BenchEnvironment(
             paths,
@@ -302,7 +307,7 @@ def open_environment(
             app,
             emoji_count,
             vector_entries,
-            vector_values,
+            _publish_writer(index, vector_entries, vector_values, generation),
             first_conversation,
             wiring,
             revision,
@@ -823,21 +828,25 @@ def _publish_writer(
     index: ExpressionVectorIndex,
     entries: list[LanguageEntry],
     values: list[tuple[float, ...]],
-) -> Callable[[], object]:
+    generation: int,
+) -> Callable[[], None]:
     """每 30 秒发布一小批表达向量；整张快照比对仍是当前代码的真实开销。"""
-    cursor = Counter()
+    batches = math.ceil(len(entries) / INDEX_BATCH_SIZE)
 
-    def write() -> object:
+    def write() -> None:
+        nonlocal generation
         if not entries:
-            return None
-        start = cursor["offset"] % len(entries)
-        cursor["offset"] += INDEX_BATCH_SIZE
+            return
+        # 本空间只有压测写入。按已提交的代数续跑，每轮反向微调，避免重复向量被去重。
+        cycle, batch = divmod(generation, batches)
+        start = batch * INDEX_BATCH_SIZE
+        shift = -VECTOR_SHIFT if cycle % 2 else VECTOR_SHIFT
         batch_entries = entries[start : start + INDEX_BATCH_SIZE]
         batch_values = [
-            (values[(start + offset)][0] + 0.01, *values[(start + offset)][1:])
-            for offset in range(len(batch_entries))
+            (vector[0] + shift, *vector[1:]) for vector in values[start : start + INDEX_BATCH_SIZE]
         ]
-        return index.publish(INDEX_SPACE, batch_entries, batch_values)
+        index.publish(INDEX_SPACE, batch_entries, batch_values)
+        generation += 1
 
     return write
 
@@ -1178,14 +1187,7 @@ async def run_bench(
                 background = [
                     (INBOX_WRITE_INTERVAL, _inbox_writer(environment.inbox)),
                     (LANGUAGE_OBSERVE_INTERVAL, _language_writer(environment.language)),
-                    (
-                        EXPRESSION_PUBLISH_INTERVAL,
-                        _publish_writer(
-                            environment.index,
-                            environment.vector_entries,
-                            environment.vector_values,
-                        ),
-                    ),
+                    (EXPRESSION_PUBLISH_INTERVAL, environment.publish_vectors),
                     (TIMELINE_WRITE_INTERVAL, _timeline_writer(environment.timeline)),
                 ]
             async with asyncio.TaskGroup() as group:
