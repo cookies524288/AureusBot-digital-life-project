@@ -195,8 +195,16 @@ await document.fonts.ready;
 const viewportLeft = panel.getBoundingClientRect().left + panel.clientLeft;
 const viewportRight = panel.getBoundingClientRect().right - (panel.offsetWidth - panel.clientWidth);
 const metrics = timing.getBoundingClientRect();
-if (Math.abs(timing.querySelector('dt button').getBoundingClientRect().left - metrics.left) > 1)
-  throw Error('timing starts with a blank column');
+// 总览与图标后的标题文字对齐，平台页从计时区左缘开始。
+let start = metrics.left;
+if (compact) {
+  const title = panel.closest('article').querySelector('.ui-dashboard-title');
+  const label = new Range();
+  label.selectNodeContents(title.lastChild);
+  start = label.getBoundingClientRect().left;
+}
+if (Math.abs(timing.querySelector('dt button').getBoundingClientRect().left - start) > 1)
+  throw Error('首项耗时未对齐');
 for (const [index, row] of stages.entries()) {
   const action = row.querySelector('summary') ?? row;
   const box = action.getBoundingClientRect();
@@ -511,11 +519,20 @@ if (!state.includes('空闲') || state.includes('当前任务') || !summary.incl
     /第四行|我现在在待机|精力|信心/.test(summary) || more.innerText !== '更多状态（1）')
   throw Error('redundant status or expanded auxiliary lines');
 await document.fonts.ready;
+// 通过画布读取实际透明度，兼容主题颜色及动画插值使用的不同色彩空间。
+const pixel = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+const opacity = color => {
+  pixel.clearRect(0,0,1,1);
+  pixel.fillStyle = color;
+  pixel.fillRect(0,0,1,1);
+  return pixel.getImageData(0,0,1,1).data[3];
+};
 for (const row of [more, stage]) {
   row.focus({preventScroll:true});
   const style = getComputedStyle(row);
-  await wait(() => row.matches(':focus-visible') && style.backgroundColor !== 'rgba(0, 0, 0, 0)',
-    'keyboard row highlight');
+  await wait(() => row.matches(':focus-visible') && style.outlineStyle === 'solid' &&
+    style.outlineWidth === '1px' && style.outlineOffset === '-2px' && opacity(style.outlineColor),
+    '键盘聚焦时显示内缩轮廓');
   if (document.activeElement !== row || !parseFloat(style.borderRadius) ||
       style.borderRadius !== style.getPropertyValue('--radius-inset').trim())
     throw Error('missing rounded row highlight: ' + row.textContent);
@@ -524,13 +541,13 @@ for (const row of [more, stage]) {
 }
 stage.click();
 await wait(() => [panel, route].every(n => n.scrollHeight > n.clientHeight), 'nested scrolling');
-// Sample the native thumb color, including intermediate frames in any CSS color space.
-const pixel = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+// 正文隐藏原生滚动条时，滑块由同级轨道绘制。
 const alpha = window.alpha = node => {
-  pixel.clearRect(0,0,1,1);
-  pixel.fillStyle = getComputedStyle(node, '::-webkit-scrollbar-thumb').backgroundColor;
-  pixel.fillRect(0,0,1,1);
-  return pixel.getImageData(0,0,1,1).data[3];
+  const separate = getComputedStyle(node).scrollbarWidth === 'none';
+  const owner = separate ? node.parentElement.querySelector(':scope > [data-edge-rail]') : node;
+  if (!owner || owner.hidden || node.hasAttribute('data-edge-owner') !== separate)
+    throw Error('滚动条归属错误 ' + node.className);
+  return opacity(getComputedStyle(owner, '::-webkit-scrollbar-thumb').backgroundColor);
 };
 const move = window.moveInPanel = inset => {
   const {right, top} = panel.getBoundingClientRect();
