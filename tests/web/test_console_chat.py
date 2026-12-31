@@ -385,18 +385,31 @@ await wait(atEnd, 'Last row clears the floating draft without idle feedback spac
 const edge = log.parentElement;
 const box = frame.getBoundingClientRect();
 const viewport = log.getBoundingClientRect();
-const stream = log.closest('.ui-template-stream');
-const gutter = viewport.width - log.clientWidth;
-if (gutter <= 0 || Math.abs(viewport.right - gutter - box.right) > 1 ||
-    document.elementFromPoint(viewport.right - gutter / 2, box.bottom - 12) !== log ||
-    stream.scrollWidth > stream.clientWidth || document.documentElement.scrollWidth > innerWidth)
-  throw Error('The composer covers the scrollbar or the scrollbar exceeds the page');
+// 正文隐藏原生滚动条时，由同级轨道接收拖动。阴影可以外扩，页面不能横向滚动。
+const separate = getComputedStyle(log).scrollbarWidth === 'none';
+const owner = separate ? edge.querySelector(':scope > [data-edge-rail]') : log;
+if (!owner || owner.hidden || log.hasAttribute('data-edge-owner') !== separate)
+  throw Error('私聊滚动条归属错误');
+const range = node => node.scrollHeight - node.clientHeight;
+const aligned = () => Math.abs(range(owner) - range(log)) <= 1 &&
+  Math.abs(owner.scrollTop - log.scrollTop) <= 1;
+await wait(aligned, '私聊滚动条与正文初始范围或位置不同步');
+const track = owner.getBoundingClientRect();
+const gutter = track.width - owner.clientWidth;
+if (gutter <= 0 || track.right - gutter < box.right - 1 ||
+    document.elementFromPoint(track.right - gutter / 2, box.bottom - 12) !== owner)
+  throw Error('私聊输入框遮挡滚动条或轨道无法命中');
+const route = log.closest('.console-route');
+if (track.right > innerWidth || track.left < 0 || track.top < 0 || track.bottom > innerHeight ||
+    log.scrollWidth > log.clientWidth || route.scrollWidth > route.clientWidth ||
+    document.documentElement.scrollWidth > innerWidth)
+  throw Error('私聊轨道超出页面或出现横向溢出');
 if (viewport.bottom < box.bottom - 1 ||
     getComputedStyle(frame.parentElement).backgroundColor !== 'rgba(0, 0, 0, 0)')
   throw Error('Message viewport ends before composer or footer has a backing');
 log.scrollTop -= box.height / 2;
-await wait(() => log.hasAttribute('data-scroll-below') && log.hasAttribute('data-scrolled'),
-  'Scrolled history');
+await wait(() => log.hasAttribute('data-scroll-below') && log.hasAttribute('data-scrolled') &&
+  aligned(), '翻阅历史时滚动条与正文未同步');
 const checkCorners = () => {
   const {left, right, top, bottom} = frame.getBoundingClientRect();
   for (const x of [left + 3, right - 3]) {
@@ -415,7 +428,7 @@ if (row.bottom <= box.top || !frame.contains(under) ||
 log.scrollTop = log.scrollHeight;
 await new Promise(requestAnimationFrame);
 await new Promise(requestAnimationFrame);
-await wait(atEnd, 'Back at bottom');
+await wait(() => atEnd() && aligned(), '返回底部时滚动条与正文未同步');
 if (input.scrollHeight > input.clientHeight + 1 ||
     !document.getElementById(input.getAttribute('aria-describedby')).textContent.includes('Shift+Enter'))
   throw Error('composer prompt wraps or keyboard hint missing');
