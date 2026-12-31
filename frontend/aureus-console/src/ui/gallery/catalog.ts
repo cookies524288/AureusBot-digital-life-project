@@ -94,7 +94,7 @@ export const examples = [
     'ui/Dashboard': 'TileLinks', 'ui/icons/marks': 'BrandMark', 'ui/icons/Icon': 'ShellIcon',
   }),
   ...page('catalog', '表格与选择', 'ResourceExamples', '点击“选择读物”，在“查找书籍”中用方向键选择。',
-    { 'ui/editors': 'DataTable Picker' }),
+    { 'ui/editors': 'DataTable Picker', 'ui/Picker': 'PickerPanel' }),
   ...page('editing', '表单编辑', 'EditingExamples', '选择“跟随主题”锁定纸张，再保存本地示例。',
     { ui: 'Timestamp', 'ui/Editing': 'EditForm FieldGroup FieldHeading OptionRow SettingRow ParameterName' }),
   ...page('management', '目录与编辑', 'ManagementExamples', '在目录或关系图中选择段落，调整顺序后预览原文。', {

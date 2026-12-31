@@ -32,7 +32,7 @@ test('所有共享组件和聚合入口与索引一致，公开名称能从标�
 
 test('每一项均指向实际组件示例或其组合父级', () => {
   const containing: Record<string, string> = {
-    TooltipHost: 'FieldHelp', ModalSurface: 'Dialog', Board: 'DashboardPage',
+    TooltipHost: 'FieldHelp', ModalSurface: 'Dialog', Board: 'DashboardPage', PickerPanel: 'Picker',
     DirectoryEntries: 'DirectoryEditor', DirectoryDetail: 'ResourcePage', FixedToolbar: 'ConversationPage',
     Navigation: 'AppShell', ShellIcon: 'AppShell', BrandMark: 'AppShell', ScrollEdge: 'BoundedFeed',
     TileFace: 'DashboardCard', PanelOutlet: 'ResourcePage', TabStrip: 'Tabs', useTabIndicator: 'Tabs', useTileTracking: 'FlowBoard',
