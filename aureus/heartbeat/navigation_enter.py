@@ -188,6 +188,9 @@ async def enter(
     job = await host._reply_job((heard,), recheck=trace if timed else None, initiative_note=note)
     if job.window_generation != navigation.window_generation or navigation.current != entry.entry:
         return
+    if reviewing_reply and inbox is not None and inbox.has_suspended:
+        # 临时交接结束后应恢复原驻留，不向本轮开放换房或窗口等待。
+        job = replace(job, navigation_call=None)
     if not local:
         current = navigation.window_check()
         page = await navigation.pages.conversation_page(key)

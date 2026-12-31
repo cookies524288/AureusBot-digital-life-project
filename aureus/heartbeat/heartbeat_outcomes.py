@@ -180,9 +180,20 @@ async def _collect_outcome(self: Heartbeat, thought: _Thought) -> None:
     inbox = self._platform_inbox
     bound_arrivals = self._bound_arrivals
     if inbox is not None and inbox.has_suspended and thought.replying_to and outcome.plan:
+        plan = outcome.plan
+        # 临时交接只复查本窗口的正文，不得借复查切入第三个窗口或另约等待。
+        if trace and trace.reviewing_reply and plan.navigation:
+            rest_navigation()
+            return
+        text_reply = plan.reply_mode == "text" and bool(outcome.reply_segments)
         outcome = replace(
             outcome,
-            plan=replace(outcome.plan, wait_seconds=0, followup_seconds=0, continuation=None),
+            plan=replace(
+                plan,
+                wait_seconds=0,
+                followup_seconds=0,
+                continuation=plan.continuation if text_reply else None,
+            ),
         )
     if outcome.plan and outcome.plan.navigation:
         if not self._conversation.history_current(thought.round_trace):

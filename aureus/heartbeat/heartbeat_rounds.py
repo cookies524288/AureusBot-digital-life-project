@@ -153,13 +153,35 @@ async def take_active_inbox(self: Heartbeat, inbox: InboxAttention | None) -> No
             and self._thought is None
             and not restarting
             and not self._residence_waiting_for_delivery()
+            and not _handoff_review_pending(self, inbox)
         ):
             _resume_conversation(self, inbox)
         await self._take_active_inbox(inbox)
 
 
+def _handoff_review_pending(self: Heartbeat, inbox: InboxAttention) -> bool:
+    """临时窗口只在仍可原地复查时推迟恢复，不续期任何驻留。"""
+    navigation = self._navigation
+    pending, continuation = navigation.pending_entry, navigation.continuation
+    if not pending or not continuation or not continuation.reviewing_reply:
+        return False
+    key = pending.entry.key
+    if (
+        navigation.current == pending.entry
+        and navigation._can_act()
+        and navigation.allows(key)
+        and self.allows_emoji_delivery()
+        and not navigation.has_pending_input(include_priority=True)
+        and (key.kind == "local" or inbox.active_conversation == key)
+        and (inbox.deadline is None or self._clock.now() < inbox.deadline)
+    ):
+        return True
+    navigation.rest()
+    return False
+
+
 def _resume_conversation(self: Heartbeat, inbox: InboxAttention) -> None:
-    """交接批次已收束，包括沉默、失败和最后一段回执。"""
+    """交接批次已收束，包括沉默、失败和送达复查结束。"""
     if not inbox.has_suspended:
         return
     if inbox.residence is not None:

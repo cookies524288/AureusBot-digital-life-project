@@ -621,11 +621,82 @@ async def test_priority_handoff_waits_for_last_segment_receipt(
         elif origin_status == "halted":
             assert heart.halt("紧急停止测试")
         assert sent[2].confirm_delivery is not None
+        organs.stay = None
         sent[2].confirm_delivery()
         await heart.beat()
+        if origin_status != "halted":
+            assert active_inbox(heart).active_conversation == owner.conversation
+            assert active_inbox(heart).has_suspended and heart.is_thinking
+            await heart.wait_for_thought()
+            assert len(organs.plans) == 3 and is_reply_review(organs.plans[-1])
+            await heart.beat()
+        else:
+            assert len(organs.plans) == 2
+        assert len(sent) == 3 and not active_inbox(heart).has_suspended
         assert active_inbox(heart).active_conversation == (
             current.conversation if origin_status == "valid" else None
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("after_receipt", ["stop", "revoked", "new_owner", "expired"])
+async def test_handoff_review_yields_before_restoring_original(
+    tmp_path: Path, after_receipt: str
+) -> None:
+    organs = Organs()
+    organs.stay = None
+    async with running_heart(tmp_path, immediate_config(), organs, confirms_delivery=True) as (
+        heart,
+        store,
+        clock,
+        sent,
+    ):
+        await _open_residence(heart)
+        inbox = active_inbox(heart)
+        original, deadline = inbox.residence, inbox.deadline
+        priority = save(store, "priority", "优先来信", mentioned=True)
+        heart.on_inbox_message(priority)
+        await finish_round(heart)
+        assert len(sent) == len(organs.plans) == 1
+        assert inbox.active_conversation == priority.conversation and inbox.has_suspended
+        assert sent[0].confirm_delivery
+        sent[0].confirm_delivery()
+        await heart.flush_channel_records()
+        assert heart._navigation.pending_entry is not None
+        if after_receipt == "revoked":
+            heart.set_inbox_route_filter(lambda key: key != priority.conversation)
+        elif after_receipt == "new_owner":
+            heart.on_inbox_message(save(store, "third", "后到的用户来信", sender="owner"))
+            organs.reply = False
+        elif after_receipt == "expired":
+            clock.advance(WINDOW)
+        else:
+            clock.advance(timedelta(seconds=2))
+        await heart.beat()
+        if after_receipt == "stop":
+            assert inbox.active_conversation == priority.conversation and inbox.has_suspended
+            await heart.wait_for_thought()
+            _, review = organs.plans
+            assert is_reply_review(review)
+            tools = {tool.name for tool in review.tools}
+            assert "stop" in tools and not {"wait", "leave_conversation"} & tools
+            await heart.beat()
+        elif after_receipt == "new_owner":
+            assert inbox.active_conversation == ConversationKey("qq", "bot", "group", "third")
+            assert inbox.has_suspended
+            await heart.wait_for_thought()
+            _, fresh = organs.plans
+            assert not is_reply_review(fresh) and "后到的用户来信" in fresh.prompt
+            await heart.beat()
+        else:
+            assert len(organs.plans) == 1
+        assert not inbox.has_suspended and len(sent) == 1
+        assert heart._navigation.conversation_wait is None
+        assert heart._navigation.pending_entry is heart._navigation.continuation is None
+        if after_receipt == "expired":
+            assert inbox.active_conversation is None
+        else:
+            assert inbox.residence is original and inbox.deadline == deadline
 
 
 @pytest.mark.asyncio
@@ -1098,7 +1169,9 @@ async def test_residence_ends_immediately_when_access_is_lost(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["valid", "expired", "revoked", "disabled", "unverified"])
+@pytest.mark.parametrize(
+    "status", ["valid", "quiet", "expired", "revoked", "disabled", "unverified"]
+)
 async def test_cl01_lifecycle(tmp_path: Path, status: str) -> None:
     organs = Organs()
     organs.response = "第一段。///第二段。"
@@ -1154,7 +1227,8 @@ async def test_cl01_lifecycle(tmp_path: Path, status: str) -> None:
             assert not heart.is_thinking and not inbox.has_suspended
             assert inbox.active_conversation == current.conversation
             return
-        heart.on_inbox_message(save(store, "current", "仍有群友继续讨论"))
+        if status != "quiet":
+            heart.on_inbox_message(save(store, "current", "仍有群友继续讨论"))
         await finish_round(heart)
         assert len(organs.plans) == 2
         assert "网页来信" in organs.plans[-1].prompt
@@ -1171,8 +1245,14 @@ async def test_cl01_lifecycle(tmp_path: Path, status: str) -> None:
         assert sent[-1].confirm_delivery
         sent[-1].confirm_delivery()
         await heart.beat()
+        if status == "quiet":
+            assert inbox.has_suspended and inbox.active_conversation is None
+            await heart.wait_for_thought()
+            assert len(organs.plans) == 3 and is_reply_review(organs.plans[-1])
+            assert "已收到。" in organs.plans[-1].prompt
+            await heart.beat()
         assert not inbox.has_suspended
-        if status == "valid":
+        if status in ("valid", "quiet"):
             assert inbox.residence is original and inbox.deadline == deadline
         else:
             assert inbox.active_conversation is None
