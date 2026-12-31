@@ -20,6 +20,17 @@ test('画廊以可达页签展示部件及禁用、出错、加载状态', () =>
   expect(markup).toContain('aria-busy="true"')
 })
 
+test('面板中的通用 Markdown 示例展示任务清单、强调和表格', () => {
+  const markup = renderToStaticMarkup(<DesignGallery />)
+  expect(markup).toMatch(/<h4[^>]*>资料整理<\/h4>/)
+  expect(markup).toContain('核对<strong>文件名</strong>')
+  expect(markup).toContain('aria-label="已完成"')
+  expect(markup).toContain('aria-label="待完成"')
+  expect(markup).toMatch(/<th\b[^>]*>用途<\/th>/)
+  expect(markup).toContain('<code>notes.md</code>')
+  expect(markup).toMatch(/<td\b[^>]*>笔记<\/td>/)
+})
+
 test('画廊在继承全局密度的样本中展示五个布局积木，并提供局部预览入口', () => {
   const markup = renderToStaticMarkup(<DesignGallery />)
   expect(markup).toContain('>预览密度</label>')

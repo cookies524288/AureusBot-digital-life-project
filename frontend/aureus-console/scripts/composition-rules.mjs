@@ -14,6 +14,7 @@ const portalOwners = new Map([
   ['src/ui/Media.tsx', ['MediaPreview', 'preview', 'document.body']],
 ])
 const themePack = 'src/lib/theme-pack.ts'
+const markdown = 'src/ui/Markdown.tsx'
 const frames = new Set(['src/ui/AppShell.tsx', 'src/ui/gallery/DesignGallery.tsx'])
 const shells = new Set(['src/Shell.tsx', 'src/ui/gallery/ShellExamples.tsx'])
 
@@ -209,13 +210,14 @@ export function inspectComposition({ program, sources, root, report, views = [] 
       if (dependency === 'src/ui/class-name.ts' && !tags) reject(specifier, 'no-private-ui', '使用公开组件属性')
       if (dependency === 'src/plugins/loader.ts') reject(specifier, 'no-plugin-loader', '由宿主渲染插件描述', 'src/plugins')
       if (/^react\/jsx(?:-dev)?-runtime$/.test(target)) reject(specifier, 'no-element-factory', '使用公开组件 JSX')
-      // 文档组件只使用分词器和标题标识生成器，不把 HTML 渲染入口或解析依赖开放给页面。
-      if (owner === 'src/ui/Markdown.tsx' && ts.isImportDeclaration(specifier.parent)) {
+      // 仅允许文档组件使用同步渲染、GFM 和标题标识。语法树依赖只读类型。
+      if (owner === markdown && ts.isImportDeclaration(specifier.parent)) {
         const clause = specifier.parent.importClause
         const bindings = clause?.namedBindings
-        if (target === 'github-slugger' && clause?.name && !bindings) return
-        if (target === 'marked' && !clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.every(item =>
-          item.isTypeOnly || (item.propertyName ?? item.name).text === 'Lexer')) return
+        if ((target === 'github-slugger' || target === 'remark-gfm') && clause?.name && !bindings) return
+        if (target === 'react-markdown' && clause?.name && (!bindings || (ts.isNamedImports(bindings)
+          && bindings.elements.every(item => item.isTypeOnly && (item.propertyName ?? item.name).text === 'Components')))) return
+        if ((target === 'mdast' || target === 'hast') && clause?.isTypeOnly && bindings && ts.isNamedImports(bindings)) return
       }
       if (dependency.includes('node_modules/') && !/^(?:react(?:-dom)?(?:\/.*)?|@tanstack\/react-(?:router|query))$/.test(target)) {
         reject(specifier, 'no-external-renderer', '使用宿主提供的组件与动效')
@@ -225,6 +227,12 @@ export function inspectComposition({ program, sources, root, report, views = [] 
     function checkElement(node) {
       const tag = node.tagName
       const name = tag.getText(file)
+      if (owner === markdown) {
+        for (const prop of node.attributes.properties) {
+          if (ts.isJsxSpreadAttribute(prop) || prop.name.getText(file) === 'dangerouslySetInnerHTML')
+            reject(prop, 'no-presentation-prop', '文档只传入明确的属性，原始 HTML 保留为文字')
+        }
+      }
       if (ts.isJsxNamespacedName(tag) || (ts.isIdentifier(tag) && /^[a-z]|-/.test(name))) {
         for (const prop of node.attributes.properties) {
           if (ts.isJsxAttribute(prop) && prop.name.getText(file) === 'title') {
@@ -280,6 +288,8 @@ export function inspectComposition({ program, sources, root, report, views = [] 
         reject(node, 'no-element-factory', '使用公开组件 JSX')
       }
       if (animation.test(key) && !motion.has(owner)) reject(node, 'no-raw-animation', '由组件使用共享动效预设', 'src/ui/motion')
+      if (owner === markdown && /^(?:innerHTML|outerHTML|insertAdjacentHTML|setHTML(?:Unsafe)?)$/.test(key))
+        reject(node, 'no-dom-presentation', '文档中的原始 HTML 保留为文字')
       if (tags || motion.has(owner)) return
       if (key === 'classList' && owner === 'src/lib/theme.ts') return
       if (key === 'textContent' && owner === themePack && node.getText() === 'reducedMotionGuard.textContent') return

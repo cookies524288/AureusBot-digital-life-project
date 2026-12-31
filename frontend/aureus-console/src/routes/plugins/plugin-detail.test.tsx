@@ -52,9 +52,11 @@ test('README 保留 Markdown 的语义结构，代码中的标签仍是文本', 
     '行内 `demo`', '```html\n<b>示例</b>\n```', '| 名称 | 类型 |\n| --- | --- |\n| 书名 | 文本 |',
   ].join('\n\n')
   const markup = render({ ...sample, readme })
+  expect(markup).toMatch(/<ul>\s*<li>一级<\/li>/)
+  expect(markup).toMatch(/<ol start="3">\s*<li>打开<\/li>/)
+  expect(markup).toMatch(/<pre\b[^>]*><code\b[^>]*>&lt;b&gt;示例&lt;\/b&gt;\s*<\/code>/)
   for (const tag of ['步骤</h5>', '<p>使用 <strong>书签</strong> 和 <em>标签</em>。', '<blockquote>',
-    '请先阅读', '<ul><li>一级</li>', '<ol start="3"><li>打开</li>', '<code>demo</code>', '<pre',
-    '<code>&lt;b&gt;示例&lt;/b&gt;</code>', '<table>', '<th scope="col">名称</th>', '<td>文本</td>']) {
+    '请先阅读', '<code>demo</code>', '<table>', '<th scope="col">名称</th>', '<td>文本</td>']) {
     expect(markup).toContain(tag)
   }
 })
@@ -93,18 +95,19 @@ test('相对图片仅绑定本包的来源、摘要和文件名，文档按已�
 test('目录项只查当前文档标题，不向仓库请求无效片段，其他文档和网页仍在外部打开', () => {
   const readme = [
     '[前言](#说明) [返回](README.md#说明) [重名](./README.md#%E8%AF%B4%E6%98%8E-1)',
-    '[找不到](README.md#控制台) [错误编码](./README.md#%FF) [站点](https://example.org/a#说明)',
+    '[找不到](README.md#控制台) [错误编码](./README.md#%FF) [双编码](README.md#%25E8%25AF%25B4%25E6%2598%258E)',
+    '[站点](https://example.org/a#说明)',
     '[文档](doc/README.md#说明)', '## 说明', '### 说明',
   ].join('\n\n')
   const withoutRepo = render({ ...sample, manifest: { ...sample.manifest, repository: undefined }, readme })
   for (const markup of [withoutRepo, render({ ...sample, readme })]) {
     expect(markup.match(/<a href="#[^"]*"/g)).toHaveLength(3)
-    expect(markup).toContain('找不到 错误编码')
+    expect(markup).toContain('找不到 错误编码 双编码')
     expect(markup).toContain('href="https://example.org/a#%E8%AF%B4%E6%98%8E" target="_blank"')
     expect(markup).not.toContain('blob/HEAD/README.md')
   }
   expect(withoutRepo).not.toContain('github.com')
-  expect(render({ ...sample, readme })).toContain('href="https://github.com/example/demo/blob/HEAD/doc/README.md#说明"')
+  expect(render({ ...sample, readme })).toContain('href="https://github.com/example/demo/blob/HEAD/doc/README.md#%E8%AF%B4%E6%98%8E"')
 })
 
 test('危险协议、凭据、绝对路径与目录逃逸不能成为文档链接或图片', () => {

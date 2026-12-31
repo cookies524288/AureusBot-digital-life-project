@@ -37,16 +37,47 @@ const library = {
   'ui/index.ts': 'export { Button } from "./Button"',
 }
 
-test('只有 Markdown 组件可引入标题标识生成器和分词器，不可引入 HTML 渲染器', () => {
+test('文档渲染器、GFM、标题标识和语法树类型仅供共享 Markdown 组件导入', () => {
+  const imports = `import ReactMarkdown, { type Components } from 'react-markdown'
+    import remarkGfm from 'remark-gfm'
+    import Slugger from 'github-slugger'
+    import type { Root } from 'mdast'
+    import type { Element } from 'hast'`
   const files = {
-    'node_modules/marked/index.d.ts': 'export class Lexer {} export type Token = {} ; export function parse(): string',
+    'node_modules/react-markdown/index.d.ts': 'export default function Markdown(): unknown; export type Components = {}',
+    'node_modules/remark-gfm/index.d.ts': 'export default function remarkGfm(): void',
     'node_modules/github-slugger/index.d.ts': 'export default class GithubSlugger {}',
-    'ui/Markdown.tsx': "import { Lexer, type Token } from 'marked'\nimport Slugger from 'github-slugger'",
-    'page.tsx': "import { Lexer } from 'marked'\nimport Slugger from 'github-slugger'",
+    'node_modules/mdast/index.d.ts': 'export type Root = {}',
+    'node_modules/hast/index.d.ts': 'export type Element = {}',
+    'node_modules/rehype-raw/index.d.ts': 'export default function raw(): void',
+    'ui/Markdown.tsx': imports,
   }
-  expect(inspect(files)).toEqual(['src/page.tsx:1:no-external-renderer', 'src/page.tsx:2:no-external-renderer'])
-  expect(inspect({ ...files, 'ui/Markdown.tsx': "import { parse as Lexer } from 'marked'" }))
-    .toContain('src/ui/Markdown.tsx:1:no-external-renderer')
+  expect(inspect(files)).toEqual([])
+  expect(inspect({ ...files, 'page.tsx': imports }))
+    .toEqual([1, 2, 3, 4, 5].map(line => `src/page.tsx:${line}:no-external-renderer`))
+  for (const source of [
+    "import Renderer, { MarkdownAsync } from 'react-markdown'",
+    "export { default } from 'react-markdown'",
+    "import * as helpers from 'remark-gfm'",
+    "import { Root } from 'mdast'",
+    "import { Element } from 'hast'",
+    "import raw from 'rehype-raw'",
+  ]) {
+    expect(inspect({ ...files, 'ui/Markdown.tsx': source }), source)
+      .toEqual(['src/ui/Markdown.tsx:1:no-external-renderer'])
+  }
+})
+
+test('Markdown 不能直接写入 HTML 或向渲染器透传未审查的属性', () => {
+  expect(inspect({
+    'ui/Markdown.tsx': `const unsafe = <div dangerouslySetInnerHTML={{ __html: input }} />
+      const spread = <Renderer {...options} />
+      element.innerHTML = input`,
+  })).toEqual([
+    'src/ui/Markdown.tsx:1:no-presentation-prop',
+    'src/ui/Markdown.tsx:2:no-presentation-prop',
+    'src/ui/Markdown.tsx:3:no-dom-presentation',
+  ])
 })
 
 test('T2 accepts public controls, aliases, named behavior and inline behavioral props', () => {

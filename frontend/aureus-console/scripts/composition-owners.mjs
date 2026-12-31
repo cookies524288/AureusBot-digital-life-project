@@ -22,7 +22,7 @@ const shared = {
     Templates: 'section div h1 span main form a', SettingsLayout: 'div aside form label span nav fieldset legend h3 section code',
     EmptyState: 'div p', Field: 'div label', FieldHelp: 'div b', FilePicker: 'input', FormRow: 'div label span',
     Grid: 'div', Inline: 'div', Input: 'input', ListRow: 'ul li', NavItem: 'a', NoticeSurface: 'div',
-    Markdown: 'div p h4 h5 h6 strong em del br hr blockquote code pre ol ul li span a table thead tr th tbody td',
+    Markdown: 'div p span a pre table th td',
     PageFrame: 'div', PageHeader: 'header div h1 p', Pager: 'button span form nav', Panel: 'div',
     Progress: 'progress div span', ScrollEdge: 'div', SearchField: 'span', Section: 'section', Select: 'span select option optgroup div',
     Stack: 'div', Switch: 'label input span', Tabs: 'div span button nav h2', Textarea: 'textarea',

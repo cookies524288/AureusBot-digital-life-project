@@ -4,16 +4,17 @@
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.ui-markdown :where(h4, h5, h6, p, ul, ol, blockquote, hr, pre) { margin: 0; }
-.ui-markdown :where(h4, h5, h6, p, ul, ol, blockquote, hr, pre, div):not(:first-child) {
+.ui-markdown :where(h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, hr, pre) { margin: 0; }
+.ui-markdown :where(h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, hr, pre, div):not(:first-child) {
   margin-block-start: var(--space-sm);
 }
-.ui-markdown :is(h4, h5, h6):not(:first-child) { margin-block-start: var(--space-md); }
-.ui-markdown :is(h4, h5, h6) { scroll-margin-block-start: calc(var(--ui-scroll-edge-height) + var(--space-sm)); }
-.ui-markdown h4 { font-size: var(--text-h2); }
+.ui-markdown :is(h1, h2, h3, h4, h5, h6):not(:first-child) { margin-block-start: var(--space-md); }
+.ui-markdown :is(h1, h2, h3, h4, h5, h6) { scroll-margin-block-start: calc(var(--ui-scroll-edge-height) + var(--space-sm)); }
+.ui-markdown h1 { font-size: var(--text-title); }
+.ui-markdown h2 { font-size: var(--text-h1); }
+.ui-markdown :is(h3, h4) { font-size: var(--text-h2); }
 .ui-markdown h5 { font-size: var(--text-h3); }
 .ui-markdown h6 { font-size: var(--text-label); }
-.ui-markdown [data-literal] { white-space: pre-wrap; }
 .ui-markdown a { color: var(--info); text-decoration: underline; text-underline-offset: 0.18em; }
 .ui-markdown a[data-image-link] { display: inline-block; white-space: nowrap; }
 .ui-markdown a:hover { text-decoration-thickness: 2px; }

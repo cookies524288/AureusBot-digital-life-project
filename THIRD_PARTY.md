@@ -212,6 +212,6 @@ SOFTWARE.
 
 控制台直接和间接运行依赖的包名、版本、许可证标识和完整通知收录于随包的 [console-NOTICES.txt](aureus/web/static/console-NOTICES.txt)。范围为 `frontend/aureus-console/package-lock.json` 中的非开发依赖。各包进入浏览器产物的实际代码量因构建而异。图标与字体声明另见 [Lucide](aureus/web/static/lucide-LICENSE.txt) 和 [Ark Pixel](aureus/web/static/ark-pixel-OFL.txt)。
 
-控制台使用 Marked 解析插件 README，使用 `github-slugger` 2.0.0 生成目录锚点的标题标识。随包通知保留 Marked 的 MIT 许可和附带的 Markdown 版权声明，以及 `github-slugger` 的 ISC 许可和版权声明。
+控制台的通用 Markdown 组件使用 `react-markdown` 10.1.0 和 `remark-gfm` 4.0.1 渲染文档，两者均采用 MIT 许可。目录锚点使用 `github-slugger` 2.0.0 生成标题标识，采用 ISC 许可。随包通知保留这些包和间接依赖的许可及版权声明，包括 `vfile` 浏览器实现中随附的 path-browserify 和 Node.js 路径模块声明。
 
-按锁文件安装前端依赖后，在源码根目录运行 `uv run --no-sync python scripts/console_notices.py`，离线核对各包的 `package.json` 和 `LICENSE`，相同文本合并列出。依赖变更并复核许可后，加上 `--write` 更新通知文件。`scripts/build_console.py --check` 在重新构建前执行同样的核对。分发通知仍需配套提供相应源码。
+按锁文件安装前端依赖后，在源码根目录运行 `uv run --no-sync python scripts/console_notices.py`，离线核对各包的 `package.json` 和许可文件（`LICENSE`、`license` 或 `license.md`），相同文本合并列出。依赖变更并复核许可后，加上 `--write` 更新通知文件。`scripts/build_console.py --check` 在重新构建前执行同样的核对。分发通知仍需配套提供相应源码。

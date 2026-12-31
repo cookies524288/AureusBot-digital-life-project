@@ -126,7 +126,11 @@ function ComponentSamples() {
         <Section><Panel className="ui-gallery-inset">面板内容</Panel></Section>
         <Divider variant="stitch" />
         <Text>缝线分隔</Text>
-        <Markdown>{'# 使用说明\n\n- **启用**插件\n- 查看 `README.md`'}</Markdown>
+        <Markdown>{[
+          '# 资料整理',
+          '- [x] 核对**文件名**\n- [ ] 归档',
+          '| 文件 | 用途 |\n| --- | --- |\n| `notes.md` | 笔记 |',
+        ].join('\n\n')}</Markdown>
       </GalleryGroup>
       <GalleryGroup title="操作按钮">
         <ButtonGroup aria-label="按钮变体">

@@ -102,7 +102,7 @@
 |---|---|
 | 标题与滚动 | [PageHeader](../../frontend/aureus-console/src/ui/PageHeader.tsx) 使用静态标题和独立操作。[ScrollEdge](../../frontend/aureus-console/src/ui/ScrollEdge.tsx) 直接包裹独立滚动区域，固定工具留在外面。`--ui-scroll-paint-space` 为按钮阴影预留绘制范围。 |
 | 分组与阅读 | `Card`、`Panel`、`Section`、`Divider` 构造分区。`Card` 的 `summary` 变体展示所选对象。[Composites.tsx](../../frontend/aureus-console/src/ui/Composites.tsx) 提供 `Text`、`CardHeading`、`Facts`、`ActionRow`、`Summary`、`Metrics`、`Outcome`、`StageRow`。 |
-| Markdown 说明 | [Markdown](../../frontend/aureus-console/src/ui/Markdown.tsx) 在卡片标题下展示格式化文字。直接从 `ui/Markdown` 导入，传入 Markdown 字符串。默认只显示文档结构和文字，代码块与宽表格可在卡片内横向滚动。插件详情提供链接和图片的地址解析规则，使用 [MediaPreview](../../frontend/aureus-console/src/ui/Media.tsx) 在行内显示图片，点击放大。 |
+| Markdown 说明 | [Markdown](../../frontend/aureus-console/src/ui/Markdown.tsx) 在卡片标题下展示格式化文字。直接从 `ui/Markdown` 导入，传入 Markdown 字符串。组件使用 `react-markdown` 与 `remark-gfm` 处理标题、列表、任务项、表格等内容。用 `headingLevel` 指定一级标题的实际层级，默认从卡片内的四级标题开始，最深为六级。代码块与宽表格可在卡片内横向滚动。省略 `resources` 时只显示文字和文档结构。需要图片和链接时，由调用方提供 `link`、`image` 两个地址解析函数，返回 `undefined` 表示只显示文字。要定位当前文档的标题，`link` 返回以 `#` 开头的片段，组件负责解码和查找。图片使用 [MediaPreview](../../frontend/aureus-console/src/ui/Media.tsx) 在行内显示图片，点击放大。 |
 | 普通与确认操作 | [Button](../../frontend/aureus-console/src/ui/Button.tsx) 支持 `default`、`primary`、`danger`、`ghost`。`IconButton` 要有图标和清晰的中文名称，独立刷新可用圆形样式。成对使用 `DecisionButton` 时，按取消、确认的顺序居中排列，在正文说明费用和操作后果。 |
 | 编辑与搜索 | [Editing.tsx](../../frontend/aureus-console/src/ui/Editing.tsx) 提供 `EditForm`、`FieldGroup`、`OptionRow`、`SettingRow` 与 `focusSetting`。`Field` 和 `FormRow` 在同一预留区域交替展示提示和校验错误。`Switch` 表示开关，`Checkbox` 用于选择、筛选与确认。 |
 | 选择与排序 | [Select](../../frontend/aureus-console/src/ui/Select.tsx) 保留原生选择语义，支持 `options` 和分组。[Picker](../../frontend/aureus-console/src/ui/Picker.tsx) 提供可搜索选项与键盘操作。`PickerOption.value` 应唯一。`OrderedList` 用稳定键保持次序。连续数值可用 [PixelSlider](../../frontend/aureus-console/src/ui/PixelSlider.tsx)。 |
@@ -194,7 +194,7 @@
 
 [插件管理页](../../frontend/aureus-console/src/routes/plugins/index.tsx)默认打开「已安装」。搜索和「有更新」可以与「更多筛选」中的分类、状态组合使用。「清除筛选」恢复完整清单。状态条的每一格对应一个条目，文字计数和分组说明加载结果。启用允许插件运行，加载成功还要有相应的运行记录。关闭扩展界面会移除它在控制台注册的内容，后台任务仍可运行。
 
-点击插件主体，或用键盘聚焦后按回车，进入[设置](../../frontend/aureus-console/src/routes/plugins/plugin-detail.tsx)。用 `Tabs` 切换到「详情」，核对作者、版本、来源、摘要、权限和[包内说明](plugin-ui.md#插件说明)。README 卡片使用 `Markdown`。Marked 负责解析，React 绘制允许的元素。原始 HTML 保留为文字。使用 `github-slugger` 为每篇说明单独生成标题标识。点击 README 目录锚点时在当前文档中滚动到对应标题并移交焦点，不改动路由。包内图片按插件来源和包摘要读取，网络图片由浏览器延迟加载。桌面窗口通过已有外链处理打开用户点击的网页链接。列表用 `PreviewCard` 的 `layout="row"` 排列图标、简介和操作，`footer` 显示权限或错误提示。启停、更新和卸载按钮独立于进入设置的按钮。`StatusStrip` 与文字计数配合展示不同状态。内置插件只读，用户安装的插件更新前需确认新包的权限和摘要。卸载会移除程序包、授权和插件数据，确认前请先备份。
+点击插件主体，或用键盘聚焦后按回车，进入[设置](../../frontend/aureus-console/src/routes/plugins/plugin-detail.tsx)。用 `Tabs` 切换到「详情」，核对作者、版本、来源、摘要、权限和[包内说明](plugin-ui.md#插件说明)。README 卡片使用 `Markdown`。通过 `resources` 传入当前插件的链接和图片解析规则，通用组件负责排版与交互。原始 HTML 保留为文字。使用 `github-slugger` 为每篇说明单独生成标题标识。点击 README 目录锚点时在当前文档中滚动到对应标题并移交焦点，不改动路由。包内图片按插件来源和包摘要读取，网络图片由浏览器延迟加载。桌面窗口通过已有外链处理打开用户点击的网页链接。列表用 `PreviewCard` 的 `layout="row"` 排列图标、简介和操作，`footer` 显示权限或错误提示。启停、更新和卸载按钮独立于进入设置的按钮。`StatusStrip` 与文字计数配合展示不同状态。内置插件只读，用户安装的插件更新前需确认新包的权限和摘要。卸载会移除程序包、授权和插件数据，确认前请先备份。
 
 普通扩展使用[声明式界面](plugin-ui.md)。[市场](../../frontend/aureus-console/src/routes/plugins/marketplace.tsx)提供版本和权限预览。读取失败时保留仍有权查看的目录并暂停相关修改。访问被拒时，清除选择和相关视图。
 
