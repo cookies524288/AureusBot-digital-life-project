@@ -17,6 +17,7 @@ from tests.web.test_console_browser import (
     _navigate,
     _set_motion_preference,
 )
+from tests.web.test_console_gallery_browser import _close_gallery, _open_gallery
 from tests.web.test_console_models_candidate import production_console as production_console
 from tests.web.test_inbox_candidate_browser import app_fixture
 from tests.web.test_settings_api import GOOD
@@ -104,18 +105,23 @@ if (Math.abs(submit.getBoundingClientRect().top - top) > 1) throw Error('恢复�
 """,
             )
             _form(browser, GOOD)
+            _evaluate(
+                browser,
+                _THEME_PACK_SELECT
+                + "await wait(() => themePackSelect()?.value === 'demo', '当前包');",
+            )
+            _open_gallery(browser)
             assert (
                 _evaluate(
                     browser,
-                    _THEME_PACK_SELECT
-                    + """
-await wait(() => themePackSelect()?.value === 'demo', '当前包');
+                    """
 const gallery = document.querySelector('.ui-gallery-group');
 return getComputedStyle(gallery).backgroundColor;
 """,
                 )
                 == "rgb(171, 193, 35)"
             )
+            _close_gallery(browser)
             _evaluate(
                 browser,
                 """
@@ -143,8 +149,23 @@ const select = await wait(() => {
     [...field.options].some(option => option.value === 'candidate') && field;
 }, '安装成功');
 select.value = 'candidate'; select.dispatchEvent(new Event('change', {bubbles:true}));
+await wait(() => themePackSelect().value === 'candidate' && !themePackSelect().disabled,
+  '激活陶瓷材质');
+""",
+            )
+            _open_gallery(browser)
+            _evaluate(
+                browser,
+                """
 await wait(() => getComputedStyle(document.querySelector('.ui-gallery-group')).backgroundColor
   === 'rgb(218, 188, 52)', '激活与画廊同步');
+""",
+            )
+            _close_gallery(browser)
+            _evaluate(
+                browser,
+                _THEME_PACK_SELECT
+                + """
 (await wait(() => document.querySelector('[aria-label="删除材质包 陶瓷材质"]:enabled'),
   '激活回读完成')).click();
 const confirm = await wait(() => button('确认删除'), '确认删除');
@@ -185,10 +206,11 @@ def motion_gallery(
                 browser,
                 _THEME_PACK_SELECT
                 + """
-await wait(() => themePackSelect()?.value === 'builtin-warm-paper' &&
-  document.querySelector('.console-route:not([inert]) .ui-gallery')?.checkVisibility(), 'Gallery');
+await wait(() => themePackSelect()?.value === 'builtin-warm-paper', '默认材质包');
 """,
             )
+            _open_gallery(browser)
+            _evaluate(browser, _GALLERY + "await settleEntrance();")
             yield browser
 
 
@@ -204,9 +226,15 @@ const select = (field, value) => {
   field.dispatchEvent(new Event('change', {bubbles:true}));
 };
 const effects = node => node.getAnimations({subtree:true});
+// 懒加载和切换类别会让面板内的可见内容逐项入场，不属于样本自己的试播。
+const panelEntrance = a => a.effect.getKeyframes()[0]?.filter === 'blur(8px)';
+const settleEntrance = () =>
+  Promise.all(effects(gallery).filter(panelEntrance).map(a => a.finished));
+const faceStyle = button => getComputedStyle(button.querySelector(':scope > [data-button-face]'));
 const thumb = () => sample('表单输入', '.ui-switch-track');
 const toggle = () => sample('表单输入', '[role=switch]');
 const translation = () => new DOMMatrix(getComputedStyle(thumb(), '::after').transform).m41;
+const thumbTravel = 14;
 """
 
 
@@ -220,23 +248,38 @@ button('动效').click();
 await wait(() => gallery.querySelector('.ui-gallery-stage'), 'Motion samples');
 const stages = [...gallery.querySelectorAll('.ui-gallery-stage')];
 check(stages.length === 14, 'Every slot has a sample');
+for (const stage of stages) check(effects(stage).every(panelEntrance), '切换类别时不应自动试播');
+await settleEntrance();
 for (const stage of stages) {
   const card = stage.closest('.ui-gallery-group');
   const options = card.querySelector('select');
   const name = card.querySelector('h3').textContent;
   const play = card.querySelector('[aria-label^=试播]');
-  const off = [...options.options].find(item => ['none','instant'].includes(item.value));
+  const off = value => ['none','instant'].includes(value);
+  const stopButton = card.querySelector('[aria-label=停止]');
+  check(stopButton.disabled && [...options.options].every(item => /[一-龥]/.test(item.textContent)),
+    name + ' 未试播时应禁用停止，所有预设应显示中文名称');
+  check(!off(options.value) && [...options.options].some(item => off(item.value)),
+    name + ' 默认启用，且提供关闭选项');
   check(!effects(stage).length, name + ' started without a request');
-  for (const active of [true, false]) {
-    if (!active) select(options, off.value);
+  for (const option of options.options) {
+    if (!option.selected) select(options, option.value);
     await frame();
+    // 切到扁平按钮时先收起静态底影，不能将换肤过渡计作按压试播。
+    const rest = effects(stage).filter(a => a.transitionProperty === 'box-shadow');
+    await Promise.all(rest.map(a => a.finished));
+    check(option.selected && !effects(stage).length, name + ' 切换预设不应自动试播');
+    const position = play.offsetLeft;
     play.click();
     const stop = await wait(() => button('停止'), name + ' started');
+    check(stop === stopButton && position === play.offsetLeft, name + ' 试播后操作区移位');
     await frame(); await frame(); await frame();
     const running = effects(stage);
-    check(Boolean(running.length) === active, name + ' ' + options.value + ' live effects');
+    check(Boolean(running.length) === !off(option.value),
+      name + ' ' + options.value + ' live effects');
     stop.click();
     await wait(() => !button('停止'), name + ' stopped');
+    check(document.activeElement === play && stopButton.disabled, name + ' 停止后焦点未回到试播');
     check(!effects(stage).length && running.every(a => a.playState !== 'running'),
       name + ' cleanup');
   }
@@ -276,7 +319,7 @@ const movement = effects(thumb()).find(a => a.transitionProperty === 'transform'
 check(movement, 'Thumb transition: ' + effects(thumb()).map(a => a.transitionProperty));
 movement.pause();
 movement.currentTime = movement.effect.getTiming().duration / 2;
-check(translation() > 0 && translation() < 18, 'Switch intermediate position');
+check(translation() > 0 && translation() < thumbTravel, 'Switch intermediate position');
 const details = sample('状态与数据', 'details');
 const collapsed = details.offsetHeight;
 const region = () => getComputedStyle(details, '::details-content');
@@ -288,6 +331,7 @@ const dialog = await wait(() => gallery.querySelector('dialog[open]'), 'Open dia
 dialog.querySelector('.ui-dialog-actions button').click();
 await wait(() => dialog.dataset.closing === 'true', 'Closing dialog');
 for (const effect of effects(dialog)) effect.pause();
+// 保持示例和暂停中的动画挂载，通过后台设置的 change 模拟材质包在播放中生效。
 select(themePackSelect(), 'quiet');
 await wait(() => document.documentElement.dataset.motionControlFeedback === 'instant', 'Quiet');
 await wait(() => !dialog.open, 'Closing settles on instant');
@@ -297,8 +341,8 @@ check(details.open && region().overflow === 'visible' && details.offsetHeight > 
   !toggle().checked && translation() === 0, 'Visible final states');
 details.querySelector('summary').click();
 toggle().click();
-check(translation() === 18 && !effects(thumb()).length && details.offsetHeight === collapsed,
-  'Instant reversal');
+check(translation() === thumbTravel && !effects(thumb()).length &&
+  details.offsetHeight === collapsed, 'Instant reversal');
 await wait(() => !themePackSelect().disabled, 'Pack selector available');
 select(themePackSelect(), 'builtin-warm-paper');
 await wait(() => document.documentElement.dataset.motionControlFeedback === 'responsive', 'Reset');
@@ -308,7 +352,7 @@ toggle().click();
 const interrupted = effects(thumb()).find(a => a.transitionProperty === 'transform');
 interrupted.pause();
 interrupted.currentTime = interrupted.effect.getTiming().duration / 2;
-check(translation() > 0 && translation() < 18, 'Restored switch transition');
+check(translation() > 0 && translation() < thumbTravel, 'Restored switch transition');
 """,
     )
     _set_motion_preference(browser, reduced=True)
@@ -319,7 +363,7 @@ check(translation() > 0 && translation() < 18, 'Restored switch transition');
 await wait(() => translation() === 0 && !effects(thumb()).length, 'Reduced settles motion');
 check(document.activeElement === toggle() && !toggle().checked, 'No focus loss');
 toggle().click();
-check(translation() === 18 && !effects(thumb()).length, 'Reduced feedback');
+check(translation() === thumbTravel && !effects(thumb()).length, 'Reduced feedback');
 """,
     )
 
@@ -353,6 +397,7 @@ return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
             + """
 await wait(() => target.matches(':hover'), 'Pointer over target');
 check(getComputedStyle(target).transform === 'none' &&
+  (!target.disabled || faceStyle(target).transform === 'none') &&
   getComputedStyle(target).translate === 'none' && !effects(target).length,
   'Static panel and disabled control stay still');
 """,
@@ -365,7 +410,7 @@ check(getComputedStyle(target).transform === 'none' &&
         + """
 const action = sample('操作按钮', 'button');
 await wait(() => action.matches(':hover') && !effects(action).length, 'Hover');
-check(new DOMMatrix(getComputedStyle(action).transform).m42 === -1, 'Button lift');
+check(new DOMMatrix(faceStyle(action).transform).m42 === -1, 'Button lift');
 check(getComputedStyle(group('操作按钮')).translate === '0px -2px', 'Interactive card');
 """,
     )
@@ -376,7 +421,7 @@ check(getComputedStyle(group('操作按钮')).translate === '0px -2px', 'Interac
         + """
 const action = sample('操作按钮', 'button');
 await wait(() => action.matches(':active') && !effects(action).length, 'Press');
-check(new DOMMatrix(getComputedStyle(action).transform).m42 === 1, 'Press depth');
+check(new DOMMatrix(faceStyle(action).transform).m42 === 1, 'Press depth');
 """,
     )
     browser.command("Input.dispatchMouseEvent", type="mouseReleased", button="left", **coords)
@@ -386,7 +431,7 @@ check(new DOMMatrix(getComputedStyle(action).transform).m42 === 1, 'Press depth'
         + """
 const action = sample('操作按钮', 'button');
 await wait(() => !action.matches(':active') && !effects(action).length, 'Release');
-check(new DOMMatrix(getComputedStyle(action).transform).m42 === -1, 'Release to hover');
+check(new DOMMatrix(faceStyle(action).transform).m42 === -1, 'Release to hover');
 """,
     )
     browser.command("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
@@ -397,7 +442,7 @@ check(new DOMMatrix(getComputedStyle(action).transform).m42 === -1, 'Release to 
 const action = sample('操作按钮', 'button');
 await wait(() => !action.matches(':hover') && !effects(action).length &&
   !effects(group('操作按钮')).length, 'Pointer out');
-check(getComputedStyle(action).transform === 'none' &&
+check(getComputedStyle(action).transform === 'none' && faceStyle(action).transform === 'none' &&
   getComputedStyle(group('操作按钮')).translate === 'none', 'Controls returned to rest');
 """,
     )
@@ -440,6 +485,7 @@ def test_control_state_matrix(motion_gallery: Browser, mode: str) -> None:
     """Separate motion from immediate signals that must not wait for an effect."""
     browser = motion_gallery
     if mode == "instant":
+        _close_gallery(browser)
         _evaluate(
             browser,
             _THEME_PACK_SELECT
@@ -449,6 +495,7 @@ select(themePackSelect(), 'quiet');
 await wait(() => document.documentElement.dataset.motionControlFeedback === 'instant', 'Quiet');
 """,
         )
+        _open_gallery(browser)
     elif mode == "reduced":
         _set_motion_preference(browser, reduced=True)
 
@@ -575,6 +622,7 @@ check(!effects(restored).length && restored.checkVisibility(), 'Re-select withou
 
 def test_quiet_pack_interrupts_route_and_navigation(motion_gallery: Browser) -> None:
     """Complete a pending theme selection while the next page is still entering."""
+    _close_gallery(motion_gallery)
     _evaluate(
         motion_gallery,
         _THEME_PACK_SELECT
@@ -591,10 +639,10 @@ select(themePackSelect(), 'quiet');
 await wait(() => resume, 'Quiet pack pending');
 const route = document.querySelector('.console-route');
 link('/overview').click();
-const entering = await wait(() => location.pathname === '/overview' && route.inert &&
+const entering = await wait(() => location.pathname === '/overview' && !route.inert &&
   !route.hasAttribute('data-route-waiting') && effects(route).find(a =>
-    a.effect.target.matches('.ui-page-header-main') && a.effect.getKeyframes()[0]?.filter
-  ), 'Inert route has a focal effect');
+    a.effect.target.matches('h1') && a.effect.getKeyframes()[0]?.filter?.includes('blur(')
+  ), '切页时标题开始对焦，正文可以交互');
 const active = effects(route).filter(a =>
   !(a instanceof CSSAnimation || a instanceof CSSTransition));
 for (const animation of active) animation.pause();
@@ -623,6 +671,7 @@ check(!route.inert && !route.hasAttribute('data-route-waiting') &&
   getComputedStyle(entering.effect.target).opacity === '1', 'No hidden or inert page after switch');
 check(!effects(nav).length && !effects(backdrop).length &&
   transitions.every(a => a.playState === 'idle') &&
-  getComputedStyle(backdrop).backdropFilter === 'blur(2px)', 'No residual navigation movement');
+  getComputedStyle(backdrop).opacity === '1' &&
+  getComputedStyle(backdrop).backdropFilter === 'blur(4px)', 'No residual navigation movement');
 """,
     )

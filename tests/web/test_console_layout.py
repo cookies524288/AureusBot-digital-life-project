@@ -16,6 +16,7 @@ from tests.web.test_console_browser import (
     _wait_for_reload,
 )
 from tests.web.test_console_browser import built_console as built_console
+from tests.web.test_console_gallery_browser import _close_gallery, _open_gallery
 from tests.web.test_inbox_candidate_browser import app_fixture
 from tests.web.test_timeline_api import GOOD, NOW, FakeHeartbeat
 
@@ -187,7 +188,7 @@ def test_layout_density_and_route_entrance(tmp_path: Path, built_console: None, 
         # 窄屏固定页面留白，选用三档都变化的可见区块间距验证密度。
         density_control = """
 const densityControl = name =>
-  [...document.querySelectorAll('[aria-label=外观与材质] select')].find(
+  [...document.querySelectorAll('[aria-label=外观与材质] select, .ui-gallery select')].find(
   field => field.getAttribute('aria-label') === name ||
     [...field.labels].some(label => label.textContent.trim() === name));
 const readyDensity = () => {
@@ -198,8 +199,6 @@ const select = (field, value) => {
   field.value = value;
   field.dispatchEvent(new Event('change', { bubbles: true }));
 };
-const sampleGap = () => parseFloat(getComputedStyle(
-  document.querySelector('.ui-layout-sample .ui-stack')).rowGap);
 """
         gaps = cast(
             list[float],
@@ -208,6 +207,8 @@ const sampleGap = () => parseFloat(getComputedStyle(
                 density_control
                 + """
 const field = await wait(readyDensity, '设置外观排版密度可选');
+const appearance = field.closest('[aria-label=外观与材质]');
+const sampleGap = () => parseFloat(getComputedStyle(appearance).rowGap);
 if (field.value !== 'comfortable') throw Error('新配置未采用舒适档');
 const measure = async value => {
   select(field, value);
@@ -222,11 +223,15 @@ return [sampleGap(), await measure('compact'), await measure('spacious')];
         assert fixture.config_writes == []
         browser.command("Page.reload")
         _wait_for_reload(browser)
+        _open_gallery(browser)
         assert _evaluate(
             browser,
             density_control
             + """
 const field = await wait(readyDensity, '刷新后的排版密度控件');
+const sampleGap = () => parseFloat(getComputedStyle(
+  document.querySelector('.ui-layout-sample .ui-stack')).rowGap);
+if (sampleGap() !== 16 || field.value !== 'spacious') throw Error('未恢复宽松档');
 const preview = densityControl('预览密度');
 select(preview, 'compact');
 await wait(() => sampleGap() === 8, '画廊单独预览紧凑档');
@@ -236,6 +241,7 @@ await wait(() => sampleGap() === 16, '画廊重新跟随全局宽松档');
 return globalDensity;
 """,
         ) == ["spacious", "spacious"]
+        _close_gallery(browser)
 
         routes = cast(
             list[dict[str, float]],
@@ -250,13 +256,14 @@ const route = document.querySelector('.console-route');
 const viewport = route.parentElement;
 const visit = async path => {
   link(path).click();
+  // 切页时标题对焦与操作同时开始，正文应在动画结束后仍保持相同宽度。
+  const entrance = () => route.querySelector('h1')?.getAnimations().find(animation =>
+    animation.effect.getKeyframes().some(frame => frame.filter?.includes('blur(')));
   await wait(() => location.pathname === path && route.dataset.page === path.slice(1)
-    && route.inert && !route.hasAttribute('data-route-waiting')
-    && route.getAnimations({subtree:true}).some(animation => animation.effect.getKeyframes()
-      .some(frame => frame.filter?.includes('blur('))), `${path} 对焦入场`);
+    && !route.inert && !route.hasAttribute('data-route-waiting') && entrance(), `${path} 对焦入场`);
   if (viewport.querySelector('.console-route-skeleton')) throw Error(`${path} 入场时不应叠加骨架`);
   const entering = metrics(route.firstElementChild);
-  await wait(() => !route.inert, `${path} 正文`);
+  await wait(() => !route.inert && !entrance(), `${path} 正文`);
   const layoutMatches = route.classList.contains('ui-page-frame')
     && route.dataset.layoutWidth === 'wide' && route.dataset.layoutBleed !== 'true';
   if (!layoutMatches) {

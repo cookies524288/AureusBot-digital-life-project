@@ -19,7 +19,8 @@ import {
 } from '../motion/presets'
 import { NoticeDeck, NoticeGroup, NoticeWait } from '../NoticeCard'
 import { Picker } from '../Picker'
-import { examples, pluginExamples, slotLabels, type GalleryCategory, type GalleryExample } from './catalog'
+import { PixelSlider } from '../PixelSlider'
+import { examples, pluginExamples, presetLabels, slotLabels, type GalleryCategory, type GalleryExample } from './catalog'
 import './gallery.css'
 
 const TemplateExamples = lazy(() => import('./TemplateExamples').then(module => ({ default: module.TemplateExamples })))
@@ -29,6 +30,19 @@ type MotionPlayback = { slot: MotionSlot; preset: MotionPreset<MotionSlot>; run:
 
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 const previewNoticeDurationMs = 2000
+
+function groupCount(category: GalleryCategory) {
+  return new Set(examples.filter(item => item.category === category).map(item => item.target)).size
+}
+
+const presetCount = MOTION_SLOT_NAMES.reduce((total, slot) => total + MOTION_SLOTS[slot].length, 0)
+const categorySummary: Record<string, string> = {
+  components: `${groupCount('components')} 组部件`,
+  pages: `${groupCount('pages')} 个页面模板`,
+  icons: `${ICON_NAMES.length} 个图标`,
+  motion: `${MOTION_SLOT_NAMES.length} 种动效，${presetCount} 个预设`,
+  plugins: '阅读清单、阅读设置与同步状态',
+}
 
 function subscribeReducedMotion(change: () => void) {
   const preference = matchMedia(reducedMotionQuery)
@@ -114,6 +128,11 @@ function SelectionSample() {
 function ComponentSamples() {
   const [overlay, setOverlay] = useState<'dialog' | 'drawer' | 'confirm'>()
   const [page, setPage] = useState(1)
+  const chapters = 12
+  const [read, setRead] = useState(7)
+  const [locked, setLocked] = useState(false)
+  const [segmented, setSegmented] = useState(true)
+  const percent = Math.round(read / chapters * 100)
   const [name, setName] = useState('')
   const [action, chooseAction] = useState('')
   const [tab, chooseTab] = useState('first')
@@ -122,26 +141,19 @@ function ComponentSamples() {
 
   return (
     <div className="ui-gallery-grid">
-      <GalleryGroup title="容器与面板">
-        <Section><Panel className="ui-gallery-inset">面板内容</Panel></Section>
-        <Divider variant="stitch" />
-        <Text>缝线分隔</Text>
-        <Markdown>{[
-          '# 资料整理',
-          '- [x] 核对**文件名**\n- [ ] 归档',
-          '| 文件 | 用途 |\n| --- | --- |\n| `notes.md` | 笔记 |',
-        ].join('\n\n')}</Markdown>
-      </GalleryGroup>
       <GalleryGroup title="操作按钮">
-        <ButtonGroup aria-label="按钮变体">
-          <Button onClick={() => chooseAction('开')}>开</Button>
+        <ButtonGroup className="ui-gallery-variants" aria-label="按钮变体">
           <Button onClick={() => chooseAction('默认')}>默认</Button>
           <Button variant="primary" onClick={() => chooseAction('主要')}>主要</Button>
           <Button variant="danger" onClick={() => chooseAction('危险')}>危险</Button>
           <Button variant="ghost" onClick={() => chooseAction('幽灵')}>幽灵</Button>
           <Button disabled>禁用</Button><Button loading>加载中</Button>
-          <IconButton icon="plus" label="添加" onClick={() => chooseAction('添加')} />
           <Button onClick={() => chooseAction('恢复默认设置')}>恢复默认设置</Button>
+          <Button onClick={() => chooseAction('开')}>开</Button>
+          <IconButton icon="plus" label="添加" onClick={() => chooseAction('添加')} />
+          <Button size="sm" onClick={() => chooseAction('小号')}>小号</Button>
+          <IconButton icon="refresh" size="sm" label="刷新示例按钮" onClick={() => chooseAction('刷新')} />
+          <IconButton icon="edit" size="sm" variant="toolbar" label="编辑示例按钮" onClick={() => chooseAction('编辑')} />
         </ButtonGroup>
         <ButtonGroup aria-label="确认操作">
           <DecisionButton choice="cancel" onClick={() => chooseAction('取消')} />
@@ -149,20 +161,55 @@ function ComponentSamples() {
         </ButtonGroup>
         {action && <Text role="status">已选择{action}</Text>}
       </GalleryGroup>
-      <GalleryGroup title="表单输入">
-        <Field label="名称" error={!name.trim() && '请输入名称。'}>
-          <Input placeholder="例如暖纸" value={name} onChange={event => setName(event.target.value)} />
+      <GalleryGroup title="数值与选择">
+        <Field label="已读章节">
+          <PixelSlider label="已读章节" value={read} max={chapters} step={1} disabled={locked} onCommit={setRead} />
         </Field>
-        <Field label="备注"><Textarea rows={2} /></Field>
-        <Field label="下拉选择"><Select defaultValue="first" options={[{ label: '第一个选项', value: 'first' }, { label: '第二个选项', value: 'second' }]} /></Field>
-        <Field label="搜索"><SearchField /></Field>
-        <Field label="选择文件"><FilePicker /></Field>
-        <Field label="开关"><Switch defaultChecked /></Field>
+        <Inline justify="between">
+          <Text>已读 {read} / {chapters} 章</Text>
+          <Badge tone={read === chapters ? 'ok' : 'accent'}>{percent}%</Badge>
+        </Inline>
+        <Progress aria-label="章节进度" value={read} max={chapters} segmented={segmented} />
+        <Inline gap="sm" justify="between">
+          <Checkbox label="分段显示" checked={segmented} onCheckedChange={setSegmented} />
+          <Checkbox label="锁定滑块" checked={locked} onCheckedChange={setLocked} />
+        </Inline>
+        <Inline gap="sm">
+          <Text>剩余</Text>
+          <Meter label="剩余阅读比例" percent={100 - percent} />
+          <Text>{chapters - read} 章</Text>
+        </Inline>
       </GalleryGroup>
-      <SelectionSample />
+      <GalleryGroup title="反馈与弹层">
+        <NoticeSurface tone="ok">预览已更新。</NoticeSurface>
+        <EmptyState title="暂无结果" icon={<Icon name="search" />} />
+        <Inline role="group" aria-label="弹层样本" justify="end">
+          <IconButton icon="restore" label="打开弹窗" onClick={() => setOverlay('dialog')} />
+          <IconButton icon="chevronLeft" label="打开抽屉" onClick={() => setOverlay('drawer')} />
+          <IconButton icon="check" label="打开确认框" onClick={() => setOverlay('confirm')} />
+        </Inline>
+        <Dialog title="弹窗预览" open={overlay === 'dialog'} onOpenChange={closeOverlay} actions={closeAction}>弹窗内容</Dialog>
+        <Drawer title="抽屉预览" open={overlay === 'drawer'} onOpenChange={closeOverlay} actions={closeAction}>抽屉内容</Drawer>
+        <ConfirmDialog title="确认框预览" open={overlay === 'confirm'} message="确认此样本？"
+          onConfirm={closeOverlay} onCancel={closeOverlay} />
+      </GalleryGroup>
+      <GalleryGroup title="导航与页头">
+        <PageHeader title="阅读记录" subtitle="本周读完了 3 篇短文" />
+        <nav aria-label="导航样本">
+          <NavItem active={tab === 'first'} href="#" onClick={event => { event.preventDefault(); chooseTab('first') }}><Icon name="home" />总览</NavItem>
+        </nav>
+        <Tabs aria-label="页签样本" value={tab} onValueChange={chooseTab} items={[
+          { id: 'first', label: '在读', content: <Text>城市花园观察手册</Text> },
+          { id: 'second', label: '读完', content: <Text>夏夜星图</Text> },
+          { id: 'draft', label: '草稿', disabled: true, content: null },
+        ]} />
+      </GalleryGroup>
       <FeedbackSample />
       <GalleryGroup title="摘要与明细">
         <CardHeading title="文件同步" status={<Badge tone="ok">已完成</Badge>} />
+        <Facts items={[
+          { label: '目录', value: '阅读笔记' }, { label: '最近同步', value: '今天 10:12' }, { label: '大小', value: '23 MB' },
+        ]} />
         <Summary text="已同步 6 个文件" detail={<Facts items={[
           { label: '新增', value: 4 }, { label: '更新', value: 2 }, { label: '失败', value: 0 },
         ]} />} />
@@ -181,65 +228,81 @@ function ComponentSamples() {
         </StageRow>
         <StageRow label="再次传输" status="已取消" tone="cancelled" />
       </GalleryGroup>
-      <GalleryGroup title="反馈与弹层">
-        <NoticeSurface tone="ok">预览已更新。</NoticeSurface>
-        <EmptyState title="暂无结果" icon={<Icon name="search" />} />
-        <Inline role="group" aria-label="弹层样本" justify="end">
-          <IconButton icon="restore" label="打开弹窗" onClick={() => setOverlay('dialog')} />
-          <IconButton icon="chevronLeft" label="打开抽屉" onClick={() => setOverlay('drawer')} />
-          <IconButton icon="check" label="打开确认框" onClick={() => setOverlay('confirm')} />
-        </Inline>
-        <Dialog title="弹窗预览" open={overlay === 'dialog'} onOpenChange={closeOverlay} actions={closeAction}>弹窗内容</Dialog>
-        <Drawer title="抽屉预览" open={overlay === 'drawer'} onOpenChange={closeOverlay} actions={closeAction}>抽屉内容</Drawer>
-        <ConfirmDialog title="确认框预览" open={overlay === 'confirm'} message="确认此样本？"
-          onConfirm={closeOverlay} onCancel={closeOverlay} />
-      </GalleryGroup>
-      <GalleryGroup title="状态与数据">
-        <div className="ui-gallery-badges">
-          <Badge>默认</Badge><Badge tone="ok">成功</Badge><Badge tone="warn">警告</Badge>
-          <Badge tone="danger">错误</Badge><Badge tone="info">信息</Badge><Badge tone="accent">重点</Badge>
-        </div>
-        <Progress aria-label="示例进度" value={page} max={3} />
-        <StatusStrip items={[{ label: '已保存', tone: 'ok' }, { label: '进行中', tone: 'info' },
-          { label: '失败', tone: 'danger' }, { label: '暂停', tone: 'neutral' }]} />
-        <Meter label="示例电量" variant="battery" percent={page * 30} />
-        <ActivityList label="近期动态" items={[{
-          id: page, title: ['更新索引', '检查连接', '保存草稿'][page - 1], dateTime: '2026-12-26', time: '10:12',
-        }]} />
-        <RecordList label="示例列表"><ListRow>列表条目</ListRow></RecordList>
-        <Disclosure summary="展开技术信息">技术信息内容</Disclosure>
-        <Pager page={page} totalPages={3} onPageChange={setPage} />
-      </GalleryGroup>
-      <GalleryGroup title="导航与页头">
-        <PageHeader title="样本页头" subtitle="页头副标题" />
-        <nav aria-label="导航样本">
-          <NavItem active={tab === 'first'} href="#" onClick={event => { event.preventDefault(); chooseTab('first') }}><Icon name="home" />总览</NavItem>
-        </nav>
-        <Tabs aria-label="页签样本" value={tab} onValueChange={chooseTab} items={[
-          { id: 'first', label: '第一页', content: '第一页内容' },
-          { id: 'second', label: '第二页', content: '第二页内容' },
-        ]} />
-      </GalleryGroup>
       <GalleryGroup title="布局积木">
         <Panel className="ui-layout-sample">
           <PageFrame width="full" bleed>
             <Stack>
               <Inline gap="xs" justify="between"><strong>会话摘要</strong><Badge tone="ok">已保存</Badge></Inline>
-              <Grid minItemWidth="7em"><Card>未读 2 条</Card><Card>归档 6 条</Card></Grid>
+              <Grid minItemWidth="8em"><Card>未读 2 条</Card><Card>归档 6 条</Card></Grid>
               <FormRow label="标题"><Input defaultValue="本周回顾" /></FormRow>
             </Stack>
           </PageFrame>
         </Panel>
+      </GalleryGroup>
+      <GalleryGroup title="表单输入">
+        <Field className="ui-gallery-field" label="名称" error={!name.trim() && '请输入名称。'}>
+          <Input placeholder="例如暖纸" value={name} onChange={event => setName(event.target.value)} />
+        </Field>
+        <Field className="ui-gallery-field" label="备注"><Textarea rows={2} /></Field>
+        <Field className="ui-gallery-field" label="下拉选择"><Select defaultValue="notes" groups={[
+          { label: '常用', options: [{ label: '笔记', value: 'notes' }, { label: '摘录', value: 'quotes' }] },
+          { label: '归档', options: [{ label: '已封存', value: 'archived', disabled: true }] },
+        ]} /></Field>
+        <Field className="ui-gallery-field" label="搜索"><SearchField /></Field>
+        <Field label="选择文件"><FilePicker /></Field>
+        <Field className="ui-gallery-field" label="开关"><Switch defaultChecked /></Field>
+      </GalleryGroup>
+      <GalleryGroup title="状态与数据">
+        <Inline gap="xs">
+          <Inline gap="xs"><Badge>默认</Badge><Badge tone="ok">成功</Badge><Badge tone="warn">警告</Badge></Inline>
+          <Inline gap="xs"><Badge tone="danger">错误</Badge><Badge tone="info">信息</Badge><Badge tone="accent">重点</Badge></Inline>
+        </Inline>
+        <Inline justify="between">
+          <Text>同步进度</Text>
+          <Progress aria-label="示例进度" value={page} max={3} />
+        </Inline>
+        <StatusStrip items={[{ label: '已保存', tone: 'ok' }, { label: '进行中', tone: 'info' },
+          { label: '失败', tone: 'danger' }, { label: '暂停', tone: 'neutral' }]} />
+        <Inline gap="sm">
+          <Text>电量</Text>
+          <Meter label="示例电量" variant="battery" percent={page * 30} />
+          <Text>{page * 30}%</Text>
+        </Inline>
+        <ActivityList label="近期动态" items={[{
+          id: page, title: ['更新索引', '检查连接', '保存草稿'][page - 1], dateTime: '2026-12-26', time: '10:12',
+        }]} />
+        <RecordList label="示例列表"><ListRow>阅读笔记.md</ListRow><ListRow>本周回顾.txt</ListRow></RecordList>
+        <Disclosure summary="展开技术信息">已完成 {page} 项，共 3 项。</Disclosure>
+        <Pager page={page} totalPages={3} onPageChange={setPage} />
+      </GalleryGroup>
+      <SelectionSample />
+      <GalleryGroup title="容器与面板">
+        <Section><Panel className="ui-gallery-inset">
+          <Inline gap="sm"><Icon name="folder" />归档清单</Inline>
+        </Panel></Section>
+        <Divider variant="stitch" />
+        <Markdown>{[
+          '# 资料整理',
+          '- [x] 核对**文件名**\n- [ ] 归档',
+          '| 文件 | 用途 |\n| --- | --- |\n| `notes.md` | 笔记 |',
+        ].join('\n\n')}</Markdown>
       </GalleryGroup>
     </div>
   )
 }
 
 function IconSamples() {
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const matches = ICON_NAMES.filter(name => name.toLowerCase().includes(term))
   return (
-    <ul className="ui-gallery-icons" aria-label="语义图标">
-      {ICON_NAMES.map(name => <li key={name}><Icon name={name} /><code>{name}</code></li>)}
-    </ul>
+    <Stack>
+      <SearchField aria-label="筛选图标" placeholder="按图标名称筛选" value={query}
+        onChange={event => setQuery(event.currentTarget.value)} />
+      {matches.length ? <ul className="ui-gallery-icons" aria-label="语义图标">
+        {matches.map(name => <li key={name}><Icon name={name} /><code>{name}</code></li>)}
+      </ul> : <Text role="status">没有匹配的图标</Text>}
+    </Stack>
   )
 }
 
@@ -254,7 +317,7 @@ function MotionSample({ slot, playback, stop }: { slot: MotionSlot; playback?: M
       return startRouteEntrance(route.current, { preset })
     }
     if (slot === 'press' || slot === 'nav-expand' || slot === 'control-feedback' || slot === 'card-hover') {
-      // Let the browser paint the initial state before triggering a CSS transition.
+      // 先绘制起始帧，再触发控件过渡。
       let next = requestAnimationFrame(() => {
         next = requestAnimationFrame(() => setTriggered(true))
       })
@@ -264,19 +327,29 @@ function MotionSample({ slot, playback, stop }: { slot: MotionSlot; playback?: M
 
   const animation = playback ? `ui-anim-${slot}` : undefined
   switch (slot) {
-    case 'card-hover': return <Card data-motion-hovered={triggered ? '' : undefined}><Button>悬停预览</Button></Card>
-    case 'tab-switch': return <Panel className={animation}>切换后的面板内容</Panel>
+    case 'card-hover': return <Card data-motion-hovered={triggered ? '' : undefined}>
+      <Inline gap="sm"><Icon name="folder" />阅读笔记<Badge>3 篇</Badge></Inline>
+    </Card>
+    case 'tab-switch': return <Panel className={animation}>
+      <Inline gap="sm"><Badge tone="accent">在读</Badge>夏夜星图</Inline>
+    </Panel>
     case 'control-feedback': return <>
       <Switch checked={triggered} aria-label="控件动效预览" onChange={event => setTriggered(event.target.checked)} />
-      <Disclosure summary="展开详情" open={triggered}>详情内容</Disclosure>
+      <Disclosure summary="同步详情" open={triggered}>已同步 3 条书签</Disclosure>
     </>
-    case 'item-enter': return <RecordList label="条目预览"><ListRow className={animation}>新增条目</ListRow></RecordList>
-    case 'route-enter': return <div ref={route}>
-      <PageHeader title="焦点标题" actions={<><Button size="sm">操作一</Button><Button size="sm">操作二</Button></>} />
-      <Panel>首屏信息</Panel><Panel>内容列表</Panel>
+    case 'item-enter': return <RecordList label="条目预览"><ListRow className={animation}>
+      <Inline gap="sm">周末书单<Badge tone="ok">新增</Badge></Inline>
+    </ListRow></RecordList>
+    case 'route-enter': return <div ref={route} className="ui-gallery-route">
+      <PageHeader title="我的书架" actions={<Badge>3 本</Badge>} />
+      <Text>上次读到第 7 章</Text>
     </div>
-    case 'dialog-enter':
-    case 'drawer-enter': return <Panel className={animation}><div className="ui-gallery-inset">{slotLabels[slot]}</div></Panel>
+    case 'dialog-enter': return <Panel className={animation}>
+      <Inline gap="sm"><Icon name="check" />已添加书签</Inline>
+    </Panel>
+    case 'drawer-enter': return <Panel className={animation}>
+      <Inline gap="sm"><Icon name="list" />本书目录</Inline>
+    </Panel>
     case 'press': return <Button className="ui-gallery-press" tabIndex={-1}
       data-motion-pressed={triggered ? '' : undefined}>应用</Button>
     case 'notice': return playback
@@ -287,14 +360,17 @@ function MotionSample({ slot, playback, stop }: { slot: MotionSlot; playback?: M
         </NoticeGroup>
       </NoticeDeck>
       : <NoticeSurface>已保存</NoticeSurface>
-    case 'status-pulse': return <span className={`ui-gallery-dot ${animation ?? ''}`} aria-label="在线" role="img" />
+    case 'status-pulse': return <Inline>
+      <span className={`ui-gallery-dot ${animation ?? ''}`} aria-hidden="true" />在线
+    </Inline>
     case 'activity-blink': return playback ? <ActivityIdle label="待机中" /> : <Icon name="zap" />
     case 'ambient-orbit': return <span className={animation}><Icon name="sparkle" /></span>
     case 'flow-dash': return <svg className="ui-gallery-wire" width="108" height="16" viewBox="0 0 108 16" aria-hidden="true">
       {playback ? <FlowEdge path="M4 8h100" position={0} kind="relay" dimmed={false} label="连接" />
         : <path d="M4 8h100" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" />}
     </svg>
-    case 'nav-expand': return <Panel className="ui-anim-nav-expand ui-gallery-nav" data-motion-expanded={triggered ? '' : undefined}>
+    case 'nav-expand': return <Panel className="ui-anim-nav-expand ui-gallery-nav" data-layout-fixed=""
+      data-motion-expanded={triggered ? '' : undefined}>
       <Icon name="home" /><span>{triggered ? '总览' : ''}</span>
     </Panel>
   }
@@ -310,24 +386,27 @@ function MotionCard({ slot, preset: selection, setPreset, playback, play, stop, 
   reduced: boolean
 }) {
   const label = slotLabels[slot]
+  const playButton = useRef<HTMLButtonElement>(null)
   const readPreset = () => currentMotionPreset(slot)
   const packPreset = useSyncExternalStore(change => watchMotionPreset(slot, change), readPreset, readPreset)
   const preset = selection ?? packPreset
   return (
     <GalleryGroup title={label}>
-      <Field label="动效预设">
-        <Select value={preset} onChange={event => {
-          if (playback) stop()
-          setPreset(event.currentTarget.value as MotionPreset<MotionSlot>)
-        }} options={MOTION_SLOTS[slot].map(choice => ({ label: choice, value: choice }))} />
-      </Field>
       <div className="ui-gallery-stage" {...motionPresetAttributes(slot, preset)}>
         <MotionSample key={playback?.run ?? 'still'} slot={slot} playback={playback} stop={stop} />
       </div>
-      <Inline role="group" aria-label={`${label}控制`} justify="end">
-        <IconButton icon="play" label={`试播${label}`} onClick={() => play(slot, preset)} disabled={reduced} />
-        {playback && <IconButton icon="stop" label="停止" onClick={stop} />}
-      </Inline>
+      <div className="ui-gallery-playback" role="group" aria-label={`${label}控制`}>
+        <Select size="sm" aria-label={`${label}预设`} title={preset} value={preset} onChange={event => {
+          if (playback) stop()
+          setPreset(event.currentTarget.value as MotionPreset<MotionSlot>)
+        }} options={MOTION_SLOTS[slot].map(choice => ({ label: presetLabels[choice], value: choice }))} />
+        <IconButton ref={playButton} size="sm" icon="play" label={`试播${label}`}
+          onClick={() => play(slot, preset)} disabled={reduced} />
+        <IconButton size="sm" icon="stop" label="停止" disabled={!playback} onClick={() => {
+          stop()
+          playButton.current?.focus()
+        }} />
+      </div>
     </GalleryGroup>
   )
 }
@@ -339,8 +418,8 @@ function Usage({ example, onReset }: { example: GalleryExample; onReset: () => v
   const sample = (plugin ? 'src/plugins/gallery/' : 'src/ui/gallery/') + example.sample + '.tsx'
   return <Stack gap="xs">
     <Inline justify="between">
-      <Text>{example.label}</Text>
-      <IconButton icon="list" label="全部示例" size="sm" onClick={onReset} />
+      <strong>{example.label}</strong>
+      <Button size="sm" onClick={onReset}><Icon name="list" />全部示例</Button>
     </Inline>
     <Disclosure key={example.value} summary="用法与来源">
       <Facts items={[
@@ -353,15 +432,16 @@ function Usage({ example, onReset }: { example: GalleryExample; onReset: () => v
 }
 
 export interface DesignGalleryProps {
+  labelledBy?: string
   initialTheme?: PreviewTheme
   inheritTheme?: boolean
   initialCategory?: GalleryCategory
   pluginPreview?: ReactNode
 }
 
-/** Keep preview preferences and synthetic activity local to the gallery. */
+/** 预览偏好与模拟操作只在当前画廊生效。 */
 export function DesignGallery({
-  initialTheme = 'light', inheritTheme = false, initialCategory = 'components', pluginPreview,
+  labelledBy, initialTheme = 'light', inheritTheme = false, initialCategory = 'components', pluginPreview,
 }: DesignGalleryProps) {
   const heading = useId()
   const systemTheme = useSyncExternalStore(subscribeTheme, currentTheme, () => initialTheme)
@@ -411,30 +491,36 @@ export function DesignGallery({
   }
 
   return (
-    <Section className="ui-gallery" aria-labelledby={heading}>
+    <Section className="ui-gallery" aria-labelledby={labelledBy ?? heading}>
+      {!labelledBy && <h2 id={heading}>部件与动效预览</h2>}
       <div className="ui-gallery-head">
-        <h2 id={heading}>部件与动效预览</h2>
-        <ButtonGroup aria-label="预览主题">
-          <Button variant={theme === 'light' ? 'primary' : 'default'} aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>浅色</Button>
-          <Button variant={theme === 'dark' ? 'primary' : 'default'} aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>深色</Button>
-        </ButtonGroup>
-        <Field label="预览密度"><Select value={density} onChange={event => setDensity(event.currentTarget.value as Density | '')}
-          options={[{ value: '', label: '跟随设置' }, ...Object.entries(densityLabels).map(([value, label]) => ({ value, label }))]} />
-        </Field>
-      </div>
-      <Inline align="start">
         <div className="ui-gallery-index">
           <Picker preferExact label="查找示例" icon="search" searchLabel="按名称查找示例" listLabel="示例索引"
             empty="没有匹配的示例" options={options} value={selected?.value} onChoose={locate} />
         </div>
-        <Button aria-pressed={narrow} variant={narrow ? 'primary' : 'default'}
-          onClick={() => setNarrow(!narrow)}>窄屏预览</Button>
-      </Inline>
+        <div className="ui-gallery-tools" role="group" aria-label="预览选项">
+          <ButtonGroup aria-label="预览主题">
+            <Button variant={theme === 'light' ? 'primary' : 'default'} aria-pressed={theme === 'light'}
+              onClick={() => setTheme('light')}>浅色</Button>
+            <Button variant={theme === 'dark' ? 'primary' : 'default'} aria-pressed={theme === 'dark'}
+              onClick={() => setTheme('dark')}>深色</Button>
+          </ButtonGroup>
+          <Field label="预览密度">
+            <Select value={density} onChange={event => setDensity(event.currentTarget.value as Density | '')}
+              options={[{ value: '', label: '跟随设置' },
+                ...Object.entries(densityLabels).map(([value, label]) => ({ value, label }))]} />
+          </Field>
+          <Button aria-pressed={narrow} variant={narrow ? 'primary' : 'default'}
+            onClick={() => setNarrow(!narrow)}>窄屏预览</Button>
+        </div>
+      </div>
       <div ref={preview} className="ui-gallery-preview" data-ui-preview-theme={!inheritTheme || theme !== systemTheme ? theme : undefined}
         data-density={density || undefined} data-narrow={narrow || undefined}
         role="region" tabIndex={-1} aria-label={selected ? selected.label + ' 示例' : '示例预览'}>
         {selected && <Usage example={selected} onReset={() => { stop(); setSelected(undefined); preview.current?.focus() }} />}
-        <Tabs aria-label="预览类别" value={category} onValueChange={changeCategory} items={[
+        <Tabs aria-label="预览类别" value={category}
+          actions={<span className="ui-gallery-summary">{selected?.description ?? categorySummary[category]}</span>}
+          onValueChange={changeCategory} items={[
           { id: 'components', label: '部件', content: category === 'components' &&
             <VisibleGroup.Provider value={selected?.target}><ComponentSamples /></VisibleGroup.Provider> },
           { id: 'pages', label: '页面', content: category === 'pages' &&

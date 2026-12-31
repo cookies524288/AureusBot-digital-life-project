@@ -8,14 +8,15 @@ export const consoleDestinations = [
 ] as const
 
 type LearningDestination = `/learning?${string}`
-export type ConsoleDestination = typeof consoleDestinations[number] | LearningDestination
+export const galleryDestination = '/config?preview=gallery'
+export type ConsoleDestination = typeof consoleDestinations[number] | LearningDestination | typeof galleryDestination
 
 export function isLearningDestination(value: unknown): value is LearningDestination {
   return typeof value === 'string' && /^\/learning\?[^#\u0000-\u0020\u007f]+$/.test(value)
 }
 
 export function parseConsoleDestination(value: unknown): ConsoleDestination | undefined {
-  if (isLearningDestination(value)) return value
+  if (value === galleryDestination || isLearningDestination(value)) return value
   return consoleDestinations.find(path => path === value)
 }
 
@@ -30,6 +31,7 @@ export function resolveRootBookmark(hash: string) {
 }
 
 export function resolveAuthNext(pathname: string, next?: unknown, search = '') {
+  if (pathname === '/config' && pathname + search === galleryDestination) return galleryDestination
   const target = pathname === '/auth' ? next : pathname === '/learning' ? pathname + search : pathname
   return parseConsoleDestination(target) ?? '/overview'
 }

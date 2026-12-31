@@ -18,6 +18,15 @@ test('shared templates omit unused slots and leave frame ownership with the host
   expect(empty).not.toContain('旧条目')
 })
 
+test('独立子页排在最前，隐藏的设置工作台仍保留草稿', () => {
+  const subpage = <SettingsPage title="控件预览" headingId="preview">示例</SettingsPage>
+  const markup = renderToStaticMarkup(<SettingsPage workbench title="设置" subpage={subpage}>
+    <Text>待保存的设置</Text>
+  </SettingsPage>)
+  expect(markup).toMatch(/^<section class="ui-template" aria-labelledby="preview">.*示例<\/section>/)
+  expect(markup).toMatch(/<section class="full-config-settings"[^>]+hidden="".*待保存的设置/)
+})
+
 test('dashboard cards remain direct children and status is independently readable', () => {
   const board = renderToStaticMarkup(<DashboardPage title="总览" cards={<><Card>A</Card><Card>B</Card></>}
     feedback={<Text role="status">暂停</Text>} panel="记录" />)

@@ -6,7 +6,7 @@ import { LoadingDots, Button, CardHeading, ConfirmDialog, Disclosure, Facts, Fie
 import { ParameterName, SettingRow, focusSetting } from '../../ui/Editing'
 import { Icon } from '../../ui/icons/Icon'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiData, jsonPost } from '../../lib/api'
@@ -35,8 +35,9 @@ const consoleTabs = destinations.map(([key, title, description]) => ({ key, titl
 const consoleSection = (field: ConfigField) => scenarioFor(field).destination
 const platformSection = (field: ConfigField) => field.group
 
-export default function RuntimeSettings({ onBack, focusField, openEditor, openPlatform }: {
+export default function RuntimeSettings({ onBack, focusField, openEditor, openPlatform, openGallery, gallery }: {
   onBack?: () => void; focusField?: string; openEditor?: (editor: Editor) => void; openPlatform?: (key: string) => void
+  openGallery?: () => void; gallery?: ReactNode
 }) {
   const full = onBack === undefined
   const title = full ? '设置' : 'QQ 设置'
@@ -108,11 +109,23 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const password = useRef<HTMLInputElement>(null)
   const resetPassword = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const galleryEntry = useRef<HTMLButtonElement>(null)
+  const showingGallery = Boolean(full && data && gallery)
+  const wasInGallery = useRef(false)
   useEffect(() => {
-    if (heading.current) return focusAfterRouteEntrance(heading.current)
-  }, [])
+    const returning = wasInGallery.current
+    wasInGallery.current = showingGallery
+    if (showingGallery) {
+      setSelected('basics')
+      return
+    }
+    // 刷新预览后返回时，旧地址的字段定位已经用过，优先回到预览入口。
+    if (returning) appliedFocus.current = focusField
+    const target = returning && galleryEntry.current ? galleryEntry.current : heading.current
+    if (target) return focusAfterRouteEntrance(target)
+  }, [showingGallery])
   useEffect(() => {
-    if (!located) return
+    if (!located || showingGallery) return
     const target = document.getElementById(fieldId(located))
     if (!target) {
       setLocated(undefined)
@@ -124,7 +137,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       focusSetting(element)
       setLocated(undefined)
     })
-  }, [located, selected])
+  }, [located, selected, showingGallery])
   const qqSection = !full && qqGroups.find(tab => tab.key === selected)
   const sections = useMemo(() => {
     if (!full) return []
@@ -415,6 +428,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     label={confirmation ? '核对后保存' : draft.failed ? '重试保存' : '立即保存'}
     variant="primary" disabled={controlsBlocked || !changedFields.length || invalid} onClick={() => save()} />
   return <SettingsPage workbench title={title} headingId="inbox-qq-settings-title" headingRef={heading}
+    subpage={showingGallery && gallery}
     draftStatus={`${saving ? '正在保存' : '未保存'} ${count} 项`}
     actions={full ? <>
       <Inline gap="xs" role="group" aria-label="常用操作">
@@ -537,7 +551,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
             </Stack>
           })}
         </Stack>}
-        {data && full && selected === 'basics' && <AppearancePanel />}
         {data && full && selected === 'advanced' && <Stack role="region" aria-label="全站维护">
           <CardHeading level={4} title={<FieldHelp id="restore-help" title="全站维护">
             预览后用当前网页密码确认重置，保留本机外观。
@@ -549,6 +562,14 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
               onClick={() => void perform(() => previewReset('protected'))} />
           </Inline>
         </Stack>}
+        {data && full && selected === 'basics' && <>
+          <AppearancePanel />
+          {openGallery && <Inline role="region" aria-label="界面预览">
+            <Button ref={galleryEntry} aria-label="部件与动效预览" onClick={openGallery}>
+              <Icon name="eye" />部件与动效预览
+            </Button>
+          </Inline>}
+        </>}
       </SettingsLayout>}
     {review && data && canReview && <ResetPreview data={data} review={review} pending={busy} error={error}
       drafts={[['全站设置', client.getQueryData<Draft>(globalDraft)?.raw ?? {}], ['QQ 设置', client.getQueryData<Draft>(qqDraft)?.raw ?? {}]]}

@@ -4,7 +4,7 @@ import {
 } from '@tanstack/react-router'
 import { ConsoleShell, WaitStatus } from './Shell'
 import { refreshAuth, useAuth } from './lib/auth'
-import { isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
+import { galleryDestination, isLearningDestination, parseConsoleDestination, resolveAuthNext, type ConsoleDestination } from './lib/bookmarks'
 import { GRAPH_MEMORY_PATH, MEMORY_FLOW_PATH, MEMORY_HOME_PATH, MEMORY_INSPECTION_PATH, MEMORY_OPERATIONS_PATH, PICTURE_MEMORY_PATH, PROFILE_MAINTENANCE_PATH, TEXT_MEMORY_PATH } from './routes/memory/paths'
 import { MONITOR_LOGS_PATH, MONITOR_STATUS_PATH } from './routes/monitor/paths'
 import { IconButton } from './ui/Button'
@@ -15,6 +15,7 @@ import { TaskPage } from './ui/Templates'
 import { parseConsoleSearch, stringifyConsoleSearch, validateLearningSearch } from './routes/learning/learning-search'
 
 declare module '@tanstack/react-router' {
+  interface HistoryState { galleryFromSettings?: boolean }
   interface StaticDataRouteOption { layout?: Pick<PageFrameProps, 'width' | 'bleed'> & { compactLines?: boolean } }
 }
 
@@ -64,6 +65,7 @@ function AuthLayout() {
   const state = useAuth()
   const { next } = authRoute.useSearch()
   if (state.mode === 'ready') {
+    if (next === galleryDestination) return <Navigate to="/config" search={{ preview: 'gallery' }} replace />
     if (isLearningDestination(next)) return <Navigate to="/learning" search={validateLearningSearch(parseConsoleSearch(next.slice('/learning'.length)))} replace />
     return <Navigate to={next ?? '/overview'} replace />
   }
@@ -186,8 +188,10 @@ const inboxRoute = createRoute({
 const configRoute = createRoute({
   getParentRoute: () => protectedRoute,
   path: '/config',
-  validateSearch: (search: Record<string, unknown>): { focus?: string } =>
-    typeof search.focus === 'string' ? { focus: search.focus } : {},
+  validateSearch: (search: Record<string, unknown>): { focus?: string; preview?: 'gallery' } => ({
+    focus: typeof search.focus === 'string' ? search.focus : undefined,
+    preview: search.preview === 'gallery' ? 'gallery' : undefined,
+  }),
   component: lazyRouteComponent(() => import('./routes/config')),
 })
 const personaRoute = createRoute({

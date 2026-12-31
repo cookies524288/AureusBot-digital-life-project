@@ -1,4 +1,4 @@
-"""Exercise the gallery in the real settings route, including its local plugin renderer."""
+"""用合成设置检查预览子页、共享组件和本地插件渲染。"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,26 +18,11 @@ from tests.web.test_console_browser import (
     _set_motion_preference,
 )
 from tests.web.test_console_browser import built_console as built_console
-from tests.web.test_inbox_candidate_browser import app_fixture
+from tests.web.test_inbox_candidate_browser import app_fixture, settings_value
 
 pytestmark = pytest.mark.browser
 
-_CONTROLS = """
-const gallery = await wait(() => document.querySelector('.console-route:not([inert]) .ui-gallery'),
-  '设置内的部件与动效预览');
-const preview = gallery.querySelector('.ui-gallery-preview');
-const action = (name, parent = gallery) => [...parent.querySelectorAll('button:enabled')]
-  .find(node => node.getClientRects().length &&
-    (node.ariaLabel || node.innerText.trim()) === name);
-const dropdown = label => [...gallery.querySelectorAll('select')].find(select =>
-  select.getAttribute('aria-label') === label ||
-  [...select.labels].some(node => node.textContent.trim() === label));
-const select = (field, value) => {
-  field.value = value;
-  field.dispatchEvent(new Event('change', {bubbles:true}));
-};
-const search = () => gallery.querySelector('[role=combobox][aria-label=按名称查找示例]');
-const list = () => gallery.querySelector('[role=listbox][aria-label=示例索引]');
+_VIEW = """
 const fits = node => {
   if (!node?.clientWidth || node.scrollWidth > node.clientWidth + 1)
     throw Error('预览被裁切或横向滚动 ' + node?.className);
@@ -53,7 +38,36 @@ const loaded = name => performance.getEntriesByType('resource').some(entry =>
   new URL(entry.name).pathname.includes('/' + name + '-'));
 const frame = () => new Promise(resolve =>
   requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const settleDetails = async () => {
+  // 搜索结果展开或切换密度时，卡片短暂平移，需在实际动画结束后测量命中区域。
+  const body = document.querySelector('#cf-details .cfg-section-body');
+  const card = body.closest('[data-surface-frame=card]');
+  await frame();
+  await wait(() => !card.getAnimations().length && !body.getAnimations().length &&
+    !body.closest('[inert]'), '设置卡片移动与分区切换完成');
+};
 """
+
+_CONTROLS = (
+    _VIEW
+    + """
+const gallery = await wait(() => document.querySelector('.console-route:not([inert]) .ui-gallery'),
+  '部件与动效预览子页');
+const preview = gallery.querySelector('.ui-gallery-preview');
+const action = (name, parent = gallery) => [...parent.querySelectorAll('button:enabled')]
+  .find(node => node.getClientRects().length &&
+    (node.ariaLabel || node.innerText.trim()) === name);
+const dropdown = label => [...gallery.querySelectorAll('select')].find(select =>
+  select.getAttribute('aria-label') === label ||
+  [...select.labels].some(node => node.textContent.trim() === label));
+const select = (field, value) => {
+  field.value = value;
+  field.dispatchEvent(new Event('change', {bubbles:true}));
+};
+const search = () => gallery.querySelector('[role=combobox][aria-label=按名称查找示例]');
+const list = () => gallery.querySelector('[role=listbox][aria-label=示例索引]');
+"""
+)
 
 
 def _exercise(browser: Browser, script: str) -> None:
@@ -72,6 +86,66 @@ def _press(browser: Browser, key: str, code: int) -> None:
         )
 
 
+def _open_gallery(browser: Browser) -> float:
+    """从基础设置末尾用键盘进入预览，设置工作台不可见。"""
+    position = _evaluate(
+        browser,
+        _VIEW
+        + """
+const entry = await wait(() => document.querySelector(
+  '.console-route:not([inert]) #cf-details button[aria-label=部件与动效预览]:enabled'),
+  '基础设置的预览入口');
+if (!entry.matches('.cfg-section-body[aria-label=基础设置] > [aria-label=外观与材质] ~ ' +
+    '[role=region]:last-child button') || entry.innerText.trim() !== '部件与动效预览' ||
+    document.querySelectorAll('button[aria-label=部件与动效预览]').length !== 1 ||
+    document.querySelector('.ui-gallery'))
+  throw Error('基础设置末尾应只显示一个预览入口');
+await settleDetails();
+entry.scrollIntoView({block:'center', behavior:'instant'});
+entry.focus();
+await frame();
+focused(entry);
+return document.querySelector('#cf-details').scrollTop;
+""",
+    )
+    assert isinstance(position, int | float)
+    _press(browser, "Enter", 13)
+    _exercise(
+        browser,
+        """
+const title = await wait(() => heading('部件与动效预览') === document.activeElement &&
+  button('返回基础设置') && action('查找示例') && document.activeElement, '进入独立预览页');
+if (location.pathname !== '/config' ||
+    new URLSearchParams(location.search).get('preview') !== 'gallery' ||
+    gallery.closest('#cf-details') || !document.querySelector('#cf-details')?.closest('[hidden]') ||
+    title.id !== 'config-gallery-title' || gallery.getAttribute('aria-labelledby') !== title.id)
+  throw Error('预览应独占设置正文，保留隐藏的工作台');
+fits(gallery);
+focused(title);
+""",
+    )
+    return position
+
+
+def _close_gallery(browser: Browser, *, back: bool = False) -> None:
+    _evaluate(
+        browser,
+        _VIEW
+        + ("history.back();" if back else "button('返回基础设置').click();")
+        + """
+const entry = await wait(() => !document.querySelector('.ui-gallery') &&
+  button('部件与动效预览') === document.activeElement && document.activeElement,
+  '焦点返回预览入口');
+await frame();
+focused(entry);
+if (location.pathname !== '/config' || new URLSearchParams(location.search).has('preview') ||
+    !document.querySelector('.cfg-section-body[aria-label=基础设置]') ||
+    !document.querySelector('.cfg-tabs [aria-current=true]')?.innerText.startsWith('基础设置'))
+  throw Error('未返回基础设置');
+""",
+    )
+
+
 @contextmanager
 def _gallery(tmp_path: Path, width: int) -> Iterator[Browser]:
     with (
@@ -80,6 +154,7 @@ def _gallery(tmp_path: Path, width: int) -> Iterator[Browser]:
     ):
         _navigate(browser, "/config", location="/auth")
         _form(browser, GOOD)
+        _open_gallery(browser)
         _exercise(
             browser,
             """
@@ -137,7 +212,7 @@ if (!list()?.contains(target) || !target.innerText.startsWith(symbol))
 fits(list());
 await Promise.all(search().parentElement.getAnimations().map(effect => effect.finished));
 focused(search());
-const view = document.querySelector('#cf-details').getBoundingClientRect();
+const view = gallery.closest('.console-route').getBoundingClientRect();
 for (const node of [search(), target]) {
   const rect = node.getBoundingClientRect();
   if (rect.top < Math.max(0, view.top) - 1 || rect.bottom > Math.min(innerHeight, view.bottom) + 1)
@@ -151,8 +226,10 @@ for (const node of [search(), target]) {
         """
 await wait(() => !search() && document.activeElement === preview, '定位成功并移交焦点');
 fits(preview);
+const view = gallery.closest('.console-route').getBoundingClientRect();
 const {left, right, top} = preview.getBoundingClientRect();
-if (left < -1 || right > innerWidth + 1 || top < -1 || top >= innerHeight)
+if (left < -1 || right > innerWidth + 1 || top < Math.max(0, view.top) - 1 ||
+    top >= Math.min(innerHeight, view.bottom))
   throw Error('定位后预览起点不在视口');
 """,
     )
@@ -211,12 +288,21 @@ chrome.webview.postMessage = () => {};
             "Network.setCookie", url=origin, name=SESSION_COOKIE, value=sessions.create()
         )
         _navigate(browser, "/config")
-        _exercise(
-            browser, "await document.fonts.ready; document.querySelector('#cf-search').focus();"
+        _evaluate(
+            browser,
+            _VIEW
+            + """
+await wait(() => document.querySelector(
+  '.console-route:not([inert]) #cf-search:enabled') && button('部件与动效预览'), '设置就绪');
+if (loaded('DesignGallery') || document.querySelector('.ui-gallery'))
+  throw Error('未打开预览就加载了画廊');
+await document.fonts.ready;
+document.querySelector('#cf-search').focus();
+""",
         )
         assert browser.evaluate("!!document.querySelector('.desktop-titlebar')") == desktop
         check_layout = """
-await frame();
+await settleDetails();
 const details = document.querySelector('#cf-details');
 const tabs = document.querySelector('.cfg-tabs');
 const feedback = document.querySelector('.config-feedback [role=status]');
@@ -247,12 +333,12 @@ for (const region of [details, tabs, feedback, font, reset]) {
   const rect = region.getBoundingClientRect();
   const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
   if (!region.contains(center))
-    throw Error('设置区域被遮挡 ' + region.className);
+    throw Error('设置区域被遮挡 ' + region.className + '，命中 ' + center?.className);
 }
 """
-        _exercise(browser, check_layout)
+        _evaluate(browser, _VIEW + check_layout)
         browser.command("Input.insertText", text="模型")
-        _exercise(
+        _evaluate(
             browser,
             """
 const first = await wait(() => document.querySelector('[data-result]'), '搜索结果');
@@ -263,20 +349,24 @@ if (result.top < listbox.top - 1 || result.bottom > listbox.bottom + 1)
         )
         assert not _native_cancel_visible(browser)
         _press(browser, "ArrowDown", 40)
-        _exercise(browser, check_layout + "focused(document.querySelector('[data-result]'));")
+        _evaluate(
+            browser, _VIEW + check_layout + "focused(document.querySelector('[data-result]'));"
+        )
         _press(browser, "Escape", 27)
-        _exercise(
+        _evaluate(
             browser,
-            """
+            _VIEW
+            + """
 const field = document.querySelector('#cf-search');
 await wait(() => !field.value, '重置搜索');
 focused(field);
 """,
         )
         browser.command("Input.insertText", text="模型")
-        _exercise(
+        _evaluate(
             browser,
-            """
+            _VIEW
+            + """
 const clear = await wait(() => document.querySelector(
   'button[aria-label=清空设置搜索]:not([hidden])'), '清空按钮');
 clear.focus();
@@ -284,18 +374,49 @@ focused(clear);
 """,
         )
         _press(browser, "Enter", 13)
-        _exercise(
+        _evaluate(
             browser,
-            """
+            _VIEW
+            + """
 const field = document.querySelector('#cf-search');
 await wait(() => !field.value, '按钮清空搜索');
 focused(field);
-preview.querySelector('input[type=search]').focus();
+button('聊天与回复').click();
+await wait(() => document.querySelector('#cf-details .cfg-section-body[aria-label=聊天与回复]'),
+  '切换设置分区');
+if (document.querySelector('#cf-details button[aria-label=部件与动效预览], .ui-gallery'))
+  throw Error('其他分区仍有预览入口');
+button('基础设置').click();
+await wait(() => button('部件与动效预览'), '恢复预览入口');
 """,
         )
+        # 使用无法保存的数值，避免自动保存与页面切换竞速。
+        settings_value(browser, "样本保留期（天）", "-1")
+        _evaluate(
+            browser,
+            """
+await wait(() => text('未保存 1 项') &&
+  document.querySelector('[aria-label="样本保留期（天）"][aria-invalid=true]'),
+  '待纠正的保留期草稿');
+""",
+        )
+        before = _open_gallery(browser)
+        assert before
+        _exercise(browser, "preview.querySelector('input[type=search]').focus();")
         browser.command("Input.insertText", text="示例")
         assert _native_cancel_visible(browser)
         _find(browser, "StageRow")
+        _close_gallery(browser, back=True)
+        check_draft = """
+if (!text('未保存 1 项') ||
+    document.querySelector('[aria-label="样本保留期（天）"][aria-invalid=true]')?.value !== '-1')
+  throw Error('返回设置后草稿丢失');
+return document.querySelector('#cf-details').scrollTop;
+"""
+        assert _evaluate(browser, check_draft) == before
+        _open_gallery(browser)
+        _close_gallery(browser)
+        assert _evaluate(browser, check_draft) == before
         assert not fixture.config_writes
 
 
@@ -322,6 +443,10 @@ action('深色').click();
 select(dropdown('预览密度'), 'compact');
 await wait(() => preview.dataset.uiPreviewTheme === 'dark' && stackGap() === 8 &&
   getComputedStyle(preview).backgroundColor !== normal, '局部深色和紧凑密度');
+for (const selector of ['.ui-gallery-group h3', '.ui-gallery-group .ui-field-label']) {
+  if (getComputedStyle(preview.querySelector(selector)).color !== getComputedStyle(preview).color)
+    throw Error('深色样本的文字仍沿用外层设置颜色 ' + selector);
+}
 select(dropdown('预览密度'), 'spacious');
 await wait(() => stackGap() === 16, '局部宽松密度');
 action('窄屏预览').focus();
@@ -429,6 +554,32 @@ await wait(() => preview.innerText.includes('{title}'), '已定位 {name}');
 fits(preview);
 """,
             )
+        _find(browser, "Network")
+        _exercise(
+            browser,
+            """
+await wait(() => preview.querySelector('[aria-label=场馆示例]'), '宽松密度下加载关系图');
+await frame();
+fits(preview);
+action('图标').click();
+const filter = await wait(() => preview.querySelector('input[aria-label=筛选图标]'), '图标筛选');
+const names = () => [...preview.querySelectorAll('.ui-gallery-icons code')].map(n => n.textContent);
+const all = names();
+const type = async value => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(filter, value);
+  filter.dispatchEvent(new Event('input', {bubbles:true}));
+  await frame();
+};
+await type('home');
+if (!names().includes('home') || names().some(name => !name.toLowerCase().includes('home')))
+  throw Error('图标未按名称筛选');
+await type('未收录的图标');
+if (names().length || !preview.innerText.includes('没有匹配的图标')) throw Error('缺少无结果提示');
+await type('');
+if (names().join() !== all.join()) throw Error('清空后未恢复完整图标列表');
+fits(preview);
+""",
+        )
         _find(browser, "ConversationPage")
         _exercise(
             browser,

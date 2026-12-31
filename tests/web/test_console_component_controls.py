@@ -15,6 +15,7 @@ from tests.web.test_console_browser import (
     _set_motion_preference,
 )
 from tests.web.test_console_browser import built_console as built_console
+from tests.web.test_console_gallery_browser import _open_gallery
 from tests.web.test_inbox_candidate_browser import app_fixture
 from tests.web.test_timeline_api import GOOD
 
@@ -33,6 +34,8 @@ const check = (ok, message) => { if (!ok) throw Error(message); };
 const tip = () => document.getElementById(action('连接说明').getAttribute('aria-describedby'));
 const visible = () => tip().matches(':popover-open') && tip().textContent.includes('当前未连接');
 const hidden = () => !tip().matches(':popover-open') && !tip().textContent.includes('当前未连接');
+const range = document.querySelector('.ui-gallery input[aria-label=已读章节]');
+const progress = document.querySelector('.ui-gallery progress[aria-label=章节进度]');
 """
 
 
@@ -67,7 +70,22 @@ def test_gallery_controls(tmp_path: Path, built_console: None, width: int) -> No
             _evaluate(browser, _CONTROLS + script)
 
         _navigate(browser, "/config")
+        _open_gallery(browser)
         exercise("""
+check(range.valueAsNumber === progress.value && progress.hasAttribute('data-segmented'),
+  '滑块和分段进度同步');
+range.focus();
+""")
+        key("ArrowRight", 39)
+        exercise("""
+const meter = document.querySelector('.ui-gallery [aria-label=剩余阅读比例]');
+const option = name => [...document.querySelectorAll('.ui-gallery label')]
+  .find(label => label.innerText === name).querySelector('input');
+await wait(() => range.valueAsNumber === 8 && progress.value === 8 &&
+  meter.ariaValueNow === '33', '方向键更新示例阅读进度');
+option('分段显示').click();
+option('锁定滑块').click();
+await wait(() => range.disabled && !progress.hasAttribute('data-segmented'), '局部显示选项');
 const input = await wait(() => search()?.getClientRects().length && !search().closest('[inert]')
   && search(), '主机筛选可用');
 check(action('清除筛选').disabled, '没有条件时禁止清除');
@@ -145,27 +163,18 @@ dialog().querySelector('[type=submit]').click();
 await wait(() => !dialog() && row('合成主机'), '表单提交同步演示数据');
 const summary = [...document.querySelectorAll('summary')]
   .find(el => el.innerText === '已同步 6 个文件');
+const details = summary.parentElement;
 summary.click();
-await wait(() => summary.parentElement.open &&
-  summary.parentElement.querySelector('dd').innerText === '4', '展开摘要和明细');
-""")
-        point = cast(
-            dict[str, float],
-            _evaluate(
-                browser,
-                _CONTROLS
-                + """
+await wait(() => details.open && details.querySelector('dd').innerText === '4', '展开摘要和明细');
+// Chromium 不会把 ::details-content 的高度过渡列进父节点的 getAnimations()。
+// 内容结束裁切后，排在摘要后面的提示入口才不会继续下移。
+await wait(() => getComputedStyle(details, '::details-content').overflow === 'visible',
+  '摘要展开完成');
 const trigger = action('连接说明');
 trigger.scrollIntoView({ block: 'center', behavior: 'instant' });
-await new Promise(requestAnimationFrame);
-await new Promise(requestAnimationFrame);
 check(hidden() && tip().role === 'tooltip', '关联提示，按需读取状态');
 action('编辑示例').focus({preventScroll: true});
-const { left, top, width, height } = trigger.getBoundingClientRect();
-return { x: left + width / 2, y: top + height / 2 };
-""",
-            ),
-        )
+""")
         key("Tab", 9)
         exercise("""
 check(document.activeElement === action('连接说明'), '键盘聚焦提示入口');
@@ -182,6 +191,25 @@ document.activeElement.blur();
 """)
         if width == 375:
             browser.command("Emulation.setTouchEmulationEnabled", enabled=True)
+        point = cast(
+            dict[str, float],
+            _evaluate(
+                browser,
+                _CONTROLS
+                + """
+const trigger = action('连接说明');
+const frame = trigger.closest('[data-surface-frame=card]');
+await new Promise(requestAnimationFrame);
+await wait(() => !frame.getAnimations().length && !sample().getAnimations().length,
+  '提示所在卡片位置稳定');
+const { left, top, width, height } = trigger.getBoundingClientRect();
+const x = left + width / 2, y = top + height / 2;
+check(trigger.contains(document.elementFromPoint(x, y)), '触摸或悬停位置命中提示入口');
+return {x, y};
+""",
+            ),
+        )
+        if width == 375:
             browser.command("Input.dispatchTouchEvent", type="touchStart", touchPoints=[point])
             browser.command("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
             exercise("await wait(visible, '触摸打开提示');")

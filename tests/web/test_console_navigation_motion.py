@@ -19,6 +19,7 @@ from tests.web.test_console_browser import (
     _navigate,
     _set_motion_preference,
 )
+from tests.web.test_console_gallery_browser import _open_gallery
 from tests.web.test_console_learning_candidate import WORKBENCH_FIXTURE
 from tests.web.test_console_model_editor_appearance import click_element
 from tests.web.test_timeline_api import GOOD
@@ -388,8 +389,12 @@ if (skip !== document.activeElement || getComputedStyle(skip).clipPath !== 'none
         """
 await wait(() => document.activeElement === document.querySelector('main'), 'Main landmark');
 link('/config').click();
-await wait(() => document.querySelector('main .console-route:not([inert]) .ui-gallery'),
-  'Gallery');
+""",
+    )
+    _open_gallery(page)
+    _evaluate(
+        page,
+        """
 button('页面').click();
 await wait(() => button('外壳'), 'Shell tab');
 button('外壳').click();

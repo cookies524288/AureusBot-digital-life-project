@@ -40,7 +40,7 @@
 | `/memory` 及子路由 | [记忆工作台](../../frontend/aureus-console/src/routes/memory/memory-page.tsx) · [路径](../../frontend/aureus-console/src/routes/memory/paths.ts) | 保留同一标题和五个标签。旧 `operations`、`inspection` 路径重定向到文字记忆。 |
 | `/data-management` | [数据管理](../../frontend/aureus-console/src/routes/data-management.tsx) | 独立管理整机 ZIP 导出、下载和恢复。确认前不生成导出记录。 |
 | `/learning` | [学习](../../frontend/aureus-console/src/routes/learning/index.tsx) · [查询参数](../../frontend/aureus-console/src/routes/learning/learning-search.ts) | `useLearningSearchParams` 保存 `overview`、`emoji`、`expression`、`jargon` 及筛选状态，子页按需加载。 |
-| `/config`、`/persona`、`/prompts` | [设置](../../frontend/aureus-console/src/routes/config/index.tsx) · [身份](../../frontend/aureus-console/src/routes/persona/index.tsx) · [提示词](../../frontend/aureus-console/src/routes/prompts/index.tsx) | `focus` 定位设置。身份和人格分层编辑。提示词按模板保留草稿与预览。 |
+| `/config`、`/persona`、`/prompts` | [设置](../../frontend/aureus-console/src/routes/config/index.tsx) · [身份](../../frontend/aureus-console/src/routes/persona/index.tsx) · [提示词](../../frontend/aureus-console/src/routes/prompts/index.tsx) | `focus` 定位设置，`preview=gallery` 打开[组件预览](#组件预览)。身份和人格分层编辑。提示词按模板保留草稿与预览。 |
 | `/models`、`/organs`、`/keys` | [服务商和模型](../../frontend/aureus-console/src/routes/models/index.tsx) · [器官绑定](../../frontend/aureus-console/src/routes/organs/index.tsx) · [密钥](../../frontend/aureus-console/src/routes/keys/index.tsx) | 分开显示本地配置兼容性、当前生效的绑定和网络探测结果。 |
 | `/plugins` | [插件](../../frontend/aureus-console/src/routes/plugins/index.tsx) | 已安装清单包含 SnowLuma 适配器。每个插件的界面集中在它自己的设置页。 |
 
@@ -90,7 +90,7 @@
 
 | 场景 | 模板与组合 | 调用端负责什么 |
 |---|---|---|
-| 配置编辑 | `SettingsPage`、[SettingsLayout](../../frontend/aureus-console/src/ui/SettingsLayout.tsx) | 搜索条件、匹配结果、当前节、编辑草稿和生效提示。反馈为空时不占行。 |
+| 配置编辑 | `SettingsPage`、[SettingsLayout](../../frontend/aureus-console/src/ui/SettingsLayout.tsx) | 搜索条件、匹配结果、当前节、编辑草稿和生效提示。工作台可通过 `subpage` 显示子页，保留隐藏工作台的编辑状态。两种布局都可用 `headingRef` 聚焦标题。 |
 | 资源列表 | `ResourcePage`、`DirectoryDetail` | 筛选、翻页、选择、详情和返回。工具反馈用 `headerFeedback`，工作台子页通过 `WorkbenchFeedback` 接入预留区域。 |
 | 多项运行状态 | `DashboardPage`、`Board`、[PackedBoard](../../frontend/aureus-console/src/ui/PackedBoard.tsx) | 每张卡片单独维护状态和操作。按实测高度分列，底部快捷操作横跨各列。 |
 | 阅读与对话 | `ConversationPage`、`FixedToolbar` | 将固定控件、可滚动内容和输入区分开。只读页面可以省略输入区。 |
@@ -141,7 +141,9 @@
 
 ### 组件预览
 
-在「设置 → 外观 → 部件与动效预览」中按组件名、中文主题或插件字段查找示例。方向键移动，回车选择。[DesignGallery](../../frontend/aureus-console/src/ui/gallery/DesignGallery.tsx) 从[目录](../../frontend/aureus-console/src/ui/gallery/catalog.ts)加载[页面示例](../../frontend/aureus-console/src/ui/gallery/TemplateExamples.tsx)和[插件示例](../../frontend/aureus-console/src/plugins/gallery/PluginExamples.tsx)。检查窄屏、键盘操作、局部失败重试、焦点返回与低动效模式。预览只用模拟数据。
+在「设置 → 基础设置」滚到最底部，点「部件与动效预览」打开独立子页（`/config?preview=gallery`）。点「返回基础设置」回到原入口。切换浅色、深色、预览密度或窄屏预览，只影响下方示例。选择「部件」「页面」「图标」「动效」或「插件」浏览，也可用「查找示例」按组件名、中文主题或插件字段定位。方向键移动，回车选择。「用法与来源」列出操作方式和源码位置。「全部示例」返回当前分类。
+
+「图标」支持按名称筛选。在「动效」中按中文名称选择预设后点试播。切换类别或停止试播会结束当前动效。系统开启减少动态效果时仅显示静态样本。[DesignGallery](../../frontend/aureus-console/src/ui/gallery/DesignGallery.tsx) 从[目录](../../frontend/aureus-console/src/ui/gallery/catalog.ts)加载[页面示例](../../frontend/aureus-console/src/ui/gallery/TemplateExamples.tsx)和[插件示例](../../frontend/aureus-console/src/plugins/gallery/PluginExamples.tsx)。检查窄屏、键盘操作、局部失败重试、焦点返回与低动效模式。预览只用模拟数据。
 
 ### 组件边界检查
 

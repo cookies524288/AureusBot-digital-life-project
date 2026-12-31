@@ -14,7 +14,7 @@ from tests.web.test_console_browser import (
     _set_motion_preference,
 )
 from tests.web.test_console_browser import built_console as built_console
-from tests.web.test_console_gallery_browser import _exercise, _find
+from tests.web.test_console_gallery_browser import _exercise, _find, _open_gallery
 from tests.web.test_inbox_candidate_browser import activate, app_fixture, settings_value
 from tests.web.test_timeline_api import GOOD
 
@@ -36,7 +36,25 @@ def test_settings_header_does_not_cover_navigation_on_outer_scroll(
             mobile=False,
         )
         _login_to(browser, "/config")
-        _exercise(browser, "await wait(() => action('查找示例'), 'gallery');")
+        _evaluate(
+            browser,
+            """
+const entry = await wait(() => button('部件与动效预览')?.closest('.console-route:not([inert])')
+  && button('部件与动效预览'), '基础设置末尾');
+await document.fonts.ready;
+entry.scrollIntoView({block:'center', behavior:'instant'});
+const first = document.querySelector('.cfg-tabs button');
+const header = document.querySelector('.full-config-head-row');
+const details = document.querySelector('.cfg-details');
+const box = first.getBoundingClientRect();
+if (!details.scrollTop || header.closest('.console-route').scrollTop)
+  throw Error('查看基础设置末尾时应只滚动设置详情区');
+if (box.top < header.getBoundingClientRect().bottom ||
+    !first.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)))
+  throw Error('设置标题遮挡了第一个分区按钮');
+""",
+        )
+        _open_gallery(browser)
         _find(browser, "ConversationPage")
         _exercise(
             browser,
@@ -48,17 +66,15 @@ def test_settings_header_does_not_cover_navigation_on_outer_scroll(
             """
 [...preview.querySelectorAll('label')].find(l => l.innerText.includes('模拟断线')).click();
 await wait(() => preview.querySelector('.ui-composer button[type=submit]').disabled, 'offline');
-preview.querySelector('.ui-composer textarea').scrollIntoView({block:'center', behavior:'instant'});
+const draft = preview.querySelector('.ui-composer textarea');
+draft.scrollIntoView({block:'center', behavior:'instant'});
 await frame();
-const first = document.querySelector('.cfg-tabs button');
-const header = document.querySelector('.full-config-head-row');
-const details = document.querySelector('.cfg-details');
-const box = first.getBoundingClientRect();
-if (!details.scrollTop || header.closest('.console-route').scrollTop)
-  throw Error('The preview should scroll only the settings fields');
-if (box.top < header.getBoundingClientRect().bottom ||
-    !first.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)))
-  throw Error('The settings header covers the first navigation button');
+const view = gallery.closest('.console-route').getBoundingClientRect();
+const box = draft.getBoundingClientRect();
+if (draft.value !== '合成草稿保留在本地。'.repeat(24) || box.top < view.top - 1 ||
+    box.bottom > view.bottom + 1 ||
+    !draft.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)))
+  throw Error('预览页滚动后断线草稿丢失或被遮挡');
 """,
         )
 

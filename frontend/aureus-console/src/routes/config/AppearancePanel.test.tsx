@@ -17,7 +17,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('外观区提供实时预览、安装入口、合法包操作与损坏原因', () => {
+test('外观区提供安装入口、合法包操作与损坏原因，预览与材质管理分开', () => {
   const client = createConsoleQueryClient()
   client.setQueryData(['theme-packs'], {
     active_id: 'ceramic',
@@ -36,7 +36,7 @@ test('外观区提供实时预览、安装入口、合法包操作与损坏原�
   expect(markup).toContain('缺少资源文件。')
   expect(markup).toContain('accept=".zip,application/zip"')
   expect(markup).toContain('/api/theme-packs/template.zip')
-  expect(markup).toContain('部件与动效预览')
+  expect(markup).not.toContain('部件与动效预览')
 })
 
 test('外观区排版密度控件保存所选值并在重新初始化后显示该值', () => {

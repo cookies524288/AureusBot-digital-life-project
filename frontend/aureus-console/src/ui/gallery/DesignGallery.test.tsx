@@ -20,6 +20,13 @@ test('画廊以可达页签展示部件及禁用、出错、加载状态', () =>
   expect(markup).toContain('aria-busy="true"')
 })
 
+test('独立预览自带标题，嵌入子页时复用页头标题', () => {
+  expect(renderToStaticMarkup(<DesignGallery />)).toContain('>部件与动效预览</h2>')
+  const embedded = renderToStaticMarkup(<DesignGallery labelledBy="gallery-title" />)
+  expect(embedded).toContain('aria-labelledby="gallery-title"')
+  expect(embedded).not.toContain('部件与动效预览')
+})
+
 test('面板中的通用 Markdown 示例展示任务清单、强调和表格', () => {
   const markup = renderToStaticMarkup(<DesignGallery />)
   expect(markup).toMatch(/<h4[^>]*>资料整理<\/h4>/)
@@ -48,10 +55,12 @@ test('首次进入不挂载隐藏分类，图标和动效分别覆盖注册表',
   expect(markup).not.toContain('aria-label="页面模板"')
   const icons = renderToStaticMarkup(<DesignGallery initialCategory="icons" />)
   expect(icons).not.toContain('ui-gallery-stage')
+  expect(icons).toContain(`${ICON_NAMES.length} 个图标`)
+  expect(icons).toContain('aria-label="筛选图标"')
   for (const name of ICON_NAMES) expect(icons).toContain(`<code>${name}</code>`)
   const motion = renderToStaticMarkup(<DesignGallery initialCategory="motion" />)
   expect(motion).not.toContain('ui-gallery-icons')
-  expect(motion).toContain('<header class="ui-page-header"><div class="ui-page-header-main"><h1>焦点标题</h1>')
+  expect(motion).toContain('<header class="ui-page-header"><div class="ui-page-header-main"><h1>我的书架</h1>')
   for (const slot of MOTION_SLOT_NAMES) expect(motion).toContain(`data-motion-${slot}="${MOTION_SLOTS[slot][0]}"`)
   expect(motion.match(/aria-label="试播[^"]+"/g)).toHaveLength(MOTION_SLOT_NAMES.length)
   expect(motion).not.toContain('ui-anim-status-pulse"')
@@ -88,11 +97,16 @@ test('每个动效独立提供完整的预设、即时模式及操作，打开�
   for (const slot of MOTION_SLOT_NAMES) {
     const sample = samples.find(group => group.includes(`data-motion-${slot}=`))
     expect(sample).toBeDefined()
-    const options = Array.from(sample!.matchAll(/<option[^>]*>([^<]+)<\/option>/g), match => match[1])
-    expect(options).toEqual(MOTION_SLOTS[slot])
-    expect(options).toContainEqual(expect.stringMatching(/^(instant|none)$/))
+    const options = Array.from(sample!.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)<\/option>/g))
+    const values = options.map(match => match[1])
+    expect(values).toEqual(MOTION_SLOTS[slot])
+    expect(values).toContainEqual(expect.stringMatching(/^(instant|none)$/))
+    const labels = options.map(match => match[2])
+    expect(new Set(labels).size).toBe(values.length)
+    for (const label of labels) expect(label).toMatch(/\p{Script=Han}/u)
     expect(sample).toMatch(/aria-label="试播[^"]+"[^>]*><span data-button-face=""><svg/)
-    expect(sample).not.toMatch(/aria-label="停止"|data-motion-(pressed|expanded|hovered)|ui-anim-(item-enter|tab-switch)/)
+    expect(sample).toMatch(/aria-label="停止"[^>]*disabled=""/)
+    expect(sample).not.toMatch(/data-motion-(pressed|expanded|hovered)|ui-anim-(item-enter|tab-switch)/)
   }
 })
 
@@ -150,12 +164,15 @@ test('只有宿主提供示例时可选插件，未选中时不挂载', () => {
 
 test('索引中的部件与页面分组可达，选择后打开对应模板页签', () => {
   const controls = renderToStaticMarkup(<DesignGallery />)
+  const groups = new Set(examples.filter(item => item.category === 'components').map(item => item.target))
+  expect(controls).toContain(`${groups.size} 组部件`)
   const pages = new Map<string, string>()
   for (const { category, target, description } of examples) {
     if (category === 'components') expect(controls).toContain(`<h3>${target}</h3>`)
     if (category === 'pages') pages.set(target, description)
   }
   const all = renderToStaticMarkup(<TemplateExamples />)
+  expect(renderToStaticMarkup(<DesignGallery initialCategory="pages" />)).toContain(`${pages.size} 个页面模板`)
   expect(pages.size).toBe(all.split('role="tab"').length - 1)
   for (const [page, description] of pages) {
     const markup = renderToStaticMarkup(<TemplateExamples page={page} />)

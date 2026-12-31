@@ -1,5 +1,6 @@
 """在合成图谱上检查节点、连线与正文的字体同步。"""
 
+import json
 from pathlib import Path
 
 import httpx
@@ -10,8 +11,9 @@ from aureus.web.theme_packs import ThemePackService
 from tests.web.settings_console_target import settings_bundle as settings_bundle
 from tests.web.settings_console_target import settings_console
 from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
+from tests.web.test_console_gallery_browser import _close_gallery, _open_gallery
 from tests.web.test_console_memory_graph_candidate import CATEGORIES, _grant, _graph_service
-from tests.web.test_inbox_candidate_browser import app_fixture
+from tests.web.test_inbox_candidate_browser import app_fixture, settings_value
 from tests.web.test_server import GOOD
 from tests.web.test_theme_pack_service import _files, _zip
 
@@ -21,6 +23,7 @@ _TEMPLATES = """
 const page = () => document.querySelector('[aria-label="页面模板"]')?.parentElement;
 const visible = element => !!element?.getClientRects().length;
 const check = (result, message) => { if (!result) throw Error(message) };
+const icon = node => getComputedStyle(node.querySelector('.ui-icon')).maskImage;
 const sample = title => [...page().querySelectorAll('button')]
   .find(node => (node.ariaLabel || node.innerText.trim()) === title && visible(node));
 const select = async (name, title) => {
@@ -81,53 +84,90 @@ def test_template_gallery_and_workbench_parity(tmp_path: Path, width: int) -> No
                 )
 
         _navigate(browser, "/config")
-        exercise("""
-const tab = await wait(() => !button('页面')?.closest('[inert]') && button('页面'), '打开模板');
+        lazy_pages = """
 const exampleFiles = () => performance.getEntriesByType('resource').filter(entry =>
   /^(?:TemplateExamples|FlowBoard|flow-board)[.-]/
     .test(new URL(entry.name).pathname.split('/').pop()));
+"""
+        colors = []
+        for mode, size, pad, face in [
+            ("light", "compact", 12, "pixel"),
+            ("dark", "spacious", 20, "system"),
+        ]:
+            exercise(f"""
+const mode = '{mode}';
+const theme = await wait(() => document.querySelector(
+  '.console-route:not([inert]) .config-toolbar [aria-label=深色主题]:enabled'), '主题切换');
+if ((document.documentElement.dataset.theme || 'light') !== mode) {{
+  theme.click();
+  await wait(() => document.documentElement.dataset.theme === mode, mode);
+}}
+""")
+            settings_value(browser, "界面字体", face)
+            settings_value(browser, "排版密度", size)
+            reference = _evaluate(
+                browser,
+                _TEMPLATES
+                + f"const size = '{size}', face = '{face}', pad = {pad};"
+                + """
+await wait(() => document.documentElement.dataset.density === size &&
+  document.documentElement.dataset.font === face, '字体与密度生效');
+const workbench = document.querySelector('.full-config-settings');
+const details = workbench.querySelector('#cf-details');
+const open = workbench.querySelector('[aria-label=打开配置文件夹]');
+check(visible(open) && visible(details), '设置工作台应可见');
+await wait(() => icon(open).includes('icons/folder.svg'), '工作台图标');
+const background = getComputedStyle(details.closest('.cfg-detail-card')).backgroundColor;
+const padding = parseFloat(getComputedStyle(details).paddingLeft);
+const font = getComputedStyle(open).fontFamily;
+check(background === 'rgb(207, 220, 236)' && padding === pad, '设置卡片材质与密度');
+check(font.includes('Ark Pixel') === (face === 'pixel'), '设置按钮字体 ' + font);
+return {background, padding, font, icon: icon(open)};
+""",
+            )
+            _open_gallery(browser)
+            if not colors:
+                exercise(
+                    lazy_pages
+                    + """
 check(!exampleFiles().length, '设置提前加载页面示例或关系图');
-tab.click();
+button('页面').click();
 await wait(() => visible(page()), '页面模板');
 check(!text('正在加载页面示例…'), '加载完成后仍显示等待状态');
 sample('目录与编辑').click();
 const board = await wait(() => page().querySelector('[aria-label="示例关系"]'), '示例关系');
 await wait(() => visible(board) && board.querySelector('path[marker-end]'), '目录与编辑示例');
 check(exampleFiles().length, '未按需加载页面示例');
-const resource = await select('资料', '文档目录');
-const icon = node => getComputedStyle(node.querySelector('.ui-icon')).maskImage;
-const workbench = document.querySelector('.full-config-settings');
-const open = workbench.querySelector('[aria-label="打开配置文件夹"]');
+"""
+                )
+            else:
+                exercise("button('页面').click(); await wait(() => visible(page()), '页面模板');")
+            color = _evaluate(
+                browser,
+                _TEMPLATES
+                + f"const reference = {json.dumps(reference)};"
+                + """
+const example = await select('看板', '阅读统计');
+const card = example.querySelector('.ui-grid > [data-surface-frame=card] > .ui-card');
+check(visible(card), '预览看板卡片应可见');
+const style = getComputedStyle(card);
+check(style.backgroundColor === reference.background, '共享材质 ' + style.backgroundColor);
+check(parseFloat(style.paddingLeft) === reference.padding, '卡片密度 ' + style.paddingLeft);
+const color = getComputedStyle(example).color;
+await select('资料', '文档目录');
 const info = sample('目录信息');
-await wait(() => icon(open).includes('icons/folder.svg') && icon(info) === icon(open), '图标同步');
-const density = [...document.querySelectorAll('[aria-label="外观与材质"] select')].find(
-  field => [...field.labels].some(label => label.textContent.trim() === '排版密度'));
-const font = element => getComputedStyle(element).fontFamily;
-const colors = new Set();
-const appearances = [['light','compact',12,'pixel'], ['dark','spacious',20,'system']];
-for (const [mode, size, pad, face] of appearances) {
-  if ((document.documentElement.dataset.theme || 'light') !== mode) {
-    document.querySelector('.config-toolbar [aria-label="深色主题"]').click();
-    await wait(() => document.documentElement.dataset.theme === mode, mode);
-  }
-  density.value = size;
-  density.dispatchEvent(new Event('change', { bubbles: true }));
-  document.documentElement.dataset.font = face;
-  await wait(() => document.documentElement.dataset.density === size, size);
-  const card = workbench.querySelector('#cf-details .ui-card');
-  const example = await select('看板', '阅读统计');
-  const child = example.querySelector('.ui-grid > .ui-card');
-  for (const target of [card, child]) {
-    const style = getComputedStyle(target);
-    check(style.backgroundColor === 'rgb(207, 220, 236)', '共享材质 ' + style.backgroundColor);
-    check(parseFloat(style.paddingLeft) === pad, '卡片密度 ' + style.paddingLeft);
-  }
-  check(font(open) === font(info) && font(info).includes('Ark Pixel') === (face === 'pixel'),
-    '图标按钮字体 ' + font(open) + ' ' + font(info));
-  colors.add(getComputedStyle(example).color);
-  await select('资料','文档目录');
-}
-check(colors.size === 2, '深浅模式正文颜色相同');
+check(icon(info) === reference.icon, '图标同步');
+check(getComputedStyle(info).fontFamily === reference.font, '按钮字体同步');
+return color;
+""",
+            )
+            colors.append(color)
+            if mode == "light":
+                _close_gallery(browser)
+        assert colors[0] != colors[1], "深浅模式正文颜色相同"
+        exercise("""
+const info = sample('目录信息');
+const resource = info.closest('.ui-template');
 info.focus(); info.click();
 const drawer = () => resource.querySelector('.ui-drawer[open]');
 await wait(() => drawer()?.contains(document.activeElement), '打开详情抽屉');

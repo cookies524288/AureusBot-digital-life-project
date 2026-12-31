@@ -29,6 +29,18 @@ export const slotLabels = {
   'item-enter': '条目入场',
 }
 
+export const presetLabels = {
+  'blur-reveal': '由虚到实', 'slide-up': '快速淡入', fade: '淡入', instant: '即时显示',
+  'blur-scale': '模糊缩放', pop: '弹出', 'blur-slide': '模糊滑入', slide: '滑入',
+  'tactile-3d': '立体按压', flat: '平面按压', none: '无动效',
+  'fade-progress': '淡入计时', 'slide-progress': '滑入计时',
+  'ring-ping': '光圈扩散', 'soft-breath': '柔和呼吸',
+  'pixel-step': '像素闪烁', 'smooth-fade': '渐明渐暗',
+  march: '匀速流动', 'slow-march': '缓慢流动', 'star-wave': '星光起伏', calm: '轻柔闪烁',
+  'bezier-reveal': '平滑展开', snappy: '快速展开', lift: '轻微上浮',
+  reveal: '渐显', responsive: '平滑过渡', rise: '快速淡入',
+}
+
 // The public entry may differ from the file that owns the drawing.
 type Exports = Record<string, string>
 
@@ -48,11 +60,12 @@ function page(id: string, label: string, sample: string, usage: string, exports:
 }
 
 export const examples = [
+  ...controls('操作按钮', 'Button ButtonGroup IconButton', '试用不同大小和状态的按钮，查看下方的操作记录。'),
+  ...controls('操作按钮', 'DecisionButton', '取消在左、确认在右，悬停可查看完整操作名称。'),
+  ...controls('数值与选择', 'Meter', '拖动滑块或用方向键改变已读章节，观察阅读进度。', { 'ui/editors': 'PixelSlider' }),
   ...controls('容器与面板', 'Card Section Panel Divider Text', '用面板分组，用分隔线标出段落。'),
   ...group('components', '部件与布局', '容器与面板', '容器与面板', 'DesignGallery',
     '传入 Markdown 字符串即可显示任务清单和表格。默认不加载图片或打开链接。', { 'ui/Markdown': 'Markdown' }),
-  ...controls('操作按钮', 'Button ButtonGroup', '用 variant 区分主次，loading 会锁定操作。'),
-  ...controls('操作按钮', 'DecisionButton', '取消在左、确认在右，悬停可查看完整操作名称。'),
   ...controls('表单输入', 'Field Input Textarea Select Switch SearchField FilePicker', '输入名称可消除校验错误。'),
   ...controls('筛选与选择', 'FilterBar Checkbox SelectableRow ActionRow FieldHelp FormDialog',
     '悬停查看提示，选择一行或打开“编辑示例”。', { 'ui/FieldHelp': 'TooltipHost' }),
@@ -61,7 +74,7 @@ export const examples = [
   ...controls('步骤与用时', 'Metrics Outcome StageRow', '展开失败步骤查看原因和原文。'),
   ...controls('反馈与弹层', 'NoticeSurface EmptyState Dialog ConfirmDialog Drawer',
     '打开弹层后按 Esc 关闭，焦点回到触发按钮。', { 'ui/Dialog': 'ModalSurface' }),
-  ...controls('状态与数据', 'Badge Progress StatusStrip Meter ActivityList RecordList ListRow Disclosure Pager',
+  ...controls('状态与数据', 'Badge Progress StatusStrip ActivityList RecordList ListRow Disclosure Pager',
     '翻页更新进度和近期动态。'),
   ...controls('导航与页头', 'PageHeader NavItem Tabs useTabIndicator', '聚焦页签后用左右方向键切换。',
     { 'ui/Tabs': 'TabStrip' }),
@@ -85,7 +98,7 @@ export const examples = [
   ...page('editing', '表单编辑', 'EditingExamples', '选择“跟随主题”锁定纸张，再保存本地示例。',
     { ui: 'Timestamp', 'ui/Editing': 'EditForm FieldGroup FieldHeading OptionRow SettingRow ParameterName' }),
   ...page('management', '目录与编辑', 'ManagementExamples', '在目录或关系图中选择段落，调整顺序后预览原文。', {
-    ui: 'IconButton useTileTracking', 'ui/editors': 'DirectoryEditor DirectoryEntries OrderedList PixelSlider SourceBlock', 'ui/FlowBoard': 'FlowBoard',
+    ui: 'useTileTracking', 'ui/editors': 'DirectoryEditor DirectoryEntries OrderedList SourceBlock', 'ui/FlowBoard': 'FlowBoard',
   }),
   ...page('metrics', '看板组件', 'DashboardExamples', '点击“开始”更新任务状态。', {
     ui: 'ScrollEdge TileFace', 'ui/Dashboard': 'DashboardActions DashboardCard StatusReadout BoundedFeed',

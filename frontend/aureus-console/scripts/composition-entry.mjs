@@ -10,10 +10,12 @@ export const entry = {
   },
   layouts: {
     'gallery/gallery': {
+      selectors: ['.console-route:has(> .ui-template > .ui-gallery)'],
       roots: `
-        ui-gallery ui-gallery-head ui-gallery-badges ui-gallery-preview ui-gallery-grid ui-gallery-group
+        ui-gallery ui-gallery-head ui-gallery-preview ui-gallery-grid ui-gallery-group
         ui-layout-sample ui-gallery-inset ui-gallery-icons ui-gallery-stage ui-gallery-press
         ui-gallery-dot ui-gallery-wire ui-gallery-nav ui-gallery-index
+        ui-gallery-tools ui-gallery-summary ui-gallery-playback ui-gallery-route ui-gallery-field ui-gallery-variants
       `,
       children: `
         ui-tabs ui-tab-list ui-tab-panel ui-form-row ui-field-label ui-divider ui-field ui-select-wrap

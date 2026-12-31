@@ -12,7 +12,7 @@ from aureus.web.server import SESSION_COOKIE
 from tests.web.audit_pages import configure_browser
 from tests.web.browser_harness import Browser
 from tests.web.test_console_browser import _console_browser, _evaluate, _navigate
-from tests.web.test_console_gallery_browser import _exercise, _find, _plugin, _press
+from tests.web.test_console_gallery_browser import _exercise, _find, _open_gallery, _plugin, _press
 from tests.web.test_console_models_candidate import CONTROLS, models_service
 from tests.web.test_console_organs_candidate import JS, MODELS
 from tests.web.test_console_organs_candidate import _service as organs_service
@@ -213,7 +213,7 @@ def _gallery(audit: _Audit, root: Path) -> None:
         audit.browser(root, origin, sessions.create()) as browser,
     ):
         _navigate(browser, "/config")
-        _exercise(browser, "await wait(() => action('查找示例'), 'gallery');")
+        _open_gallery(browser)
         _find(browser, "StageRow")
         _exercise(
             browser,
@@ -270,7 +270,7 @@ def _plugins(audit: _Audit, root: Path) -> None:
         audit.browser(root, origin, sessions.create()) as browser,
     ):
         _navigate(browser, "/config")
-        _exercise(browser, "await wait(() => action('查找示例'), 'gallery');")
+        _open_gallery(browser)
         _find(browser, "incremental_updates")
         _plugin(
             browser,

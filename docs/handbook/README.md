@@ -83,7 +83,7 @@
 | 新增页面、书签、导航或桌面窗口操作 | [从入口到页面](frontend.md#从入口到页面) | `ConsoleShell`、`consoleDestinations`、`CONSOLE_PAGE_PATHS` |
 | 增加请求、分页、刷新与权限失效处理 | [请求与缓存](frontend.md#请求与缓存) · [实时通知](frontend.md#实时通知) | `typedGet`、`queryKeys`、`usePageQuery`、`createConsoleLive` |
 | 核对每轮耗时和各片段的送达情况 | [读取轮次与送达](frontend.md#读取轮次与送达) | `RoundFlow`、`deliverySummaries`、`total_first_token_ms` |
-| 组合设置、资源、状态、会话和登录页 | [页面模板](frontend.md#页面模板与共享组件) · [组件预览](frontend.md#组件预览) | `Templates.tsx`、`SettingsLayout`、`DesignGallery` |
+| 组合页面模板，从基础设置末尾进入部件与动效预览 | [页面模板](frontend.md#页面模板与共享组件) · [组件预览](frontend.md#组件预览) | `Templates.tsx`、`SettingsLayout`、`DesignGallery` |
 | 查找目录、编辑器、媒体、弹窗与消息列表控件 | [按操作选择控件](frontend.md#按操作选择控件) | `DirectoryEditor`、`MediaGrid`、`Dialog`、`MessageFeed` |
 | 处理异步结果、重试与通知 | [异步反馈](frontend.md#异步反馈) | `FeedbackPhase`、`ReceiptAction`、`ToastHost` |
 | 调整图标、主题、动效和用户偏好 | [主题与动效](frontend.md#主题与动效) · [组件边界检查](frontend.md#组件边界检查) | `applyActiveThemePack`、`watchMotionPreset`、`check:ui` |

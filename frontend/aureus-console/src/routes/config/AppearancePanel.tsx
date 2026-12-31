@@ -1,9 +1,8 @@
-import { lazy, useId, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useId, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { apiFailure } from '../../lib/api'
 import { applyDensity, currentDensity, densityLabels, subscribeDensity, type Density } from '../../lib/density'
-import { currentTheme } from '../../lib/theme'
 import {
   applyActiveThemePack, BUILTIN_THEME_PACK, deleteThemePack, importThemePack, readThemePacks, refreshThemePack,
   selectThemePack, THEME_PACK_API, THEME_PACK_QUERY_KEY, useThemePackState, type ThemePack,
@@ -12,9 +11,6 @@ import { LoadingDots, Badge, CardHeading, ConfirmDialog, Disclosure, DownloadBut
   FilePicker, IconButton, Inline, ListRow, NoticeSurface, RecordList, RegionFeedback, Select, Stack,
   Text } from '../../ui'
 import { EditForm, FieldHeading, SettingRow } from '../../ui/Editing'
-import { DesignGallery } from '../../ui/gallery/DesignGallery'
-
-const PluginExamples = lazy(() => import('../../plugins/gallery/PluginExamples').then(module => ({ default: module.PluginExamples })))
 
 export function AppearancePanel() {
   const densityId = useId()
@@ -119,7 +115,6 @@ export function AppearancePanel() {
     </>}>
       <Field label="材质包 ZIP 文件"><FilePicker name="file" accept=".zip,application/zip" required disabled={busy} /></Field>
     </EditForm>
-    <DesignGallery initialTheme={currentTheme()} inheritTheme pluginPreview={<PluginExamples />} />
     <ConfirmDialog open={Boolean(confirmation)} danger title={confirmation && 'file' in confirmation ? '覆盖已安装的材质包' : '删除材质包'}
       message={confirmation && ('file' in confirmation ? `安装「${confirmation.file.name}」并覆盖已安装的同名材质包？`
         : `删除「${confirmation.pack.name}」？如果它正在使用，控制台会切回默认材质。`)}

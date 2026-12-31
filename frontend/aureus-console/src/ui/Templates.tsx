@@ -14,7 +14,7 @@ import { resetPanelLayout } from './motion/layout'
 import { revealPanel } from './motion/updates'
 import { PageFrameContext } from './PageFrame'
 import { PageHeader } from './PageHeader'
-import { ScrollEdge } from './ScrollEdge'
+import { reserveReadingSpace, ScrollEdge } from './ScrollEdge'
 import { Stack } from './Stack'
 import { PanelOutlet } from './Tabs'
 import './templates.css'
@@ -131,19 +131,33 @@ export function Board({ children }: BoardProps) {
 
 export type SettingsPageProps = PageSlots & {
   children: ReactNode
+  headingRef?: Ref<HTMLHeadingElement>
 } & ({
   workbench: true
-  headingRef?: Ref<HTMLHeadingElement>
+  subpage?: ReactNode
   draftStatus?: ReactNode
-} | { workbench?: false; headingRef?: never; draftStatus?: never })
+} | { workbench?: false; subpage?: never; draftStatus?: never })
 
 export function SettingsPage({ title, headingId, headingRef, workbench, actions, draftStatus,
-  tools, feedback, dialogs, children }: SettingsPageProps) {
+  subpage, tools, feedback, dialogs, children }: SettingsPageProps) {
   const id = useId()
   const heading = headingId ?? id
+  const section = useRef<HTMLElement>(null)
+  const showingSubpage = Boolean(subpage)
+  const previousSubpage = useRef(false)
+  useLayoutEffect(() => {
+    if (previousSubpage.current === showingSubpage) return
+    previousSubpage.current = showingSubpage
+    // 子页共用当前路由，切换时只清除外层的阅读留白和滚动位置，保留设置详情的位置。
+    const viewport = section.current?.closest<HTMLElement>('.console-route')
+    if (!viewport) return
+    reserveReadingSpace(viewport, 0)
+    viewport.scrollTo({ top: 0, behavior: 'instant' })
+  }, [showingSubpage])
   return <>
-    <section className={workbench ? 'full-config-settings' : 'ui-template'}
-      aria-labelledby={heading}>
+    {subpage}
+    <section ref={section} className={workbench ? 'full-config-settings' : 'ui-template'}
+      aria-labelledby={heading} hidden={showingSubpage}>
       <PageHeader title={title} headingId={heading} headingRef={headingRef}
         className={workbench ? 'ui-resource-heading full-config-head-row' : undefined}
         actions={workbench && actions ? <Inline className="config-toolbar config-head-actions">{actions}</Inline> : actions} />

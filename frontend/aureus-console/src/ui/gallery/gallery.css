@@ -1,46 +1,96 @@
+/* 独立预览页连续切换焦点时立即滚到目标，避免中途打断平滑滚动后焦点仍在导航下方。 */
+.console-route:has(> .ui-template > .ui-gallery) { scroll-behavior: auto; }
+
 .ui-gallery {
+  container: gallery / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--layout-card-gap);
+  gap: var(--layout-stack-gap);
+  color: var(--text);
 }
 
+.ui-gallery:has(> .ui-gallery-head:first-child) { padding: 0; }
+.ui-gallery > h2 { margin: 0; }
+
 .ui-gallery-head,
-.ui-gallery-badges {
+.ui-gallery-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
 }
 
-.ui-gallery-head { align-items: end; }
-.ui-gallery-head > h2 { flex: 1 1 auto; margin-block: 0; }
+.ui-gallery-head { align-items: start; justify-content: space-between; }
+.ui-gallery-index { flex: 1 1 12rem; min-width: 0; max-width: 24rem; }
+.ui-gallery-index [aria-haspopup='listbox'] { width: 100%; }
+.ui-gallery-tools > .ui-field { display: flex; align-items: center; }
+.ui-gallery-tools .ui-field-label { white-space: nowrap; }
 
-.ui-gallery-index { flex: 1 1 10rem; min-width: 0; max-width: 26rem; }
+@container gallery (width < 40rem) {
+  .ui-gallery-index { flex-basis: 100%; max-width: none; }
+  .ui-gallery-tools { flex-basis: 100%; justify-content: space-between; }
+}
+
+@container gallery (width < 28rem) {
+  .ui-gallery-tools, .ui-gallery-tools > [role='group'] { gap: var(--space-2xs); }
+  .ui-gallery-tools .ui-btn { --button-padding: var(--space-xs); }
+  .ui-gallery-tools > .ui-field { --pill-content-inset: var(--space-sm); }
+  .ui-gallery-tools .ui-field-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+}
+
 .ui-gallery-preview[data-narrow] { inline-size: min(100%, 375px); justify-self: center; }
 .ui-gallery-preview:focus-visible { outline: 1px solid var(--mat-field-border-focus); outline-offset: 2px; }
 .ui-gallery-preview > .ui-stack { margin-block-end: var(--space-sm); overflow-wrap: anywhere; }
 .ui-gallery-preview {
+  /* 模板的滚动阴影只借用预览区内边距，避免沿用整页的负边距。 */
+  --ui-scroll-paint-inline: var(--space-xs);
+  --ui-card-gutter: 0px;
+  container: gallery-preview / inline-size;
   min-width: 0;
   box-sizing: border-box;
-  padding: var(--layout-card-pad);
+  padding: var(--layout-stack-gap);
   border: 1px solid var(--mat-panel-border);
   border-radius: var(--mat-panel-radius);
   background: var(--bg);
   color: var(--text);
 }
 
-.ui-gallery-preview > .ui-tabs > .ui-tab-list { margin-block-end: var(--space-md); }
+.ui-gallery-summary { color: var(--text-2); font-size: var(--text-label); }
 .ui-gallery-preview > .ui-tabs > .ui-tab-panel > p { margin-block-end: var(--space-sm); }
+.ui-gallery-preview > .ui-tabs > .ui-tab-panel > .ui-tabs > .ui-tab-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr));
+  gap: var(--space-2xs);
+}
+.ui-gallery-preview > .ui-tabs > .ui-tab-panel > .ui-tabs > .ui-tab-list > .ui-tab {
+  padding-inline: var(--space-2xs);
+}
+
+@container gallery-preview (width < 31rem) {
+  .ui-gallery-preview > .ui-tabs > :has(> .ui-gallery-summary) { gap: var(--space-2xs); }
+  .ui-gallery-preview > .ui-tabs > div > .ui-tab-list { flex: 1 0 100%; gap: var(--space-2xs); }
+  .ui-gallery-preview > .ui-tabs > div > .ui-tab-list > .ui-tab {
+    flex: 1 0 var(--ui-action-height, var(--ui-touch));
+    padding-inline: var(--space-2xs);
+  }
+  .ui-gallery-summary { font-size: var(--text-meta); }
+}
 
 .ui-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: var(--layout-card-gap);
 }
 
 .ui-gallery-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--layout-stack-gap);
   padding: var(--layout-card-pad);
   font-size: var(--text-label);
@@ -50,6 +100,12 @@
 .ui-layout-sample .ui-form-row { grid-template-columns: minmax(0, 1fr); }
 .ui-layout-sample .ui-form-row .ui-field-label { padding-block: 0; }
 
+.ui-gallery-variants { gap: var(--space-xs); }
+.ui-gallery-field {
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: center;
+}
+.ui-gallery-field > :not(.ui-field-label) { grid-column: 2; }
 .ui-gallery-group .ui-divider { margin-block: var(--space-xs); }
 .ui-gallery-group .ui-field > :is(.ui-select-wrap, .ui-switch) { justify-self: start; max-width: 100%; }
 .ui-gallery-group :is(.ui-input, .ui-textarea, .ui-select) { max-width: 100%; }
@@ -57,8 +113,8 @@
 
 .ui-gallery-icons {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr));
-  gap: var(--space-sm);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 80px), 1fr));
+  gap: var(--space-xs);
   padding: 0;
   margin: 0;
   list-style: none;
@@ -72,18 +128,40 @@
   min-width: 0;
   min-height: 66px;
   padding: var(--space-xs);
-  border: 1px solid var(--mat-card-border);
-  border-radius: var(--mat-card-radius);
+  border-radius: var(--mat-field-radius);
   background: var(--mat-card-bg);
-  box-shadow: var(--mat-card-shadow, var(--shadow-card));
   text-align: center;
 }
 
 .ui-gallery-icons .ui-icon { width: 32px; height: 32px; }
 .ui-gallery-icons code { max-width: 100%; overflow-wrap: anywhere; font-size: var(--text-meta); }
 
+.ui-gallery-grid:has(.ui-gallery-stage) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.ui-gallery-group:has(> .ui-gallery-stage) {
+  grid-template-rows: auto 1fr auto;
+  padding: var(--layout-row-pad-y);
+  gap: var(--layout-row-pad-y);
+}
+.ui-gallery-playback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-xs);
+  align-items: center;
+}
+.ui-gallery-route {
+  --layout-page-heading-height: var(--text-h1);
+  --layout-page-divider-gap: var(--space-xs);
+  --layout-page-heading-gap: var(--space-xs);
+  width: 100%;
+}
+.ui-gallery-route h1 { font-size: var(--text-h3); }
+.ui-gallery-route p { margin: 0; }
+
 .ui-gallery-stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   justify-items: center;
   min-height: 102px;
@@ -97,7 +175,7 @@
 .ui-gallery-stage > .toast-host { position: static; width: 100%; }
 .ui-gallery-stage .notice-stack { position: static; height: auto; }
 .ui-gallery-press { pointer-events: none; }
-.ui-gallery-stage .ui-icon { width: 32px; height: 32px; }
+.ui-gallery-stage > .ui-icon, .ui-gallery-stage > span > .ui-icon { width: 32px; height: 32px; }
 .ui-gallery-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ok); }
 .ui-gallery-wire { max-width: 100%; color: var(--mat-organ-cable-color); }
 .ui-gallery-nav {

@@ -117,6 +117,21 @@ test('登录回跳保留同源学习页签和筛选', () => {
   expect(resolveAuthNext('/auth', '/learning?tab=jargon#anchor')).toBe('/overview')
 })
 
+test('基础设置仅识别画廊子页，登录回跳只保留完整的固定地址', () => {
+  const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/config'] }))
+  const search = (query: string) => router.matchRoutes('/config', parseConsoleSearch(query)).at(-1)?.search
+  expect(search('?preview=gallery')).toMatchObject({ preview: 'gallery' })
+  expect(search('?focus=chat&preview=other')).toMatchObject({ focus: 'chat', preview: undefined })
+  expect(search('?preview=gallery&preview=other')).toMatchObject({ preview: undefined })
+  const page = '/config?preview=gallery'
+  expect(resolveAuthNext('/config', undefined, '?preview=gallery')).toBe(page)
+  expect(resolveAuthNext('/auth', page)).toBe(page)
+  expect(resolveAuthNext('/config', undefined, '?focus=chat')).toBe('/config')
+  for (const suffix of ['#fragment', '&next=//example.invalid', '/other']) {
+    expect(resolveAuthNext('/auth', page + suffix)).toBe('/overview')
+  }
+})
+
 test('工作台 URL 对数字、JSON 和空值搜索均保留字面含义', () => {
   for (const value of ['true', 'null', '001', '"词语"', '[1,2]', '', '源与证据']) {
     const inbound = `?tab=jargon&jargonSearch=${encodeURIComponent(value)}`
