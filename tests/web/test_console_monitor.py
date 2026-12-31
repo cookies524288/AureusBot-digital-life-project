@@ -17,6 +17,7 @@ from tests.heartbeat.test_judging_flow import make_rig
 from tests.organs.test_prompt_cache_transport import PlannerTransport
 from tests.web.test_console_browser import (
     CONSOLE_ROOT,
+    PANEL_MOTION,
     _console_browser,
     _evaluate,
     _form,
@@ -555,7 +556,8 @@ def test_monitor_tab_switch_preserves_header_and_slides_indicator(
         _navigate(browser, "/monitor")
         _evaluate(
             browser,
-            """
+            PANEL_MOTION
+            + """
 const route = await wait(() => location.pathname === '/monitor' &&
   text('合成观察任务') && document.querySelector('#monitor-status-tab') &&
   document.querySelector('.console-route:not([inert])'), '观察状态页就绪');
@@ -571,32 +573,27 @@ const aligned = id => {
   return b.width > 0 && ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - b[k]) < 1);
 };
 await wait(() => aligned('monitor-status-tab'), '初始指示器对齐');
-let interrupted = false, moved = false, revealed = false;
+let interrupted = false, moved = false;
 const observer = new MutationObserver(() => { interrupted = true; });
 observer.observe(route, { attributeFilter: ['inert', 'data-route-waiting'] });
 indicator.addEventListener('transitionrun', event => {
   if (event.propertyName === 'transform') moved = true;
 });
-route.addEventListener('animationstart', event => {
-  if (event.animationName === 'motion-tab-reveal' &&
-      (event.target.id === 'monitor-logs-panel' || event.target.id === 'monitor-status-panel')) {
-    revealed = true;
-  }
-});
 tabs.querySelector('#monitor-logs-tab').click();
+await wait(() => panelReveals(route.querySelector('#monitor-logs-panel')), '日志内容聚焦');
 await wait(() => location.pathname === '/monitor/logs' &&
   document.querySelector('#monitor-logs-panel') && text('回复投递失败') &&
-  moved && revealed && aligned('monitor-logs-tab'), '日志切入与滑块移动');
+  moved && aligned('monitor-logs-tab'), '日志切入与滑块移动');
 if (interrupted || ![title, tabs, indicator].every(node => route.contains(node)) ||
     Math.abs(tabs.getBoundingClientRect().top - top) > 1 ||
     getComputedStyle(title).visibility !== 'visible') {
   throw Error('切换日志中断了页头或页签');
 }
-revealed = false;
 history.back();
+await wait(() => panelReveals(route.querySelector('#monitor-status-panel')), '状态内容聚焦');
 await wait(() => location.pathname === '/monitor' &&
   document.querySelector('#monitor-status-panel') && text('合成观察任务') &&
-  revealed && aligned('monitor-status-tab'), '后退切回状态');
+  aligned('monitor-status-tab'), '后退切回状态');
 observer.disconnect();
 if (interrupted || ![title, tabs, indicator].every(node => route.contains(node)) ||
     Math.abs(tabs.getBoundingClientRect().top - top) > 1) {
@@ -610,7 +607,8 @@ if (interrupted || ![title, tabs, indicator].every(node => route.contains(node))
         )
         _evaluate(
             browser,
-            """
+            PANEL_MOTION
+            + """
 const indicator = document.querySelector('[aria-label="观察视图"] .ui-tab-indicator');
 document.querySelector('#monitor-logs-tab').click();
 await wait(() => location.pathname === '/monitor/logs' &&
@@ -618,7 +616,7 @@ await wait(() => location.pathname === '/monitor/logs' &&
 await new Promise(requestAnimationFrame);
 const panel = document.querySelector('#monitor-logs-panel');
 if (!indicator.isConnected || indicator.getAnimations().length ||
-    panel.getAnimations().some(a => a.animationName === 'motion-tab-reveal')) {
+    hasPanelMotion(panel)) {
   throw Error('减少动态效果时应立即切换指示器和子页');
 }
 """,

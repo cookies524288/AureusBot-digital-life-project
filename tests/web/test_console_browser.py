@@ -67,6 +67,17 @@ const findCornerNotice = (corner, message) => {
     .find(node => node.getClientRects().length && node.innerText.includes(message));
 };
 """
+PANEL_MOTION = """
+// 默认入场按内容逐项聚焦，动画在子节点上，不触发面板的 CSS animationstart。
+const panelReveals = panel => panel?.getAnimations({subtree:true}).some(animation => {
+  const frames = animation.effect.getKeyframes();
+  return frames[0]?.filter === 'blur(8px)' && Number(frames[0].opacity) === 0 &&
+    frames.at(-1).filter === 'none' && Number(frames.at(-1).opacity) > 0;
+});
+const hasPanelMotion = panel => panel.getAnimations({subtree:true}).some(animation =>
+  animation.animationName === 'motion-tab-reveal' ||
+  animation.effect.getKeyframes()[0]?.filter === 'blur(8px)');
+"""
 
 
 @dataclass

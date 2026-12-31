@@ -10,6 +10,7 @@ import pytest
 from aureus.heartbeat.live import LiveEvent
 from aureus.web.server import SESSION_COOKIE
 from tests.web.test_console_browser import (
+    PANEL_MOTION,
     _console_browser,
     _evaluate,
     _form,
@@ -233,6 +234,7 @@ def test_memory_switch_keeps_header_and_animates_only_the_panel(
         _evaluate(
             browser,
             CONTROLS
+            + PANEL_MOTION
             + """
 const route = await wait(() => home() && document.querySelector('.console-route:not([inert])'),
   'memory entrance complete');
@@ -252,19 +254,17 @@ const aligned = path => {
 };
 await wait(() => aligned('/memory/text'), 'initial indicator');
 // Observe transient hiding too, even if a fast cached route finishes in a single frame.
-let interrupted = false, moved = false, revealed = false;
+let interrupted = false, moved = false;
 new MutationObserver(() => { interrupted = true; }).observe(route, {
   attributeFilter: ['inert', 'data-route-waiting']
 });
 indicator.addEventListener('transitionrun', event => {
   if (event.propertyName === 'transform') moved = true;
 });
-route.addEventListener('animationstart', event => {
-  if (event.animationName === 'motion-tab-reveal' &&
-      event.target.closest('.ui-tab-panel[data-scrollable]')) revealed = true;
-});
 mainLink('/memory/flow').click();
-await wait(() => moved && revealed && aligned('/memory/flow'), 'indicator slide and panel reveal');
+await wait(() => heading('记忆流') &&
+  panelReveals(route.querySelector('.ui-tab-panel[data-scrollable]')), '记忆流内容聚焦');
+await wait(() => moved && aligned('/memory/flow'), '指示器滑动并对齐');
 mainLink('/memory/images').click();
 await wait(() => location.pathname === '/memory/images' && heading('图片记忆'), 'first switch');
 mainLink('/memory/text').click();
@@ -283,6 +283,7 @@ if (interrupted || ![title, nav, indicator].every(node => route.contains(node)) 
         _evaluate(
             browser,
             CONTROLS
+            + PANEL_MOTION
             + """
 const indicator = document.querySelector('nav[aria-label=长期记忆工作台] .ui-tab-indicator');
 mainLink('/memory/text').click();
@@ -290,7 +291,7 @@ await wait(() => location.pathname === '/memory/text' && home(), 'reduced motion
 await paint();
 const panel = document.querySelector('.ui-tab-panel[data-scrollable]');
 if (!indicator.isConnected || indicator.getAnimations().length ||
-    panel.getAnimations({subtree:true}).some(a => a.animationName === 'motion-tab-reveal'))
+    hasPanelMotion(panel))
   throw Error('Reduced motion must switch the indicator and panel immediately');
 """,
         )

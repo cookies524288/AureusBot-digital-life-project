@@ -175,7 +175,7 @@ if (problems.length) throw Error(problems.join(', '));
 def test_image_card_bounds_after_hover_and_resize(page: Browser) -> None:
     page.command("Page.addScriptToEvaluateOnNewDocument", source=_IMAGES)
     _navigate(page, "/memory/images")
-    _hover(page, ".ui-media-card:nth-child(3)")
+    _hover(page, "[data-surface-frame=media]:nth-child(3) > .ui-media-card")
     _evaluate(
         page,
         """
