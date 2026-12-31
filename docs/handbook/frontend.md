@@ -194,7 +194,7 @@
 
 [插件管理页](../../frontend/aureus-console/src/routes/plugins/index.tsx)默认打开「已安装」。搜索和「有更新」可以与「更多筛选」中的分类、状态组合使用。「清除筛选」恢复完整清单。状态条的每一格对应一个条目，文字计数和分组说明加载结果。启用允许插件运行，加载成功还要有相应的运行记录。关闭扩展界面会移除它在控制台注册的内容，后台任务仍可运行。
 
-点击插件主体，或用键盘聚焦后按回车，进入[设置](../../frontend/aureus-console/src/routes/plugins/plugin-detail.tsx)。用 `Tabs` 切换到「详情」，核对作者、版本、来源、摘要、权限和[包内说明](plugin-ui.md#插件说明)。README 卡片使用 `Markdown`。Marked 负责解析，React 绘制允许的元素。原始 HTML 保留为文字。包内图片按插件来源和包摘要读取，网络图片由浏览器延迟加载。桌面窗口通过已有外链处理打开用户点击的网页链接。列表用 `PreviewCard` 的 `layout="row"` 排列图标、简介和操作，`footer` 显示权限或错误提示。启停、更新和卸载按钮独立于进入设置的按钮。`StatusStrip` 与文字计数配合展示不同状态。内置插件只读，用户安装的插件更新前需确认新包的权限和摘要。卸载会移除程序包、授权和插件数据，确认前请先备份。
+点击插件主体，或用键盘聚焦后按回车，进入[设置](../../frontend/aureus-console/src/routes/plugins/plugin-detail.tsx)。用 `Tabs` 切换到「详情」，核对作者、版本、来源、摘要、权限和[包内说明](plugin-ui.md#插件说明)。README 卡片使用 `Markdown`。Marked 负责解析，React 绘制允许的元素。原始 HTML 保留为文字。使用 `github-slugger` 为每篇说明单独生成标题标识。点击 README 目录锚点时在当前文档中滚动到对应标题并移交焦点，不改动路由。包内图片按插件来源和包摘要读取，网络图片由浏览器延迟加载。桌面窗口通过已有外链处理打开用户点击的网页链接。列表用 `PreviewCard` 的 `layout="row"` 排列图标、简介和操作，`footer` 显示权限或错误提示。启停、更新和卸载按钮独立于进入设置的按钮。`StatusStrip` 与文字计数配合展示不同状态。内置插件只读，用户安装的插件更新前需确认新包的权限和摘要。卸载会移除程序包、授权和插件数据，确认前请先备份。
 
 普通扩展使用[声明式界面](plugin-ui.md)。[市场](../../frontend/aureus-console/src/routes/plugins/marketplace.tsx)提供版本和权限预览。读取失败时保留仍有权查看的目录并暂停相关修改。访问被拒时，清除选择和相关视图。
 

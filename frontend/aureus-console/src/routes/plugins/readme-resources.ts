@@ -21,6 +21,13 @@ function publicImage(url: URL): boolean {
 
 function resolve(plugin: LocalPluginPackage, href: string, kind: 'image' | 'link'): string | undefined {
   if (unsafeCharacters.test(href)) return
+  if (kind === 'link' && /^(?:(?:\.\/)?README\.md)?#/i.test(href)) {
+    try {
+      return decodeURIComponent(href.slice(href.indexOf('#')))
+    } catch {
+      return
+    }
+  }
   if (/^https?:\/\/[^/]/i.test(href)) {
     if (!URL.canParse(href)) return
     const url = new URL(href)

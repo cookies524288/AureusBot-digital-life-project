@@ -37,13 +37,14 @@ const library = {
   'ui/index.ts': 'export { Button } from "./Button"',
 }
 
-test('3.318 只有 Markdown 组件可从 marked 引入分词器，不可引入 HTML 渲染器', () => {
+test('只有 Markdown 组件可引入标题标识生成器和分词器，不可引入 HTML 渲染器', () => {
   const files = {
     'node_modules/marked/index.d.ts': 'export class Lexer {} export type Token = {} ; export function parse(): string',
-    'ui/Markdown.tsx': "import { Lexer, type Token } from 'marked'",
-    'page.tsx': "import { Lexer } from 'marked'",
+    'node_modules/github-slugger/index.d.ts': 'export default class GithubSlugger {}',
+    'ui/Markdown.tsx': "import { Lexer, type Token } from 'marked'\nimport Slugger from 'github-slugger'",
+    'page.tsx': "import { Lexer } from 'marked'\nimport Slugger from 'github-slugger'",
   }
-  expect(inspect(files)).toEqual(['src/page.tsx:1:no-external-renderer'])
+  expect(inspect(files)).toEqual(['src/page.tsx:1:no-external-renderer', 'src/page.tsx:2:no-external-renderer'])
   expect(inspect({ ...files, 'ui/Markdown.tsx': "import { parse as Lexer } from 'marked'" }))
     .toContain('src/ui/Markdown.tsx:1:no-external-renderer')
 })

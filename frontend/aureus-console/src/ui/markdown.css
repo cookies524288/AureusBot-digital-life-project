@@ -9,6 +9,7 @@
   margin-block-start: var(--space-sm);
 }
 .ui-markdown :is(h4, h5, h6):not(:first-child) { margin-block-start: var(--space-md); }
+.ui-markdown :is(h4, h5, h6) { scroll-margin-block-start: calc(var(--ui-scroll-edge-height) + var(--space-sm)); }
 .ui-markdown h4 { font-size: var(--text-h2); }
 .ui-markdown h5 { font-size: var(--text-h3); }
 .ui-markdown h6 { font-size: var(--text-label); }

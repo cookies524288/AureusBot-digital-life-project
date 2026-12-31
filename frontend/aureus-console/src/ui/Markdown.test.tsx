@@ -29,6 +29,19 @@ test('未授权资源时只显示链接文字、图片替代文字及原始标�
   expect(html).not.toMatch(/example\.org|<(a|img|iframe)\b/)
 })
 
+test('目录能引用后面的格式化标题，重名依次避开已有后缀，定位范围只在本份文档', () => {
+  const resources = { link: (href: string) => href, image: () => undefined }
+  const links = '[步骤](#中文-quick-start_v2) [首项](#GO) [次项](#go-1) [末项](#go-2) [缺失](#go-3)'
+  const source = [links, '## 中文： **Quick** `Start_v2`！', '## Go', '## go-1', '> ## Go'].join('\n\n')
+  const markup = renderToStaticMarkup(<Markdown resources={resources}>{source}</Markdown>)
+  for (const name of ['中文-quick-start_v2', 'go', 'go-1', 'go-2']) expect(markup).toContain('href="#' + name + '"')
+  expect(markup.match(/tabindex="-1"/gi)).toHaveLength(4)
+  expect(markup).not.toMatch(/#go-3|target="_blank"/)
+  expect(markup).toContain('缺失')
+  expect(renderToStaticMarkup(<Markdown resources={resources}>{links}</Markdown>)).not.toContain('<a ')
+  expect(preview(source)).not.toMatch(/<a |tabindex="-1"/i)
+})
+
 test('带链接的图片独立放大，外链放在按钮后面且不嵌套其他链接', () => {
   const resources = { link: () => 'https://example.org/', image: () => '/preview' }
   const html = renderToStaticMarkup(<Markdown resources={resources}>

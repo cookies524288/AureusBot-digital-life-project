@@ -35,7 +35,7 @@ function render(plugin: LocalPluginPackage | null, initialTab: 'settings' | 'det
 test('详情显示真实权限、摘要、排版后的说明和一个仓库入口，市场反馈留空', () => {
   const markup = render(sample)
   for (const text of ['返回已安装', '扩展界面未打开', '后台任务仍可运行', '界面权限', 'console.read', '无后端能力',
-    '卸载', sample.packageSha256, '示例作者', '阅读', '整理书签', 'MIT', 'README', '<h4>第一行</h4>', '&lt;img', '市场反馈']) {
+    '卸载', sample.packageSha256, '示例作者', '阅读', '整理书签', 'MIT', 'README', '第一行</h4>', '&lt;img', '市场反馈']) {
     expect(markup).toContain(text)
   }
   expect(markup).not.toMatch(/<img|评分|点赞|评论/)
@@ -52,7 +52,7 @@ test('README 保留 Markdown 的语义结构，代码中的标签仍是文本', 
     '行内 `demo`', '```html\n<b>示例</b>\n```', '| 名称 | 类型 |\n| --- | --- |\n| 书名 | 文本 |',
   ].join('\n\n')
   const markup = render({ ...sample, readme })
-  for (const tag of ['<h5>步骤</h5>', '<p>使用 <strong>书签</strong> 和 <em>标签</em>。', '<blockquote>',
+  for (const tag of ['步骤</h5>', '<p>使用 <strong>书签</strong> 和 <em>标签</em>。', '<blockquote>',
     '请先阅读', '<ul><li>一级</li>', '<ol start="3"><li>打开</li>', '<code>demo</code>', '<pre',
     '<code>&lt;b&gt;示例&lt;/b&gt;</code>', '<table>', '<th scope="col">名称</th>', '<td>文本</td>']) {
     expect(markup).toContain(tag)
@@ -88,6 +88,23 @@ test('相对图片仅绑定本包的来源、摘要和文件名，文档按已�
     source: 'builtin', packageSha256: 'a'.repeat(64) })
   expect(builtin).not.toContain('href=')
   expect(builtin).toContain('source=builtin&amp;package_sha256=' + 'a'.repeat(64))
+})
+
+test('目录项只查当前文档标题，不向仓库请求无效片段，其他文档和网页仍在外部打开', () => {
+  const readme = [
+    '[前言](#说明) [返回](README.md#说明) [重名](./README.md#%E8%AF%B4%E6%98%8E-1)',
+    '[找不到](README.md#控制台) [错误编码](./README.md#%FF) [站点](https://example.org/a#说明)',
+    '[文档](doc/README.md#说明)', '## 说明', '### 说明',
+  ].join('\n\n')
+  const withoutRepo = render({ ...sample, manifest: { ...sample.manifest, repository: undefined }, readme })
+  for (const markup of [withoutRepo, render({ ...sample, readme })]) {
+    expect(markup.match(/<a href="#[^"]*"/g)).toHaveLength(3)
+    expect(markup).toContain('找不到 错误编码')
+    expect(markup).toContain('href="https://example.org/a#%E8%AF%B4%E6%98%8E" target="_blank"')
+    expect(markup).not.toContain('blob/HEAD/README.md')
+  }
+  expect(withoutRepo).not.toContain('github.com')
+  expect(render({ ...sample, readme })).toContain('href="https://github.com/example/demo/blob/HEAD/doc/README.md#说明"')
 })
 
 test('危险协议、凭据、绝对路径与目录逃逸不能成为文档链接或图片', () => {

@@ -209,11 +209,12 @@ export function inspectComposition({ program, sources, root, report, views = [] 
       if (dependency === 'src/ui/class-name.ts' && !tags) reject(specifier, 'no-private-ui', '使用公开组件属性')
       if (dependency === 'src/plugins/loader.ts') reject(specifier, 'no-plugin-loader', '由宿主渲染插件描述', 'src/plugins')
       if (/^react\/jsx(?:-dev)?-runtime$/.test(target)) reject(specifier, 'no-element-factory', '使用公开组件 JSX')
-      // 文档组件只使用分词器。禁止导入 HTML 渲染入口，也不把解析依赖开放给页面。
-      if (owner === 'src/ui/Markdown.tsx' && target === 'marked' && ts.isImportDeclaration(specifier.parent)) {
+      // 文档组件只使用分词器和标题标识生成器，不把 HTML 渲染入口或解析依赖开放给页面。
+      if (owner === 'src/ui/Markdown.tsx' && ts.isImportDeclaration(specifier.parent)) {
         const clause = specifier.parent.importClause
         const bindings = clause?.namedBindings
-        if (!clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.every(item =>
+        if (target === 'github-slugger' && clause?.name && !bindings) return
+        if (target === 'marked' && !clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.every(item =>
           item.isTypeOnly || (item.propertyName ?? item.name).text === 'Lexer')) return
       }
       if (dependency.includes('node_modules/') && !/^(?:react(?:-dom)?(?:\/.*)?|@tanstack\/react-(?:router|query))$/.test(target)) {

@@ -1008,6 +1008,111 @@ if (performance.getEntriesByType('resource').some(entry =>
         )
 
 
+@pytest.mark.parametrize("width", [375, 1280])
+def test_readme_directory_jumps_stay_in_plugin_details(
+    tmp_path: Path, plugin_console_build: None, width: int
+) -> None:
+    plugins = tmp_path / "plugins"
+    package = _write_package(plugins, "guide", _contributions("guide"))
+    body = "合成正文。\n\n" * 40
+    (package / "README.md").write_text(
+        "[第一节](#目录标题) [第二节](./README.md#目录标题-1)\n\n"
+        "[缺失章节](#未收录) [控制台标题](#plugins-title)\n\n"
+        "[站外说明](https://readme.invalid/page#intro)\n\n"
+        f"{body}## 目录标题\n\n{body}## 目录标题\n\n{body}",
+        encoding="utf-8",
+    )
+    with (
+        _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
+        _console_browser(tmp_path / "browser", service.origin, width, 844) as browser,
+    ):
+        _set_motion_preference(browser, reduced=True)
+        _navigate(browser, "/auth?next=%2Fplugins", location="/auth")
+        _form(browser, GOOD)
+        _wait_head(browser, "插件")
+        point = _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+await click('guide', '详情');
+const readme = await wait(() => document.querySelector('.ui-markdown'), '打开说明');
+await document.fonts.ready;
+const controls = [...readme.querySelectorAll('a, button, [role=link], [role=button]')];
+const entry = label => controls.find(node => node.textContent.trim() === label);
+const external = entry('站外说明');
+if (external?.href !== 'https://readme.invalid/page#intro' || external.target !== '_blank' ||
+    !external.relList.contains('noopener') || !external.relList.contains('noreferrer'))
+  throw Error('带片段的站外地址未保留安全外链');
+if (!document.getElementById('plugins-title') || !readme.innerText.includes('缺失章节') ||
+    !readme.innerText.includes('控制台标题') || entry('缺失章节') || entry('控制台标题'))
+  throw Error('未命中的目录项应保留文字，不能指向控制台元素');
+const titles = [...readme.querySelectorAll('h1,h2,h3,h4,h5,h6')]
+  .filter(node => node.textContent === '目录标题');
+const first = entry('第一节'), second = entry('第二节');
+if (!first || !second || titles.length !== 2) throw Error('重名标题或目录项缺失');
+let reader = readme;
+while (reader && !(reader.scrollHeight > reader.clientHeight &&
+       ['auto', 'scroll'].includes(getComputedStyle(reader).overflowY)))
+  reader = reader.parentElement;
+if (!reader) throw Error('长说明没有可滚动的阅读区域');
+const address = location.href, lengthBefore = history.length;
+window.checkJump = async index => {
+  const title = titles[index];
+  let previous, stable = 0;
+  await wait(() => {
+    stable = previous === reader.scrollTop ? stable + 1 : 0;
+    previous = reader.scrollTop;
+    const area = reader.getBoundingClientRect(), box = title.getBoundingClientRect();
+    return stable >= 3 && document.activeElement === title && box.top >= area.top + 28 &&
+      box.bottom <= area.bottom && box.height > 0;
+  }, '目录应滚动并聚焦第 ' + (index + 1) + ' 个标题，避开顶部渐隐');
+  if (location.href !== address || history.length !== lengthBefore ||
+      subtab('详情')?.ariaSelected !== 'true' || !readme.isConnected)
+    throw Error('目录跳转改变了控制台地址、历史或者当前详情');
+};
+const prepareJump = (node, target) => {
+  node.scrollIntoView({block:'center', behavior:'instant'});
+  if (target.getBoundingClientRect().top <= reader.getBoundingClientRect().bottom)
+    throw Error('目标已在视口中，未覆盖长距离定位');
+  const box = node.getBoundingClientRect();
+  return {x:box.left + box.width / 2, y:box.top + box.height / 2};
+};
+window.focusSecond = () => {
+  prepareJump(second, titles[1]);
+  second.focus();
+  if (document.activeElement !== second || second.tabIndex < 0)
+    throw Error('同文件目录无法通过键盘访问');
+};
+return prepareJump(first, titles[0]);
+""",
+        )
+        assert isinstance(point, dict)
+        for event in ("mousePressed", "mouseReleased"):
+            browser.command(
+                "Input.dispatchMouseEvent", type=event, button="left", clickCount=1, **point
+            )
+        _evaluate(browser, "await window.checkJump(0); window.focusSecond();")
+        for event in ("keyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=event,
+                key="Enter",
+                code="Enter",
+                windowsVirtualKeyCode=13,
+                **({"text": "\r"} if event == "keyDown" else {}),
+            )
+        _evaluate(
+            browser,
+            """
+await window.checkJump(1);
+if (performance.getEntriesByType('resource').some(entry =>
+    new URL(entry.name).hostname === 'readme.invalid')) throw Error('请求了站外地址');
+""",
+        )
+        pages = browser.command("Target.getTargets")["targetInfos"]
+        assert sum(target["type"] == "page" for target in pages) == 1, "目录打开了新标签"
+
+
 @pytest.mark.parametrize("failure", ["stale", "invalid"])
 def test_failing_plugin_isolated_from_other_contributions(
     tmp_path: Path, plugin_console_build: None, failure: str

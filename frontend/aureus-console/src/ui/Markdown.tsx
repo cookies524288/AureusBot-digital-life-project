@@ -1,5 +1,6 @@
+import GithubSlugger from 'github-slugger'
 import { Lexer, type MarkedToken, type Token } from 'marked'
-import { useMemo, useState, type ReactNode } from 'react'
+import { createRef, useMemo, useState, type ReactNode, type RefObject } from 'react'
 
 import { Text } from './Composites'
 import { MediaPreview } from './Media'
@@ -31,7 +32,34 @@ function MarkdownImage({ src, label }: { src: string; label: string }) {
     onError={() => setFailed(true)} onRetry={() => setFailed(false)} />
 }
 
-function renderTokens(tokens: Token[], resources?: MarkdownResources, depth = 0, link?: { hasImage: boolean }): ReactNode {
+type Headings = Map<string, RefObject<HTMLHeadingElement | null>>
+type DocumentResources = MarkdownResources & { slugger: GithubSlugger; headings: Headings }
+
+function headingText(tokens: Token[]): string {
+  return tokens.map(token => {
+    if (token.type === 'br') return ' '
+    if (token.type === 'image') return token.text
+    if ('tokens' in token && token.tokens) return headingText(token.tokens)
+    return 'text' in token ? token.text : ''
+  }).join('')
+}
+
+// React 渲染目录项时整份文档的标题已收集完毕，排在标题之前的链接也能找到目标。
+function HeadingLink({ fragment, headings, image, children }: {
+  fragment: string; headings: Headings; image: boolean; children: ReactNode
+}) {
+  const name = fragment.toLowerCase().replaceAll(' ', '-')
+  const target = headings.get(name)
+  if (!target) return children
+  const anchor = <a href={'#' + name} data-image-link={image || undefined} onClick={event => {
+    event.preventDefault()
+    target.current?.scrollIntoView({ block: 'start', inline: 'nearest' })
+    target.current?.focus({ preventScroll: true })
+  }}>{image ? '跳转到标题' : children}</a>
+  return image ? <span>{children} {anchor}</span> : anchor
+}
+
+function renderTokens(tokens: Token[], resources?: DocumentResources, depth = 0, link?: { hasImage: boolean }): ReactNode {
   if (depth > 32) throw new PreviewLimit('内容嵌套过深，无法预览。')
   const nested = (items: Token[]) => renderTokens(items, resources, depth + 1, link)
   return (tokens as MarkedToken[]).map((token, key) => {
@@ -47,11 +75,14 @@ function renderTokens(tokens: Token[], resources?: MarkdownResources, depth = 0,
         return <MarkdownImage key={key + ':' + src} src={src} label={token.text || '图片'} />
       }
       case 'link': {
-        const href = !link && resources?.link(token.href)
+        if (link || !resources) return nested(token.tokens)
+        const href = resources.link(token.href)
         if (!href) return nested(token.tokens)
         // 图片本身是放大按钮。即使嵌在强调标记中，也把外链移至其后，避免嵌套交互元素。
         const label = { hasImage: false }
         const content = renderTokens(token.tokens, resources, depth + 1, label)
+        if (href.startsWith('#')) return <HeadingLink key={key} fragment={href.slice(1)}
+          headings={resources.headings} image={label.hasImage}>{token.tokens.length ? content : href}</HeadingLink>
         return label.hasImage
           ? <span key={key}>{content} <a data-image-link href={href} target="_blank" rel="noopener noreferrer">打开链接</a></span>
           : <a key={key} href={href} target="_blank" rel="noopener noreferrer">{token.tokens.length ? content : href}</a>
@@ -60,9 +91,13 @@ function renderTokens(tokens: Token[], resources?: MarkdownResources, depth = 0,
       case 'paragraph': return <p key={key}>{nested(token.tokens)}</p>
       case 'heading': {
         const title = nested(token.tokens)
-        if (token.depth === 1) return <h4 key={key}>{title}</h4>
-        if (token.depth === 2) return <h5 key={key}>{title}</h5>
-        return <h6 key={key}>{title}</h6>
+        const name = resources?.slugger.slug(headingText(token.tokens))
+        const ref = name ? createRef<HTMLHeadingElement>() : undefined
+        if (ref && name) resources?.headings.set(name, ref)
+        const tabIndex = ref ? -1 : undefined
+        if (token.depth === 1) return <h4 key={key} ref={ref} tabIndex={tabIndex}>{title}</h4>
+        if (token.depth === 2) return <h5 key={key} ref={ref} tabIndex={tabIndex}>{title}</h5>
+        return <h6 key={key} ref={ref} tabIndex={tabIndex}>{title}</h6>
       }
       case 'strong': return <strong key={key}>{nested(token.tokens)}</strong>
       case 'em': return <em key={key}>{nested(token.tokens)}</em>
@@ -94,7 +129,9 @@ function renderTokens(tokens: Token[], resources?: MarkdownResources, depth = 0,
 export function Markdown({ children, resources }: { children: string; resources?: MarkdownResources }) {
   return useMemo(() => {
     try {
-      return <div className="ui-markdown">{renderTokens(new PreviewLexer().lex(children), resources)}</div>
+      const context: DocumentResources | undefined = resources &&
+        { ...resources, slugger: new GithubSlugger(), headings: new Map() }
+      return <div className="ui-markdown">{renderTokens(new PreviewLexer().lex(children), context)}</div>
     } catch (error) {
       return <Text role="alert">{error instanceof PreviewLimit ? error.message : '无法解析 Markdown 内容。'}</Text>
     }
