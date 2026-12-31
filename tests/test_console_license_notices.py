@@ -32,16 +32,19 @@ def test_sorted_grouped_runtime_licenses_only(tmp_path: Path) -> None:
         "node_modules/tool": {"dev": True},
         "node_modules/lib": _PACKAGE,
         "node_modules/free": {**_PACKAGE, "license": "Unlicense"},
+        "node_modules/slug": {**_PACKAGE, "license": "ISC"},
         nested: _PACKAGE,
     }
     _lock(tmp_path, packages)
     _install(tmp_path, "node_modules/lib")
     _install(tmp_path, nested)
     _install(tmp_path, "node_modules/free", "Other text", license="Unlicense")
+    _install(tmp_path, "node_modules/slug", "ISC text", license="ISC")
     result = console_notices.render_notices(tmp_path)
     assert result.endswith(
         f"@scope/sub@1.2.3 (MIT)\nlib@1.2.3 (MIT)\n\n{_TEXT}\n"
-        "free@1.2.3 (Unlicense)\n\nOther text\n"
+        "free@1.2.3 (Unlicense)\n\nOther text\n\n"
+        "slug@1.2.3 (ISC)\n\nISC text\n"
     )
     assert result.count(_TEXT) == 1
     assert "tool" not in result

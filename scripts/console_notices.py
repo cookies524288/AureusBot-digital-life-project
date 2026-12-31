@@ -13,7 +13,7 @@ OUTPUT = ROOT / "aureus/web/static/console-NOTICES.txt"
 _NAME = r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?"
 _MODULE = rf"(?:@{_NAME}/)?{_NAME}"
 _PACKAGE = re.compile(rf"(?:node_modules/{_MODULE}/)*node_modules/({_MODULE})")
-_LICENSES = ("MIT", "Unlicense")
+_LICENSES = ("ISC", "MIT", "Unlicense")
 
 
 def _ordinary(path: Path) -> None:
