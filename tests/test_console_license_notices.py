@@ -2,6 +2,7 @@
 
 import json
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -17,12 +18,14 @@ def _lock(source: Path, packages: dict[str, object], version: int = 3) -> None:
     (source / "package-lock.json").write_text(json.dumps(data), encoding="utf-8")
 
 
-def _install(source: Path, key: str, text: str = _TEXT, **fields: str) -> Path:
+def _install(
+    source: Path, key: str, text: str = _TEXT, *, filename: str = "LICENSE", **fields: str
+) -> Path:
     package = source / key
     package.mkdir(parents=True)
     metadata = {"name": key.split("node_modules/")[-1], **_PACKAGE, **fields}
     (package / "package.json").write_text(json.dumps(metadata), encoding="utf-8")
-    (package / "LICENSE").write_text(text, encoding="utf-8")
+    (package / filename).write_text(text, encoding="utf-8")
     return package
 
 
@@ -92,6 +95,59 @@ def test_missing_package_and_license(tmp_path: Path) -> None:
         console_notices.render_notices(tmp_path)
     (package / "LICENSE").unlink()
     with pytest.raises(FileNotFoundError, match="LICENSE"):
+        console_notices.render_notices(tmp_path)
+
+
+@pytest.mark.parametrize("filename", ["license", "license.md"])
+def test_lowercase_license_is_unambiguous(tmp_path: Path, filename: str) -> None:
+    _lock(tmp_path, {"node_modules/lib": _PACKAGE})
+    package = _install(tmp_path, "node_modules/lib", filename=filename)
+    assert console_notices.render_notices(tmp_path).endswith(_TEXT)
+    other = "license.md" if filename == "license" else "LICENSE"
+    (package / other).write_text("Second text", encoding="utf-8")
+    with pytest.raises(ValueError, match="多个许可证"):
+        console_notices.render_notices(tmp_path)
+
+
+def test_vfile_browser_notices_are_verified_and_exclude_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = "node_modules/vfile"
+    _lock(tmp_path, {key: {**_PACKAGE, "version": "6.0.4"}})
+    package = _install(tmp_path, key, filename="license", version="6.0.4")
+    script = package / "lib/minpath.browser.js"
+    with pytest.raises(FileNotFoundError):
+        console_notices.render_notices(tmp_path)
+    script.parent.mkdir()
+    header = "// First license\n//\n// Second license"
+    monkeypatch.setattr(
+        console_notices, "_VFILE_HEADER_SHA256", sha256(header.encode()).hexdigest()
+    )
+    script.write_text(f"{header}\n\nexport const example = 1", encoding="utf-8", newline="\r\n")
+    notices = console_notices.render_notices(tmp_path)
+    assert _TEXT in notices and notices.endswith(f"vfile/lib/minpath.browser.js\n\n{header}\n")
+    assert "export const" not in notices
+    script.write_text("// First license\n\nexport const example = 1", encoding="utf-8")
+    with pytest.raises(ValueError, match="附带许可缺失或变化"):
+        console_notices.render_notices(tmp_path)
+
+
+def test_unreviewed_vfile_version_requires_review(tmp_path: Path) -> None:
+    _lock(tmp_path, {"node_modules/vfile": _PACKAGE})
+    _install(tmp_path, "node_modules/vfile")
+    with pytest.raises(ValueError, match="重新核实 vfile"):
+        console_notices.render_notices(tmp_path)
+
+
+@pytest.mark.parametrize("component", ["lib", "minpath.browser.js"])
+def test_vfile_notice_rejects_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    key = "node_modules/vfile"
+    _lock(tmp_path, {key: {**_PACKAGE, "version": "6.0.4"}})
+    _install(tmp_path, key, version="6.0.4")
+    monkeypatch.setattr(Path, "is_symlink", lambda path: path.name == component)
+    with pytest.raises(ValueError, match="不接受链接"):
         console_notices.render_notices(tmp_path)
 
 

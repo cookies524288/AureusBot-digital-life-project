@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,8 @@ _NAME = r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?"
 _MODULE = rf"(?:@{_NAME}/)?{_NAME}"
 _PACKAGE = re.compile(rf"(?:node_modules/{_MODULE}/)*node_modules/({_MODULE})")
 _LICENSES = ("ISC", "MIT", "Unlicense")
+# vfile 6.0.4 的浏览器实现把 path-browserify 和 Node 的两段许可放在首个空行前。
+_VFILE_HEADER_SHA256 = "2cbb7cb9e3e38859d045baffd4464d8b479729a9f1c755399e1d3e9d9e8b98e5"
 
 
 def _ordinary(path: Path) -> None:
@@ -27,6 +30,18 @@ def _metadata(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError(f"无效的 npm 元数据：{path}")
     return data
+
+
+def _vfile_notice(directory: Path, version: str) -> str:
+    if version != "6.0.4":
+        raise ValueError(f"请重新核实 vfile {version} 浏览器实现的附带许可。")
+    path = directory / "lib/minpath.browser.js"
+    _ordinary(path.parent)
+    _ordinary(path)
+    header, separator, _ = path.read_text(encoding="utf-8").partition("\n\n")
+    if not separator or sha256(header.encode("utf-8")).hexdigest() != _VFILE_HEADER_SHA256:
+        raise ValueError("vfile 浏览器实现的附带许可缺失或变化。")
+    return f"vfile/lib/minpath.browser.js\n\n{header}"
 
 
 def _notice(source: Path, key: str, package: dict[str, Any]) -> tuple[str, str]:
@@ -50,11 +65,19 @@ def _notice(source: Path, key: str, package: dict[str, Any]) -> tuple[str, str]:
     for field in ("version", "license"):
         if installed.get(field) != package[field]:
             raise ValueError(f"安装包与锁文件的 {field} 不一致：{key}")
-    path = directory / "LICENSE"
+    # 按实际文件名匹配，保证大小写敏感与不敏感的文件系统选取同一份声明。
+    licenses = [p for p in directory.iterdir() if p.name.lower() in {"license", "license.md"}]
+    if not licenses:
+        raise FileNotFoundError(f"未找到 LICENSE 或 license.md：{key}")
+    if len(licenses) != 1:
+        raise ValueError(f"存在多个许可证文件，请核实：{key}")
+    path = licenses[0]
     _ordinary(path)
     text = path.read_text(encoding="utf-8").rstrip("\n")
     if not text.strip():
         raise ValueError(f"许可证正文为空：{key}")
+    if name == "vfile":
+        text += "\n\n" + _vfile_notice(directory, version)
     return f"{name}@{version} ({license_id})", text
 
 
