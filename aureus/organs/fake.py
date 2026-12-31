@@ -45,7 +45,11 @@ class FakePlanner:
             return await FakeReplyer(self.organ_id).process(request)
         if task == "plan":
             calls = ()
-            if any(tool.name == "reply" for tool in request.tools):
+            available = {tool.name for tool in request.tools}
+            replied = any(
+                call.name == "reply" for step in request.tool_history for call in step.calls
+            )
+            if "reply" in available and not replied:
                 calls = (
                     ToolCall(
                         "reply",
@@ -56,8 +60,8 @@ class FakePlanner:
                         },
                     ),
                 )
-                if any(tool.name == "stop" for tool in request.tools):
-                    calls += (ToolCall("stop", "fake_stop", {}),)
+            elif "stop" in available:
+                calls = (ToolCall("stop", "fake_stop", {}),)
             return OrganResponse(self.organ_id, "", metadata={"type": "fake"}, tool_calls=calls)
         if task == "inbox_select":
             candidates = json.loads(request.prompt.splitlines()[-1])

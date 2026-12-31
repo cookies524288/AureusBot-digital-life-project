@@ -44,6 +44,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from tests.heartbeat.test_residence import _open_residence
 from tests.planner_fixtures import plan_response
 from tests.prompt_assertions import dialogue_text
 
@@ -994,6 +995,7 @@ async def test_active_conversation_merges_during_planning_and_handles_priority(
         )
         await finish_plan()
         assert not heart.is_replying_to(conversation=selected)
+        await _open_residence(heart, "ongoing")
 
         await receive("ongoing-message")
         await advance_to_planner()
@@ -1133,6 +1135,7 @@ async def test_active_conversation_merges_messages_arriving_during_debounce(
         await advance_to_planner()
         await finish_plan()
         assert len(replies) == 1 and len(sent) == 1
+        await _open_residence(heart, "ongoing")
 
         await receive("第一条")
         assert len(plans) == 1
@@ -1273,6 +1276,7 @@ async def test_active_conversation_interrupts_planning_and_merges_batch(
         await advance_to_planner()
         await finish_plan()
         assert len(sent) == 1
+        await _open_residence(heart, "ongoing")
 
         await receive("m1")
         await advance_to_planner()
@@ -1929,6 +1933,9 @@ async def test_idle_residence_hands_off_priority_mention_independently_of_summar
         assert inbox is not None
         assert sent[-1].route is not None and sent[-1].route.recipient_id == "one"
         original_key = ConversationKey("qq", "bot", current_kind, "one")
+        await inbox.read_selection(
+            InboxSelection(original_key, 1), now=clock.now(), allow_empty=True
+        )
         assert inbox.active_conversation == original_key
 
         if fatigued:
@@ -2105,6 +2112,7 @@ async def test_pending_segments_survive_a_mention_from_another_group(tmp_path: P
         heart.on_inbox_message(message)
 
     try:
+        await _open_residence(heart, "one")
         receive("暖场", sender="owner", group="one", mentioned=True)
         await heart.beat()
         await heart.wait_for_thought()

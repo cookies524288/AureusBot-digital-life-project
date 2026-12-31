@@ -668,8 +668,10 @@ class Heartbeat:
         await self._flush_deferred_records()
         had_thought = self._thought is not None
         diary_running = bool(self._thought and self._thought.task.get_name() == "aureus-diary")
+        previous = self._navigation.continuation
         await self._collect_finished_thought()
         await self._flush_deferred_records()
+        collected = self._navigation.continuation
         await self._collect_finished_judgments()
         await heartbeat_rounds.take_active_inbox(self, inbox)
         await self._memory.index_more()
@@ -702,15 +704,25 @@ class Heartbeat:
                 and any(self._is_bound_user(heard.perception) for heard in self._unanswered)
             ):
                 thought_slot.cancel(self, thought)
-        await heartbeat_rounds.start_round_tasks(self, unread=unread, patrol=patrol)
-        if not diary_running:
-            await self._maybe_start_persona_review()
-        await self._maybe_consolidate_memory()
-        # Collecting a reply, diary or lobby result does not constitute an idle beat.
-        if not had_thought:
-            await self._reflection.maybe_start()
-        await self._maybe_refresh_profiles()
-        self._associations.maybe_start(self)
+        await self._initiative.settle_timeout(self._clock.now())
+        await self._maybe_start_thought()
+        # 同步回执已经唤醒下一拍，先给紧接着的来信一次入队机会。早已排队的复查照常执行。
+        defer_review = (
+            collected is not None
+            and collected is not previous
+            and collected.reviewing_reply
+            and collected is self._navigation.continuation
+        )
+        if not defer_review:
+            await heartbeat_rounds.start_round_tasks(self, unread=unread, patrol=patrol)
+            if not diary_running:
+                await self._maybe_start_persona_review()
+            await self._maybe_consolidate_memory()
+            # Collecting a reply, diary or lobby result does not constitute an idle beat.
+            if not had_thought:
+                await self._reflection.maybe_start()
+            await self._maybe_refresh_profiles()
+            self._associations.maybe_start(self)
         if self._social_observer is not None:
             self._social_observer.tick(
                 can_use_model="fast_model" in self._available_organs

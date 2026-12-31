@@ -22,6 +22,7 @@ from aureus.organs import CallPurpose, OrganCallError, OrganRequest, OrganRespon
 from aureus.safety import EmergencyStop, PermissionChecker
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.heartbeat.test_recall_flow import MemoryEnv, RecallOrgans
+from tests.planner_fixtures import is_reply_review
 
 pytestmark = pytest.mark.asyncio
 
@@ -307,6 +308,10 @@ async def test_diary_gates_and_busy_scheduling(
         assert rig._thought is thought and not env.calls()
         release.set()
         await env.finish(rig)
+        await rig.beat()
+        await rig.wait_for_thought()
+        assert is_reply_review(env.summary.requests[-1]) and not env.calls()
+        await rig.beat()
         await env.finish(rig)
         assert len(env.calls()) == 1
         assert env.records("diary_written")

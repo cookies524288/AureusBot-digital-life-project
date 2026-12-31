@@ -616,6 +616,7 @@ class _RoundTrace:
     suggestion: SuggestionSnapshot | None = None
     forced_by_must_reply: bool = False
     navigation_recheck: bool = False
+    reviewing_reply: bool = False
     planner_dispatched: bool = False
     lobby_offer: LobbyMotive | None = field(default=None, repr=False)
     lobby_window: int | None = None

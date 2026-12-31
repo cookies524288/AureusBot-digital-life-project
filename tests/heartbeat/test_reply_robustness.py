@@ -18,6 +18,7 @@ from aureus.timeline.focus_memory import TOOL_PROJECTION, ActivityKind
 from tests.heartbeat.test_agenda_flow import Env
 from tests.heartbeat.test_residence import (
     Organs,
+    _open_residence,
     active_inbox,
     finish_round,
     immediate_config,
@@ -68,10 +69,9 @@ async def test_active_residence_batch_respects_working_memory_capacity(tmp_path:
     organs = Organs()
     config = immediate_config()
     async with running_heart(tmp_path, config, organs) as (heart, store, _, _):
-        first = save(store, "group", "入场", mentioned=True)
-        heart.on_inbox_message(first)
-        await finish_round(heart)
-        assert active_inbox(heart).active_conversation == first.conversation
+        await _open_residence(heart, "group")
+        current = active_inbox(heart).active_conversation
+        assert current is not None
 
         organs.wait = asyncio.Event()
         heart.on_inbox_message(save(store, "group", "思考中"))
@@ -86,10 +86,10 @@ async def test_active_residence_batch_respects_working_memory_capacity(tmp_path:
         await heart.wait_for_thought()
         await finish_round(heart)
 
-        originals = store.list_messages(first.conversation, limit=100)
+        originals = store.list_messages(current, limit=100)
         source_ids = {row.perception.content: row.id for row in originals}
         assert all(content in source_ids for content in messages)
-        assert store.find_platform_message(first.conversation, messages[0]) is not None
+        assert store.find_platform_message(current, messages[0]) is not None
         assert organs.plans[-1].context["in_reply_to_inbox_ids"] == [
             source_ids[content] for content in messages[-config.working_memory_capacity :]
         ]
@@ -103,9 +103,7 @@ async def test_maintenance_captures_only_the_unfinished_tool_as_cancelled(
 ) -> None:
     async with running_heart(tmp_path, immediate_config(), Organs()) as (heart, store, _, sent):
         if resident:
-            heart.on_inbox_message(save(store, "group", "入场", mentioned=True))
-            await finish_round(heart)
-            sent.clear()
+            await _open_residence(heart, "group")
         entered, release = asyncio.Event(), asyncio.Event()
 
         async def hold(*_args: object, **_kwargs: object) -> None:
@@ -208,9 +206,7 @@ async def test_multi_message_failure_records_interrupted_round(
 ) -> None:
     organs = Organs()
     async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
-        heart.on_inbox_message(save(store, "group", "入场", mentioned=True))
-        await finish_round(heart)
-        sent.clear()
+        await _open_residence(heart, "group")
 
         if scenario == "target-missing":
 

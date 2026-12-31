@@ -68,6 +68,7 @@ from aureus.web.resource_api import ResourceStores, register_resource_routes
 from tests.heartbeat.test_judging_flow import NOW
 from tests.memory.test_bundle_interop import TEXT as BUNDLE_TEXT
 from tests.memory.test_bundle_interop import _make_bundle, _png
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import dialogue_text
 
 
@@ -126,6 +127,8 @@ class RecallOrgans:
         self.requests.append(request)
         if request.context.get("task") != "plan":
             return OrganResponse(request.organ_id, "记得。")
+        if is_reply_review(request):
+            return plan_response(request, {"reply": False})
         if self.keywords is not None and not request.tool_history:
             arguments: dict[str, Any] = {"keywords": self.keywords}
             if self.limit is not None:

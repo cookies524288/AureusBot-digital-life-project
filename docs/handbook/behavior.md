@@ -45,7 +45,7 @@
 
 | 任务 | 常用操作 | 约束与入口 |
 |---|---|---|
-| 结束或继续一轮 | `reply`、`stop`、`wait` | [回复意图](../../aureus/heartbeat/planner_reply.py)中 `reply_mode` 决定内容形式。可导航窗口中 `after_reply=continue` 要求送达后继续决策，此时 `followup_seconds` 不得设为正数。默认或 `stop` 表示常规回复。 |
+| 结束或继续一轮 | `reply`、`stop`、`wait` | [回复意图](../../aureus/heartbeat/planner_reply.py)中 `reply_mode` 决定内容形式。正文送达后[重新判断](#送达与反馈)，无事时另行调用 `stop`。需要定时等待时再选 `wait`。 |
 | 情绪判断 | `reply`、`stop`、`wait`、`robot_mark` | 可附 `judgment`，其中 `others` 和 `toward_me` 均须通过[校验](../../aureus/heartbeat/judging.py)。两表均空可表示中性。判断缺失或无效时，仍可执行本身合法的操作。 |
 | 浏览会话 | `qq_list_conversations`、`web_list_conversations`、`enter_conversation`、`leave_conversation`、`scroll_page` | [PlannerNavigation](../../aureus/heartbeat/heartbeat_navigation.py) 只允许当前平台支持的动作。进入会话可以只读，离开后回到允许的导航位置。 |
 | 检索历史 | `query_memory`、`query_image_memory`、`read_platform_history`、`propose_platform_history_cleanup` | [记忆查询](../../aureus/heartbeat/memory_query.py)、[图片查询](../../aureus/heartbeat/image_memory_tool.py)和[平台历史](../../aureus/heartbeat/platform_history.py)使用不同证据。清理提案需要另行确认。 |
@@ -60,6 +60,10 @@
 增加工具时应同时核对[工具筛选](../../aureus/heartbeat/planner_tool_selection.py)、[精简目录](../../aureus/heartbeat/planner_slimming.py)、[活动记录](../../aureus/heartbeat/planner_tool_activity.py)与[时限回归](../../tests/heartbeat/test_thought_deadline.py)。执行前复核许可，执行后分别记录成功、失败、取消或结果未知。
 
 ## 送达与反馈
+
+每次前台对话通过回复器发出正文后，规划器都要复查一次（D594）。在观察台核对 `reply`、各片段回执和下一次规划请求。下一次请求应能看到当前会话和送达结果。先检查新来信、是否需要撤回己方消息以及其他待办。需要行动时继续使用获准的工具，无事时单独调用 `stop`，避免重复发送。再次发言后遵循同样的顺序。
+
+旧的 `after_reply` 选项不再控制正文复查。同一批里的 `stop` 或 `wait` 不能预先结束这次回复。启用稍后回看时，`followup_seconds` 仍可安排定时任务。复查共享原来的操作额度，耗尽时仅留一次显式结束判断。新来信优先进入正常处理。投递失败、窗口被抢占、权限或来源失效时不沿用旧现场，异常中止不计作主动结束。
 
 [回复策略](../../aureus/heartbeat/reply_strategy.py)依据精力、压力等选择可用档位。[样式检查](../../aureus/heartbeat/style_guard.py)中的 `style_guard.intercept_model_errors` 可独立拦截模型错误文本。清理草稿后，[ReplyDraft.segments](../../aureus/heartbeat/reply_segments.py) 只把 `///` 识别为分段标记，普通换行保留在原气泡内。分段开关、短句阈值、最大段数与疲劳限制共同决定最终发送形式，超过段数的内容合并到最后一段。
 

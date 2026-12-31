@@ -35,7 +35,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-from tests.planner_fixtures import plan_response
+from tests.planner_fixtures import is_reply_review, plan_response
 
 DEFAULT_CONFIG = HeartbeatConfig()
 WINDOW = timedelta(seconds=DEFAULT_CONFIG.inbox_residence_seconds)
@@ -301,6 +301,14 @@ async def finish_round(heart: Heartbeat) -> None:
     await heart.beat()
 
 
+async def _open_residence(heart: Heartbeat, group: str = "current") -> None:
+    """先打开空会话，独立验证已有驻留的交接、续期和失效。"""
+    inbox = active_inbox(heart)
+    key = ConversationKey("qq", "bot", "group", group)
+    await inbox.read_selection(InboxSelection(key, 1), now=heart._clock.now(), allow_empty=True)
+    assert inbox.active_conversation == key
+
+
 def immediate_config(**fields: object) -> HeartbeatConfig:
     return HeartbeatConfig.model_validate(
         {
@@ -313,9 +321,35 @@ def immediate_config(**fields: object) -> HeartbeatConfig:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stay", [True, False], ids=["wait", "stop"])
+async def test_residence_starts_only_on_explicit_review_wait(tmp_path: Path, stay: bool) -> None:
+    organs = Organs()
+    organs.stay = stay
+    async with running_heart(tmp_path, immediate_config(), organs, confirms_delivery=True) as (
+        heart,
+        store,
+        clock,
+        sent,
+    ):
+        current = save(store, "current", "入场", mentioned=True)
+        heart.on_inbox_message(current)
+        await finish_round(heart)
+        inbox = active_inbox(heart)
+        assert inbox.residence is None and len(organs.plans) == 1
+        assert sent[0].confirm_delivery
+        sent[0].confirm_delivery()
+        await finish_round(heart)
+        assert len(organs.plans) == 2 and is_reply_review(organs.plans[-1])
+        assert inbox.active_conversation == (current.conversation if stay else None)
+        assert inbox.deadline == (clock.now() + WINDOW if stay else None)
+        assert bool(heart._navigation.conversation_wait) == stay
+
+
+@pytest.mark.asyncio
 async def test_maintenance_records_resident_reply_interruption_once(tmp_path: Path) -> None:
     organs = Organs()
     async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
+        await _open_residence(heart)
         heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
         await finish_round(heart)
         [first] = sent
@@ -347,13 +381,22 @@ async def test_maintenance_records_resident_reply_interruption_once(tmp_path: Pa
 async def test_mention_pull_summary_has_no_content(tmp_path: Path, enabled: bool) -> None:
     organs = Organs()
     config = immediate_config(mention_pull_enabled=enabled, priority_handoff_enabled=False)
-    async with running_heart(tmp_path, config, organs) as (heart, store, clock, _):
+    async with running_heart(tmp_path, config, organs, confirms_delivery=True) as (
+        heart,
+        store,
+        clock,
+        sent,
+    ):
         heart.set_inbox_route_filter(lambda key: key.recipient_id != "excluded")
         heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
         assert len(organs.plans) == 1 and "收件箱动态" not in organs.plans[0].prompt
+        assert sent[0].confirm_delivery
+        sent[0].confirm_delivery()
+        await finish_round(heart)
+        assert is_reply_review(organs.plans[-1])
 
         heart.on_inbox_message(save(store, "current", "继续聊天"))
         for group, count in (("first", 3), ("second", 2), ("third", 1), ("fourth", 1)):
@@ -364,7 +407,7 @@ async def test_mention_pull_summary_has_no_content(tmp_path: Path, enabled: bool
         save(store, "excluded", "范围外原文", mentioned=True)
         await heart.beat()
         await heart.wait_for_thought()
-        assert len(organs.plans) == 2
+        assert len(organs.plans) == 3
         prompt = organs.plans[-1].prompt
         assert "继续聊天" in prompt
         assert all(text not in prompt for text in ("私密原文", "sender-secret", "会话 excluded"))
@@ -400,6 +443,7 @@ async def test_mention_pull_planner_can_leave_or_stay(tmp_path: Path) -> None:
     organs = Organs()
     config = immediate_config(priority_handoff_enabled=False)
     async with running_heart(tmp_path, config, organs) as (heart, store, _, sent):
+        await _open_residence(heart)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -446,6 +490,7 @@ async def test_priority_conversations_run_before_queued_followup(
         _,
         sent,
     ):
+        await _open_residence(heart)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -544,6 +589,7 @@ async def test_priority_handoff_waits_for_last_segment_receipt(
         clock,
         sent,
     ):
+        await _open_residence(heart)
         current = save(store, "current", "分段回复", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -588,6 +634,7 @@ async def test_nested_handoff_restores_original_residences_in_lifo_order(
     tmp_path: Path, status: str
 ) -> None:
     async with running_heart(tmp_path, immediate_config(), Organs()) as (heart, store, clock, _):
+        await _open_residence(heart, "first")
         first = save(store, "first", "第一会话", mentioned=True)
         heart.on_inbox_message(first)
         await finish_round(heart)
@@ -697,6 +744,7 @@ async def test_empty_suspended_resume_does_not_interrupt_current_residence(tmp_p
 async def test_priority_handoff_returns_when_planner_stays_silent(tmp_path: Path) -> None:
     organs = Organs()
     async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
+        await _open_residence(heart)
         current = save(store, "current", "原会话来信", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -804,6 +852,7 @@ async def test_priority_read_keeps_messages_beyond_the_snapshot(
 async def test_quote_without_mention_keeps_legacy_idle_switch(tmp_path: Path) -> None:
     organs = Organs()
     async with running_heart(tmp_path, immediate_config(), organs) as (heart, store, _, sent):
+        await _open_residence(heart)
         heart.on_inbox_message(save(store, "current", "入场", mentioned=True))
         await finish_round(heart)
         store.add_delivered(
@@ -830,6 +879,7 @@ async def test_idle_expiry_does_not_cut_active_thought(tmp_path: Path) -> None:
     organs = Organs()
     config = immediate_config(planner_message_steering=True)
     async with running_heart(tmp_path, config, organs) as (heart, store, clock, _):
+        await _open_residence(heart)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -894,6 +944,7 @@ async def test_window_expires_into_immediate_selection(tmp_path: Path) -> None:
     config = immediate_config(unified_lobby_wakeup_enabled=False)
     async with running_heart(tmp_path, config, organs) as (heart, store, clock, _):
         heart._navigation.register_qq("bot", empty_roster, empty_roster)
+        await _open_residence(heart)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -930,6 +981,8 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         await finish_round(heart)
         assert sent[0].confirm_delivery is not None
         sent[0].confirm_delivery()
+        await finish_round(heart)
+        assert is_reply_review(organs.plans[-1])
 
         organs.response = "留下第一段///留下第二段"
         heart.on_inbox_message(save(store, "current", "离开前最后一轮"))
@@ -941,7 +994,7 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         heart.on_inbox_message(save(store, "current", "现在退出"))
         await finish_round(heart)
         assert active_inbox(heart).active_conversation is None
-        assert len(organs.plans) == 3
+        assert len(organs.plans) == 4
 
         organs.stay = True
         organs.reply = True
@@ -966,7 +1019,7 @@ async def test_planner_leave_stops_new_batches_and_finishes_segments(tmp_path: P
         assert second.confirm_delivery is not None
         second.confirm_delivery()
         await finish_round(heart)
-        assert len(organs.plans) == 4 and "下一会话" in organs.plans[-1].prompt
+        assert len(organs.plans) == 5 and "下一会话" in organs.plans[-1].prompt
         assert "不再开批" not in organs.plans[-1].prompt
         assert ignored.perception.route is not None
         assert store.find_platform_message(
@@ -986,6 +1039,7 @@ async def test_reply_delivery_renews_window_only_on_success(tmp_path: Path, resu
         confirms_delivery=result != "no_receipt",
         reject_first=result == "sync_rejected",
     ) as (heart, store, clock, sent):
+        await _open_residence(heart)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -1026,6 +1080,7 @@ async def test_residence_ends_immediately_when_access_is_lost(
         clock,
         _,
     ):
+        await _open_residence(heart)
         current = save(store, "current", "入场", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -1060,6 +1115,7 @@ async def test_cl01_lifecycle(tmp_path: Path, status: str) -> None:
         sent,
     ):
         heart.attach_channel("web", sent.append, confirms_delivery=True)
+        await _open_residence(heart)
         current = save(store, "current", "原会话", mentioned=True)
         heart.on_inbox_message(current)
         await finish_round(heart)
@@ -1089,6 +1145,12 @@ async def test_cl01_lifecycle(tmp_path: Path, status: str) -> None:
         organs.response = "已收到。"
         if status in ("disabled", "unverified"):
             await heart.beat()
+            if status == "unverified":
+                # 未认证来信不抢占当前群聊的送达复查。
+                await heart.wait_for_thought()
+                assert len(organs.plans) == 2 and is_reply_review(organs.plans[-1])
+                assert "网页来信" not in organs.plans[-1].prompt
+                await heart.beat()
             assert not heart.is_thinking and not inbox.has_suspended
             assert inbox.active_conversation == current.conversation
             return

@@ -159,11 +159,18 @@ class PlannerContinuation:
         default=None, repr=False, compare=False, kw_only=True
     )
     reply_delivered: bool = field(default=False, kw_only=True)
+    # 送达后的首次复查仅属于原会话。跨窗口延续的访问资格由 reply_delivered 单独保留。
+    reviewing_reply: bool = field(default=False, kw_only=True)
     meme_sources: tuple["MemeSource", ...] = field(default=(), repr=False, kw_only=True)
 
-    def can_resume(self, max_rounds: int, max_calls: int) -> bool:
+    def can_resume(self, max_rounds: int, max_calls: int, budget_seconds: float = 0) -> bool:
         """判断已执行动作后是否还有下一次决策的额度。"""
-        return self.terminal_wait is None and self.rounds < max_rounds and self.calls < max_calls
+        return (
+            self.terminal_wait is None
+            and self.rounds < max_rounds
+            and self.calls < max_calls
+            and (budget_seconds <= 0 or self.tool_seconds < budget_seconds)
+        )
 
     def at_screen(self, screen: str) -> tuple[ToolExchange, ...]:
         """将实际进入的新画面附到上一步动作的工具回执。"""
@@ -172,8 +179,11 @@ class PlannerContinuation:
         last = self.history[-1]
         result = last.results[-1]
         content = result.content
-        if self.reply_delivered and last.calls[-1].name == "reply":
-            content = f"回复已送达。继续未完成的操作，不要重复回复。\n{content}"
+        if self.reviewing_reply:
+            content = (
+                "回复已送达。检查新消息、是否需要撤回和其他待办，不要重复回复。"
+                f"无事时单独调用 stop。\n{content}"
+            )
         return (
             *self.history[:-1],
             replace(

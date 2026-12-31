@@ -15,6 +15,7 @@ from aureus.heartbeat import (
     Heartbeat,
     MediaReference,
     MessageComponent,
+    OutgoingMessage,
     Perception,
     TrustLevel,
 )
@@ -608,6 +609,20 @@ async def test_linked_profile_prefetch_reaches_planner_without_stale_material(
         timeline.close()
 
 
+async def _confirm_warmup_and_wait(heart: Heartbeat, sent: list[OutgoingMessage]) -> None:
+    """暖场正文送达后由独立的 wait 建立驻留，再测试大群的后续收件。"""
+    [message] = sent
+    assert message.confirm_delivery
+    message.confirm_delivery()
+    await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
+    assert heart._platform_inbox and heart._platform_inbox.active_conversation == ConversationKey(
+        "qq", "bot", "group", "busy"
+    )
+    sent.clear()
+
+
 @pytest.mark.asyncio
 async def test_busy_group_starts_planning_at_the_eight_second_batch_limit(tmp_path: Path) -> None:
     clock = ManualClock(datetime(2026, 11, 26, 10, tzinfo=UTC))
@@ -628,8 +643,8 @@ async def test_busy_group_starts_planning_at_the_eight_second_batch_limit(tmp_pa
         emergency_stop=stop,
         inbox_store=store,
     )
-    sent = []
-    heart.attach_channel("qq", sent.append)
+    sent: list[OutgoingMessage] = []
+    heart.attach_channel("qq", sent.append, confirms_delivery=True)
     heart.wake_up()
 
     async def receive(text: str, *, sender: str = "visitor") -> None:
@@ -653,8 +668,7 @@ async def test_busy_group_starts_planning_at_the_eight_second_batch_limit(tmp_pa
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert len(sent) == 1
-        sent.clear()
+        await _confirm_warmup_and_wait(heart, sent)
 
         # 每 2 秒续发一条：活跃开批 7 秒会被不断续长，但整批最多 8 秒。
         await receive("第 1 条")
@@ -703,8 +717,8 @@ async def test_busy_group_replies_to_the_latest_batch_without_chasing_the_backlo
         emergency_stop=stop,
         inbox_store=store,
     )
-    sent = []
-    heart.attach_channel("qq", sent.append)
+    sent: list[OutgoingMessage] = []
+    heart.attach_channel("qq", sent.append, confirms_delivery=True)
     heart.wake_up()
 
     async def receive(
@@ -731,8 +745,7 @@ async def test_busy_group_replies_to_the_latest_batch_without_chasing_the_backlo
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert len(sent) == 1
-        sent.clear()
+        await _confirm_warmup_and_wait(heart, sent)
 
         key = ConversationKey("qq", "bot", "group", "busy")
         for number in range(100):

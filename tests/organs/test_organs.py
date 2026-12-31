@@ -1,5 +1,6 @@
 """测试器官接口和总线"""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -11,6 +12,9 @@ from aureus.organs import (
     OrganBus,
     OrganRequest,
     OrganResponse,
+    ToolDefinition,
+    ToolExchange,
+    ToolResult,
 )
 
 
@@ -103,6 +107,23 @@ class TestFakeReplyer:
 
 class TestFakePlanner:
     """测试假规划器官"""
+
+    @pytest.mark.asyncio
+    async def test_reply_then_stop_in_separate_requests(self) -> None:
+        planner = FakePlanner()
+        reply, stop = ToolDefinition("reply", "回复", {}), ToolDefinition("stop", "结束", {})
+        initial = OrganRequest(
+            "fake_planner", "你好", context={"task": "plan"}, tools=(reply, stop)
+        )
+        first = await planner.process(initial)
+        assert [call.name for call in first.tool_calls] == ["reply"]
+        result = ToolResult(first.tool_calls[0].call_id, "回复已送达。")
+        review = replace(initial, tool_history=(ToolExchange(first.tool_calls, (result,)),))
+        assert [call.name for call in (await planner.process(review)).tool_calls] == ["stop"]
+        assert not (await planner.process(replace(review, tools=(reply,)))).tool_calls
+        restricted = await planner.process(replace(initial, tools=(stop,)))
+        assert [call.name for call in restricted.tool_calls] == ["stop"]
+        assert (await planner.process(initial)).tool_calls == first.tool_calls
 
     @pytest.mark.asyncio
     async def test_returns_fixed_plan(self):

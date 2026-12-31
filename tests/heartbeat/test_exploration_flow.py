@@ -55,6 +55,7 @@ from aureus.timeline import (
 from tests.heartbeat.test_initiative_flow import SKIP, InitiativeOrgans, finish, submit
 from tests.heartbeat.test_interests_flow import InterestEnv
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL, NOW, Rig
+from tests.planner_fixtures import is_reply_review
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
@@ -522,11 +523,16 @@ async def test_user_message_and_existing_thought_take_priority(env: ExplorationE
     assert rig.heartbeat.is_thinking and not rig.records("exploration_started")
     assert not env.search.calls
     await finish(rig)
-    # 用户回复已收完，这一拍才可进入探索。
-    assert rig.replies() and rig.heartbeat.is_thinking
-    await env.search.entered.wait()
+    assert rig.replies() and not env.search.calls
+    await rig.heartbeat.beat()
+    await rig.heartbeat.wait_for_thought()
+    assert is_reply_review(env.summary.requests[-1]) and not env.search.calls
+    await rig.heartbeat.beat()
+    await asyncio.wait_for(env.search.entered.wait(), timeout=5)
     await finish(rig)
-    assert all(request.purpose is CallPurpose.USER_REPLY for request in env.summary.requests[:-1])
+    planner, replyer, review, summary = env.summary.requests
+    assert planner.purpose is replyer.purpose is CallPurpose.USER_REPLY
+    assert review.purpose is summary.purpose is CallPurpose.OPTIONAL
 
 
 async def test_queued_user_message_waits_for_existing_exploration_then_is_answered(

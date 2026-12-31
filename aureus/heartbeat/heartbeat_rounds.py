@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from aureus.agenda.thoughts import ThoughtStore
 from aureus.attention import Priority
 from aureus.common import HeartbeatConfig
+from aureus.common.web_identity import TERMINAL_CHANNEL_NAME
 from aureus.heartbeat import heartbeat_flow, subagent_callbacks, thought_slot
 from aureus.heartbeat.conversation import (
     ConversationFlow,
@@ -32,6 +33,7 @@ from aureus.heartbeat.deferred_image import DeferredImages
 from aureus.heartbeat.downtime import Downtime
 from aureus.heartbeat.events import (
     EVENT_CONTEXT_TRIMMED,
+    EVENT_MESSAGE,
     EVENT_PLANNING_INTERRUPTED,
 )
 from aureus.heartbeat.flow import ConversationFlowState
@@ -125,10 +127,7 @@ async def memos_snapshot(
 async def start_round_tasks(
     self: Heartbeat, *, unread: tuple[InboxConversation, ...], patrol: bool
 ) -> None:
-    """按优先级启动新思考，前台来信优先于后台回调和空闲行为。"""
-    # Settle received replies first, independent of the policy for starting new outreach.
-    await self._initiative.settle_timeout(self._clock.now())
-    await self._maybe_start_thought()
+    """前台来信处理后，按优先级处理窗口导航、后台回调和空闲行为。"""
     await self._navigation.start(unread=unread)
     await subagent_callbacks.maybe_start_subagent_callback(self)
     await self._summarize_focus_memory()
@@ -630,21 +629,30 @@ async def _reply_job(
         return job
     if callback and subagent_callbacks.foreground_busy(self, generation):
         return job
-    if target.channel in self._navigation.platforms():
+    navigable = target.channel in self._navigation.platforms()
+    terminal = (
+        target.channel == TERMINAL_CHANNEL_NAME
+        and target.channel in self._sinks
+        and local_maintainer(target)
+    )
+    if navigable or terminal:
         if not admitted():
             return replace(job, window_generation=generation)
         self._navigation.observe(target, batch[-1].record)
+        job = replace(job, window_generation=self._navigation.window_generation)
+    if navigable:
         pages = self._navigation.pages
         current = self._navigation.window_check()
         pages.begin_round()
-        job = replace(job, window_generation=self._navigation.window_generation)
         title = await self._navigation.title(target)
         viewport_key = social_scope(target)
         if not current():
             return job
+        # 只限制真实收件批次。送达后的虚拟打开记录没有时间线编号，应读取最新正文。
+        last = batch[-1].record
         page = (
-            await pages.conversation_page(viewport_key, through_id=batch[-1].record.id)
-            if viewport_key.kind == "local"
+            await pages.conversation_page(viewport_key, through_id=last.id)
+            if viewport_key.kind == "local" and last.event_type == EVENT_MESSAGE
             else await pages.conversation_page(viewport_key)
         )
         if not current():

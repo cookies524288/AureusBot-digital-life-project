@@ -24,6 +24,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
@@ -55,9 +56,7 @@ class PlanOrgans(ScriptedOrgans):
         self.plans = plans
 
     def plan(self, request: OrganRequest) -> OrganResponse:
-        if self.plans:
-            from tests.planner_fixtures import plan_response
-
+        if self.plans and not is_reply_review(request):
             return plan_response(request, self.plans.pop(0))
         return super().plan(request)
 
@@ -140,7 +139,9 @@ async def test_retaliation_is_allowed_when_anger_is_high(env: Env) -> None:
     await rig.exchange("你这个破 AI")
     await rig.exchange("还骂你")
 
-    planner = [r for r in rig.organs.requests if r.organ_id == "planner"][-1]
+    planner = [
+        r for r in rig.organs.requests if r.organ_id == "planner" and not is_reply_review(r)
+    ][-1]
     replyer = [r for r in rig.organs.requests if r.organ_id == "replyer"][-1]
     for request in (planner, replyer):
         state = current_state(request)
@@ -185,18 +186,22 @@ async def test_cold_shoulder_limit_forces_next_valid_decline_to_normal_reply(env
     await rig.exchange("骂你骂你")
     await rig.exchange("再骂你")
 
-    planners = [r for r in rig.organs.requests if r.organ_id == "planner"]
-    assert "可以选择这次不回复" in planners[1].prompt
+    _, review, decline = [r for r in rig.organs.requests if r.organ_id == "planner"]
+    assert is_reply_review(review)
+    assert "可以选择这次不回复" in decline.prompt
     [declined] = rig.records(EVENT_REPLY_DECLINED)
     assert declined.metadata["hormones"]["cold_shoulder_allowed"] is True
     assert len(rig.replies()) == 1
 
     await rig.exchange("还骂你")
     assert len(rig.records(EVENT_REPLY_DECLINED)) == 1
-    assert rig.organ_ids().count("planner") == 3
+    assert rig.organ_ids().count("planner") == 5
     assert len(rig.replies()) == 2
-    planner = [r for r in rig.organs.requests if r.organ_id == "planner"][-1]
+    planner, _, review = rig.organs.requests[-3:]
     assert "上次已经冷处理过一次" in planner.prompt
+    assert is_reply_review(review)
+    assert review.tool_history[-1].calls[-1].name == "stop"
+    assert "上次已经冷处理过一次" not in review.prompt
     outgoing = rig.records(EVENT_MESSAGE)[-1]
     assert outgoing.metadata["hormones"]["must_reply"] is True
     assert outgoing.metadata["forced_by_must_reply"] is True
@@ -216,7 +221,8 @@ async def test_cold_shoulder_limit_does_not_force_a_reply_without_a_valid_plan(e
 
     planners = [request for request in rig.organs.requests if request.organ_id == "planner"]
     feedback = [request.prompt.count(MISSING_TOOL_CALLS_FEEDBACK) for request in planners]
-    assert feedback == [0, 0, 0, 1, 1]
+    assert is_reply_review(planners[1])
+    assert feedback == [0, 0, 0, 0, 1, 1]
     assert len(rig.records(EVENT_REPLY_DECLINED)) == 1
     assert len(rig.replies()) == 1
 

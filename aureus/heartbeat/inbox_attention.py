@@ -597,13 +597,14 @@ class InboxAttention:
         now: datetime,
         allowed: Callable[[], bool],
         on_enter: Callable[[list[InboxMessage]], None],
+        allow_empty: bool = True,
     ) -> list[InboxMessage]:
-        """以目录验证过的地址入房，空会话也能建立停留。"""
+        """按核准地址入房。原窗口送达复查不为无新收件的会话建立驻留。"""
         return await self.read_selection(
             InboxSelection(key, min(read_count, self.read_limit)),
             now=now,
             can_enter=allowed,
-            allow_empty=True,
+            allow_empty=allow_empty,
             on_enter=on_enter,
         )
 

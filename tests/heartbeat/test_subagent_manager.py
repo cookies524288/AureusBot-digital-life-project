@@ -29,6 +29,7 @@ from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans,
 from tests.heartbeat.test_judging_flow import made as rigs
 from tests.heartbeat.test_proactive_entry_identity import _enter_entry
 from tests.heartbeat.test_recall_continuation import _STOP, _history
+from tests.planner_fixtures import is_reply_review
 from tests.prompt_assertions import dialogue_text
 
 __all__ = ["rigs"]
@@ -191,6 +192,12 @@ async def test_callbacks_merge_after_normal_reply_in_same_session(
     assert "[后台子代理任务 sa-1 已完成" in callback_requests[0].prompt
     assert "[后台子代理任务 sa-2 已完成" in callback_requests[0].prompt
     assert not heartbeat._subagent_callbacks
+    assert heartbeat._navigation.pending_entry and len(rig.sent) == 2
+    await heartbeat.beat()
+    await heartbeat.wait_for_thought()
+    await heartbeat.beat()
+    assert is_reply_review(rig.organs.requests[-1])
+    assert not heartbeat._navigation.pending_entry and len(rig.sent) == 2
     assert all(SECRET not in str(record) for record in rig.timeline.query(TimelineQuery(limit=100)))
 
 
@@ -383,7 +390,7 @@ async def test_background_note_rechecks_live_permission_after_foreground_restart
                 assert "笔记已读取" in request.tool_history[-1].results[0].content
                 return OrganResponse(request.organ_id, "已检查会话笔记。")
             response = await super().call(request)
-            if request.organ_id == "planner":
+            if request.organ_id == "planner" and not request.tool_history:
                 return replace(
                     response,
                     tool_calls=(
@@ -400,13 +407,15 @@ async def test_background_note_rechecks_live_permission_after_foreground_restart
     monkeypatch.setattr(heartbeat._conversation.planning, "_session_settings", Notes())
     build_job = heartbeat._reply_job
 
-    async def build_with_run(batch):
-        return replace(await build_job(batch), planner_run=foreground)
+    async def build_with_run(batch, **kwargs):
+        job = await build_job(batch, **kwargs)
+        return replace(job, planner_run=foreground) if job.has_inbound_source else job
 
     monkeypatch.setattr(heartbeat, "_reply_job", build_with_run)
     await rig.exchange("请检查会话笔记")
     await asyncio.wait_for(entered.wait(), timeout=2)
-    assert manager.status(SCOPE)[0].status == "running"
+    [task] = manager.status(SCOPE)
+    assert task.status == "running"
     foreground.restart_requested = True
     if revoked:
         original_check = heartbeat._permissions.check
@@ -585,10 +594,15 @@ async def test_callback_group_separates_purposes_for_same_destination(
     await asyncio.sleep(0)
     await maybe_start_subagent_callback(heart)
     assert len(heart._subagent_callbacks) == 1
-    await heart.wait_for_thought()
-    await heart.beat()
-    await heart.wait_for_thought()
-    await heart.beat()
+    for remaining in (1, 0):
+        await heart.wait_for_thought()
+        await heart.beat()
+        assert len(heart._subagent_callbacks) == remaining
+        assert heart._navigation.pending_entry
+        await heart.beat()
+        await heart.wait_for_thought()
+        assert is_reply_review(rig.organs.requests[-1])
+        await heart.beat()
     plans = [r for r in rig.organs.requests if SECRET in r.prompt]
     assert [r.purpose for r in plans] == purposes
     assert not heart._subagent_callbacks

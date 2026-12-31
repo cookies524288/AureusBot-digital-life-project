@@ -40,7 +40,7 @@ async def _retrieve(words: tuple[str, ...], limit: int | None) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("selected", [None, "finding", "reflection", "topic"])
 @pytest.mark.parametrize("slim", [False, True])
-async def test_single_selection_survives_terminal_wait(selected: str | None, slim: bool) -> None:
+async def test_single_selection_survives_skipped_wait(selected: str | None, slim: bool) -> None:
     options = PlannerToolOptions(conversation_wait=True, subagent=True, subagent_async=True)
     offers = ("topic", "reflection", "topic", "finding")
     tools = planner_tools(options, slimming=slim, lobby_motives=offers)
@@ -73,7 +73,8 @@ async def test_single_selection_survives_terminal_wait(selected: str | None, sli
     assert "motive" not in reply.parameters.get("required", ())
     assert "default" not in reply.parameters["properties"]["motive"]
     assert reply.parameters["properties"]["motive"]["enum"] == ["finding", "reflection", "topic"]
-    assert isinstance(result, Plan) and result.should_reply and result.wait_seconds == 10
+    assert isinstance(result, Plan) and result.should_reply and result.wait_seconds == 0
+    assert result.continuation and result.continuation.used_ids == {"say"}
     assert result.motive == selected and "motive" not in result.to_metadata()
     # Rebuilding for a delegate or another window must not inherit foreground choices.
     assert all(

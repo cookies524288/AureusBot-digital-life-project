@@ -132,7 +132,12 @@ class PlannerNavigation:
             self.continuation = None
 
     def resume_after_reply(
-        self, key: ConversationKey, generation: int, continuation: PlannerContinuation
+        self,
+        key: ConversationKey,
+        generation: int,
+        continuation: PlannerContinuation,
+        *,
+        reviewing_reply: bool,
     ) -> None:
         """Queue the next decision behind background work without taking its slot."""
         host = self.host
@@ -159,7 +164,9 @@ class PlannerNavigation:
             or not self._can_act()
         ):
             return
-        self.continuation = replace(continuation, reply_delivered=True)
+        self.continuation = replace(
+            continuation, reply_delivered=True, reviewing_reply=reviewing_reply
+        )
         self.pending_entry = EnterPlatformConversation(current, host._config.viewport_page_size)
         host._wake.set()
 

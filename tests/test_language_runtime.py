@@ -47,6 +47,7 @@ from aureus.web.auth import PasswordStore
 from aureus.web.language_package_api import register_language_package_routes
 from aureus.web.resource_api import ResourceStores, register_resource_routes
 from tests.heartbeat.test_judging_flow import NOW
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import dialogue_text
 from tests.test_exploration_runtime import _paths
 
@@ -91,6 +92,8 @@ class LanguageOrgan:
         elif task == "jargon_compare_inference":
             text = '{"is_similar":false,"reason":"含义不同"}'
         elif task == "plan":
+            if is_reply_review(request):
+                return plan_response(request, {"reply": False})
             [reply] = [tool for tool in request.tools if tool.name == "reply"]
             unknown_topic = "陌生主题" in request.prompt
             arguments: dict[str, str | dict[str, str]] = {
@@ -98,10 +101,9 @@ class LanguageOrgan:
             }
             if not unknown_topic and "expression_intent" in reply.parameters["properties"]:
                 arguments["expression_intent"] = {"scene": "庆祝跑步成绩"}
-            calls = (ToolCall("reply", "language_reply", arguments),)
-            if any(tool.name == "stop" for tool in request.tools):
-                calls += (ToolCall("stop", "language_stop", {}),)
-            return OrganResponse(self.organ_id, "", tool_calls=calls)
+            return OrganResponse(
+                self.organ_id, "", tool_calls=(ToolCall("reply", "language_reply", arguments),)
+            )
         else:
             text = "收到。"
         return OrganResponse(organ_id=self.organ_id, suggestion=text)

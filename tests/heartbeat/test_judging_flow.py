@@ -39,7 +39,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
-from tests.planner_fixtures import plan_response
+from tests.planner_fixtures import is_reply_review, plan_response
 
 pytestmark = pytest.mark.asyncio
 
@@ -135,6 +135,9 @@ class Rig:
         await self.heartbeat.wait_for_thought()
         await self.heartbeat.beat()
         await self.settle_judgments()
+        if self.heartbeat._thought and self.heartbeat._thought.navigation_opened:
+            await self.heartbeat.wait_for_thought()
+            await self.heartbeat.beat()
 
     async def settle_judgments(self) -> None:
         await self.heartbeat.beat()
@@ -215,8 +218,12 @@ async def test_planner_returns_action_and_judgment_in_one_call(
     rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], config=config)
     await rig.exchange("你这个破 AI")
 
-    assert rig.organ_ids() == ["planner", "replyer"]
-    planner, replyer = rig.organs.requests
+    assert rig.organ_ids() == ["planner", "replyer", "planner"]
+    planner, replyer, review = rig.organs.requests
+    assert is_reply_review(review)
+    assert [tool.name for tool in review.tools] == ["stop"]
+    assert "上一条回复已送达" in review.prompt
+    assert "收到新消息。" not in review.prompt
     assert planner.purpose is CallPurpose.USER_REPLY
     assert planner.prompt.count("你这个破 AI") == 1
     system, *dialogue = assemble_messages(planner)
@@ -248,7 +255,8 @@ async def test_missing_or_invalid_judgment_leaves_the_reply_unchanged(
 ) -> None:
     rig = make_rig(made, tmp_path, [outcome] if outcome is not None else None)
     await rig.exchange("在吗")
-    assert rig.organ_ids() == ["planner", "replyer"]
+    assert rig.organ_ids() == ["planner", "replyer", "planner"]
+    assert is_reply_review(rig.organs.requests[-1])
     assert rig.replies() == ["好的。"]
     [record] = rig.records(EVENT_JUDGMENT)
     assert "judgment" not in record.metadata
@@ -262,7 +270,8 @@ async def test_disabled_or_low_energy_omits_the_field_and_instruction(
 ) -> None:
     rig = make_rig(made, tmp_path, [GOOD_JUDGMENT], enabled=enabled, used_today=used_today)
     await rig.exchange("在吗")
-    assert rig.organ_ids() == ["planner", "replyer"]
+    assert rig.organ_ids() == ["planner", "replyer", "planner"]
+    assert is_reply_review(rig.organs.requests[-1])
     planner = rig.organs.requests[0]
     assert all("toward_me" not in message["content"] for message in assemble_messages(planner))
     assert all("judgment" not in tool.parameters["properties"] for tool in planner.tools)
@@ -286,8 +295,9 @@ async def test_single_sender_review_uses_only_the_initial_assessment(
     organs = ReviewingOrgans([GOOD_JUDGMENT])
     rig = make_rig(made, tmp_path, [], organs=organs, context_messages=0)
     await rig.exchange("在吗")
-    assert rig.organ_ids() == ["planner", "replyer", "planner", "replyer"]
-    first, _, revised, _ = organs.requests
+    assert rig.organ_ids() == ["planner", "replyer", "planner", "replyer", "planner"]
+    first, _, revised, _, review = organs.requests
+    assert is_reply_review(review) and not is_reply_review(revised)
     assert "不参考历史" in assemble_messages(first)[0]["content"]
     assert all("toward_me" not in message["content"] for message in assemble_messages(revised))
     assert all("judgment" not in tool.parameters["properties"] for tool in revised.tools)

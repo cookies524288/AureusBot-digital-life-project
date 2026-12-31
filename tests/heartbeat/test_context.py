@@ -275,6 +275,14 @@ def test_pseudo_cli_keeps_persona_intro_and_growth_keeps_first_person() -> None:
     assert "人设内容是你的自设，改写时请保持第一人称（“我”）。" in build_prompt("", identity)
 
 
+def test_planner_checks_delivery_before_stopping() -> None:
+    prompt = build_plan_prompt([], [message(1, ActorType.USER, "你好", 1)], "阿明", CHINA)
+    assert "每次正文全部送达后" in prompt and "有无新消息" in prompt
+    assert "撤回自己的消息" in prompt and "不要重复回复" in prompt
+    assert "同批调用 stop 或 wait 不能替代" in prompt
+    assert "单独调用 stop 显式结束" in prompt
+
+
 def test_planner_judgment_reuses_the_incoming_message_and_history() -> None:
     history = [message(1, ActorType.ME, "早上好", 30)]
     new = [message(2, ActorType.USER, "你就是个破程序", 1)]

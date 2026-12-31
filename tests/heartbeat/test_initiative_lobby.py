@@ -44,6 +44,8 @@ from tests.heartbeat.test_proactive_entry_identity import (
     _reply_and_stop,
     _reply_records,
 )
+from tests.heartbeat.test_residence import finish_round
+from tests.planner_fixtures import is_reply_review
 
 pytestmark = pytest.mark.asyncio
 
@@ -284,12 +286,26 @@ async def test_group_mention_follows_final_text(tmp_path: Path, text: str) -> No
         await _enter(env, GROUP_KEY)
         assert any(r.context.get("task") == "reply" for r in env.organs.requests)
         sent = cast(list[OutgoingMessage], env.sent)
+
+        async def finish_review() -> None:
+            # 本轮唯一的操作额度已用于发言，必须先结束送达复查才能独立开始下一轮。
+            before = len(env.organs.requests)
+            count = len(sent)
+            await finish_round(heart)
+            [review] = env.organs.requests[before:]
+            assert is_reply_review(review)
+            assert [tool.name for tool in review.tools] == ["stop"]
+            assert heart._navigation.pending_entry is heart._navigation.continuation is None
+            assert len(sent) == count
+
         if text.startswith("第一段"):
             [first] = sent
             assert first.qq_action and first.qq_action.kind == "at"
             assert first.confirm_delivery and first.content == "第一段"
             first.confirm_delivery()
             await heart.beat()
+            assert heart._navigation.pending_entry is None
+            assert not any(is_reply_review(request) for request in env.organs.requests)
             _, second = sent
             assert second.qq_action is None and second.content == "第二段"
             assert second.confirm_delivery
@@ -307,6 +323,7 @@ async def test_group_mention_follows_final_text(tmp_path: Path, text: str) -> No
             fresh.confirm_delivery()
         await heart.flush_channel_records()
         assert heart._initiative.can_consider and heart._initiative.state.contacts_today == 1
+        await finish_review()
         if mention:
             env.clock.advance(timedelta(hours=6))
             await heart._initiative.settle_timeout(env.clock.now())
@@ -319,6 +336,7 @@ async def test_group_mention_follows_final_text(tmp_path: Path, text: str) -> No
             assert later.confirm_delivery and later.content == "下一轮"
             later.confirm_delivery()
             await heart.flush_channel_records()
+            await finish_review()
             assert heart._initiative.state.contacts_today == 2
     finally:
         await heart.shut_down()

@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from aureus.common.web_identity import WEB_CHANNEL_NAME, WEB_USER_ID
+from aureus.common.web_identity import (
+    TERMINAL_CHANNEL_NAME,
+    TERMINAL_USER_ID,
+    WEB_CHANNEL_NAME,
+    WEB_USER_ID,
+)
 from aureus.heartbeat import thought_slot
 from aureus.heartbeat.boredom_stimulation import EffectiveActivity
 from aureus.heartbeat.conversation_round import _Heard, _RoundTrace
@@ -24,6 +29,7 @@ if TYPE_CHECKING:
 
 ENTERED_TASK = "aureus-navigation-conversation"
 WEB_KEY = ConversationKey(WEB_CHANNEL_NAME, "", "local", WEB_USER_ID)
+TERMINAL_KEY = ConversationKey(TERMINAL_CHANNEL_NAME, "", "local", TERMINAL_USER_ID)
 
 
 async def enter(
@@ -36,15 +42,24 @@ async def enter(
     # to a new foreground window, even when both windows have the same address.
     continuation = navigation.take_continuation()
     resuming = bool(continuation and continuation.reply_delivered)
+    reviewing_reply = bool(continuation and continuation.reviewing_reply)
     window_current = navigation.window_check()
     offered, navigation.motives.offered = navigation.motives.offered, None
     arrivals = host._bound_arrivals
+    inbox = host._platform_inbox
+    local = key in (WEB_KEY, TERMINAL_KEY)
 
     def allowed() -> bool:
         return (
             navigation.allows(key)
             and navigation._can_act()
-            and navigation._can_browse(key.platform, continuation=continuation)
+            and (local or (inbox is not None and inbox.allows(key)))
+            and (
+                navigation.current == entry.entry
+                if reviewing_reply
+                else key != TERMINAL_KEY
+                and navigation._can_browse(key.platform, continuation=continuation)
+            )
             and (not resuming or not host._priority_inbox_pending)
             and arrivals == host._bound_arrivals
         )
@@ -52,12 +67,9 @@ async def enter(
     if not allowed():
         navigation.rest()
         return
-    inbox = host._platform_inbox
     stale_age = None
-    if key != WEB_KEY:
-        if inbox is None:
-            navigation.rest()
-            return
+    if not local:
+        assert inbox is not None
 
         def accept(messages: list[InboxMessage]) -> None:
             nonlocal stale_age
@@ -75,10 +87,14 @@ async def enter(
             now=navigation.clock.now(),
             allowed=lambda: allowed() and (not resuming or window_current()),
             on_enter=accept,
+            allow_empty=not reviewing_reply,
         )
         if resuming and not window_current():
             return
-        if not allowed() or inbox.active_conversation != key:
+        if not allowed() or (
+            inbox.active_conversation != key
+            and not (reviewing_reply and inbox.active_conversation is None and not messages)
+        ):
             if resuming or not navigation._can_browse(key.platform):
                 navigation.rest()
             return
@@ -95,7 +111,22 @@ async def enter(
                 return
             navigation.current = entry.entry
             current = navigation.window_check()
-            await host._maybe_start_thought(navigation_opened=True, continuation=continuation)
+            # 旧额度只够结束判断时，新收件须独立处理，不能将其当作空闲复查消耗掉。
+            config = host._config
+            if (
+                reviewing_reply
+                and continuation is not None
+                and not continuation.can_resume(
+                    config.planner_max_rounds,
+                    config.planner_max_total_calls,
+                    config.planner_tool_budget_seconds,
+                )
+            ):
+                continuation = None
+            await host._maybe_start_thought(
+                navigation_opened=not reviewing_reply or continuation is not None,
+                continuation=continuation,
+            )
             if not host.is_thinking and current():
                 navigation.rest()
             return
@@ -141,6 +172,7 @@ async def enter(
         timing=RoundTiming(heard.queued_at),
         started_at=record.timestamp,
         navigation_recheck=timed,
+        reviewing_reply=reviewing_reply,
     )
     note = ""
     if not timed and offered and offered.target == key:
@@ -156,7 +188,7 @@ async def enter(
     job = await host._reply_job((heard,), recheck=trace if timed else None, initiative_note=note)
     if job.window_generation != navigation.window_generation or navigation.current != entry.entry:
         return
-    if key != WEB_KEY:
+    if not local:
         current = navigation.window_check()
         page = await navigation.pages.conversation_page(key)
         if not current():
@@ -215,7 +247,7 @@ def _destination_person(
     people = navigation.host._people
     if people is None:
         return None
-    if key == WEB_KEY:
+    if key in (WEB_KEY, TERMINAL_KEY):
         if target.trust is not TrustLevel.VERIFIED_USER:
             return None
         person = people.find(key.platform, key.recipient_id)
@@ -242,7 +274,7 @@ def destination(navigation: PlannerNavigation, key: ConversationKey) -> Percepti
             key.temporary_group_id,
         )
     )
-    owner = key == WEB_KEY or (
+    owner = key in (WEB_KEY, TERMINAL_KEY) or (
         key.kind == "private"
         and key.temporary_group_id is None
         and host._people is not None

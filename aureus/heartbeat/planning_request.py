@@ -134,6 +134,7 @@ def _execution_policy(
         ),
         context_budget=budget,
         with_monologue=with_monologue,
+        must_reply=bool(job.effects and job.effects.must_reply),
         summarize_reply=not job.subagent_callback_text
         and (trace is None or not trace.used_platform_history),
     )
@@ -177,12 +178,10 @@ async def build_planning_request(
     # A review must render the last page reached by this round's scrolls.
     if review_reason and job.viewport is not None and job.viewport.page is not None:
         job = replace(job, viewport_page=job.viewport.page)
-    fresh = not (
-        review_reason
-        or permissions.is_recheck
-        or job.planner_continuation
-        or job.subagent_callback_text
-        or job.navigation_opened
+    continuation = job.planner_continuation
+    reviewing_reply = bool(continuation and continuation.reviewing_reply)
+    fresh = not (review_reason or permissions.is_recheck or job.subagent_callback_text) and (
+        (reviewing_reply and job.has_inbound_source) or not (continuation or job.navigation_opened)
     )
     pages = ConversationPage(
         job, permissions, planning._timezone, visible_tools, judgment, fresh=fresh
@@ -194,11 +193,13 @@ async def build_planning_request(
         notes = PlannerSessionNotes(
             planning._session_settings, job.session_scope, job.messages, planning._call
         )
-    continuation = job.planner_continuation
     if review_reason:
         trigger = "回复器退回了上一份草稿，请重新判断。"
-    elif continuation and continuation.reply_delivered:
-        trigger = "上一条回复已送达，继续处理尚未完成的事，并非新来信。"
+    elif reviewing_reply:
+        trigger = "上一条回复已送达。"
+        if fresh:
+            trigger += "收到新消息。"
+        trigger += "复查最新画面，处理需要撤回的消息和其他未完事项。无事时单独调用 stop。"
     elif job.subagent_callback_text:
         trigger = "委派的任务有了结果。"
     elif continuation and not (job.navigation_opened or permissions.is_recheck):

@@ -33,6 +33,7 @@ from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, Visibility
 from aureus.web import LoginLimiter, PasswordStore, SessionStore, WebAuth
 from aureus.web.settings import SettingsService
 from tests.heartbeat.test_diary_flow import DiaryEnv, DiaryOrgans
+from tests.planner_fixtures import is_reply_review
 from tests.web.test_settings import LOCAL, ORIGINAL
 
 pytestmark = pytest.mark.asyncio
@@ -203,6 +204,10 @@ async def test_diary_then_growth_records_before_version_and_next_reply_uses_it(
 
     monkeypatch.setattr(env.history, "record_self_change", checked)
     env.hour(17, 22)
+    await rig.beat()
+    await rig.wait_for_thought()
+    assert is_reply_review(env.summary.requests[-1])
+    assert not env.calls() and not env.growth_calls()
     await rig.beat()
     await env.finish(rig)
     assert env.records("diary_written") and not env.growth_calls() and not rig.is_thinking

@@ -51,7 +51,7 @@ from aureus.timeline import ActorType, TimelineDatabase, TimelineQuery, Visibili
 from tests.heartbeat.test_image_prefetch import _job
 from tests.heartbeat.test_recall_flow import MemoryEnv
 from tests.heartbeat.test_recall_flow import env as env
-from tests.planner_fixtures import plan_response
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import dialogue_text
 
 NOW = datetime(2026, 11, 24, tzinfo=UTC)
@@ -788,6 +788,10 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
                 },
             )
             planner_calls.append(request)
+            if is_reply_review(request):
+                assert len(planner_calls) == 2 and reply and "wait" in tools
+                pause = ToolCall("wait", "wait", {"seconds": 3, "monologue": "我等一下"})
+                return OrganResponse("planner", "", tool_calls=(pause,))
             if len(planner_calls) > 1:
                 assert "wait" not in tools
                 assert "【定时回看，并非新来信】" in request.prompt
@@ -804,7 +808,6 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
                             "mention_user_id": "9000" if self_mention else "2100",
                         },
                     ),
-                    ToolCall("wait", "wait", {"seconds": 3, "monologue": "我等一下"}),
                     action,
                 )
             else:
@@ -908,12 +911,14 @@ async def test_entered_qq_history_can_be_reacted_to(tmp_path: Path, mode: str) -
         assert entry.visibility == VisibilityScope.PRIVATE and entry.content == monologue
         if reply:
             await heart.beat()
+            await heart.wait_for_thought()
+            await heart.beat()
             assert await heart.seconds_until_next_beat() == 3
             clock.advance(timedelta(seconds=3))
             await heart.beat()
             await heart.wait_for_thought()
             await heart.beat()
-            assert len(planner_calls) == 2
+            assert len(planner_calls) == 3
     finally:
         await heart.shut_down()
         timeline.close()

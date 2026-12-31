@@ -32,6 +32,7 @@ from aureus.organs import (
 from aureus.timeline import ActorType, TimelineQuery, VisibilityScope
 from tests.heartbeat.test_initiative_flow import REACH
 from tests.heartbeat.test_judging_flow import NOW, PLAN
+from tests.planner_fixtures import is_reply_review
 from tests.test_roleplay_mode import IDENTITY
 
 pytestmark = pytest.mark.asyncio
@@ -115,7 +116,7 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
         await heartbeat.beat()
         await heartbeat.wait_for_thought()
 
-        # Collecting the first reply can start a real association in that same beat.
+        # 终端同步送达后要先复查，空闲联想只能在复查结束后启动。
         release = asyncio.Event()
         if busy_association:
             associate = heartbeat._associations.run
@@ -128,6 +129,12 @@ async def test_open_core_wires_initiative_and_disables_it_in_roleplay(
 
         await heartbeat.beat()
         assert [r.context.get("task") for r in requests] == ["plan", "reply"]
+        assert not heartbeat.is_thinking and heartbeat._navigation.pending_entry
+        await heartbeat.beat()
+        await heartbeat.wait_for_thought()
+        assert [r.context.get("task") for r in requests] == ["plan", "reply", "plan"]
+        assert is_reply_review(requests[-1])
+        await heartbeat.beat()
         before = len(requests)
         reflection = core.timeline.append(
             "nightly_reflection",

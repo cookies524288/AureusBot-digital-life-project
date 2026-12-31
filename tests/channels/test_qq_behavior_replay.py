@@ -50,7 +50,7 @@ from aureus.people import HistoricalKind, HistoricalRecord
 from aureus.timeline import ActorType, TimelineQuery, TimelineRecord, VisibilityScope
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, IDENTITY, FakeOneBot, event, mention_bot
 from tests.organs.test_llm_adapter import FakeCompletion, fixed_counter, make_config, make_response
-from tests.planner_fixtures import plan_response
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import dialogue_text
 from tests.test_language_runtime import LanguageOrgan, enable_learning, learning_samples
 
@@ -77,7 +77,9 @@ class ReplayOrgan:
             text = '{"suitable":true,"reason":"matched"}'
         elif self.organ_id == "planner":
             plan = self.plan
-            if self.decline_when_cold_shouldered and "可以选择这次不回复这个人" in request.prompt:
+            if is_reply_review(request):
+                plan = {"reply": False, "reason": "送达后检查完毕，结束本轮"}
+            elif self.decline_when_cold_shouldered and "可以选择这次不回复这个人" in request.prompt:
                 plan = {"reply": False, "reason": "当前状态选择暂不回应"}
             text = json.dumps(plan, ensure_ascii=False)
         else:

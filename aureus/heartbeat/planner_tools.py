@@ -115,6 +115,7 @@ class PlannerExecutionPolicy:
     context_budget: PlannerBudget | None = None
     with_monologue: bool = True
     summarize_reply: bool = True
+    must_reply: bool = False
 
 
 async def dispatch_planner_tools[Recall](
@@ -150,14 +151,18 @@ async def dispatch_planner_tools[Recall](
         record_monologue,
     )
     start_round = continuation.rounds if continuation else 0
-    for number in range(start_round, loop.config.max_rounds + 1):
+    last_round = loop.config.max_rounds
+    if loop.reviewing_reply:
+        # 等待投递期间可能调低上限，仍需一次有界的结束判断。
+        last_round = max(start_round, last_round)
+    for number in range(start_round, last_round + 1):
         outcome = await loop.dispatch_round(number, call_organ, prepare_request)
         if outcome is None:
             continue
         plan, recalled = outcome
         if plan is not None and plan.continuation is not None:
             # Capture time only once the final handler's finally clause has run.
-            if plan.after_reply == "continue" and loop._expired():
+            if plan.reply_mode != "text" and plan.after_reply == "continue" and loop._expired():
                 return replace(plan, after_reply="stop", continuation=None), recalled
             carry = replace(plan.continuation, tool_seconds=loop.tool_seconds)
             return replace(plan, continuation=carry), recalled
@@ -197,6 +202,7 @@ class _ToolLoop[Recall]:
             max_error_retries=0,
         )
         continuation = delegates.continuation
+        self.reviewing_reply = continuation is not None and continuation.reviewing_reply
         self.tool_seconds = continuation.tool_seconds if continuation else 0.0
         self.total_calls = continuation.calls if continuation else 0
         self.retries = continuation.retries if continuation else 0
@@ -288,7 +294,7 @@ class _ToolLoop[Recall]:
         count_call: bool = True,
         final_reason: str | None = None,
     ) -> None:
-        if self.retries >= self.config.max_error_retries:
+        if (batch.final and self.reviewing_reply) or self.retries >= self.config.max_error_retries:
             self._finish(attempt, "rejected", reason if final_reason is None else final_reason)
             batch.stop = True
             return
@@ -355,8 +361,7 @@ class _ToolLoop[Recall]:
             return None
         self.seen[key] += 1
         self.used_ids.add(call.call_id)
-        if not batch.final:
-            self.total_calls += 1
+        self.total_calls += 1
         result = tool.handle(arguments)
         if result is None:
             self.seen[key] -= 1
@@ -394,6 +399,14 @@ class _ToolLoop[Recall]:
     ) -> Plan | None:
         call = attempt.call
         name = call.name
+        continuation = self.delegates.continuation
+        text_reply = name == "reply" and result.reply_mode == "text"
+        if continuation is not None and text_reply:
+            result = replace(result, after_reply="continue")
+        if self.reviewing_reply and name == "wait" and self.config.stay_in_conversation:
+            result = replace(result, stay_in_conversation=True)
+        # 强制回复由会话层采用，历史保留本次真实选择，不追加虚构的 reply。
+        forced = self.policy.must_reply and not result.should_reply
         if (
             self.config.with_judgment
             and self.by_name[name].accepts_judgment
@@ -404,11 +417,11 @@ class _ToolLoop[Recall]:
         summary = "已选择回复" if name == "reply" and not self.summarize_reply else reason
         self._finish(attempt, "completed", summary, duration=True, timing_reason="")
         await prepared.record("completed", summary, evidence=result)
-        continuation = self.delegates.continuation
-        if (
-            continuation is not None
-            and name not in TERMINAL_TOOLS
-            and (name != "reply" or result.after_reply == "continue")
+        if continuation is not None and (
+            forced
+            or (
+                name not in TERMINAL_TOOLS and (name != "reply" or result.after_reply == "continue")
+            )
         ):
             batch.add(call, reason)
             result = replace(
@@ -428,6 +441,7 @@ class _ToolLoop[Recall]:
             )
         if (
             self.policy.loop_config is not None
+            and not (continuation and (text_reply or forced))
             and (name == "reply" or (continuation and name not in TERMINAL_TOOLS))
             and any(
                 item.name == "wait" or ((continuation or batch.final) and item.name == "stop")
@@ -763,14 +777,6 @@ class _ToolLoop[Recall]:
             )
         if batch.stop or batch.final:
             return None, None
-        if self._expired():
-            return None
-        if self.total_calls >= self.config.max_total_calls:
-            self.evidence.append(PlannerAction("planner", "not_run", "规划工具循环达到调用上限"))
-            return None, None
-        if batch.number + 1 >= self.config.max_rounds:
-            self.evidence.append(PlannerAction("planner", "not_run", "规划工具循环达到轮数上限"))
-            return None, None
         return None
 
     def _malformed(
@@ -808,23 +814,36 @@ class _ToolLoop[Recall]:
         prepare_request: Callable[[OrganRequest], Awaitable[OrganRequest]] | None,
     ) -> _Outcome[Recall] | None:
         """None advances to a new round. A tuple always ends dispatch, even without a plan."""
-        final = self._expired()
+        expired = self._expired()
+        final = (
+            expired
+            or number >= self.config.max_rounds
+            or self.total_calls >= self.config.max_total_calls
+        )
         if final:
-            self.evidence.append(PlannerAction("planner", "not_run", "工具时间预算已用完"))
-            terminal_names = TERMINAL_TOOLS | {"reply"}
+            if expired:
+                reason = "工具时间预算已用完"
+            elif self.total_calls >= self.config.max_total_calls:
+                reason = "规划工具循环达到调用上限"
+            else:
+                reason = "规划工具循环达到轮数上限"
+            self.evidence.append(PlannerAction("planner", "not_run", reason))
+            if not expired and not self.reviewing_reply:
+                return None, None
+            if self.reviewing_reply:
+                # 此时若允许 stop，会话层会强制改为正文，越过已耗尽的操作额度。
+                if self.policy.must_reply:
+                    return None, None
+                terminal_names = frozenset({"stop"})
+                instruction = "回复已送达，操作额度已用完。请单独调用 stop 结束本轮。"
+            else:
+                terminal_names = TERMINAL_TOOLS | {"reply"}
+                instruction = "工具时间预算已用完，请立即在 reply/wait/stop 中选择，不要再查询。"
             self.request = replace(
                 self.request,
                 tools=tuple(tool for tool in self.request.tools if tool.name in terminal_names),
-                prompt=join_prompt(
-                    [
-                        self.request.prompt,
-                        "工具时间预算已用完，请立即在 reply/wait/stop 中选择，不要再查询。",
-                    ],
-                    "\n",
-                ),
+                prompt=join_prompt([self.request.prompt, instruction], "\n"),
             )
-        elif number >= self.config.max_rounds or self.total_calls >= self.config.max_total_calls:
-            return None, None
         if not self._authorized():
             self.evidence.append(PlannerAction("planner", "rejected", "会话已被抢占或失去读取权限"))
             return None, None
@@ -860,6 +879,7 @@ class _ToolLoop[Recall]:
             self.config,
             self.total_calls,
             legacy=self.policy.loop_config is None,
+            resume_text=self.delegates.continuation is not None,
             final_tools={tool.name for tool in self.request.tools} if final else None,
         )
         for skipped, reason in selection.skipped:

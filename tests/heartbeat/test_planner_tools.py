@@ -197,8 +197,10 @@ async def test_combined_decision_uses_only_reply_judgment(finish: str) -> None:
     )
     assert plan and plan.should_reply and plan.judgment
     assert plan.judgment.to_metadata() == _REPORT
-    assert plan.wait_seconds == (3 if finish == "wait" else 0)
-    assert plan.continuation is None and plan.after_reply == "stop"
+    assert plan.wait_seconds == 0
+    assert plan.continuation and plan.after_reply == "continue"
+    assert plan.continuation.used_ids == {"one"}
+    assert "judgment" not in repr(plan.continuation)
 
 
 @pytest.mark.parametrize("subagent", [False, True])

@@ -13,9 +13,23 @@ from aureus.core.migration_schema import (
     _normalize_sql,
 )
 from aureus.core.migrations import _alembic_config
+from aureus.heartbeat import Heartbeat, OutgoingMessage
 
 _PREVIOUS = "0006_curation_memes"
 _CURRENT = "0007_session_prompts_notes"
+
+
+def _confirm_reply(message: OutgoingMessage) -> None:
+    assert message.confirm_delivery
+    message.confirm_delivery()
+
+
+async def _finish_resident_reply(heart: Heartbeat) -> None:
+    """发出正文，再由送达后的复查明确选择等待。"""
+    for _ in range(2):
+        await heart.beat()
+        await heart.wait_for_thought()
+        await heart.beat()
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -423,8 +437,7 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
         working_memory=working_memory,
         session_settings=session_settings,
     )
-    sent: list[object] = []
-    heart.attach_channel("qq", sent.append)
+    heart.attach_channel("qq", _confirm_reply, confirms_delivery=True)
     heart.set_inbox_route_filter(lambda _key: True)
     heart.wake_up()
 
@@ -466,9 +479,7 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
         await deliver(
             add_msg("group-a", "AI伙伴在吗", sender="owner", trust=TrustLevel.VERIFIED_USER)
         )
-        await heart.beat()
-        await heart.wait_for_thought()
-        await heart.beat()
+        await _finish_resident_reply(heart)
         assert heart._platform_inbox is not None
         assert heart._platform_inbox.active_conversation == group_a
 
@@ -488,9 +499,7 @@ async def test_muted_platform_group_marks_read_without_polluting_timeline_or_wor
         await deliver(
             add_msg("group-a", "刚才说到哪了", sender="owner", trust=TrustLevel.VERIFIED_USER)
         )
-        await heart.beat()
-        await heart.wait_for_thought()
-        await heart.beat()
+        await _finish_resident_reply(heart)
         assert requests
         for req in requests:
             assert "静音群普通闲聊一" not in req.prompt
@@ -579,7 +588,7 @@ async def test_muting_active_residence_wakes_heartbeat_to_exit(
         inbox_store=store,
         session_settings=session_settings,
     )
-    heart.attach_channel("qq", lambda _msg: None)
+    heart.attach_channel("qq", _confirm_reply, confirms_delivery=True)
     heart.set_inbox_route_filter(lambda _key: True)
     heart.wake_up()
 
@@ -600,9 +609,7 @@ async def test_muting_active_residence_wakes_heartbeat_to_exit(
         task = heart.on_inbox_message(row)
         if task is not None:
             await task
-        await heart.beat()
-        await heart.wait_for_thought()
-        await heart.beat()
+        await _finish_resident_reply(heart)
         assert heart._platform_inbox is not None
         assert heart._platform_inbox.active_conversation == group_b
 

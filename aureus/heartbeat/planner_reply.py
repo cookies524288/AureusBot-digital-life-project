@@ -77,7 +77,7 @@ def motive_field(lobby_motives: tuple[str, ...]) -> dict[str, Any]:
     return extras
 
 
-def reply_plan(arguments: _Arguments) -> Plan | None:
+def reply_plan(arguments: _Arguments, *, viewport_enabled: bool) -> Plan | None:
     """Reject non-text selections before returning the validated plan."""
     data = arguments.model_dump(exclude_none=True)
     monologue = data.pop("monologue", "")
@@ -87,7 +87,9 @@ def reply_plan(arguments: _Arguments) -> Plan | None:
     if motive and data.get("reply_mode", "text") != "text":
         return None
     after_reply = data.pop("after_reply", "stop")
-    if after_reply == "continue" and data.get("followup_seconds"):
+    if viewport_enabled and data.get("reply_mode", "text") == "text":
+        after_reply = "continue"
+    elif after_reply == "continue" and data.get("followup_seconds"):
         return None
     mention_target = data.pop("mention_target", False)
     mention_user_id = data.pop("mention_user_id", None)

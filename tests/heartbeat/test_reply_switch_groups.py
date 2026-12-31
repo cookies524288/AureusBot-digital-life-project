@@ -48,9 +48,10 @@ async def test_confirm_reply_then_visit_another_group(
     async def groups() -> list[tuple[str, str]]:
         return [(source, "甲群"), (destination, "乙群")]
 
+    expected_send = allow_groups or fresh
     actions = iter(
         (
-            ToolCall("reply", "ack", {"monologue": "先回应请求", "after_reply": "continue"}),
+            ToolCall("reply", "ack", {"monologue": "先回应请求"}),
             ToolCall("leave_conversation", "leave", {}),
             ToolCall("qq_list_conversations", "list", {"kind": "group"}),
             ToolCall(
@@ -59,6 +60,7 @@ async def test_confirm_reply_then_visit_another_group(
                 {"platform": "qq", "kind": "group", "recipient_id": destination},
             ),
             ToolCall("reply", "greet", {"monologue": "向乙群问好"}),
+            *((ToolCall("stop", "finish-greeting", {}),) if expected_send else ()),
             ToolCall("qq_list_conversations", "independent", {}),
             ToolCall("stop", "done", {}),
         )
@@ -120,7 +122,7 @@ async def test_confirm_reply_then_visit_another_group(
 
         initial, _, resumed, lobby, directory, target, _ = requests
         reply = next(tool for tool in initial.tools if tool.name == "reply")
-        assert reply.parameters["properties"]["after_reply"]["default"] == "stop"
+        assert "after_reply" not in reply.parameters["properties"]
         assert "群聊「甲群」" in resumed.prompt
         [acknowledged] = resumed.tool_history
         assert acknowledged.calls[0].call_id == "ack"
@@ -132,6 +134,7 @@ async def test_confirm_reply_then_visit_another_group(
         assert directory.tool_history[-1].calls[0].call_id == "list"
         assert directory.tool_history[-1].results[0].content == "已打开页面，内容见当前页面信息。"
         assert "群聊「乙群」" in target.prompt
+        assert "上一条回复已送达" not in target.prompt.split("【本轮触发原因】")[1]
         assert [call.call_id for step in target.tool_history for call in step.calls] == [
             "ack",
             "leave",
@@ -139,7 +142,6 @@ async def test_confirm_reply_then_visit_another_group(
             "enter",
         ]
         assert heart._initiative.state.contacts_today == 0
-        expected_send = allow_groups or fresh
         if expected_send:
             _, greeting = sent
             assert greeting.route and greeting.route.recipient_id == destination
@@ -149,14 +151,19 @@ async def test_confirm_reply_then_visit_another_group(
             [blocked] = env.timeline.query(TimelineQuery(event_type=EVENT_REPLY_DELIVERY_FAILED))
             assert "主动联系条件未满足" in blocked.content
         await _lobby_beats(heart, 2)
-        assert len(requests) == 7
+        assert len(requests) == 7 + int(expected_send)
+        if expected_send:
+            review = requests[-1]
+            assert "群聊「乙群」" in review.prompt
+            assert review.tool_history[-1].calls[-1].call_id == "greet"
+            assert "回复已送达" in review.tool_history[-1].results[-1].content
         assert heart._navigation.pending_entry is heart._navigation.continuation is None
         assert len(sent) == 1 + int(expected_send)
         assert heart._initiative.state.contacts_today == int(allow_groups and not fresh)
         if fatigued:
             await _drive_natural_wakeup(heart, env.clock)
             assert heart._reading and heart._reading.fatigue.high
-            independent, denied = requests[7:]
+            independent, denied = requests[7 + int(expected_send) :]
             assert not independent.tool_history and "暂停自主翻阅" in independent.prompt
             assert "不能自主翻阅" in denied.tool_history[-1].results[0].content
             assert len(sent) == 1 + int(expected_send)

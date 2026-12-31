@@ -22,6 +22,7 @@ from aureus.memory.emoji_types import EmojiTags
 from aureus.organs import CallPurpose, OrganRequest, OrganResponse
 from tests.channels.test_qq_behavior_replay import START, Replay, open_replay
 from tests.channels.test_qq_runtime import ACCOUNT, GROUP, event, mention_bot
+from tests.planner_fixtures import is_reply_review
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.qq_integration]
 
@@ -328,6 +329,8 @@ async def test_qq_followup_veto_applies_to_one_reply_only(
         await replay.step()
         text = {"type": "text", "data": {"text": "收到。"}}
         assert await frame(replay, first) == [{"type": "reply", "data": {"id": "6501"}}, text]
+        await replay.step()
+        assert len(replay.planner.calls) == 2 and is_reply_review(replay.planner.calls[-1][1])
         clock.advance(timedelta(seconds=4))
         await heart.beat()
         await settle(replay)
@@ -350,6 +353,7 @@ async def test_qq_followup_veto_applies_to_one_reply_only(
         )
         await replay.step()
         assert await frame(replay, second) == [text]
+        await replay.step()
         assert query.call_count == register.call_count == 1
         candidates.assert_not_called()
         clock.advance(timedelta(seconds=4))
@@ -362,7 +366,13 @@ async def test_qq_followup_veto_applies_to_one_reply_only(
         assert list(selector._recent_sends) == [entry.digest]
         assert store.browse("", 0, 10)[0].use_count == 1
         assert heart._social_receipts.get(second).image_cooldown_at == clock.now()
-        assert len(replay.planner.calls) == len(replay.replyer.calls) == 2
+        assert len(replay.replyer.calls) == 2
+        assert [is_reply_review(request) for _, request, _ in replay.planner.calls] == [
+            False,
+            True,
+            False,
+            True,
+        ]
         assert [row.metadata["message_id"] for row in replay.records("reply_delivered")] == [
             "7501",
             "7502",

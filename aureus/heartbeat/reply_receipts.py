@@ -71,9 +71,16 @@ def reply_receipt(
     person_id = adopted.person_id
     callback, unsolicited = adopted.callback, adopted.unsolicited
     window_generation = self._navigation.window_generation
-    continuation = outcome.plan.continuation if outcome.plan is not None else None
-    if continuation is not None and not continuation.can_resume(
-        self._config.planner_max_rounds, self._config.planner_max_total_calls
+    # 正文送达后仍需复查，操作额度耗尽时由规划循环限制为一次结束判断。
+    plan = outcome.plan
+    continuation = plan.continuation if plan is not None else None
+    reviewing_reply = bool(progress.text_count and plan and plan.reply_mode == "text")
+    if (
+        continuation is not None
+        and not reviewing_reply
+        and not continuation.can_resume(
+            self._config.planner_max_rounds, self._config.planner_max_total_calls
+        )
     ):
         continuation = None
     wait_seconds = outcome.plan.wait_seconds if outcome.plan is not None else 0
@@ -165,7 +172,9 @@ def reply_receipt(
             confirmed_reply(self, adopted, reply_record)
         if continuation is not None and progress.nontext_confirmed and progress.text_complete:
             if self._bound_arrivals == bound_arrivals and can_deliver():
-                self._navigation.resume_after_reply(target_scope, window_generation, continuation)
+                self._navigation.resume_after_reply(
+                    target_scope, window_generation, continuation, reviewing_reply=reviewing_reply
+                )
             continuation = None
         tail = None
         if segment is not None:

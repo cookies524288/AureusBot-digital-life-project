@@ -41,7 +41,7 @@
 | 检查发给规划器和回复器的内容 | [上下文与预算](behavior.md#上下文与预算) · [观察台](frontend.md#读取轮次与送达) | `PlannerBudget.fit`、`PackedRecall`、`build_reply_request` |
 | 定义新动作，核实工具为何不可见 | [工具目录与执行](behavior.md#规划器工具) | `planning_permissions`、`planner_tool_definitions`、`planner_tool_activity` |
 | 检查查梗、委派、历史搜索和结果分页的权限 | [工具授权](behavior.md#规划器工具) | `query_meme`、`subagent`、`read_tool_result` |
-| 查找分段、延迟回复、错字修正和确认点 | [送达与反馈](behavior.md#送达与反馈) | `ReplyOutbox`、`DeliveryStamp`、`DialogueFeedback` |
+| 查找分段、延迟回复、错字修正、送达后复查与显式结束 | [送达与反馈](behavior.md#送达与反馈) | `ReplyOutbox`、`DeliveryStamp`、`PlannerContinuation`、`DialogueFeedback` |
 | 确认聊天指令的身份要求和清理范围 | [用户指令](behavior.md#用户指令) | `/help`、`/梗`、`/clear_soft`、`/clear_hard` |
 | 检查精力、疲劳、压力和情绪如何影响行为 | [行为调节](behavior.md#行为调节) · [身体信号](../04-body-signals.md) | `Body`、`ConversationFlowState`、`FeedbackStore` |
 | 核对主动发言资格、等待回应与超时 | [主动联系](behavior.md#主动联系与-qq-空间) · [相关开关](config.md#initiative) | `InitiativeTracker`、`initiative_answer_window_hours` |

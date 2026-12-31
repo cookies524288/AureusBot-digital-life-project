@@ -198,7 +198,12 @@ async def adopt_reply(
         )
         if not waiting or self._navigation.conversation_wait is None:
             rest_navigation()
-        if outcome.plan is not None and not callback and not waiting:
+        if (
+            outcome.plan is not None
+            and not callback
+            and not waiting
+            and not (trace and trace.reviewing_reply)
+        ):
             if self._hormones is not None and outcome.effects and outcome.effects.may_cold_shoulder:
                 self._hormones.note_decline(person_id, self._clock.now())
             await self._record_declined(thought, outcome.plan, outcome.effects)

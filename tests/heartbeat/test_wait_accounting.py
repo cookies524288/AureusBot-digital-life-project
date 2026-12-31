@@ -14,6 +14,7 @@ from aureus.timeline import TimelineQuery, VisibilityScope
 from tests.heartbeat.test_hormones_behavior import ANGRY
 from tests.heartbeat.test_lobby_release_h05 import OWNER, _add_dm, _FollowupOrgans, _make_qq_env
 from tests.heartbeat.test_residence import finish_round
+from tests.planner_fixtures import is_reply_review
 
 
 class _WaitOrgans(_FollowupOrgans):
@@ -92,6 +93,7 @@ async def test_wait_is_not_decline(tmp_path: Path, registration: str) -> None:
             await finish_round(heart)
             assert not sent and "上次已经冷处理过一次" not in organs.plans[-1].prompt
             assert "可以选择这次不回复" not in organs.plans[-1].prompt
+        previous_declines = heart._timeline.query(declines)
         heart.on_inbox_message(_add_dm(store, "distinct"))
         await finish_round(heart)
         assert "上次已经冷处理过一次" in organs.plans[-1].prompt
@@ -99,6 +101,12 @@ async def test_wait_is_not_decline(tmp_path: Path, registration: str) -> None:
         assert hormones.effects(clock.now(), person_id=owner.id, viewer_is_user=True).must_reply
         sent[0].confirm_delivery()
         await heart.flush_channel_records()
+        assert not hormones.effects(clock.now(), person_id=owner.id, viewer_is_user=True).must_reply
+        await finish_round(heart)
+        review = organs.plans[-1]
+        assert is_reply_review(review) and review.tool_history[-1].calls[-1].name == "stop"
+        assert "上次已经冷处理过一次" not in review.prompt
+        assert len(sent) == 1 and heart._timeline.query(declines) == previous_declines
         assert not hormones.effects(clock.now(), person_id=owner.id, viewer_is_user=True).must_reply
     finally:
         await heart.shut_down()

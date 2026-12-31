@@ -476,7 +476,7 @@ class ConversationPlanning:
     ) -> tuple[Plan | None, _Recalled | None]:
         """调用有界的工具规划；失败不发言，网关的拒绝照常抛出。"""
         carry = job.planner_continuation
-        if job.navigation_call is not None and carry is None:
+        if carry is None and (job.navigation_call is not None or job.window_generation is not None):
             carry = PlannerContinuation(remembered=recall.remembered)
         remembered = carry.remembered if carry is not None else recall.remembered
         organ_id = self._config.plan_organ
@@ -851,7 +851,7 @@ class ConversationPlanning:
                 still_authorized=permissions.foreground_authorized,
                 subagent_dispatch=SubagentDispatch(
                     navigate=navigate,
-                    continuation=carry if job.navigation_call is not None else None,
+                    continuation=carry,
                     native=permissions.native.run if permissions.native is not None else None,
                     run=delegate if options.subagent and not options.subagent_async else None,
                     spawn=spawn if options.subagent_async else None,

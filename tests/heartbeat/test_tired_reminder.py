@@ -13,7 +13,9 @@ from aureus.organs import CallPurpose, OrganRequest, OrganResponse, ToolCall
 from aureus.safety import ACTION_REPLY_TO_USER, PermissionDecision
 from aureus.timeline import ActorType, TimelineQuery
 from tests.heartbeat.test_lobby_release_h05 import OWNER, OWNER_KEY, _add_dm, _make_qq_env
+from tests.heartbeat.test_residence import finish_round
 from tests.heartbeat.test_wait_accounting import _anger, _WaitOrgans
+from tests.planner_fixtures import is_reply_review
 
 
 def _raise_fatigue(heart: Heartbeat) -> None:
@@ -134,7 +136,7 @@ async def test_tired_explicit_reminder(
 async def test_tired_reminder_obeys_delivery_boundary(tmp_path: Path, result: str) -> None:
     class Reply(_WaitOrgans):
         async def call(self, request: OrganRequest) -> OrganResponse:
-            if request.context.get("task") == "plan":
+            if request.context.get("task") == "plan" and not request.tool_history:
                 self.plans.append(request)
                 reply = ToolCall("reply", "reminder", {"intent": "提醒", "reason": "已到期"})
                 return OrganResponse("planner", "", tool_calls=(reply,))
@@ -176,9 +178,14 @@ async def test_tired_reminder_obeys_delivery_boundary(tmp_path: Path, result: st
             reply.report_delivery_failure("模拟拒收")
         else:
             assert not sent
-        await heart.beat()
+        await finish_round(heart)
         assert heart._navigation.current is None
-        assert len(organs.plans) == 1 and not chat.has_timed_items()
+        assert len(organs.plans) == 1 + int(result == "accepted")
+        if result == "accepted":
+            assert is_reply_review(organs.plans[-1])
+            assert organs.plans[-1].purpose == CallPurpose.OPTIONAL
+            assert len(sent) == 1
+        assert not chat.has_timed_items()
         assert hormones.effects(
             clock.now(), person_id=owner.id, viewer_is_user=True
         ).must_reply is (result != "accepted")

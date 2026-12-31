@@ -6,6 +6,14 @@ from typing import Any
 from aureus.organs import OrganRequest, OrganResponse, ToolCall
 
 
+def is_reply_review(request: OrganRequest) -> bool:
+    """只认最新工具回执确认的送达，查询、切窗和无效调用都不算。"""
+    return bool(
+        request.tool_history
+        and request.tool_history[-1].results[-1].content.startswith("回复已送达。")
+    )
+
+
 def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> OrganResponse:
     """无效的旧夹具继续模拟普通文本，绝不产生发言工具。"""
     if isinstance(fixture, str):
@@ -33,7 +41,10 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
         )
     elif stay is True:
         navigation = ToolCall("wait", "synthetic_wait", {"seconds": 300})
-    if reply is True and keywords is not None and not request.tool_history:
+    if is_reply_review(request):
+        call = navigation or ToolCall("stop", "synthetic_end", {})
+        assert call.name in available
+    elif reply is True and keywords is not None and not request.tool_history:
         call = ToolCall("query_memory", "synthetic_query", {"keywords": keywords})
     elif reply is True:
         direction = data.pop("intent", None)
@@ -45,9 +56,4 @@ def plan_response(request: OrganRequest, fixture: str | dict[str, Any]) -> Organ
         call = navigation or ToolCall("stop", "synthetic_stop", {})
     else:
         return OrganResponse(request.organ_id, json.dumps(data))
-    calls = (call,)
-    if call.name == "reply" and navigation is not None:
-        assert navigation.name == "wait", "退出会话须在独立回合执行"
-        assert navigation.name in available, "等待夹具须启用当前会话的等待工具"
-        calls += (navigation,)
-    return OrganResponse(request.organ_id, "", tool_calls=calls)
+    return OrganResponse(request.organ_id, "", tool_calls=(call,))

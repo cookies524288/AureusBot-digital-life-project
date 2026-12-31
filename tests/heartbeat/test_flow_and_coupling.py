@@ -15,6 +15,7 @@ from aureus.organs import OrganRequest, OrganResponse
 from tests.heartbeat.test_judging_flow import CHANNEL, NOW, Rig, ScriptedOrgans, make_rig
 from tests.heartbeat.test_judging_flow import made as rigs
 from tests.heartbeat.test_tired_reminder import _raise_fatigue
+from tests.planner_fixtures import is_reply_review
 from tests.prompt_assertions import current_state
 
 __all__ = ["rigs"]
@@ -228,13 +229,16 @@ async def test_coupling_changes_actual_reply_segments_and_hint(
     await heart.wait_for_thought()
     await heart.beat()
     await heart.beat()
+    await heart.wait_for_thought()
+    await heart.beat()
     assert sum(part.kind is MessageKind.REPLY for part in rig.sent) == (
         1 if enabled or not split else 3
     )
     replyer = next(request for request in rig.organs.requests if request.organ_id == "replyer")
     assert ("尽量简短一句说完" in current_state(replyer)) is enabled
     assert heart._reading and heart._reading.fatigue.high
-    assert [r.organ_id for r in rig.organs.requests] == ["planner", "replyer"]
+    assert rig.organ_ids() == ["planner", "replyer", "planner"]
+    assert is_reply_review(rig.organs.requests[-1])
     for request in rig.organs.requests:
         state = current_state(request)
         assert ("对话题仍有兴致，但精力有限" in state) is enabled

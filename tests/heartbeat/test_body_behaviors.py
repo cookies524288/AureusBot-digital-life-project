@@ -39,6 +39,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
@@ -63,8 +64,6 @@ class RecordingOrgans:
         self.requests.append(request)
         if self.gate is not None:
             await self.gate.wait()
-        from tests.planner_fixtures import plan_response
-
         if request.context.get("task") == "plan":
             return plan_response(request, {"reply": True, "intent": "回应"})
         return OrganResponse(organ_id=request.organ_id, suggestion="嗯。")
@@ -234,6 +233,10 @@ async def test_normal_fatigue_replies_at_once(made: list[Rig], tmp_path: Path) -
     assert rig.heartbeat.is_thinking
     await rig.settle()
     assert [request.organ_id for request in rig.organs.requests] == ["planner", "replyer"]
+    await rig.beat()
+    await rig.settle()
+    assert is_reply_review(rig.organs.requests[-1]) and not rig.heartbeat.is_thinking
+    assert len(rig.sent) == 1
 
 
 async def test_disabled_fatigue_replies_at_once_even_when_busy(

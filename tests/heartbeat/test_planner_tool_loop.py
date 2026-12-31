@@ -45,6 +45,8 @@ def _query(call_id: str, word: str = "木卫二") -> ToolCall:
 
 
 _REPLY = ToolCall("reply", "reply", {"monologue": "我想回应"})
+_STOP = ToolCall("stop", "done", {})
+_WAIT = ToolCall("wait", "pause", {"seconds": 5})
 _MEME = ToolCall("query_meme", "meme", {"keyword": "私有查询字串"})
 _MEME_OPTIONS = PlannerToolOptions(
     query_meme=True, chat_operations=("meme",), target_record_ids=(73,)
@@ -266,15 +268,17 @@ async def test_sticker_veto_needs_only_the_existing_correction_round(
 @pytest.mark.parametrize(
     ("arguments", "enabled", "expired", "outcome"),
     [
-        ({}, True, False, "stop"),
-        ({"after_reply": "stop"}, True, False, "stop"),
+        ({}, True, False, "continue"),
+        ({"after_reply": "stop"}, True, False, "continue"),
         ({"after_reply": "continue"}, True, False, "continue"),
         ({"after_reply": "continue", "allow_sticker_followup": False}, True, False, "continue"),
-        ({"after_reply": "continue"}, True, True, "stop"),
+        ({"after_reply": "continue"}, True, True, "continue"),
         ({"after_reply": "continue"}, False, False, "rejected"),
         ({"after_reply": "unknown"}, True, False, "rejected"),
-        ({"after_reply": "continue", "followup_seconds": 5}, True, False, "rejected"),
-        ({"followup_seconds": 5}, True, False, "stop"),
+        ({"after_reply": "continue", "followup_seconds": 5}, True, False, "continue"),
+        ({"followup_seconds": 5}, True, False, "continue"),
+        ({"reply_mode": "sticker"}, True, False, "stop"),
+        ({}, False, False, "stop"),
     ],
 )
 async def test_after_reply_decision(
@@ -282,7 +286,7 @@ async def test_after_reply_decision(
 ) -> None:
     async def call(request: OrganRequest) -> OrganResponse:
         reply = next(tool for tool in request.tools if tool.name == "reply")
-        assert ("after_reply" in reply.parameters["properties"]) == enabled
+        assert "after_reply" not in reply.parameters["properties"]
         choice = ToolCall("reply", "ack", {**_REPLY.arguments, **arguments})
         return OrganResponse("planner", "", tool_calls=(choice,))
 
@@ -316,6 +320,158 @@ async def test_after_reply_decision(
     if "after_reply" in arguments:
         assert activity.await_args is not None
         assert f"after_reply={arguments['after_reply']}" in activity.await_args.args[-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["rounds", "calls", "time", "lowered"])
+async def test_last_reply_keeps_history_until_an_explicit_stop(limit: str) -> None:
+    options = PlannerToolOptions(recall=True, conversation_wait=True, chat_rechecks=True)
+    config = PlannerToolLoopConfig(
+        max_rounds=1 if limit == "rounds" else 4,
+        max_total_calls=1 if limit == "calls" else 4,
+        max_calls_per_round=1,
+        budget_seconds=1 if limit == "time" else 0,
+    )
+    previous = PlannerContinuation(
+        rounds=1 if limit == "lowered" else 0, tool_seconds=1 if limit == "time" else 0
+    )
+    actions: list[PlannerAction] = []
+    requests: list[OrganRequest] = []
+    reply = replace(_REPLY, arguments={"followup_seconds": 7})
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        calls = (_WAIT, _STOP, reply) if len(requests) == 1 else (_STOP,)
+        return OrganResponse("planner", "", tool_calls=calls)
+
+    async def run(carry: PlannerContinuation) -> Plan | None:
+        plan, _ = await dispatch_planner_tools(
+            OrganRequest("planner", "当前消息"),
+            planner_tools(options),
+            call,
+            PlannerOperations(retrieve=AsyncMock()),
+            policy=PlannerExecutionPolicy(loop_config=config),
+            actions=actions,
+            subagent_dispatch=SubagentDispatch(continuation=carry, screen="最新画面"),
+        )
+        return plan
+
+    decision = await run(previous)
+    assert decision and decision.should_reply and decision.after_reply == "continue"
+    assert decision.wait_seconds == 0 and decision.followup_seconds == 7
+    carry = decision.continuation
+    assert carry and carry.used_ids == {"reply"} and carry.terminal_wait is None
+    assert (carry.rounds, carry.calls, carry.retries) == (previous.rounds + 1, 1, 0)
+    assert carry.tool_seconds == previous.tool_seconds
+    assert [entry.action for entry in actions if entry.status == "completed"] == ["reply"]
+    assert {entry.action for entry in actions if entry.status == "not_run"} >= {"wait", "stop"}
+    if limit == "lowered":
+        config = replace(config, max_rounds=1)
+    end = await run(replace(carry, reply_delivered=True, reviewing_reply=True))
+    assert end and not end.should_reply and end.continuation is None
+    assert len(requests) == 2 and [tool.name for tool in requests[-1].tools] == ["stop"]
+    [exchange] = requests[-1].tool_history
+    assert exchange.calls == (reply,)
+    assert "回复已送达" in exchange.results[0].content and "最新画面" in exchange.results[0].content
+    assert [entry.action for entry in actions if entry.status == "completed"] == ["reply", "stop"]
+
+
+@pytest.mark.asyncio
+async def test_query_during_review_leaves_only_explicit_stop_at_the_limit() -> None:
+    requests: list[OrganRequest] = []
+    lookup = _query("check")
+
+    async def call(request: OrganRequest) -> OrganResponse:
+        requests.append(request)
+        action = lookup if len(requests) == 1 else _STOP
+        return OrganResponse("planner", "", tool_calls=(action,))
+
+    retrieve = AsyncMock(return_value=("合成查询结果", None))
+    carry = PlannerContinuation(rounds=1, calls=1, reply_delivered=True, reviewing_reply=True)
+    plan, _ = await dispatch_planner_tools(
+        OrganRequest("planner", "复查"),
+        planner_tools(PlannerToolOptions(recall=True, conversation_wait=True)),
+        call,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(max_total_calls=2)),
+        subagent_dispatch=SubagentDispatch(continuation=carry),
+    )
+    assert plan and not plan.should_reply and not plan.wait_seconds
+    retrieve.assert_awaited_once()
+    first, last = requests
+    assert {"reply", "query_memory", "wait"} <= {tool.name for tool in first.tools}
+    assert [tool.name for tool in last.tools] == ["stop"]
+    assert last.tool_history[-1].calls == (lookup,)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "calls",
+    [
+        (),
+        (_query("blocked"),),
+        (_WAIT,),
+        (_REPLY,),
+        (_REPLY, _STOP),
+        (_STOP, _query("blocked")),
+        (ToolCall("stop", "bad", {"unexpected": 1}),),
+    ],
+)
+async def test_exhausted_review_never_retries_or_fakes_a_stop(calls: tuple[ToolCall, ...]) -> None:
+    planner = AsyncMock(return_value=OrganResponse("planner", "", tool_calls=calls))
+    retrieve = AsyncMock()
+    actions: list[PlannerAction] = []
+    carry = PlannerContinuation(calls=1, reply_delivered=True, reviewing_reply=True)
+    result = await dispatch_planner_tools(
+        OrganRequest("planner", "复查"),
+        planner_tools(PlannerToolOptions(recall=True, conversation_wait=True)),
+        planner,
+        PlannerOperations(retrieve=retrieve),
+        policy=PlannerExecutionPolicy(loop_config=PlannerToolLoopConfig(max_total_calls=1)),
+        subagent_dispatch=SubagentDispatch(continuation=carry),
+        actions=actions,
+    )
+    assert result == (None, None)
+    planner.assert_awaited_once()
+    retrieve.assert_not_awaited()
+    assert not any(entry.status == "completed" for entry in actions)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "choice",
+    [_STOP, _WAIT, ToolCall("robot_mark", "mark", {"is_robot": True, "reason": "自称机器人"})],
+)
+async def test_forced_reply_carries_real_decision_and_budget(choice: ToolCall) -> None:
+    tools = planner_tools(PlannerToolOptions(inbox=True, robot_marks=True, conversation_wait=True))
+    policy = PlannerExecutionPolicy(
+        loop_config=PlannerToolLoopConfig(max_rounds=1), must_reply=True
+    )
+
+    planner = AsyncMock(return_value=OrganResponse("planner", "", tool_calls=(choice,)))
+    actions: list[PlannerAction] = []
+
+    async def run(carry: PlannerContinuation) -> Plan | None:
+        plan, _ = await dispatch_planner_tools(
+            OrganRequest("planner", "当前消息"),
+            tools,
+            planner,
+            PlannerOperations(retrieve=AsyncMock()),
+            policy=policy,
+            actions=actions,
+            subagent_dispatch=SubagentDispatch(continuation=carry),
+        )
+        return plan
+
+    decision = await run(PlannerContinuation(reply_delivered=True, reviewing_reply=True))
+    assert decision and not decision.should_reply and decision.continuation
+    carry = decision.continuation
+    assert carry.calls == carry.rounds == 1
+    assert carry.history[-1].calls == (choice,)
+    assert not carry.reviewing_reply
+    assert await run(replace(carry, reply_delivered=True, reviewing_reply=True)) is None
+    planner.assert_awaited_once()
+    assert actions[-1] == PlannerAction("planner", "not_run", "规划工具循环达到轮数上限")
 
 
 @pytest.mark.asyncio

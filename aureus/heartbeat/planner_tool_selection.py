@@ -21,7 +21,7 @@ class ToolSelection:
 def _final_decision_calls(calls: tuple[ToolCall, ...], enabled: set[str]) -> ToolSelection:
     """Keep a final reply and its permitted wait or stop actions (D361)."""
     reply = next((call for call in calls if call.name == "reply"), None)
-    if reply is None:
+    if reply is None or "reply" not in enabled:
         if len(calls) != 1:
             return ToolSelection((), invalid=True)
         if calls[0].name not in enabled:
@@ -65,6 +65,7 @@ def select_calls(
     *,
     legacy: bool,
     final_tools: set[str] | None,
+    resume_text: bool = False,
 ) -> ToolSelection:
     """Apply final-call rules and limits before sorting. Report skipped calls in audit order."""
     selection = (
@@ -75,9 +76,22 @@ def select_calls(
     calls = selection.calls
     if not calls:
         return selection
-    if legacy and len(calls) > 1:
-        return ToolSelection(calls, selection.skipped, invalid=True)
     skipped = list(selection.skipped)
+    # 同批的预先终止不能挤占正文的最后一个调用名额，也不能写入已执行历史。
+    if resume_text and any(
+        call.name == "reply"
+        and isinstance(call.arguments, dict)
+        and call.arguments.get("reply_mode", "text") == "text"
+        for call in calls
+    ):
+        skipped.extend(
+            (call, "正文送达后再决定是否结束或等待")
+            for call in calls
+            if call.name in {"wait", "stop"}
+        )
+        calls = tuple(call for call in calls if call.name not in {"wait", "stop"})
+    if legacy and len(calls) > 1:
+        return ToolSelection(calls, tuple(skipped), invalid=True)
     selected = calls[: config.max_calls_per_round]
     skipped.extend((call, "超过单轮工具调用上限") for call in calls[config.max_calls_per_round :])
     remaining = config.max_total_calls - total_calls

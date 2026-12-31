@@ -115,6 +115,9 @@ def _reply_target_focus(self: Heartbeat, replying_to: Sequence[Any]) -> str:
 def _observe_thought(self: Heartbeat) -> _ObservedActivity:
     thought = self._thought
     if thought is None:
+        continuation = self._navigation.continuation
+        if self._navigation.pending_entry and continuation and continuation.reviewing_reply:
+            return _ObservedActivity(TASK_CHECKING_CONVERSATION)
         return _ObservedActivity(TASK_IDLE)
     name = thought.task.get_name()
     if name == "aureus-thought" and thought.replying_to:

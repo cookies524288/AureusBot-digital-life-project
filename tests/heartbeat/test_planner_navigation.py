@@ -41,6 +41,7 @@ from tests.heartbeat.test_residence import (
     running_heart,
     save,
 )
+from tests.planner_fixtures import is_reply_review
 
 
 def _assert_dynamic_title(request: OrganRequest, title: str) -> None:
@@ -920,16 +921,16 @@ async def test_empty_web_can_wait_inside_same_conversation(
             if not planned:
                 assert "wait" in tools
                 assert "你刚打开了这个聊天窗口" in request.prompt
-                planned.append("wait")
-                wait = ToolCall("wait", "pause", {"seconds": 5})
+                action = ToolCall("wait", "pause", {"seconds": 5})
                 if with_reply:
-                    reply = ToolCall(
+                    action = ToolCall(
                         "reply",
                         "reply",
                         {"monologue": "我先打个招呼。"},
                     )
-                    return OrganResponse("planner", "", tool_calls=(reply, wait))
-                return OrganResponse("planner", "", tool_calls=(wait,))
+            elif is_reply_review(request):
+                assert planned == ["reply"] and "wait" in tools
+                action = ToolCall("wait", "pause", {"seconds": 5})
             else:
                 assert "wait" not in tools
                 assert "定时回看，并非新来信" in request.prompt
@@ -961,7 +962,7 @@ async def test_empty_web_can_wait_inside_same_conversation(
             assert heart._navigation.conversation_wait is None
             assert len(rig.sent) == 1 and rig.sent[0].confirm_delivery is not None
             rig.sent[0].confirm_delivery()
-            await heart.beat()
+            await finish_round(heart)
         assert heart._navigation.current is not None
         assert heart._navigation.conversation_wait is not None
         assert await heart.seconds_until_next_beat() == 5
@@ -969,11 +970,12 @@ async def test_empty_web_can_wait_inside_same_conversation(
         await heart.beat()
         await heart.wait_for_thought()
         await heart.beat()
-        assert planned == ["wait", "wait", "stop"]
+        expected = (["reply"] if with_reply else []) + ["wait", "wait", "stop"]
+        assert planned == expected
         assert heart._navigation.conversation_wait is None
         clock.advance(timedelta(seconds=5))
         await heart.beat()
-        assert planned == ["wait", "wait", "stop"]
+        assert planned == expected
         assert len(rig.sent) == int(with_reply)
     finally:
         await heart.shut_down()

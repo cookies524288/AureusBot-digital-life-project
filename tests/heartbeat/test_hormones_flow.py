@@ -39,6 +39,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.planner_fixtures import is_reply_review
 from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
@@ -186,7 +187,8 @@ async def test_judgment_affects_only_the_next_round(
     )
     await rig.exchange("我不想理你了")
 
-    planner, replyer = rig.organs.requests
+    planner, replyer, review = rig.organs.requests
+    assert is_reply_review(review)
     assert (planner.organ_id, replyer.organ_id) == ("planner", "replyer")
     assert ("自身状态仅供参考" in planner.system_context) is state_enabled
     assert ("不参考自身状态" in planner.system_context) is not state_enabled
@@ -201,8 +203,8 @@ async def test_judgment_affects_only_the_next_round(
     assert len(rig.records(EVENT_HORMONE_TRIGGERED)) == int(valid)
 
     await rig.exchange("好吧")
-    planner = [request for request in rig.organs.requests if request.organ_id == "planner"][-1]
-    replyer = [request for request in rig.organs.requests if request.organ_id == "replyer"][-1]
+    planner, replyer, review = rig.organs.requests[-3:]
+    assert is_reply_review(review)
     for request in (planner, replyer):
         state = current_state(request)
         assert ("低落 0.40" in state) is valid
@@ -298,7 +300,10 @@ async def test_judge_does_not_reuse_private_or_other_group_evidence(env: Env) ->
         await rig.heartbeat.beat()
         await rig.settle_judgments()
 
-    _, _, _, group_plan = [item for item in rig.organs.requests if item.organ_id == "planner"]
+    _, review, _, _, group_plan = [
+        item for item in rig.organs.requests if item.organ_id == "planner"
+    ]
+    assert is_reply_review(review)
     assert group_plan.prompt.count("本群当前消息") == 1
     assert "仅可参考同一会话" in group_plan.system_context
     latest = rig.records("judgment")[-1]
@@ -313,7 +318,8 @@ async def test_judge_does_not_reuse_private_or_other_group_evidence(env: Env) ->
 async def test_roleplay_disallows_state_guidance_for_judgment(env: Env) -> None:
     rig, _ = env.build([GOOD_JUDGMENT], roleplay=True, with_mood=True)
     await rig.exchange("你好吗")
-    [planner] = [request for request in rig.organs.requests if request.organ_id == "planner"]
+    planner, review = [request for request in rig.organs.requests if request.organ_id == "planner"]
+    assert is_reply_review(review)
     assert "不参考自身状态" in planner.system_context
     assert all("【判断前的自身状态】" not in m["content"] for m in assemble_messages(planner))
 

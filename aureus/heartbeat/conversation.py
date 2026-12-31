@@ -109,7 +109,16 @@ def _require_conflict_reply(job: _ReplyJob, plan: Plan | None) -> Plan | None:
     if job.round_trace is not None:
         job.round_trace.forced_by_must_reply = True
     _trace_action(job, PlannerAction("reply", "requested", reason))
-    return Plan(True, "直接回应对方刚才的问题。", None, reason, target_record_id=target)
+    carry = plan.continuation
+    return Plan(
+        True,
+        "直接回应对方刚才的问题。",
+        None,
+        reason,
+        target_record_id=target,
+        after_reply="continue" if carry else "stop",
+        continuation=replace(carry, terminal_wait=None) if carry else None,
+    )
 
 
 logger = logging.getLogger(__name__)

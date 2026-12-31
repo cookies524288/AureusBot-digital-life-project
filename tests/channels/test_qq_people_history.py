@@ -38,6 +38,14 @@ RECALL_HEADING = "【启发式记忆·内部参考】"
 BRIEF_HEADING = "【人物画像（简略）·内部参考】"
 
 
+async def wait_for_reply_reviews(log: Path, count: int) -> None:
+    """假 OneBot 收到消息时心跳尚未处理回执，等复查发给模拟器官再停机。"""
+    marker = "上一条回复已送达。".encode()
+    async with asyncio.timeout(10):
+        while sum(marker in line for line in log.read_bytes().splitlines()) < count:
+            await asyncio.sleep(0.02)
+
+
 def stage_people(tmp_path: Path) -> Path:
     staging = tmp_path / "stage.sqlite"
     for role, schema in (
@@ -200,6 +208,7 @@ async def test_verified_qq_recalls_imported_person_after_restart(
             first_reply = await fake.messages.get()
             assert first_reply["user_id"] == "2100"
             assert first_reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
+            await wait_for_reply_reviews(log, 1)
         assert _publish(staging, paths.home) == 0
         async with run_chat(paths, clock_start=NOW, request_log=log, browse_inbox=True):
             remote = await fake.connections.get()
@@ -211,15 +220,19 @@ async def test_verified_qq_recalls_imported_person_after_restart(
                 reply = await fake.messages.get()
                 assert reply["user_id"] == str(sender)
                 assert reply["message"] == [{"type": "text", "data": {"text": "收到。"}}]
+            await wait_for_reply_reviews(log, 3)
     requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     turns = [item for item in requests if item["task"] in ("plan", "reply")]
-    assert [item["task"] for item in turns] == ["plan", "reply"] * 3
+    assert [item["task"] for item in turns] == ["plan", "reply", "plan"] * 3
     with open_core(paths, fake_organs=True, clock=ManualClock(NOW), to_console=False) as core:
         inbox = core.inbox_store
         assert inbox is not None
-        for number, sender, plan, reply in zip(
-            (11, 12, 13), (2100, 2100, 2200), turns[::2], turns[1::2], strict=True
+        for number, sender, plan, reply, review in zip(
+            (11, 12, 13), (2100, 2100, 2200), turns[::3], turns[1::3], turns[2::3], strict=True
         ):
+            assert "上一条回复已送达。" in review["prompt"]
+            assert "收到新消息。" not in review["prompt"]
+            assert not review["in_reply_to_inbox_ids"]
             conversation = ConversationKey("qq", str(ACCOUNT), "private", str(sender))
             incoming = inbox.find_platform_message(conversation, str(number))
             assert incoming is not None and incoming.direction == "incoming"

@@ -12,6 +12,7 @@ from aureus.people import AffinityBook, AffinityReason
 from tests.heartbeat.test_hormones_flow import Env
 from tests.heartbeat.test_hormones_flow import env as env
 from tests.heartbeat.test_judging_flow import CALENDAR, CHANNEL
+from tests.planner_fixtures import is_reply_review
 from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
@@ -42,7 +43,8 @@ async def test_direct_switch_controls_next_turn_mood(
     # Freeze the clock so that the second rise is exactly 0.30 after repeat decay.
     for text, magnitude in (("第一次", 0.0), ("第二次", 0.20), ("后来呢", 0.35)):
         await rig.exchange(text)
-        planner, replyer = rig.organs.requests[-2:]
+        planner, replyer, review = rig.organs.requests[-3:]
+        assert is_reply_review(review)
         assert (planner.organ_id, replyer.organ_id) == ("planner", "replyer")
         expected = sign * magnitude if enabled and magnitude else 0.0
         for request in (planner, replyer):

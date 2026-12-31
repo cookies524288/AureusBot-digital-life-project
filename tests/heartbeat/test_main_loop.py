@@ -38,6 +38,7 @@ from aureus.heartbeat import (
     TrustLevel,
 )
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
+from aureus.heartbeat.heartbeat_observation import TASK_CHECKING_CONVERSATION
 from aureus.heartbeat.inbox_store import InboxStore
 from aureus.heartbeat.main_loop import SHUTDOWN_INTERRUPTED, TASK_IDLE, TASK_REPLYING
 from aureus.heartbeat.perception import MessageRoute
@@ -68,6 +69,7 @@ from aureus.timeline import (
     TimelineRecord,
     VisibilityScope,
 )
+from tests.planner_fixtures import is_reply_review, plan_response
 from tests.prompt_assertions import dialogue_text
 
 pytestmark = pytest.mark.asyncio
@@ -119,8 +121,6 @@ class ScriptedOrgans:
                 self.cancelled = True
                 raise
         if request.context.get("task") == "plan":
-            from tests.planner_fixtures import plan_response
-
             return plan_response(request, {"reply": True, "intent": "回应"})
         outcome = self.outcomes.pop(0) if self.outcomes else "嗯。"
         if isinstance(outcome, BaseException):
@@ -173,12 +173,21 @@ class Harness:
         return list(self.timeline.query(TimelineQuery(limit=1000)))
 
     async def exchange(self, *lines: str) -> None:
-        """用户说几句，跳一拍开始想，等想完，再跳一拍把回复说出来。"""
+        """接收一批来信，等到回复及送达后的复查完成。"""
         for line in lines:
             assert self.heartbeat.submit(said(line))
         await self.heartbeat.beat()
         await self.heartbeat.wait_for_thought()
         await self.heartbeat.beat()
+        continuation = self.heartbeat._navigation.continuation
+        if continuation and continuation.reviewing_reply:
+            await self.review_reply()
+
+    async def review_reply(self) -> None:
+        await self.heartbeat.beat()
+        await self.heartbeat.wait_for_thought()
+        await self.heartbeat.beat()
+        assert is_reply_review(self.organs.requests[-1])
 
 
 class Factory:
@@ -279,7 +288,9 @@ async def test_a_message_is_recorded_and_answered(harness: Harness) -> None:
     assert (reply.actor_type, reply.content) == (ActorType.ME, "早呀。")
     assert reply.visibility is VisibilityScope.USER_ONLY
     assert "in_reply_to" not in reply.metadata
-    [reference] = harness.records(EVENT_REPLY_REFERENCE)
+    reference, review = harness.records(EVENT_REPLY_REFERENCE)
+    assert review.content.startswith("已复查送达的回复，决定结束本轮")
+    assert "in_reply_to" not in review.metadata
     assert reference.content == "建议回复"
     assert reference.visibility is user.visibility
     assert (reference.metadata["channel"], reference.metadata["in_reply_to"]) == (
@@ -308,7 +319,8 @@ async def test_the_request_carries_persona_wakeup_history_and_new_message(
     await harness.exchange("早")
     await harness.exchange("今天面试被拒了")
 
-    request = harness.organs.requests[-1]
+    request, review = harness.organs.requests[-2:]
+    assert is_reply_review(review)
     assert request.organ_id == "replyer"
     assert "我是小测。" in request.system_context
     assert "【表达风格】\n句子短。" in request.system_context
@@ -326,7 +338,12 @@ async def test_legacy_organ_config_does_not_change_the_organs_called(factory: Fa
 
     await harness.exchange("你好")
 
-    assert [request.organ_id for request in harness.organs.requests] == ["planner", "replyer"]
+    assert [request.organ_id for request in harness.organs.requests] == [
+        "planner",
+        "replyer",
+        "planner",
+    ]
+    assert is_reply_review(harness.organs.requests[-1])
 
 
 async def test_history_is_limited_and_excludes_other_visibility(factory: Factory) -> None:
@@ -340,7 +357,9 @@ async def test_history_is_limited_and_excludes_other_visibility(factory: Factory
 
     await harness.exchange("最后一句")
 
-    prompt = dialogue_text(harness.organs.requests[-1])
+    request, review = harness.organs.requests[-2:]
+    assert request.organ_id == "replyer" and is_reply_review(review)
+    prompt = dialogue_text(request)
     assert "群里的话" not in prompt
     # Planner/Replyer 对话材料只保留当前窗口。更早内容可能由 focus 精选后进入独立记忆层。
     assert "第2句" in prompt
@@ -373,14 +392,16 @@ async def test_messages_arriving_while_thinking_are_answered_together(harness: H
     assert second_thought is not None and second_thought is not first_thought
     await harness.heartbeat.wait_for_thought()
     await harness.heartbeat.beat()
+    await harness.review_reply()
 
     assert [request.organ_id for request in harness.organs.requests] == [
         "planner",
         "replyer",
         "planner",
         "replyer",
+        "planner",
     ]
-    history, second = dialogue_text(harness.organs.requests[-1]).split(
+    history, second = dialogue_text(harness.organs.requests[-2]).split(
         "刚收到、还没回复的消息：", 1
     )
     assert "想问你个事" in second
@@ -396,7 +417,9 @@ async def test_messages_arriving_while_thinking_are_answered_together(harness: H
         for record in harness.records(EVENT_MESSAGE)
         if record.content in ("想问你个事", "算了，明天说")
     ]
-    assert harness.records(EVENT_REPLY_REFERENCE)[-1].metadata["in_reply_to"] == batch
+    reference, review = harness.records(EVENT_REPLY_REFERENCE)[-2:]
+    assert reference.metadata["in_reply_to"] == batch
+    assert "in_reply_to" not in review.metadata
 
 
 async def test_unverified_sender_is_recorded_but_not_answered(harness: Harness) -> None:
@@ -523,13 +546,17 @@ async def test_with_the_real_gateway_a_budget_rejection_reaches_the_user(
             await heartbeat.beat()
             await heartbeat.wait_for_thought()
             await heartbeat.beat()
+            await heartbeat.beat()
+            await heartbeat.wait_for_thought()
+            await heartbeat.beat()
 
         # 第 1、2 次各用 6 个；第 2 次之后已用 12，超过上限 10，第 3 次被拒绝。
         assert [m.kind for m in sent] == [MessageKind.REPLY, MessageKind.REPLY, MessageKind.NOTICE]
         assert "达到上限 10" in sent[-1].content
         assert ledger.tokens_used_in_month(factory.clock.now()) == 12
         rejected = timeline.query(TimelineQuery(event_type=EVENT_CALL_REJECTED))
-        assert [r.metadata["kind"] for r in rejected] == ["BudgetExceededError"]
+        # 第二次回复后的可选复查和第三条真实来信均被拒绝，只有后者向用户发通知。
+        assert [r.metadata["kind"] for r in rejected] == ["BudgetExceededError"] * 2
     finally:
         ledger.close()
 
@@ -552,7 +579,7 @@ async def test_cognitive_state_is_written_only_when_the_statement_changes(
     await harness.heartbeat.beat()
 
     tasks = [r.metadata["current_task"] for r in harness.records(EVENT_COGNITIVE_STATE)]
-    assert tasks == [TASK_IDLE, TASK_REPLYING, TASK_IDLE]
+    assert tasks == [TASK_IDLE, TASK_REPLYING, TASK_CHECKING_CONVERSATION, TASK_IDLE]
 
 
 async def test_cognitive_state_is_always_available_in_memory(harness: Harness) -> None:
@@ -831,10 +858,10 @@ async def test_if_the_request_cannot_be_built_the_messages_stay_queued(
     await harness.heartbeat.beat()  # 恢复之后，那条消息还在，照样回复
     await harness.heartbeat.wait_for_thought()
     await harness.heartbeat.beat()
-    assert (
-        "还在吗"
-        in dialogue_text(harness.organs.requests[-1]).split("刚收到、还没回复的消息：", 1)[1]
-    )
+    await harness.review_reply()
+    request, review = harness.organs.requests[-2:]
+    assert request.organ_id == "replyer" and is_reply_review(review)
+    assert "还在吗" in dialogue_text(request).split("刚收到、还没回复的消息：", 1)[1]
 
 
 async def test_calling_shut_down_wakes_a_waiting_run_loop(factory: Factory) -> None:
@@ -919,11 +946,16 @@ async def test_replies_resume_after_the_halt_is_lifted(harness: Harness) -> None
     harness.heartbeat.resume()
     await harness.exchange("现在呢")
 
-    assert [request.organ_id for request in harness.organs.requests] == ["planner", "replyer"]
+    assert [request.organ_id for request in harness.organs.requests] == [
+        "planner",
+        "replyer",
+        "planner",
+    ]
+    assert is_reply_review(harness.organs.requests[-1])
     # 急停时的那句不补回复：请求里只有解除后才说的这一句。
     assert (
         "在吗"
-        not in dialogue_text(harness.organs.requests[-1]).split("刚收到、还没回复的消息：", 1)[1]
+        not in dialogue_text(harness.organs.requests[-2]).split("刚收到、还没回复的消息：", 1)[1]
     )
     assert [m.content for m in harness.sent if m.kind is MessageKind.REPLY] == ["我回来了。"]
 

@@ -9,6 +9,7 @@ from aureus.heartbeat import TrustLevel
 from aureus.heartbeat.inbox_attention import InboxSelection
 from tests.heartbeat.test_residence import (
     Organs,
+    _open_residence,
     active_inbox,
     finish_round,
     immediate_config,
@@ -31,6 +32,7 @@ async def test_resident_owner_vs_mention(tmp_path: Path, state: str) -> None:
     async with running_heart(
         tmp_path, config, organs, confirms_delivery=True, special_contact=True
     ) as (heart, store, clock, sent):
+        await _open_residence(heart, "A")
         heart.on_inbox_message(save(store, "A", "开始", mentioned=True))
         await finish_round(heart)
         assert len(sent) == 1

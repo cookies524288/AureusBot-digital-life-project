@@ -774,15 +774,18 @@ token_key = "{TOKEN_ENV}"
     requests = [json.loads(line) for line in request_log.read_text(encoding="utf-8").splitlines()]
     plans = [request for request in requests if request["task"] == "plan"]
     replies = [request for request in requests if request["task"] == "reply"]
-    assert len(plans) == 1
-    assert all(text in plans[0]["prompt"] for text in ("连发甲", "连发乙"))
-    assert len(plans[0]["in_reply_to_inbox_ids"]) == 2
+    initial, review = plans
+    assert all(text in initial["prompt"] for text in ("连发甲", "连发乙"))
+    assert len(initial["in_reply_to_inbox_ids"]) == 2
+    assert "上一条回复已送达。" in review["prompt"]
+    assert "收到新消息。" not in review["prompt"]
+    assert not review["in_reply_to_inbox_ids"]
     assert len(replies) == 1
-    assert replies[0]["in_reply_to_inbox_ids"] == plans[0]["in_reply_to_inbox_ids"]
+    assert replies[0]["in_reply_to_inbox_ids"] == initial["in_reply_to_inbox_ids"]
 
     key = ConversationKey("qq", str(ACCOUNT), "group", str(GROUP))
     inbound = [row for row in inbox_rows(paths, key) if row.direction == "incoming"]
-    assert plans[0]["in_reply_to_inbox_ids"] == [row.id for row in inbound]
+    assert initial["in_reply_to_inbox_ids"] == [row.id for row in inbound]
     assert [message.perception.content for message in inbound] == ["@9000 连发甲", "@9000 连发乙"]
 
 

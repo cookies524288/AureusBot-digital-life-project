@@ -31,6 +31,7 @@ from aureus.safety import Ledger
 from aureus.timeline import ActorType, VisibilityScope
 from aureus.timeline.platform_history import LegacyPlatformHistory
 from tests.heartbeat.test_judging_flow import CALENDAR, ScriptedOrgans, make_rig
+from tests.planner_fixtures import is_reply_review
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,6 +54,7 @@ class _FollowupOrgans(ScriptedOrgans):
         self.plan_gate: asyncio.Event | None = None
         self.plan_entered = asyncio.Event()
         self.plan_calls = 0
+        self.reviews = 0
 
     async def call(self, request: OrganRequest) -> OrganResponse:
         task = request.context.get("task")
@@ -68,7 +70,8 @@ class _FollowupOrgans(ScriptedOrgans):
             if self.plan_calls >= 2 and self.plan_gate is not None:
                 self.plan_entered.set()
                 await self.plan_gate.wait()
-            if request.tool_history:
+            if is_reply_review(request):
+                self.reviews += 1
                 return OrganResponse("planner", "", tool_calls=(ToolCall("stop", "done", {}),))
             return OrganResponse(
                 "planner",
@@ -131,8 +134,10 @@ def _make_qq_env(
     people.open()
     people.ensure_user("维护员", [("qq", OWNER)])
     heart._people = people
+    heart._conversation.context._people = people
     closables: list[Any] = [people, rig.timeline, rig.ledger]
     store = InboxStore(tmp_path / "inbox.db", clock)
+    heart._conversation.context.inbox_store = store
     # Match the rig's UTC noon instead of treating it as night on some hosts.
     calendar = CALENDAR
     inbox = InboxAttention(
@@ -202,6 +207,13 @@ def _make_qq_env(
 
 async def _no_names() -> list[tuple[str, str]]:
     return []
+
+
+async def _finish_review(heart: Heartbeat, organs: _FollowupOrgans) -> None:
+    await heart.wait_for_thought()
+    assert organs.reviews == 1
+    await heart.beat()
+    assert heart._navigation.current is None
 
 
 def _add_dm(
@@ -288,6 +300,8 @@ async def test_h05_2_high_fatigue_due_recheck_releases_window_after_recovery(
         await heart.beat()
         assert chat.has_timed_items()
         assert heart._navigation.current is not None
+        await _finish_review(heart, organs)
+        assert chat.has_timed_items()
 
         # Raise real fatigue above 0.65 using confirmed reply delivery records.
         for idx in range(5):
@@ -327,7 +341,7 @@ async def test_h05_2_rejected_recheck_scheduling_releases_window(tmp_path: Path)
         sent[0].confirm_delivery()
         await heart.beat()
         assert not chat.has_timed_items()
-        assert heart._navigation.current is None
+        await _finish_review(heart, organs)
         await _drive_natural_wakeup(heart, clock, minutes=1)
         assert organs.lobby_calls == 1
     finally:
@@ -452,6 +466,8 @@ async def test_h05_2_invalid_due_recheck_releases_stale_window(tmp_path: Path) -
         await heart.beat()
         assert chat.has_timed_items()
         assert heart._navigation.current is not None
+        await _finish_review(heart, organs)
+        assert chat.has_timed_items()
         # Disable rechecks after scheduling so take_due discards the row and returns None.
         chat.config = chat.config.model_copy(update={"chat_rechecks_enabled": False})
         clock.advance(timedelta(seconds=11))
@@ -540,6 +556,7 @@ async def test_h05_3_preserves_scheduled_wait_continuation_and_newer_session(
         await heart.beat()
         assert heart._navigation.current is not None
         assert heart._navigation.current.key == OWNER_KEY
+        await _finish_review(heart, organs)
         assert chat.has_timed_items()
         assert organs.lobby_calls == 0
     finally:
@@ -621,11 +638,12 @@ async def test_h05_2_rejected_deferred_scheduling_during_diary_releases_window(
         sent[0].confirm_delivery()
         await heart.beat()
         assert not chat.has_timed_items()
-        assert heart._navigation.current is None
+        assert heart._navigation.pending_entry is not None and not organs.reviews
 
         organs.diary_release.set()
         await heart.wait_for_thought()
         await heart.beat()
+        await _finish_review(heart, organs)
         assert heart._thought is None
 
         await _drive_natural_wakeup(heart, clock, minutes=1)

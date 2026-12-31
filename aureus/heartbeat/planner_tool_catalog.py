@@ -8,6 +8,7 @@ from functools import partial
 from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, ValidationError, create_model
+from pydantic.json_schema import SkipJsonSchema
 
 from aureus.common.qq_moderation import Moderation, allows_moderation
 from aureus.heartbeat.chat_plugins import ChatRequest
@@ -415,13 +416,8 @@ def planner_tools(
             ),
         )
     if options.viewport_enabled:
-        extras["after_reply"] = (
-            AfterReply,
-            Field(
-                default="stop",
-                description="默认 stop 结束。换会话等后续操作选 continue，送达后下一轮执行。",
-            ),
-        )
+        # 旧调用仍按原枚举校验，但新工具声明不再提供预先结束的选项。
+        extras["after_reply"] = (SkipJsonSchema[AfterReply], "stop")
     if options.chat_rechecks:
         extras["followup_seconds"] = (
             int,
@@ -430,7 +426,7 @@ def planner_tools(
                 ge=0,
                 le=300,
                 description=(
-                    "确有新内容时，最后一段成功投递后过几秒再判断一次；新来信取消，不需要则为 0。"
+                    "最后一段送达后另行安排定时回看，单位为秒。新来信取消，不需要则为 0。"
                 ),
             ),
         )
@@ -449,7 +445,7 @@ def planner_tools(
         )
 
     def targeted_reply(arguments: _Arguments) -> Plan | None:
-        plan = reply_plan(arguments)
+        plan = reply_plan(arguments, viewport_enabled=options.viewport_enabled)
         if plan is None:
             return None
         if target_ids:
@@ -534,7 +530,8 @@ def planner_tools(
     tools = [
         PlannerTool(
             "reply",
-            "向当前会话发言。只写回复方向，不写最终发言。",
+            "向当前会话发言。只写回复方向，不写最终发言。"
+            "正文送达后再复查，不要同批调用 stop 或 wait。",
             create_model("ReplyArguments", __base__=_ReplyArguments, **extras),
             targeted_reply,
         ),

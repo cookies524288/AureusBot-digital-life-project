@@ -405,6 +405,8 @@ def _send_reply_part(
 
     if key is not None and segment is not None:
         self._sticker_followups.note_started(key, record.id)
+    # QQ 先固定平台确认时刻，再等原件归档完成，送达复查才能看到正文和撤回目标。
+    after_archive = on_platform_receipt is not None or (key is not None and segment is not None)
     delivered = self._deliver(
         target,
         text,
@@ -417,8 +419,8 @@ def _send_reply_part(
             quote_source=quote_source,
             confirm_delivery=complete,
             confirm_platform_delivery=complete,
-            confirm_after_archive=on_platform_receipt is not None,
-            capture_confirmation=capture_confirmation if on_platform_receipt is not None else None,
+            confirm_after_archive=after_archive,
+            capture_confirmation=capture_confirmation if after_archive else None,
             report_delivery_failure=reject,
             reply_segment=segment,
             can_deliver=can_deliver,
@@ -606,12 +608,21 @@ async def _record_reply_reference(
         metadata.update(thought.round_trace.attention_metadata())
     content = "这轮没有可用的规划建议。"
     if plan is not None:
+        trace = thought.round_trace
         content = "建议回复" if plan.should_reply else "建议不回复"
         if plan.wait_seconds and not plan.should_reply:
             content = "建议等待后再判断"
+        elif (
+            not plan.should_reply
+            and trace
+            and trace.reviewing_reply
+            and any(
+                action.action == "stop" and action.status == "completed" for action in trace.actions
+            )
+        ):
+            content = "已复查送达的回复，决定结束本轮"
         if plan.monologue_event_id is not None:
             metadata["reply_monologue_event_id"] = plan.monologue_event_id
-        trace = thought.round_trace
         used_history = trace is not None and trace.used_platform_history
         if plan.should_reply and plan.intent and not used_history:
             content += f"：{plan.intent}"
