@@ -1,6 +1,11 @@
 {
   "id": "meme-wiki",
   "name": "梗百科",
+  "category": "知识工具",
+  "summary": "查询网络梗的含义和出处，管理公共梗词库。",
+  "author": "AureusBot",
+  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/cookies524288/AureusBot-digital-life-project",
   "version": "1.0.0",
   "apiVersion": "1",
   "compatibility": { "aureus": ">=0.0.1 <0.1.0" },

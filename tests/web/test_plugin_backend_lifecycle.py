@@ -29,6 +29,9 @@ class _RecordingBackend:
         self.disabled: list[str] = []
         self.ensured: list[str] = []
 
+    def status_for(self, plugin_id: str) -> None:
+        return None
+
     def enable(self, plugin_id: str) -> bool:
         self.enabled.append(plugin_id)
         return True
@@ -147,12 +150,16 @@ def test_unavailable_ui_keeps_independent_enabled_backend(tmp_path: Path, host: 
             assert listing and listing["enabled"] and listing["trusted"]
             assert listing["compatible"] and not listing["ui_compatible"]
             assert listing["backend_permissions"] == ["schedule", "storage"]
+            assert listing["backend_state"] == "running"
             body = {"manifest_version": "1.0.0", "package_sha256": before.package_sha256}
             result = client.post(f"/api/plugins/{_PLUGIN}/activate", json=body)
             assert result.status_code == 409
             assert runtime.status_for(_PLUGIN) == status
             assert len(runtime._scheduler._jobs) == 1
             assert states.read()[_PLUGIN] == before
+            (package / "README.md").write_text("新版说明", encoding="utf-8")
+            updated = _listed(client)
+            assert updated and updated["backend_state"] == "unknown" and updated["package_changed"]
     finally:
         runtime.close()
 

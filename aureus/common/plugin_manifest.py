@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from semantic_version import NpmSpec, Version
 
 from aureus import __version__
@@ -17,6 +17,7 @@ from aureus.common.plugin_state import package_digest
 
 BUILTIN_PLUGIN_IDS = frozenset({"welcome-panel", "meme-wiki"})
 BUILTIN_PLUGINS_DIR = Path(__file__).resolve().parents[1] / "builtin_plugins"
+MAX_README_BYTES = 64 * 1024
 
 
 class _PluginUI(BaseModel):
@@ -55,6 +56,29 @@ class PluginManifest(BaseModel):
     compatibility: _PluginCompatibility
     ui: _PluginUI
     backend: _PluginBackend | None = None
+    category: str | None = Field(default=None, max_length=40)
+    summary: str | None = Field(default=None, max_length=500)
+    author: str | None = Field(default=None, max_length=120)
+    license: str | None = Field(default=None, max_length=120)
+    repository: str | None = None
+
+    @field_validator("category", "summary", "author", "license", "repository")
+    @classmethod
+    def _validate_metadata(cls, value: str | None) -> str:
+        if value is None or not value.strip():
+            raise ValueError("插件说明字段不能为空。")
+        return value
+
+    @field_validator("repository")
+    @classmethod
+    def _validate_repository(cls, value: str) -> str:
+        if not re.fullmatch(
+            r"https://github\.com/[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?/"
+            r"(?!\.{1,2}$)[a-zA-Z0-9_.-]{1,100}",
+            value,
+        ):
+            raise ValueError("请填写 GitHub 仓库的 HTTPS 地址。")
+        return value
 
 
 @dataclass(frozen=True)
@@ -66,6 +90,8 @@ class InspectedPlugin:
     digest: str
     description: PluginDescription | None
     ui_error: str | None
+    readme: str | None
+    readme_error: str | None
 
 
 def inspect_plugin(
@@ -97,22 +123,37 @@ def inspect_plugin_package(
     )
     entry = manifest.ui.entry.removeprefix("./")
     content: bytes | None = None
+    readme: str | None = None
+    readme_error: str | None = None
 
     def capture_entry(path: str, data: bytes) -> None:
-        nonlocal content
+        nonlocal content, readme, readme_error
         if path == entry:
             content = data
+        elif path == "README.md":
+            if len(data) > MAX_README_BYTES:
+                readme_error = "README.md 超过 64 KiB，无法预览。"
+            else:
+                try:
+                    readme = data.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    readme_error = "README.md 不是有效的 UTF-8 文本。"
 
     digest = package_digest(plugin_path, manifest_bytes=manifest_bytes, capture_file=capture_entry)
+    description = None
+    ui_error = None
     if manifest.ui.host != "declarative":
-        return InspectedPlugin(manifest, compatible, digest, None, "此插件界面需要适配")
-    if content is None:
+        ui_error = "此插件界面需要适配"
+    elif content is None:
         raise ValueError("ui.entry：界面入口文件与包内路径不一致。")
-    try:
-        description = parse_description(content, manifest.id, manifest.ui.permissions)
-    except DescriptionError as error:
-        return InspectedPlugin(manifest, compatible, digest, None, str(error))
-    return InspectedPlugin(manifest, compatible, digest, description, None)
+    else:
+        try:
+            description = parse_description(content, manifest.id, manifest.ui.permissions)
+        except DescriptionError as error:
+            ui_error = str(error)
+    return InspectedPlugin(
+        manifest, compatible, digest, description, ui_error, readme, readme_error
+    )
 
 
 def _validate_manifest(manifest: PluginManifest, plugin_path: Path) -> NpmSpec:

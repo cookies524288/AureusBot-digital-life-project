@@ -134,6 +134,7 @@ def register_plugin_manifest_routes(
                         plugin_path,
                         states.get(plugin_path.name) if source == "user" else None,
                         aureus_version,
+                        plugin_backends,
                         builtin=source == "builtin",
                     )
                 )
@@ -407,7 +408,12 @@ def _state_response(state: PluginState, *, changed: bool) -> dict[str, object]:
 
 
 def _describe_plugin(
-    plugin_path: Path, state: PluginState | None, aureus_version: Version, *, builtin: bool
+    plugin_path: Path,
+    state: PluginState | None,
+    aureus_version: Version,
+    plugin_backends: PluginBackendHost | None,
+    *,
+    builtin: bool,
 ) -> dict[str, object]:
     package = inspect_plugin_package(plugin_path, aureus_version)
     manifest, compatible, digest = package.manifest, package.compatible, package.digest
@@ -416,9 +422,16 @@ def _describe_plugin(
         and state.manifest_version == manifest.version
         and state.package_sha256 == digest
     )
+    source = "builtin" if builtin else "user"
+    backend_state = "unknown" if manifest.backend else "none"
+    if manifest.backend and plugin_backends is not None:
+        status = plugin_backends.status_for(manifest.id)
+        # 包已更换时，旧进程仍可能处在停止阶段。
+        if status and status.source == source and status.package_sha256 == digest:
+            backend_state = status.state
     return {
-        "manifest": manifest.model_dump(by_alias=True, exclude={"backend"}),
-        "source": "builtin" if builtin else "user",
+        "manifest": manifest.model_dump(by_alias=True, exclude={"backend"}, exclude_none=True),
+        "source": source,
         "manifest_version": manifest.version,
         "package_sha256": digest,
         "compatible": compatible,
@@ -426,6 +439,9 @@ def _describe_plugin(
         "ui_compatible": package.description is not None,
         "ui_error": package.ui_error,
         "backend_permissions": manifest.backend.permissions if manifest.backend else [],
+        "backend_state": backend_state,
+        "readme": package.readme,
+        "readme_error": package.readme_error,
         "trusted": trusted,
         "enabled": compatible and trusted and (builtin or (state is not None and state.enabled)),
         "package_changed": state is not None and not trusted,

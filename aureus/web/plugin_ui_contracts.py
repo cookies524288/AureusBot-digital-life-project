@@ -1,6 +1,6 @@
 """Public local plugin manifests, activation receipts and marketplace projections."""
 
-from typing import Literal
+from typing import Literal, NotRequired
 
 from typing_extensions import TypedDict
 
@@ -31,6 +31,11 @@ class PublicPluginManifest(TypedDict):
     apiVersion: Literal["1"]
     compatibility: PluginCompatibility
     ui: PluginInterface
+    category: NotRequired[str]
+    summary: NotRequired[str]
+    author: NotRequired[str]
+    license: NotRequired[str]
+    repository: NotRequired[str]
 
 
 class PluginTrust(TypedDict):
@@ -53,6 +58,11 @@ class ListedPlugin(PluginTrust):
     ui_compatible: bool
     ui_error: str | None
     backend_permissions: list[str]
+    backend_state: Literal[
+        "none", "unknown", "starting", "running", "stopping", "stopped", "restarting", "failed"
+    ]
+    readme: str | None
+    readme_error: str | None
 
 
 class PluginListingError(TypedDict):

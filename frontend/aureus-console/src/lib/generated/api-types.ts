@@ -1611,6 +1611,7 @@ export interface components {
     };
     "ListedPlugin": {
       "backend_permissions": Array<string>;
+      "backend_state": "none" | "unknown" | "starting" | "running" | "stopping" | "stopped" | "restarting" | "failed";
       "compatibility_error": (string) | (null);
       "compatible": boolean;
       "enabled": boolean;
@@ -1618,6 +1619,8 @@ export interface components {
       "manifest_version": string;
       "package_changed": boolean;
       "package_sha256": string;
+      "readme": (string) | (null);
+      "readme_error": (string) | (null);
       "source": "builtin" | "user";
       "trusted": boolean;
       "ui_compatible": boolean;
@@ -2590,9 +2593,14 @@ export interface components {
     };
     "PublicPluginManifest": {
       "apiVersion": "1";
+      "author"?: string;
+      "category"?: string;
       "compatibility": components["schemas"]["PluginCompatibility"];
       "id": string;
+      "license"?: string;
       "name": string;
+      "repository"?: string;
+      "summary"?: string;
       "ui": components["schemas"]["PluginInterface"];
       "version": string;
     };

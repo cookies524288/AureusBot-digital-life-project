@@ -379,6 +379,10 @@ def test_builtin_source_activates_only_its_verified_distribution_bytes(
     assert client.get(entry_url).status_code == 404
     meme = next(item for item in listing["plugins"] if item["manifest"]["id"] == "meme-wiki")
     assert meme["backend_permissions"] == ["schedule", "meme-catalog"]
+    assert meme["manifest"]["category"] == "知识工具"
+    assert meme["manifest"]["repository"].startswith("https://github.com/")
+    assert meme["readme"].startswith("# 梗百科")
+    assert meme["backend_state"] == "unknown"
     assert "backend" not in meme["manifest"]
     request = {field: meme[field] for field in body}
     response = client.post("/api/plugins/meme-wiki/activate", json=request, headers=_ORIGIN)
@@ -390,6 +394,41 @@ def test_builtin_source_activates_only_its_verified_distribution_bytes(
     (section,) = route["sections"]
     assert section["type"] == "text" and "上游词库" in section["text"]
     assert not (plugins / "plugin-state.json").exists()
+
+
+def test_plugin_readme_uses_package_snapshot_without_invalidating_ui(
+    plugin_client: tuple[TestClient, Path],
+) -> None:
+    client, plugins = plugin_client
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    package = plugins / "synthetic-example"
+    readme = package / "README.md"
+    for data, message in [(b"x" * 65536, None), (b"x" * 65537, "64 KiB"), (b"\xff", "UTF-8")]:
+        readme.write_bytes(data)
+        item = client.get("/api/plugins").json()["plugins"][0]
+        assert item["backend_state"] == "none" and item["ui_compatible"]
+        assert item["package_sha256"] == package_digest(package)
+        if message:
+            assert item["readme"] is None and message in item["readme_error"]
+        else:
+            assert item["readme"] == data.decode() and item["readme_error"] is None
+
+
+@pytest.mark.parametrize(
+    "repository", ["https://github.com.evil.test/a/b", "https://github.com/demo/..", "file:///a/b"]
+)
+def test_plugin_repository_requires_github_project(
+    plugin_client: tuple[TestClient, Path], repository: str
+) -> None:
+    client, plugins = plugin_client
+    path = plugins / "synthetic-example" / "manifest.json"
+    data = json.loads(path.read_bytes())
+    data["repository"] = repository
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    listing = client.get("/api/plugins").json()
+    assert listing["errors"][0]["id"] == "synthetic-example"
+    assert all(item["source"] == "builtin" for item in listing["plugins"])
 
 
 def test_plugin_manifest_list_is_read_only_and_reports_incompatible_package(

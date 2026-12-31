@@ -1,6 +1,11 @@
 {
   "id": "welcome-panel",
   "name": "官方只读示例",
+  "category": "开发示例",
+  "summary": "用示例观察记录演示插件面板和后台定时任务。",
+  "author": "AureusBot",
+  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/cookies524288/AureusBot-digital-life-project",
   "version": "1.0.0",
   "apiVersion": "1",
   "compatibility": { "aureus": ">=0.0.1 <0.1.0" },

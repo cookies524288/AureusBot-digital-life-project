@@ -9895,6 +9895,20 @@
             "title": "Backend Permissions",
             "type": "array"
           },
+          "backend_state": {
+            "enum": [
+              "none",
+              "unknown",
+              "starting",
+              "running",
+              "stopping",
+              "stopped",
+              "restarting",
+              "failed"
+            ],
+            "title": "Backend State",
+            "type": "string"
+          },
           "compatibility_error": {
             "anyOf": [
               {
@@ -9928,6 +9942,28 @@
           "package_sha256": {
             "title": "Package Sha256",
             "type": "string"
+          },
+          "readme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readme"
+          },
+          "readme_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readme Error"
           },
           "source": {
             "enum": [
@@ -9969,7 +10005,10 @@
           "compatibility_error",
           "ui_compatible",
           "ui_error",
-          "backend_permissions"
+          "backend_permissions",
+          "backend_state",
+          "readme",
+          "readme_error"
         ],
         "title": "ListedPlugin",
         "type": "object"
@@ -16112,6 +16151,14 @@
             "title": "Apiversion",
             "type": "string"
           },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
           "compatibility": {
             "$ref": "#/components/schemas/PluginCompatibility"
           },
@@ -16119,8 +16166,20 @@
             "title": "Id",
             "type": "string"
           },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
             "type": "string"
           },
           "ui": {
