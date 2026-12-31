@@ -151,13 +151,16 @@ def test_planner_window_override_applies_and_clears_without_saving_detection(
         rig.client.get("/api/config").json()["config"]["heartbeat"]["planner_context_max_tokens"]
         == 12345
     )
-    assert rig.client.get("/api/models").json()["applied_planner_context"]["target"] == 126000
+    view = rig.client.get("/api/models").json()
+    assert view["applied_planner_context"] == {"target": 12345, "limit": 126000}
     reviewed = rig.reviewed_field("heartbeat.planner_context_max_tokens")
     assert rig.client.post("/api/config/restore-default", json=reviewed).status_code == 200
     assert (
         rig.client.get("/api/config").json()["config"]["heartbeat"]["planner_context_max_tokens"]
         == 0
     )
+    view = rig.client.get("/api/models").json()
+    assert view["applied_planner_context"] == {"target": 126000, "limit": 126000}
 
 
 def test_model_reasoning_default_roundtrip_and_invalid_put(rig: ConfigRig) -> None:
