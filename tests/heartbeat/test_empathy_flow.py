@@ -38,6 +38,7 @@ from tests.heartbeat.test_judging_flow import (
     Rig,
     ScriptedOrgans,
 )
+from tests.planner_fixtures import is_reply_review
 from tests.prompt_assertions import current_state
 
 pytestmark = pytest.mark.asyncio
@@ -147,6 +148,11 @@ class Env:
         await rig.heartbeat.wait_for_thought()
         await rig.heartbeat.beat()
         await rig.settle_judgments()
+        # D594：若已启动送达复查，先收取 stop，再独立处理下一条来信。
+        if rig.heartbeat._thought and rig.heartbeat._thought.navigation_opened:
+            await rig.heartbeat.wait_for_thought()
+            await rig.heartbeat.beat()
+            assert is_reply_review(rig.organs.requests[-1])
 
     def close(self) -> None:
         for item in reversed(self.closers):
