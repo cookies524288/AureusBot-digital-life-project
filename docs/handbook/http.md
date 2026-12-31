@@ -2,7 +2,7 @@
 
 本页由代码声明生成。修改声明后运行 `uv run python scripts/export_handbook.py` 更新。[返回开发手册](README.md)
 
-离线导出的 OpenAPI 规范包含 225 条路径、260 项操作。表格按 `/api/` 后的首段路径分组。参数前缀表示来源，`path` 为路径，`query` 为查询字符串，`?` 表示可选。请求与响应的结构定义见 [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) 的 `components.schemas` 或[控制台类型索引](../../frontend/aureus-console/src/lib/generated/api-types.ts)。
+离线导出的 OpenAPI 规范包含 226 条路径、261 项操作。表格按 `/api/` 后的首段路径分组。参数前缀表示来源，`path` 为路径，`query` 为查询字符串，`?` 表示可选。请求与响应的结构定义见 [OpenAPI JSON](../../frontend/aureus-console/src/lib/generated/openapi.json) 的 `components.schemas` 或[控制台类型索引](../../frontend/aureus-console/src/lib/generated/api-types.ts)。
 
 响应类型标为“未声明”时，接口规范未说明具体结构。可按操作标识的前缀在 [Web 服务源码](../../aureus/web/)中定位处理函数。WebSocket 消息格式见[实时通信实现](../../aureus/web/chat_socket.py)。
 
@@ -195,6 +195,7 @@
 | `POST /api/plugins/{plugin_id}/activate` | `activate_plugin_api_plugins__plugin_id__activate_post` | path `plugin_id` `string` | `application/json` `_PluginActivation` | 200 `application/json` `PluginActivationResponse` |
 | `POST /api/plugins/{plugin_id}/confirm` | `confirm_plugin_api_plugins__plugin_id__confirm_post` | path `plugin_id` `string` | `application/json` `_PluginConfirmation` | 200 `application/json` `PluginStateResponse` |
 | `POST /api/plugins/{plugin_id}/enabled` | `set_plugin_enabled_api_plugins__plugin_id__enabled_post` | path `plugin_id` `string` | `application/json` `_PluginEnabledRequest` | 200 `application/json` `PluginStateResponse` |
+| `GET /api/plugins/{plugin_id}/readme-image` | `read_plugin_readme_image_api_plugins__plugin_id__readme_image_get` | path `plugin_id` `string`, query `source` `builtin / user`, query `package_sha256` `string`, query `path` `string` | — | 200 `image/png` `binary`, `image/jpeg` `binary`, `image/gif` `binary`, `image/webp` `binary` |
 
 ## power
 

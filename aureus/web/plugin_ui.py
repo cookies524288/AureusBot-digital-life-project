@@ -5,11 +5,13 @@ import re
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from dataclasses import asdict
+from io import BytesIO
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from semantic_version import Version
 
@@ -42,6 +44,34 @@ from aureus.web.plugin_ui_contracts import (
 )
 
 _PACKAGE_CHANGED = "插件包已变化或无法核验，请重新读取清单后确认。"
+_README_IMAGE_BYTES = 8 * 1024 * 1024
+_README_IMAGE_PIXELS = 16_000_000
+_README_IMAGE_TYPES = {
+    "PNG": "image/png",
+    "JPEG": "image/jpeg",
+    "GIF": "image/gif",
+    "WEBP": "image/webp",
+}
+
+
+def _readme_image_type(data: bytes) -> str:
+    if len(data) > _README_IMAGE_BYTES:
+        raise HTTPException(413, "README 图片不能超过 8 MiB。")
+    try:
+        with Image.open(BytesIO(data), formats=tuple(_README_IMAGE_TYPES)) as image:
+            mime = _README_IMAGE_TYPES.get(image.format or "")
+            if mime is None:
+                raise ValueError("无法识别图片格式。")
+            if image.width * image.height > _README_IMAGE_PIXELS:
+                raise HTTPException(413, "README 图片不能超过 1600 万像素。")
+            # PNG 可核验数据块校验和，其他三种格式的 verify 不检查截断，需解码首帧。
+            if image.format == "PNG":
+                image.verify()
+            else:
+                image.load()
+            return mime
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+        raise HTTPException(415, "README 图片损坏或格式不支持。") from error
 
 
 class _PluginConfirmation(BaseModel):
@@ -95,6 +125,17 @@ def register_plugin_manifest_routes(
     plugin_lock = Lock()
     state_change = nullcontext if plugin_backends is None else plugin_backends.state_change
 
+    def package_directory(plugin_id: str, source: Literal["builtin", "user"]) -> Path:
+        if not re.fullmatch(PLUGIN_ID_PATTERN, plugin_id):
+            raise HTTPException(404, "插件不存在。")
+        builtin = plugin_id in BUILTIN_PLUGIN_IDS
+        if (source == "builtin") != builtin:
+            raise HTTPException(409, "插件来源不匹配，请重新读取清单。")
+        directory = BUILTIN_PLUGINS_DIR if builtin else plugins_dir
+        if directory is None:
+            raise HTTPException(404, "插件不存在。")
+        return directory
+
     @app.get("/api/plugins", response_model=PluginListResponse)
     def list_plugins(
         response: Response,
@@ -145,6 +186,57 @@ def register_plugin_manifest_routes(
             except ValueError as error:
                 errors.append({"id": plugin_path.name, "reason": str(error)})
         return {"plugins": plugins, "errors": errors}
+
+    @app.get(
+        "/api/plugins/{plugin_id}/readme-image",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {
+                    mime: {"schema": {"type": "string", "format": "binary"}}
+                    for mime in _README_IMAGE_TYPES.values()
+                }
+            }
+        },
+    )
+    def read_plugin_readme_image(
+        plugin_id: str,
+        source: Literal["builtin", "user"],
+        package_sha256: Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")],
+        path: str,
+        _token: Annotated[str, Depends(require_ready)],
+    ) -> Response:
+        directory = package_directory(plugin_id, source)
+        if re.search(r"[:\\\x00-\x1f\x7f-\x9f]", path) or any(
+            part in {"", ".", ".."} for part in path.split("/")
+        ):
+            raise HTTPException(422, "请提供包内图片的相对路径。")
+        content: bytes | None = None
+
+        # 只匹配摘要扫描得到的路径，不以请求参数打开文件，也不在核验后重新读取。
+        def capture_image(relative: str, data: bytes) -> None:
+            nonlocal content
+            if relative == path:
+                content = data
+
+        try:
+            package = inspect_plugin_package(directory / plugin_id, capture_file=capture_image)
+        except (OSError, ValueError) as error:
+            raise HTTPException(409, _PACKAGE_CHANGED) from error
+        if package.digest != package_sha256:
+            raise HTTPException(409, _PACKAGE_CHANGED)
+        if content is None:
+            raise HTTPException(404, "插件包中没有这张图片。")
+        return Response(
+            content,
+            media_type=_readme_image_type(content),
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Content-Security-Policy": "sandbox; default-src 'none'",
+            },
+        )
 
     @app.post("/api/plugins/{plugin_id}/confirm", response_model=PluginStateResponse)
     def confirm_plugin(
@@ -197,18 +289,11 @@ def register_plugin_manifest_routes(
     ) -> dict[str, object]:
         if not same_http_origin(request):
             raise HTTPException(403, "只能在当前登录的 Aureus 页面操作插件。")
-        if not re.fullmatch(PLUGIN_ID_PATTERN, plugin_id):
-            raise HTTPException(404, "插件不存在。")
-        builtin = plugin_id in BUILTIN_PLUGIN_IDS
-        if (activation.source == "builtin") != builtin:
-            raise HTTPException(409, "插件来源不匹配，请重新读取清单。")
-        directory = BUILTIN_PLUGINS_DIR if builtin else plugins_dir
-        if directory is None:
-            raise HTTPException(404, "插件不存在。")
+        directory = package_directory(plugin_id, activation.source)
 
         with plugin_lock:
             expected = (activation.manifest_version, activation.package_sha256)
-            if not builtin:
+            if activation.source == "user":
                 state = _read_state(PluginStateFile(directory, clock), plugin_id)
                 if not state.enabled or (state.manifest_version, state.package_sha256) != expected:
                     raise HTTPException(409, "插件尚未启用或包已变化，请重新读取清单。")

@@ -1,6 +1,7 @@
 """D255/D256 插件清单和包的共享校验。"""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -103,9 +104,12 @@ def inspect_plugin(
 
 
 def inspect_plugin_package(
-    plugin_path: Path, aureus_version: Version | None = None
+    plugin_path: Path,
+    aureus_version: Version | None = None,
+    *,
+    capture_file: Callable[[str, bytes], None] | None = None,
 ) -> InspectedPlugin:
-    """Inspect the description using exactly the bytes hashed for this package."""
+    """从同一轮摘要计算中检查界面说明，调用方可同时提取所需的包内文件。"""
     if not re.fullmatch(PLUGIN_ID_PATTERN, plugin_path.name):
         raise ValueError("插件目录 ID 格式无效。")
     if plugin_path.is_symlink() or plugin_path.is_junction():
@@ -128,6 +132,8 @@ def inspect_plugin_package(
 
     def capture_entry(path: str, data: bytes) -> None:
         nonlocal content, readme, readme_error
+        if capture_file is not None:
+            capture_file(path, data)
         if path == entry:
             content = data
         elif path == "README.md":

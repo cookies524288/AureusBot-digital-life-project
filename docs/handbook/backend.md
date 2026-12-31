@@ -167,6 +167,7 @@ bot 在各会话间共享记忆和自身行为时间线。系统分别检查会�
 - [PluginPermissions](../../aureus/common/plugin_scope.py) 解析 `storage`、`schedule`、`model`、`meme-catalog` 与指定主机的 HTTP 权限。插件经 [SDK](../../aureus/plugins/sdk.py) 请求能力，宿主在调用时再核验。运行方式见[本地与子进程适配器](../../aureus/plugins/runtime.py)。只安装来源可信、后端程序经过核查的插件。
 - [描述文件](../../aureus/common/plugin_description.py)、[激活服务](../../aureus/web/plugin_ui.py)与[前端渲染](frontend.md#插件与宿主)分别核验字段、当前包和可展示内容。`compatible` 表示程序版本是否兼容，`ui_compatible` 和 `ui_error` 分别报告界面兼容性和错误。开发示例见[插件界面指南](plugin-ui.md)。
 - `GET /api/plugins` 返回[插件说明](plugin-ui.md#插件说明)、`readme`、`readme_error` 和 `backend_state`。后端状态只采信同一插件 ID、来源和整包摘要对应的宿主记录。`none` 表示包没有后端，`unknown` 表示无法核实当前后端状态。界面能否打开、用户是否启用和后端是否运行分别判断。
+- `GET /api/plugins/{plugin_id}/readme-image` 要求控制台登录。使用清单中的来源和包摘要读取单张图片，取自计算摘要时的同一份数据。包变更时重新读取清单。此接口不转发外部请求，也不启动插件。
 - [技能目录](../../aureus/skills/__init__.py)的 `read_catalog` 扫描 `SKILL.md`，返回 `entries` 与逐项 `diagnostics`。技能说明与可执行插件的权限和注册过程相互独立。
 
 ### SnowLuma

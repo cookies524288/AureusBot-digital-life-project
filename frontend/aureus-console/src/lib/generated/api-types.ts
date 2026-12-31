@@ -4224,6 +4224,18 @@ export interface ApiEndpoints {
     response: components["schemas"]["PluginStateResponse"];
     responseContent: "application/json";
   };
+  "GET /api/plugins/{plugin_id}/readme-image": {
+    path: {
+      "plugin_id": string;
+    };
+    query: {
+      "package_sha256": string;
+      "path": string;
+      "source": "builtin" | "user";
+    };
+    response: Blob;
+    responseContent: "image/gif" | "image/jpeg" | "image/png" | "image/webp";
+  };
   "POST /api/power/{action}": {
     path: {
       "action": string;

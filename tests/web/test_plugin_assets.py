@@ -3,10 +3,12 @@
 import json
 import sys
 from collections.abc import Iterator
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import aureus.web.plugin_ui as plugin_ui
 from aureus.channels import WebChannel
@@ -22,6 +24,7 @@ from tests.web.test_server import FAST_HASHER, GOOD, START, FakeHeartbeat
 _ORIGIN = {"Origin": "http://testserver"}
 _PLUGIN_API = "/api/plugins/synthetic-example"
 _BUILTIN_API = "/api/plugins/welcome-panel"
+_IMAGE_API = f"{_PLUGIN_API}/readme-image"
 _PANEL = {
     "id": "notes",
     "slot": "plugins",
@@ -146,6 +149,8 @@ def test_activation_rejects_directory_junction_or_symlink(
         with pytest.raises(ValueError, match="符号链接或目录联接"):
             package_digest(plugins / "synthetic-example")
         assert client.post(f"{_PLUGIN_API}/activate", json=body, headers=_ORIGIN).status_code == 409
+        params = {"source": "user", "package_sha256": body["package_sha256"], "path": "link/a.png"}
+        assert client.get(_IMAGE_API, params=params).status_code == 409
     finally:
         if sys.platform == "win32":
             linked.rmdir()
@@ -189,6 +194,135 @@ def _activate(client: TestClient, body: dict[str, str]) -> None:
             "settings": [],
         },
     }
+
+
+def _image_bytes(image_format: str, size: tuple[int, int] = (2, 2)) -> bytes:
+    buffer = BytesIO()
+    with Image.new("L", size) as image:
+        image.save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+def test_readme_image_does_not_require_plugin_trust_or_activation(
+    plugin_client: tuple[TestClient, Path],
+) -> None:
+    client, plugins = plugin_client
+    package = plugins / "synthetic-example"
+    (package / "说明").mkdir()
+    path = "说明/示例 截图.png"
+    content = _image_bytes("PNG")
+    (package / path).write_bytes(content)
+    params = {"source": "user", "package_sha256": package_digest(package), "path": path}
+    assert client.get(_IMAGE_API, params=params).status_code == 401
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    response = client.get(_IMAGE_API, params=params)
+    assert response.status_code == 200 and response.content == content
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert response.headers["content-security-policy"] == "sandbox; default-src 'none'"
+    assert not (plugins / "plugin-state.json").exists()
+
+    body = {"manifest_version": "1.0.0", "package_sha256": params["package_sha256"]}
+    assert client.post(f"{_PLUGIN_API}/confirm", json=body, headers=_ORIGIN).status_code == 200
+    disabled = client.post(f"{_PLUGIN_API}/enabled", json={"enabled": False}, headers=_ORIGIN)
+    assert disabled.status_code == 200
+    state = (plugins / "plugin-state.json").read_bytes()
+    assert client.get(_IMAGE_API, params=params).content == content
+    assert (plugins / "plugin-state.json").read_bytes() == state
+
+
+def test_readme_image_matches_source_and_snapshot(
+    plugin_client: tuple[TestClient, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, plugins = plugin_client
+    monkeypatch.setattr(plugin_ui, "BUILTIN_PLUGIN_IDS", {"synthetic-example"})
+    monkeypatch.setattr(plugin_ui, "BUILTIN_PLUGINS_DIR", plugins)
+    package = plugins / "synthetic-example"
+    file = package / "preview"
+    original = _image_bytes("JPEG")
+    file.write_bytes(original)
+    params = {"source": "builtin", "package_sha256": package_digest(package), "path": file.name}
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    assert client.get(_IMAGE_API, params={**params, "source": "user"}).status_code == 409
+    read = Path.read_bytes
+    reads = 0
+
+    def replace_after_read(path: Path) -> bytes:
+        nonlocal reads
+        data = read(path)
+        if path == file:
+            reads += 1
+            if reads == 1:
+                file.write_bytes(_image_bytes("GIF"))
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", replace_after_read)
+    response = client.get(_IMAGE_API, params=params)
+    assert reads == 1
+    assert response.status_code == 200 and response.content == original
+    assert response.headers["content-type"] == "image/jpeg"
+    assert client.get(_IMAGE_API, params=params).status_code == 409
+    params["package_sha256"] = package_digest(package)
+    assert client.get(_IMAGE_API, params=params).headers["content-type"] == "image/gif"
+
+
+def test_readme_image_rejects_unsafe_paths_and_non_images(
+    plugin_client: tuple[TestClient, Path],
+) -> None:
+    client, plugins = plugin_client
+    package = plugins / "synthetic-example"
+    (package / "fake.png").write_bytes(b"<svg/>")
+    (package / "broken.png").write_bytes(_image_bytes("PNG")[:40])
+    (package / "broken.jpg").write_bytes(_image_bytes("JPEG")[:-8])
+    (package / "image.bmp").write_bytes(_image_bytes("BMP"))
+    (package / "image.webp").write_bytes(_image_bytes("WEBP"))
+    # Pillow 的 JPEG 读取器还可识别 MPO 多图容器，需按实际格式拒绝。
+    with Image.new("RGB", (2, 2)) as frame:
+        frame.save(package / "other.jpg", format="MPO", save_all=True, append_images=[frame])
+    params = {"source": "user", "package_sha256": package_digest(package)}
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    for path in (
+        "",
+        "../outside",
+        "a/../b",
+        "./image.webp",
+        "a//b",
+        "/absolute",
+        "C:/drive",
+        "file:stream",
+        "https://example.invalid/image",
+        "a\\b",
+        "a\x00b",
+        "a\x7fb",
+        "a\nb",
+    ):
+        assert client.get(_IMAGE_API, params={**params, "path": path}).status_code == 422, path
+    for path in (
+        "entry.js",
+        "manifest.json",
+        "fake.png",
+        "broken.png",
+        "broken.jpg",
+        "image.bmp",
+        "other.jpg",
+    ):
+        assert client.get(_IMAGE_API, params={**params, "path": path}).status_code == 415, path
+    assert client.get(_IMAGE_API, params={**params, "path": "IMAGE.webp"}).status_code == 404
+    response = client.get(_IMAGE_API, params={**params, "path": "image.webp"})
+    assert response.status_code == 200 and response.headers["content-type"] == "image/webp"
+
+
+def test_readme_image_limits_file_and_pixel_count(plugin_client: tuple[TestClient, Path]) -> None:
+    client, plugins = plugin_client
+    package = plugins / "synthetic-example"
+    (package / "large.png").write_bytes(_image_bytes("PNG", (4001, 4000)))
+    (package / "long.png").write_bytes(_image_bytes("PNG") + bytes(8 * 1024 * 1024))
+    params = {"source": "user", "package_sha256": package_digest(package)}
+    assert client.post("/api/login", json={"password": GOOD}).status_code == 200
+    for path in ("large.png", "long.png"):
+        assert client.get(_IMAGE_API, params={**params, "path": path}).status_code == 413
 
 
 def test_entry_replaced_after_capture_cannot_change_the_activated_description(
