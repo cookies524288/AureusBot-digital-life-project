@@ -178,7 +178,8 @@
     background: none;
     box-shadow: none;
   }
-  .ui-btn:hover:not(:disabled, [aria-disabled='true']) > [data-button-face] {
+  /* 按下时鼠标仍悬停，降低悬停规则优先级，让按压阴影生效。 */
+  :where(.ui-btn):hover:not(:disabled, [aria-disabled='true']) > [data-button-face] {
     background: var(--ui-btn-bg-hover);
     border-color: var(--ui-btn-border-hover);
     box-shadow: var(--ui-motion-press-rest-shadow, var(--ui-btn-hover-shadow));

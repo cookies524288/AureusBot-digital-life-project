@@ -1,1 +1,0 @@
-import{at as u,aP as c}from"./index-D46it7qb.js";let r;function i(t,a){if(r?.clear(),u().mode!=="ready")return()=>{};const n=c(()=>{u().mode!=="ready"&&e()}),o=a(e);function e(){n(),o(),r?.clear===e&&(r=void 0)}return r={query:t,clear:e},e}function f(){const t=r;return t?.clear(),u().mode==="ready"?t?.query??"":""}export{i as o,f as t};

@@ -136,23 +136,28 @@ PROFILES_READY = PROFILES_VISIBLE + PROFILES_FOCUSED
 
 PAGER_PAINT = """
 const checkPaint = async (node, depth) => {
-  // The raised edge and keyboard ring lie outside the transformed border box.
-  await Promise.all(node.getAnimations().map(animation => animation.finished));
+  // 内层按钮面随按压移动并绘制阴影，外层命中区固定并持有键盘焦点框。
+  const face = node.querySelector(':scope > [data-button-face]');
+  await Promise.all(node.getAnimations({subtree:true}).map(animation => animation.finished));
+  const shadow = getComputedStyle(face).boxShadow;
+  const expected = {0:'0px 2px 3px 0px inset', 2:'0px 1px 3px 0px,', 3:'0px 2px 5px 0px,'};
+  if (!shadow.includes('inset') || !shadow.includes(expected[depth]))
+    throw Error(`${node.ariaLabel} 按钮面阴影不符，预留 ${depth}px，实际 ${shadow}`);
   const css = getComputedStyle(node);
-  if (depth && !css.boxShadow.includes(`0px ${depth}px 0px 0px`)) throw Error(css.boxShadow);
   const ring = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
   const rect = node.getBoundingClientRect();
+  const paint = face.getBoundingClientRect();
   for (let parent = node.parentElement; parent; parent = parent.parentElement) {
     const style = getComputedStyle(parent);
     // clientHeight and clientWidth round to the closest whole CSS pixel.
     const clip = parent.getBoundingClientRect();
     const left = clip.left + parent.clientLeft, top = clip.top + parent.clientTop;
-    if (style.overflowY !== 'visible' && (rect.top - ring < top - .5 ||
-        rect.bottom + Math.max(depth, ring) > top + parent.clientHeight + .5))
-      throw Error(`${parent.className} clips ${node.innerText} vertically at depth ${depth}`);
-    if (style.overflowX !== 'visible' && (rect.left - ring < left - .5 ||
-        rect.right + ring > left + parent.clientWidth + .5))
-      throw Error(`${parent.className} clips ${node.innerText} horizontally`);
+    if (style.overflowY !== 'visible' && (Math.min(rect.top - ring, paint.top) < top - .5 ||
+        Math.max(rect.bottom + ring, paint.bottom + depth) > top + parent.clientHeight + .5))
+      throw Error(`${parent.className} clips ${node.ariaLabel} vertically at depth ${depth}`);
+    if (style.overflowX !== 'visible' && (Math.min(rect.left - ring, paint.left) < left - .5 ||
+        Math.max(rect.right + ring, paint.right) > left + parent.clientWidth + .5))
+      throw Error(`${parent.className} clips ${node.ariaLabel} horizontally`);
   }
 };
 """
