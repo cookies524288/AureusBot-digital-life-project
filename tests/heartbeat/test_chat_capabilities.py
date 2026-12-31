@@ -310,7 +310,9 @@ async def test_groups_limit_disclosure_and_dictionary_has_source(tmp_path: Path)
         assert "是，我在" in await chat.run(member, ChatRequest("groups", query), writable=True)
     assert not called
     answer = json.loads(await chat.run(owner, ChatRequest("groups", ""), writable=True))
-    assert called == [owner] and answer["total"] == 2 and ["999", "维护员可见群"] in answer["groups"]
+    assert (
+        called == [owner] and answer["total"] == 2 and ["999", "维护员可见群"] in answer["groups"]
+    )
     assert "从合成词库取得的释义" in await chat.run(
         member, ChatRequest("meme", "蓝月亮针是什么意思"), writable=True
     )
