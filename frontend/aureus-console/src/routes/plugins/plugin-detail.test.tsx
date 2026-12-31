@@ -52,19 +52,40 @@ test('只有对应插件启用且可信时，设置页才内嵌声明内容', ()
   const sections = [{ type: 'text' as const, text: '书签内容' }]
   const contributions = vi.spyOn(runtime, 'usePluginContributions').mockReturnValue({
     ...emptySnapshot, active: [sample],
-    routes: [{ pluginId, id: 'books', title: '书签页面', path: '/extensions/demo-card', template: 'resource', sections }],
+    routes: [{ pluginId, id: 'books', title: '书签页面', path: '/extensions/demo-card', template: 'resource',
+      sections: [{ type: 'text', text: '页面正文' }] }],
     panels: [{ pluginId, id: 'panel', title: '书签面板', slot: 'plugins', sections }],
     commands: [{ pluginId, id: 'home', label: '查看书签', action: { kind: 'open_route', route: 'books' } }],
     settings: [{ pluginId: 'other', id: 'other', label: '其他插件设置', sections }],
   })
   try {
     const html = render(sample, 'settings')
-    for (const text of ['书签页面', '书签面板', '查看书签', '书签内容']) expect(html).toContain(text)
-    expect(html).not.toMatch(/其他插件设置|href="\/extensions\//)
+    for (const title of ['书签面板', '书签页面', '插件命令']) expect(html).toContain(`<span>${title}</span>`)
+    expect(html).toMatch(/<section [^>]*aria-label="书签面板"[^>]*>.*书签内容/)
+    expect(html).not.toMatch(/页面正文|查看书签|其他插件设置|href="\/extensions\//)
     expect(render(sample)).not.toContain('书签内容')
     for (const change of [{ enabled: false }, { trusted: false }, { packageChanged: true }]) {
       expect(render({ ...sample, ...change }, 'settings')).not.toContain('书签内容')
     }
+  } finally {
+    contributions.mockRestore()
+  }
+})
+
+test('只有命令时在插件命令分区显示当前插件的操作按钮', () => {
+  const pluginId = sample.manifest.id
+  const contributions = vi.spyOn(runtime, 'usePluginContributions').mockReturnValue({
+    ...emptySnapshot, active: [sample],
+    commands: [
+      { pluginId, id: 'home', label: '查看书签', action: { kind: 'open_plugins' } },
+      { pluginId: 'other', id: 'home', label: '其他插件命令', action: { kind: 'open_plugins' } },
+    ],
+  })
+  try {
+    const html = render(sample, 'settings')
+    expect(html).toMatch(/<section [^>]*aria-label="插件命令"[^>]*>.*<button[^>]*><span[^>]*>查看书签<\/span><\/button>/)
+    expect(html).not.toContain('其他插件命令')
+    expect(render(sample)).not.toContain('查看书签')
   } finally {
     contributions.mockRestore()
   }
