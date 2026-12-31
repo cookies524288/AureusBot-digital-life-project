@@ -5,6 +5,7 @@ import { usePluginContributions } from '../../plugins/PluginRuntime'
 import { PluginContributionView } from '../../plugins/PluginViews'
 import { Badge, Card, CardHeading, Facts, Grid, IconButton, Inline, NavItem, Section, Stack, Tabs, Text } from '../../ui'
 import { Icon } from '../../ui/icons/Icon'
+import { Markdown } from '../../ui/Markdown'
 import { installedAction, PackagePermissions } from './marketplace'
 import { MemeCatalogSettings } from './meme-catalog'
 import { SnowLumaSettings, snowLumaSummary, type SnowLumaControl } from './snowluma'
@@ -105,7 +106,8 @@ function PackageDetails({ plugin, active, actions }: PackageProps & { plugin: Lo
     <Card><Stack gap="sm">
       <CardHeading title="README" />
       {plugin?.readmeError ? <Text role="alert">{plugin.readmeError}</Text>
-        : <Text preserve>{plugin ? plugin.readme || '插件未提供 README。' : adapterGuide}</Text>}
+        : plugin?.readme ? <Markdown>{plugin.readme}</Markdown>
+          : <Text preserve>{plugin ? '插件未提供 README。' : adapterGuide}</Text>}
     </Stack></Card>
   </Grid>
 }

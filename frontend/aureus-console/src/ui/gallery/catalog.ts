@@ -48,7 +48,9 @@ function page(id: string, label: string, sample: string, usage: string, exports:
 }
 
 export const examples = [
-  ...controls('容器与面板', 'Card Section Panel Divider Text', '用面板分组，用分隔线标出段落。'),
+  ...controls('容器与面板', 'Card Section Panel Divider Text', '用面板分组，用分隔线标出段落。', {
+    'ui/Markdown': 'Markdown',
+  }),
   ...controls('操作按钮', 'Button ButtonGroup', '用 variant 区分主次，loading 会锁定操作。'),
   ...controls('操作按钮', 'DecisionButton', '取消在左、确认在右，悬停可查看完整操作名称。'),
   ...controls('表单输入', 'Field Input Textarea Select Switch SearchField FilePicker', '输入名称可消除校验错误。'),

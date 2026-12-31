@@ -7,6 +7,7 @@ import {
   Outcome, PageFrame, PageHeader, Pager, Panel, Progress, StatusStrip, ReceiptAction, RecordList,
   LoadingDots, RegionFeedback, SearchField, Section, Select, SelectableRow, Stack, StageRow, Summary, Switch, Tabs, Text, Textarea,
 } from '..'
+import { Markdown } from '../Markdown'
 import { densityLabels, type Density } from '../../lib/density'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
 import { Icon } from '../icons/Icon'
@@ -125,6 +126,7 @@ function ComponentSamples() {
         <Section><Panel className="ui-gallery-inset">面板内容</Panel></Section>
         <Divider variant="stitch" />
         <Text>缝线分隔</Text>
+        <Markdown>{'# 使用说明\n\n- **启用**插件\n- 查看 `README.md`'}</Markdown>
       </GalleryGroup>
       <GalleryGroup title="操作按钮">
         <ButtonGroup aria-label="按钮变体">

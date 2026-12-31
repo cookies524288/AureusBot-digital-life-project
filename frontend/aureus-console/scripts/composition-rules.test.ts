@@ -37,6 +37,17 @@ const library = {
   'ui/index.ts': 'export { Button } from "./Button"',
 }
 
+test('3.318 只有 Markdown 组件可从 marked 引入分词器，不可引入 HTML 渲染器', () => {
+  const files = {
+    'node_modules/marked/index.d.ts': 'export class Lexer {} export type Token = {} ; export function parse(): string',
+    'ui/Markdown.tsx': "import { Lexer, type Token } from 'marked'",
+    'page.tsx': "import { Lexer } from 'marked'",
+  }
+  expect(inspect(files)).toEqual(['src/page.tsx:1:no-external-renderer'])
+  expect(inspect({ ...files, 'ui/Markdown.tsx': "import { parse as Lexer } from 'marked'" }))
+    .toContain('src/ui/Markdown.tsx:1:no-external-renderer')
+})
+
 test('T2 accepts public controls, aliases, named behavior and inline behavioral props', () => {
   expect(inspect({
     ...library,

@@ -319,7 +319,9 @@ if (!text('schedule') || !text('meme-catalog') || text('后端权限未知') || 
   throw Error('未显示声明权限或泄漏后端入口');
 const details = ready.closest('[role=tabpanel]');
 checkDigest(details, manifest.package_sha256);
-if (attempts || !text('# 梗百科') || !text('市场反馈')) throw Error('说明缺失或提前读取设置');
+const wikiReadme = () => details.querySelector('.ui-markdown h4')?.innerText === '梗百科' &&
+  details.querySelector('.ui-markdown p')?.innerText.includes('在聊天中查询网络梗的含义和出处。');
+if (attempts || !wikiReadme() || !text('市场反馈')) throw Error('说明缺失或提前读取设置');
 const links = details.querySelectorAll('[aria-label=已安装详情] a');
 if (links.length !== 1 || links[0].href !== manifest.manifest.repository ||
     links[0].target !== '_blank' || !links[0].relList.contains('noopener') ||
@@ -373,7 +375,7 @@ document.querySelector('#meme-catalog-enabled').click();
 await wait(() => writes === 2 && findCornerNotice('bottom', '合成词库权限撤回') &&
   !document.querySelector('#meme-catalog-enabled'), '再次撤权应关闭设置');
 subtab('详情').click();
-await wait(() => text('# 梗百科') && !text('合成词库'), '切回插件详情');
+await wait(() => wikiReadme() && !text('合成词库'), '切回插件详情');
 checkDigest(details, manifest.package_sha256);
 subtab('设置').click();
 await wait(() => releaseAfterDenial && subtab('设置')?.ariaSelected === 'true',
@@ -800,8 +802,14 @@ def test_installed_filters_adapter_and_update_confirmation(
 ) -> None:
     plugins = tmp_path / "plugins"
     package = _write_package(plugins, "synthetic", _contributions("synthetic"))
+    columns = 24
     (package / "README.md").write_text(
-        "<synthetic-element>说明</synthetic-element>", encoding="utf-8"
+        "# 使用说明\n\n请 **先阅读**。\n\n> 提示\n\n- 启用\n- 配置\n\n"
+        "<synthetic-element>说明</synthetic-element>\n\n"
+        "[项目说明](https://readme.invalid/page)\n\n![示意图](https://readme.invalid/cover.png)\n\n"
+        f"```\n{'x' * 320}\n```\n\n"
+        f"|{'标题|' * columns}\n|{'---|' * columns}\n|{'内容|' * columns}\n",
+        encoding="utf-8",
     )
     with (
         _console_service(tmp_path, ready_password=True, plugins_dir=plugins) as service,
@@ -911,6 +919,27 @@ await wait(() => subtab('详情')?.ariaSelected === 'true' &&
   text('<synthetic-element>说明</synthetic-element>'), '键盘查看 README');
 if (document.querySelector('synthetic-element') || text('打开 GitHub 仓库') ||
     audit.activations.length || audit.writes.length) throw Error('自动激活、伪造链接或执行说明');
+const readme = document.querySelector('.ui-markdown');
+if (readme?.querySelector('h4')?.textContent !== '使用说明' ||
+    readme.querySelector('strong')?.textContent !== '先阅读' ||
+    !readme.querySelector('blockquote')?.innerText.includes('提示') ||
+    readme.querySelectorAll('ul > li').length !== 2 ||
+    !readme.querySelector('pre > code')?.textContent.includes('x'.repeat(320)) ||
+    readme.querySelectorAll('table th').length !== 24 ||
+    readme.querySelectorAll('table td').length !== 24)
+  throw Error('README 缺少标题、强调、引用、列表、代码或表格');
+if (!readme.innerText.includes('项目说明') || !readme.innerText.includes('示意图') ||
+    readme.querySelector('a, [href], [src], img, iframe, script, [role=link]'))
+  throw Error('说明文字丢失或产生了外部入口');
+await document.fonts.ready;
+noOverflow(readme);
+for (const region of [readme.querySelector('pre'), readme.querySelector('table').parentElement]) {
+  region.focus({preventScroll:true});
+  if (!region.ariaLabel || region.tabIndex !== 0 || document.activeElement !== region ||
+      region.scrollWidth <= region.clientWidth ||
+      !['auto','scroll'].includes(getComputedStyle(region).overflowX))
+    throw Error('长代码或宽表格缺少可用键盘访问的局部滚动区');
+}
 noPayload();
 button('返回已安装').click();
 await click(id, update);
@@ -923,6 +952,8 @@ dialog.querySelector('input[type=checkbox]').click();
 await wait(() => findCornerNotice('bottom', '合成整包不匹配'), '更新失败提示');
 if (!dialog.open || market.writes.length !== 1 || market.writes[0].version !== '1.2.3' ||
     market.writes[0].package_sha256 !== 'abcdef01'.repeat(8)) throw Error('更新提交内容错误');
+if (performance.getEntriesByType('resource').some(entry =>
+    new URL(entry.name).hostname === 'readme.invalid')) throw Error('README 发起外部请求');
 """,
         )
 

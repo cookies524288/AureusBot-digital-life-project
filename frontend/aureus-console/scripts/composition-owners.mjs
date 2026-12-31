@@ -22,12 +22,14 @@ const shared = {
     Templates: 'section div h1 span main form a', SettingsLayout: 'div aside form label span nav fieldset legend h3 section code',
     EmptyState: 'div p', Field: 'div label', FieldHelp: 'div b', FilePicker: 'input', FormRow: 'div label span',
     Grid: 'div', Inline: 'div', Input: 'input', ListRow: 'ul li', NavItem: 'a', NoticeSurface: 'div',
+    Markdown: 'div p h4 h5 h6 strong em del br hr blockquote code pre ol ul li span table thead tr th tbody td',
     PageFrame: 'div', PageHeader: 'header div h1 p', Pager: 'button span form nav', Panel: 'div',
     Progress: 'progress div span', ScrollEdge: 'div', SearchField: 'span', Section: 'section', Select: 'span select option optgroup div',
     Stack: 'div', Switch: 'label input span', Tabs: 'div span button nav h2', Textarea: 'textarea',
     'icons/Icon': 'svg path img span', 'icons/marks': 'svg circle image path g',
   },
   styles: {
+    Markdown: './markdown.css',
     NoticeCard: './notices.css', Templates: './templates.css', SettingsLayout: './settings-layout.css',
     FieldHelp: './settings-layout.css',
   },
@@ -35,6 +37,7 @@ const shared = {
     Templates: ['ResourcePage', 'SettingsPage', 'DashboardPage', 'ConversationPage', 'TaskPage'],
   },
   layouts: {
+    markdown: { roots: 'ui-markdown' },
     notices: {
       roots: `
         notice-card notice-copy notice-actions notice-info notice-sr-only notice-progress notice-count
