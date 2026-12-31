@@ -268,11 +268,14 @@ const inspect = async () => {
   const pager = document.querySelector('form[aria-label="表情包分页"]');
   const grid = document.querySelector('.ui-asset-grid');
   await wait(() => !grid.closest('[inert]'), 'Interactive page');
+  const tabs = grid.closest('.ui-tabs[data-card-viewport]');
+  const gutter = parseFloat(getComputedStyle(route).paddingBottom);
   for (let el = grid; el; el = el.parentElement) {
-    // The tab panel extends into the visible gutter for focus and shadow paint.
+    // 页签面板向下借用页面留白绘制阴影，只有允许阴影透出的外层才包含这段高度。
     const style = getComputedStyle(el);
     const check = el === grid || el === route || el.matches('.ui-asset-workspace');
-    if (el.scrollHeight > el.clientHeight + 1 ||
+    const shadow = !check && style.overflowY === 'visible' && el.contains(tabs) ? gutter : 0;
+    if (el.scrollHeight - shadow > el.clientHeight + 1 ||
         ((check || style.overflowX !== 'visible') && el.scrollWidth > el.clientWidth + 1))
       throw Error(`Overflow in ${el.className} at ${innerWidth}x${innerHeight}: ` +
         `${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`);

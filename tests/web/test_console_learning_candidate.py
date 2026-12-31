@@ -174,13 +174,13 @@ def test_learning_shared_directory_and_session_switch(
             """
 const f = learningFixture;
 const control = () => document.querySelector('.ui-collection-content input[role=switch]');
-const items = () => [...document.querySelectorAll('.ui-collection-option')];
+const items = () => [...document.querySelectorAll('.ui-collection-sidebar .ui-directory-choice')];
 const current = index => items()[index]?.getAttribute('aria-current') === 'true';
 const list = name => f.paths.findLast(url =>
   url.pathname.endsWith('/' + name + '/list'))?.searchParams;
 const directory = async (label, count) => {
-  await wait(() => document.querySelector('nav[aria-label="' + label + '浏览范围"]') &&
-    items().length === 4, label + '来源');
+  const scope = '[role=navigation][aria-label="' + label + '浏览范围"]';
+  await wait(() => document.querySelector(scope) && items().length === 4, label + '来源');
   const summary = document.querySelector('.ui-collection-sidebar summary');
   if (innerWidth < 820) {
     if (!summary?.textContent.includes('全部聊天')) throw Error('Missing collapsed scope');
@@ -192,7 +192,7 @@ const directory = async (label, count) => {
       label + '来源目录展开');
   }
   if (!current(0) || control() || !items()[0].textContent.includes('全部聊天') ||
-      items()[1].querySelector('.ui-collection-count').textContent !== count)
+      items()[1].querySelector(':scope > .ui-badge').textContent !== count)
     throw Error('Unexpected directory state');
 };
 await directory('表达方式', '3');
@@ -236,6 +236,14 @@ button('撤销学习授权变更').click();
 await wait(() => control()?.checked && !control().disabled && text('当前来源受限'),
   '撤销恢复授权，不放开来源');
 f.reject = true;
+// 窄屏目录展开后，卡片仍会向下移动。等开关及其祖先动画结束再比较失败前后的位置。
+control().scrollIntoView({block:'center', behavior:'instant'});
+await new Promise(requestAnimationFrame);
+await wait(() => {
+  for (let node = control(); node; node = node.parentElement)
+    if (node.getAnimations().length) return false;
+  return true;
+}, '学习授权开关位置稳定');
 const beforeFailure = control().getBoundingClientRect();
 control().click();
 await wait(() => findCornerNotice('bottom', '合成保存失败') && control().checked &&

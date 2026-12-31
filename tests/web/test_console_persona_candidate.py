@@ -179,7 +179,7 @@ def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
     duration: getComputedStyle(track,'::after').transitionDuration};
 })()""")
         assert metrics == {
-            "track": [42, 24],
+            "track": [38, 24],
             "thumb": "18px",
             "opacity": "0",
             "off": "rgb(241, 234, 216)",
@@ -192,10 +192,17 @@ def test_persona_lock_switch_source_css_geometry(tmp_path: Path) -> None:
   const track = document.querySelector('.ui-switch-track');
   input.focus();
   document.querySelector('label').click();
+  const thumb = getComputedStyle(track, '::after');
   return {checked: input.checked, on: getComputedStyle(track).backgroundColor,
     focus: getComputedStyle(track).outlineStyle,
-    duration: getComputedStyle(track,'::after').transitionDuration};
-})()""") == {"checked": True, "on": "rgb(134, 100, 0)", "focus": "solid", "duration": "0s"}
+    shift: new DOMMatrix(thumb.transform).m41, duration: thumb.transitionDuration};
+})()""") == {
+            "checked": True,
+            "on": "rgb(134, 100, 0)",
+            "focus": "solid",
+            "shift": 14,
+            "duration": "0s",
+        }
 
 
 @pytest.mark.parametrize("width", [390, 1280])
