@@ -326,12 +326,21 @@ const bounds = list.getBoundingClientRect();
 list.dispatchEvent(new PointerEvent('pointermove', {
   bubbles:true, clientX:bounds.right - 8, clientY:bounds.top + 30
 }));
-await wait(() => list.classList.contains('scrollbar-edge'), 'Shared edge tracking');
+// 隐藏正文原生滚动条时，由同级轨道绘制并接收拖动。
+const separate = getComputedStyle(list).scrollbarWidth === 'none';
+const owner = separate ? list.parentElement.querySelector(':scope > [data-edge-rail]') : list;
+if (!owner || owner.hidden || list.hasAttribute('data-edge-owner') !== separate)
+  throw Error('滚动条归属错误');
+const range = node => node.scrollHeight - node.clientHeight;
+const aligned = () => Math.abs(owner.scrollTop - list.scrollTop) <= 1 &&
+  Math.abs(range(owner) - range(list)) <= 1;
+await wait(() => owner.classList.contains('scrollbar-edge'), 'Shared edge tracking');
 list.scrollTop = 40;
-await wait(() => list.hasAttribute('data-scrolled'), 'Shared scroll edge');
+await wait(() => list.hasAttribute('data-scrolled') && aligned(), 'Shared scroll edge');
 await state(list, true, true, 'Both fades in the middle');
 list.scrollTop = list.scrollHeight;
 await state(list, true, false, 'Clear bottom edge at the last card');
+await wait(aligned, '末条人物卡片和滚动条同步');
 """,
         )
 

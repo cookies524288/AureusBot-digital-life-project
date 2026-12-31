@@ -2,6 +2,19 @@ import type { ReactNode } from 'react'
 
 import { uiClassName } from './class-name'
 
+// 提前为当前视口留出空间，内容缩短时浏览器就不会先截断 scrollTop。
+export function reserveReadingSpace(area: HTMLElement, top: number) {
+  if (top > 0) {
+    const height = top + 'px'
+    if (area.style.getPropertyValue('--ui-reading-space') === height) return
+    area.toggleAttribute('data-reading-space', true)
+    area.style.setProperty('--ui-reading-space', height)
+  } else if (area.hasAttribute('data-reading-space')) {
+    delete area.dataset.readingSpace
+    area.style.removeProperty('--ui-reading-space')
+  }
+}
+
 export interface ScrollEdgeProps {
   children: ReactNode
   className?: string
@@ -40,13 +53,16 @@ function trackEdges(frame: HTMLDivElement) {
       owner.scrollTo({ top: railTop, behavior: 'instant' })
       contentTop = owner.scrollTop
     } else if (target instanceof HTMLElement && target.parentElement === frame) {
+      if (!target.hasAttribute('data-managed-scroll')) reserveReadingSpace(target, target.scrollTop)
       markEdges(target)
-      if (target === owner && target.scrollTop !== contentTop) syncRail(target)
+      if (target === owner && target.scrollHeight - target.clientHeight !== rail.scrollHeight - rail.clientHeight) {
+        updateEdges()
+      } else if (target === owner && target.scrollTop !== contentTop) syncRail(target)
     }
   }
 
   frame.addEventListener('scroll', onScroll, true)
-  const size = new ResizeObserver(() => {
+  function updateEdges() {
     const previous = owner
     owner = undefined
     for (const area of frame.children) {
@@ -66,7 +82,8 @@ function trackEdges(frame: HTMLDivElement) {
       spacer.style.height = (owner.scrollHeight - owner.clientHeight + rail.clientHeight) + 'px'
       if (owner !== previous || owner.scrollTop !== contentTop) syncRail(owner)
     }
-  })
+  }
+  const size = new ResizeObserver(updateEdges)
   // A fixed-height viewport does not resize when its content grows. Track its
   // immediate content boxes and rebind only when either level replaces children.
   const changes = new MutationObserver(bind)

@@ -39,7 +39,7 @@ export default function ChatPage() {
     ? mergeEntries(state.entries.filter(entry => !readingOlder || entry.who !== 'me'),
       history.data?.entries ?? [], readingOlder ? 'older' : 'latest') : [],
   [history.data, history.denied, readingOlder, state.entries]);
-  const scroll = useChatScroll(entries, readingOlder);
+  const scroll = useChatScroll(entries, readingOlder, history.denied);
 
   function showLatest() {
     void history.loadLatest(() => {

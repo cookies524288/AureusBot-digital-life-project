@@ -776,6 +776,17 @@ dialog::backdrop {
   min-height: 0;
 }
 .ui-scroll-edge[data-fill] { flex: 1; }
+/* 占位不参与网格、行距或条目计数。向上滚动时同步收回视口以下的空白。 */
+:where(.ui-scroll-edge [data-reading-space]) { position: relative; overflow-anchor: none; }
+.ui-scroll-edge [data-reading-space]::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 1px;
+  height: var(--ui-reading-space);
+  pointer-events: none;
+}
 /* 让浮起的卡片在滚动内容内部排序，避免遮住上下渐变。 */
 .ui-scroll-edge > * {
   isolation: isolate;

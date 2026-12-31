@@ -15,6 +15,7 @@ import { AccountForm, PersonEditor, PeopleCard } from './people-view'
 import { canEditPeople, changePerson, filterPeople, peopleGroups, peopleKeys, readPeople, readPerson,
   type PeopleChange } from './people-data'
 import { PreviewList } from '../../ui/PreviewCard'
+import { useReadingPosition } from '../../ui/reading'
 
 const SAMPLE_INTERVAL_MS = 15_000
 const searchKey = [...queryKeys.people, 'search'] as const
@@ -158,9 +159,10 @@ export default function PeoplePage() {
   const cards = data ? filterPeople(data[group], search) : []
   const totalPages = Math.max(1, Math.ceil(cards.length / pageSize))
   const currentPage = Math.min(page, totalPages)
+  useReadingPosition(list, data?.enabled ? 'people:' + group : undefined)
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0
-  }, [group, search, currentPage, pageSize])
+  }, [search, currentPage, pageSize])
   useEffect(() => setPage(value => Math.min(value, totalPages)), [totalPages])
   const refresh = () => { void runActiveRequest(() => overview.refetch()) }
   return <ResourcePage workbench title="人际" headingId="people-heading"

@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { reserveReadingSpace } from './ScrollEdge'
 import { captureMessageAnchor, restoreMessageAnchor, type MessageAnchor } from './message-anchor'
 
 export interface ReadingPosition {
   top: number
+  bottom: number
   ratio: number
   nearLatest: boolean
   record?: MessageAnchor
@@ -22,7 +24,7 @@ export function readPosition(area: HTMLElement, nearEndPixels = 2, capture = tru
   const top = Math.max(0, area.scrollTop)
   const ratio = range > 0 ? Math.min(1, top / range) : 0
   const nearLatest = range > 0 && range - top <= nearEndPixels
-  const position: ReadingPosition = { top, ratio, nearLatest }
+  const position: ReadingPosition = { top, bottom: Math.max(0, range - top), ratio, nearLatest }
   if (!capture) return position
   const bounds = area.getBoundingClientRect()
   const summary = area.querySelector<HTMLElement>('#console-summary-title')
@@ -51,16 +53,15 @@ export function restorePosition(area: HTMLElement, saved: ReadingPosition, mode:
   area.scrollTo({ top: Math.max(0, Math.min(range, top)), behavior: 'instant' })
 }
 
-const positions = new Map<string, ReadingPosition>()
+const positions = new Map<string, number>()
 const owners = new WeakMap<HTMLElement, Set<HTMLElement>>()
 const maxEntries = 128
-const restoreWindow = 3000
 
 /** 同一滚动区只由最内层分区管理。缓存仅在当前窗口内保留。 */
 export function useReadingPosition(
   ref: RefObject<HTMLElement | null>, key: string | undefined, firstVisit?: 'switch',
 ): void {
-  const previous = useRef<ReadingPosition | undefined>(undefined)
+  const previous = useRef<{ top: number; range: number } | undefined>(undefined)
   useLayoutEffect(() => {
     const target = ref.current
     const area = scrollArea(target)
@@ -72,50 +73,33 @@ export function useReadingPosition(
     owners.set(area, group)
     group.add(target)
     const owns = () => group.has(target) && !Array.from(group).some(node => node !== target && target.contains(node))
-    const cached = positions.get(key)
-    const saved = cached ?? (firstVisit ? previous.current : undefined)
-    previous.current = saved
-    const mode = cached ? 'same' : firstVisit
     const remember = () => {
-      if (!owns() || !area.clientHeight || area.scrollHeight <= area.clientHeight) return
-      const position = readPosition(area, 2, false)
-      previous.current = position
+      if (!owns() || !area.clientHeight) return
+      const top = Math.max(0, area.scrollTop)
+      previous.current = { top, range: area.scrollHeight - area.clientHeight }
+      reserveReadingSpace(area, top)
       positions.delete(key)
-      positions.set(key, position)
+      positions.set(key, top)
       if (positions.size > maxEntries) positions.delete(positions.keys().next().value!)
     }
-    const events = new AbortController()
-    const observer = new MutationObserver(restore)
-    const resize = new ResizeObserver(restore)
-    const timeout = window.setTimeout(finish, restoreWindow)
-    function finish() {
-      observer.disconnect()
-      resize.disconnect()
-      clearTimeout(timeout)
-      events.abort()
-    }
-    function restore() {
-      if (events.signal.aborted || !area || !owns()) return finish()
-      if (saved) restorePosition(area, saved, mode)
-      else area.scrollTo({ top: 0, behavior: 'instant' })
-      if (!saved || (area.scrollHeight - area.clientHeight >= Math.max(saved.top, 1)
-        && !area.querySelector('[aria-busy="true"]'))) {
-        finish()
-        remember()
-      }
-    }
     // 父路由在布局阶段会重置卷轴，等同一轮布局结束后、浏览器绘制前再恢复。
-    queueMicrotask(restore)
-    observer.observe(area, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy'] })
-    for (const child of area.children) resize.observe(child)
-    for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart', 'focusin']) {
-      area.addEventListener(type, finish, { passive: true, signal: events.signal })
-    }
-    const onScroll = () => { if (events.signal.aborted) remember() }
-    area.addEventListener('scroll', onScroll)
+    let active = true
+    queueMicrotask(() => {
+      if (!active || !owns()) return
+      // 搜索或键盘已显式定位到控件，不能再用分区缓存把它移出视口。
+      if (document.activeElement !== area && area.contains(document.activeElement)) return remember()
+      const prior = previous.current
+      const shorter = prior && prior.range > area.scrollHeight - area.clientHeight
+      const top = shorter && prior.top ? prior.top : positions.get(key) ?? (firstVisit && prior ? prior.top : 0)
+      reserveReadingSpace(area, top)
+      area.scrollTo({ top, behavior: 'instant' })
+      remember()
+    })
+    area.addEventListener('scroll', remember)
     return () => {
-      finish()
-      area.removeEventListener('scroll', onScroll)
+      active = false
+      if (owns()) reserveReadingSpace(area, 0)
+      area.removeEventListener('scroll', remember)
       group.delete(target)
     }
   }, [ref, key, firstVisit])

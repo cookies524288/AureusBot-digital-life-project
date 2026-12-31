@@ -87,10 +87,37 @@ export function FixedToolbar({ label, toolbar, children, footer, bodyRef, onScro
     {toolbar}
     <ScrollEdge fill>
       <div ref={bodyRef} className="ui-toolbar-body" role="region" aria-label={label} tabIndex={0}
-        onScroll={onScroll} aria-busy={busy} aria-live={live}>{children}</div>
+        onScroll={onScroll} data-managed-scroll={onScroll ? '' : undefined} aria-busy={busy} aria-live={live}>{children}</div>
     </ScrollEdge>
     {footer}
   </div>
+}
+
+interface FeedPosition {
+  top: number
+  bottom: number
+}
+
+/** 时间线和消息流的唯一子元素都是纵向排列的内容容器。 */
+export function clearFeedSpace(area: HTMLElement): void {
+  const feed = area.firstElementChild as HTMLElement | null
+  if (!feed?.style.minBlockSize) return
+  feed.style.minBlockSize = ''
+  feed.style.justifyContent = ''
+}
+
+export function restoreShorterFeed(area: HTMLElement, saved: FeedPosition): boolean {
+  clearFeedSpace(area)
+  const feed = area.firstElementChild as HTMLElement | null
+  const range = area.scrollHeight - area.clientHeight
+  if (!feed || range >= saved.top + saved.bottom) return false
+  if (range < saved.bottom) {
+    // 用视口高度加原距底距离作下限，已有的内容高度和留白不会重复计入。
+    feed.style.minBlockSize = `calc(100% + ${saved.bottom}px)`
+    feed.style.justifyContent = 'flex-end'
+  }
+  area.scrollTo({ top: Math.max(0, range - saved.bottom), behavior: 'instant' })
+  return true
 }
 
 export interface BoardProps {

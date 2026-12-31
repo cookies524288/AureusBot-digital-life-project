@@ -186,6 +186,61 @@ if (feed.querySelector('.ui-events') || button('回复').getAttribute('aria-pres
     )
 
 
+def test_timeline_empty_filter_preserves_distance_from_bottom(page: Browser) -> None:
+    """切到空筛选时在上方留白，切回后仍能从原位阅读。"""
+    _evaluate(
+        page,
+        """
+const request = window.fetch;
+window.fetch = async (...args) => {
+  const url = new URL(args[0], location.href);
+  const response = await request(...args);
+  if (url.pathname !== '/api/timeline' || url.searchParams.get('limit') !== '100') return response;
+  const data = await response.json();
+  data.records = url.searchParams.has('types') ? [] : Array.from({length:40}, (_, i) => ({
+    ...data.records[0], id:i + 1, content:'合成记录 ' + (i + 1)
+  }));
+  data.next_before_id = null;
+  data.summary = {};
+  return Response.json(data);
+};
+link('/timeline').click();
+const feed = await wait(() => document.querySelector(
+  '.console-route:not([inert]) [aria-label=时间线记录]:has([data-record-id="40"])'), '全部记录');
+await document.fonts.ready;
+await new Promise(requestAnimationFrame);
+const range = () => feed.scrollHeight - feed.clientHeight;
+const distance = () => range() - feed.scrollTop;
+const ready = selector => !feed.matches('[aria-busy=true]') && feed.querySelector(selector);
+feed.scrollTo({top:range() / 3, behavior:'instant'});
+await new Promise(requestAnimationFrame);
+const top = feed.scrollTop;
+const bottom = distance();
+if (top <= 0 || bottom <= feed.clientHeight) throw Error('合成记录不足以验证长距离留白');
+for (let pass = 0; pass < 2; pass++) {
+  button('QQ 申请与邀请').click();
+  const empty = await wait(() => ready('.ui-empty-title'), '空筛选');
+  await new Promise(requestAnimationFrame);
+  if (Math.abs(distance() - bottom) > 1 ||
+      empty.getBoundingClientRect().top < feed.getBoundingClientRect().bottom)
+    throw Error(`空筛选改变了距底部的距离，原为 ${bottom}，现为 ${distance()}`);
+  if (pass === 1) {
+    feed.scrollTo({top:range(), behavior:'instant'});
+    await new Promise(requestAnimationFrame);
+    const title = empty.getBoundingClientRect();
+    const bounds = feed.getBoundingClientRect();
+    if (title.top < bounds.top || title.bottom > bounds.bottom)
+      throw Error('向下滚动无法阅读空状态');
+  }
+  button('全部').click();
+  await wait(() => ready('[data-record-id="40"]'), '恢复全部');
+  await new Promise(requestAnimationFrame);
+  if (Math.abs(feed.scrollTop - top) > 1) throw Error('切回全部时丢失原阅读位置');
+}
+""",
+    )
+
+
 def test_timeline_expands_details_and_body(animated_page: Browser) -> None:
     """Measure the native height transition, including rapid re-opening and both opt-outs."""
     _evaluate(

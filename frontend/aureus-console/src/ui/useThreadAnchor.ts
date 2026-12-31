@@ -1,13 +1,16 @@
 import { useLayoutEffect, useRef, type UIEvent } from 'react'
 
 import { captureMessageAnchor, restoreMessageAnchor, type MessageAnchor } from './message-anchor'
+import { clearFeedSpace, restoreShorterFeed } from './Templates'
 
 const latestThreshold = 80
 const warmScreens = 1.5
 
 function readingPosition(list: HTMLElement) {
-  const nearLatest = list.scrollHeight - list.clientHeight - list.scrollTop <= latestThreshold
-  return { top: list.scrollTop, nearLatest, anchor: nearLatest ? undefined : captureMessageAnchor(list) }
+  const top = list.scrollTop
+  const bottom = Math.max(0, list.scrollHeight - list.clientHeight - top)
+  const nearLatest = bottom <= latestThreshold
+  return { top, bottom, nearLatest, anchor: nearLatest ? undefined : captureMessageAnchor(list) }
 }
 
 function hasSelection(list: HTMLElement) {
@@ -24,13 +27,22 @@ export function useThreadAnchor(revision: unknown, typing: boolean, warmOlder?: 
 
   useLayoutEffect(() => {
     const list = bodyRef.current
-    if (!list || revision === undefined) return
+    if (!list) return
+    if (revision === undefined) {
+      clearFeedSpace(list)
+      position.current = undefined
+      before.current = undefined
+      return
+    }
     if (before.current) {
+      clearFeedSpace(list)
       restoreMessageAnchor(list, before.current)
       before.current = undefined
     } else if ((!position.current || position.current.nearLatest) && !hasSelection(list)) {
+      clearFeedSpace(list)
       list.scrollTo({ top: list.scrollHeight, behavior: 'instant' })
-    } else if (position.current && !restoreMessageAnchor(list, position.current.anchor)) {
+    } else if (position.current && !restoreShorterFeed(list, position.current)
+        && !restoreMessageAnchor(list, position.current.anchor)) {
       list.scrollTo({ top: position.current.top, behavior: 'instant' })
     }
     position.current = readingPosition(list)
@@ -45,6 +57,7 @@ export function useThreadAnchor(revision: unknown, typing: boolean, warmOlder?: 
       if (position.current?.nearLatest && !hasSelection(list)) {
         list.scrollTo({ top: list.scrollHeight, behavior: 'instant' })
       } else restoreMessageAnchor(list, position.current?.anchor)
+      position.current = readingPosition(list)
     })
     observer.observe(list)
     observer.observe(feed)

@@ -43,14 +43,17 @@ def test_settings_scroll_edges_and_horizontal_directory(
             EDGES
             + """
 const details = await wait(() => document.querySelector(
-  '.console-route:not([inert]) #cf-details:enabled'), 'Settings loaded');
+  '.console-route:not([inert]) #cf-details:has(> fieldset:enabled)'), 'Settings loaded');
 await document.fonts.ready;
 const tabs = document.querySelector('.cfg-tabs');
 await state(tabs, false, true, 'Vertical directory');
 await state(details, false, true, 'First view with content below');
 const bottom = edge(details, 'after');
-if (bottom.bottom !== '0px' || bottom.pointerEvents !== 'none' ||
-    bottom.right !== bottom.getPropertyValue('--ui-scrollbar-width').trim() ||
+// 设置正文的轨道在底卡之外，渐隐应铺到卡片边缘且不覆盖轨道。
+const outside = details.getBoundingClientRect().right -
+  details.parentElement.getBoundingClientRect().right;
+if (bottom.bottom !== '0px' || bottom.pointerEvents !== 'none' || bottom.right !== '0px' ||
+    outside < parseFloat(bottom.getPropertyValue('--ui-scrollbar-width')) ||
     !bottom.maskImage.includes('to top')) throw Error('Bottom mask or scrollbar clearance');
 details.scrollTop = (details.scrollHeight - details.clientHeight) / 2;
 await state(details, true, true, 'Middle');
@@ -89,6 +92,51 @@ for (const [overflow, height] of [['hidden', '50px'], ['visible', '60px']]) {
   if (tabs.scrollHeight <= tabs.clientHeight || shown(tabs, 'after'))
     throw Error('Non-scrolling overflow: ' + overflow);
 }
+""",
+        )
+
+
+def test_settings_keep_top_when_content_shrinks(tmp_path: Path, built_console: None) -> None:
+    """切换分区和同分区收起内容时，保留距顶部的距离，滚回后释放空白。"""
+    with (
+        app_fixture(tmp_path) as (origin, _, sessions),
+        _console_browser(tmp_path / "chrome", origin, 1280, 800) as browser,
+    ):
+        browser.command(
+            "Network.setCookie", url=origin, name=SESSION_COOKIE, value=sessions.create()
+        )
+        _set_motion_preference(browser, reduced=True)
+        _navigate(browser, "/config")
+        _evaluate(
+            browser,
+            """
+const details = await wait(() => document.querySelector(
+  '.console-route:not([inert]) #cf-details:has(> fieldset:enabled)'), '设置加载');
+await document.fonts.ready;
+const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+const range = () => details.scrollHeight - details.clientHeight;
+const original = range();
+const style = document.createElement('style');
+style.textContent =
+  '#cf-details:has(section[aria-label="基础设置"]) > fieldset { min-height: 20000px }';
+document.head.append(style);
+details.scrollTo({top: range() - 120, behavior: 'instant'});
+await frame();
+const top = details.scrollTop;
+if (top <= original) throw Error('未生成足够长的分区');
+button('模型与用量').click();
+await wait(() => details.querySelector('section[aria-label="模型与用量"]'), '切换短分区');
+await frame();
+if (Math.abs(details.scrollTop - top) > 1 || Math.abs(range() - top) > 1)
+  throw Error('切换短分区时移动或留下过多空白');
+button('基础设置').click();
+await wait(() => range() > top, '切回长分区');
+style.remove();
+await frame();
+if (Math.abs(details.scrollTop - top) > 1) throw Error('同一分区缩短时移动');
+details.scrollTo({top: 0, behavior: 'instant'});
+await frame();
+if (details.scrollTop || Math.abs(range() - original) > 1) throw Error('滚回后残留空白');
 """,
         )
 

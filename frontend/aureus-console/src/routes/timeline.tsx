@@ -1,6 +1,7 @@
 import { LoadingDots, Card, CardHeading, ConversationPage, Destination, EmptyState, Facts,
   IconButton, Inline, ReceiptAction, RegionFeedback, Select, Stack, Text } from '../ui'
 import { readPosition, restorePosition, type ReadingPosition } from '../ui/reading'
+import { clearFeedSpace, restoreShorterFeed } from '../ui/Templates'
 import { EventBoundary, EventFilters, EventGroup, EventStream } from '../ui/EventStream'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,11 @@ const viewKey = ['timeline-view'] as const;
 
 function positionKey({ hours, types }: TimelineSelection) {
   return [...viewKey, 'position', hours, types] as const;
+}
+
+function followsLatest(position: ReadingPosition): boolean {
+  // 初始记录不足一屏时也在末尾，刷新后首次出现滚动条仍应显示最新事件。
+  return position.nearLatest || (position.top === 0 && position.bottom === 0 && position.summaryOffset === undefined);
 }
 
 function isReading(list: HTMLElement): boolean {
@@ -141,30 +147,38 @@ function TimelineAudit() {
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const list = listRef.current;
-    if (!scroll || !ready) return;
+    if (!scroll) return;
+    if (!ready) {
+      if (!query.isPlaceholderData) clearFeedSpace(scroll);
+      return;
+    }
     if (displayed.current !== selection) {
       const saved = client.getQueryData<ReadingPosition>(positionKey(selection));
-      if (inherited.current?.summaryOffset !== undefined) restorePosition(scroll, inherited.current);
-      else if (saved) restorePosition(scroll, saved);
-      else if (inherited.current) restorePosition(scroll, inherited.current, 'switch');
-      else scroll.scrollTop = scroll.scrollHeight;
+      const source = inherited.current ?? saved;
+      if (!source) scroll.scrollTop = scroll.scrollHeight;
+      else if (!restoreShorterFeed(scroll, source)) {
+        if (source.summaryOffset !== undefined) restorePosition(scroll, source);
+        else if (saved) restorePosition(scroll, saved);
+        else restorePosition(scroll, source, 'switch');
+      }
       displayed.current = selection;
     } else if (anchor.current) {
-      restorePosition(scroll, anchor.current);
+      if (!restoreShorterFeed(scroll, anchor.current)) restorePosition(scroll, anchor.current);
       anchor.current = undefined;
-    } else if (position.current?.nearLatest && (!list || !isReading(list))) {
+    } else if (position.current && followsLatest(position.current) && (!list || !isReading(list))) {
+      clearFeedSpace(scroll);
       scroll.scrollTop = scroll.scrollHeight;
-    } else if (position.current) {
+    } else if (position.current && !restoreShorterFeed(scroll, position.current)) {
       scroll.scrollTop = position.current.top;
     }
     position.current = readPosition(scroll, nearLatestPixels);
-  }, [client, selection, ready]);
+  }, [client, selection, ready, query.isPlaceholderData]);
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const list = listRef.current;
     if (query.isFetching && ready && scroll && position.current &&
-        (!position.current.nearLatest || (list && isReading(list)))) {
+        (!followsLatest(position.current) || (list && isReading(list)))) {
       // 正在阅读或选取文字时，刷新应保留原文位置。
       anchor.current = readPosition(scroll, neverFollowLatest);
     }

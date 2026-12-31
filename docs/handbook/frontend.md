@@ -53,6 +53,7 @@
 - [queryKeys](../../frontend/aureus-console/src/lib/query.ts) 统一管理资源键。已有快照加字段时复用原查询，比如 `overviewSnapshot`。读取范围由账号、会话、筛选条件和每页条数共同决定。学习资源共用 `learningResourceKeys`，让后台刷新和页面读取命中同一份缓存。
 - [usePageQuery](../../frontend/aureus-console/src/lib/pagination.ts) 把末尾页码、偏移或筛选对象中的 `page` 提取到 `pageIdentity`。上次读取成功、数据仍然有效且读取范围相同时，`pagePlaceholder` 可暂时保留旧数据。`pageView` 按当前可见的记录显示页码，复核完成前旧行只读。
 - [时间线合并](../../frontend/aureus-console/src/routes/timeline-data.ts)比较 `window_start` 时，按 UTC 取较晚的起点，保留恰好位于起点的记录。合并时保留微秒精度、最新摘要和阅读位置。过期记录只从当前列表移出。切换会话时取消旧聊天请求，忽略迟到的响应。
+- 按 [D585](../10-decisions.md#d585--内容缩短时保留阅读位置2026-12-30) 保留阅读位置。时间线、网页聊天和收件箱会话在内容缩短时从上方补足滚动空间，向下滚可看到最新内容或空状态。设置、目录和记忆列表从下方补足，向上滚可回到内容。
 
 ### 实时通知
 
