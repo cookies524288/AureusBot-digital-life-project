@@ -69,7 +69,7 @@ That's how we want it to grow, one real experience at a time.
 
 ## Current progress
 
-**v0.0.1alpha is our first public test release.** We've implemented the features in Phases 0–2. We're testing memory, relationships and channel integrations in Phase 3. You can run two simulations locally to see how the bot manages a monthly token budget and how feedback affects its confidence estimates. Full ablation studies and participant evaluations are planned.
+**v0.0.2alpha is our second public test release.** We've implemented the features in Phases 0–2. We're testing memory, relationships and channel integrations in Phase 3. You can run two simulations locally to see how the bot manages a monthly token budget and how feedback affects its confidence estimates. Full ablation studies and participant evaluations are planned.
 
 ## How it works
 
