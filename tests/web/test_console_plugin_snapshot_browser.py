@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from PIL import Image
 
 import aureus.web.server as web_server
 from tests.web.test_console_browser import (
@@ -803,10 +804,12 @@ def test_installed_filters_adapter_and_update_confirmation(
     plugins = tmp_path / "plugins"
     package = _write_package(plugins, "synthetic", _contributions("synthetic"))
     columns = 24
+    Image.new("RGB", (640, 360), "#876b12").save(package / "cover.png")
     (package / "README.md").write_text(
         "# 使用说明\n\n请 **先阅读**。\n\n> 提示\n\n- 启用\n- 配置\n\n"
         "<synthetic-element>说明</synthetic-element>\n\n"
-        "[项目说明](https://readme.invalid/page)\n\n![示意图](https://readme.invalid/cover.png)\n\n"
+        "[项目说明](https://readme.invalid/page)\n\n![示意图](./cover.png)\n\n"
+        "[危险链接](javascript:void(0)) ![危险图片](javascript:void(0))\n\n"
         f"```\n{'x' * 320}\n```\n\n"
         f"|{'标题|' * columns}\n|{'---|' * columns}\n|{'内容|' * columns}\n",
         encoding="utf-8",
@@ -928,11 +931,58 @@ if (readme?.querySelector('h4')?.textContent !== '使用说明' ||
     readme.querySelectorAll('table th').length !== 24 ||
     readme.querySelectorAll('table td').length !== 24)
   throw Error('README 缺少标题、强调、引用、列表、代码或表格');
-if (!readme.innerText.includes('项目说明') || !readme.innerText.includes('示意图') ||
-    readme.querySelector('a, [href], [src], img, iframe, script, [role=link]'))
-  throw Error('说明文字丢失或产生了外部入口');
+const anchor = readme.querySelector('a');
+if (anchor?.href !== 'https://readme.invalid/page' || anchor.innerText !== '项目说明' ||
+    anchor.target !== '_blank' || !anchor.relList.contains('noopener') ||
+    !anchor.relList.contains('noreferrer') || readme.querySelectorAll('[href]').length !== 1 ||
+    readme.querySelectorAll('[src]').length !== 1 ||
+    readme.querySelector('iframe, script, a button, button a, dialog') ||
+    !readme.innerText.includes('危险链接') || !readme.innerText.includes('危险图片'))
+  throw Error('README 链接、危险资源的说明文字或隔离方式错误');
+const image = readme.querySelector('img[alt=示意图]');
+const trigger = image?.closest('button');
+if (!trigger || image.loading !== 'lazy' || image.referrerPolicy !== 'no-referrer' ||
+    new URL(image.src).origin !== location.origin ||
+    new URL(image.src).pathname !== '/api/plugins/synthetic/readme-image')
+  throw Error('包内图片未通过本机图片接口延迟加载');
+image.scrollIntoView({block:'center'});
+await wait(() => image.naturalWidth === 640 && image.clientWidth > 0, '加载 README 缩略图');
 await document.fonts.ready;
-noOverflow(readme);
+noOverflow(image);
+trigger.focus();
+trigger.click();
+const preview = await wait(() => document.querySelector('dialog:modal .ui-media-canvas img'),
+  '打开 README 图片预览');
+await wait(() => preview.naturalWidth === 640 && preview.clientWidth > 0, '显示原图');
+if (preview.src !== image.src || !button('关闭图片预览') || readme.contains(preview))
+  throw Error('图片预览地址、关闭入口或弹窗位置错误');
+noOverflow(preview);
+""",
+        )
+        for event in ("keyDown", "keyUp"):
+            browser.command(
+                "Input.dispatchKeyEvent",
+                type=event,
+                key="Escape",
+                code="Escape",
+                windowsVirtualKeyCode=27,
+            )
+        _evaluate(
+            browser,
+            _CHECK_INSTALLED
+            + """
+const id = 'synthetic';
+const update = '更新到 v1.2.3';
+const readme = document.querySelector('.ui-markdown');
+const image = () => readme.querySelector('img[alt=示意图]');
+await wait(() => !document.querySelector('dialog[open]') &&
+  document.activeElement === image()?.closest('button'),
+  '关闭图片预览后焦点返回缩略图');
+image().dispatchEvent(new Event('error'));
+const retry = await wait(() => !image() && readme.innerText.includes('示意图') &&
+  button('重试图片'), '加载失败后保留替代文字并允许重试');
+retry.click();
+await wait(() => image()?.naturalWidth === 640 && !button('重试图片'), '重试后恢复缩略图');
 for (const region of [readme.querySelector('pre'), readme.querySelector('table').parentElement]) {
   region.focus({preventScroll:true});
   if (!region.ariaLabel || region.tabIndex !== 0 || document.activeElement !== region ||

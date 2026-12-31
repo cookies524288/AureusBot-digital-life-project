@@ -13,6 +13,9 @@
 .ui-markdown h5 { font-size: var(--text-h3); }
 .ui-markdown h6 { font-size: var(--text-label); }
 .ui-markdown [data-literal] { white-space: pre-wrap; }
+.ui-markdown a { color: var(--info); text-decoration: underline; text-underline-offset: 0.18em; }
+.ui-markdown a[data-image-link] { display: inline-block; white-space: nowrap; }
+.ui-markdown a:hover { text-decoration-thickness: 2px; }
 .ui-markdown :is(ul, ol) { padding-inline-start: 1.6em; }
 .ui-markdown li :is(ul, ol) { margin-block-start: var(--space-2xs); }
 .ui-markdown blockquote {

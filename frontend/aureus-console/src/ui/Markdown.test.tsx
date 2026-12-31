@@ -17,7 +17,7 @@ test('文档标题位于卡片标题下，保留嵌套列表、任务和表格�
     '<hr', '<th scope="col">操作</th>', '<td data-align="right">5</td>']) expect(html).toContain(part)
 })
 
-test('文档仅显示链接文字、图片替代文字及原始标签，代码不可变成标记', () => {
+test('未授权资源时只显示链接文字、图片替代文字及原始标签，代码不可变成标记', () => {
   const html = preview([
     '[**文档**](https://example.org/docs) ![示意图](https://example.org/logo.png)',
     '正文 <i>保留</i>。', '', '<iframe src="x"></iframe>', '', '```html', '<img src="x">', '```',
@@ -27,6 +27,19 @@ test('文档仅显示链接文字、图片替代文字及原始标签，代码�
   expect(html).toContain('&lt;iframe')
   expect(html).toContain('<code>&lt;img')
   expect(html).not.toMatch(/example\.org|<(a|img|iframe)\b/)
+})
+
+test('带链接的图片独立放大，外链放在按钮后面且不嵌套其他链接', () => {
+  const resources = { link: () => 'https://example.org/', image: () => '/preview' }
+  const html = renderToStaticMarkup(<Markdown resources={resources}>
+    {'[**![截图](img.png)**](doc.md) [](doc.md)'}
+  </Markdown>)
+  expect(html).toContain('aria-label="查看截图"')
+  expect(html).toContain('src="/preview"')
+  expect(html).toContain('>打开链接</a>')
+  expect(html).toContain('>https://example.org/</a>')
+  expect(html.indexOf('</button>')).toBeLessThan(html.indexOf('<a '))
+  expect(html).not.toMatch(/<figure|<dialog/)
 })
 
 test('嵌套层级与表格自动补齐的空单元格过多时，提示预览限制', () => {

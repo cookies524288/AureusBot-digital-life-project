@@ -1,7 +1,8 @@
 import { Lexer, type MarkedToken, type Token } from 'marked'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 import { Text } from './Composites'
+import { MediaPreview } from './Media'
 import './markdown.css'
 
 class PreviewLimit extends Error {}
@@ -16,18 +17,45 @@ class PreviewLexer extends Lexer {
   }
 }
 
-// 只使用 Marked 内置语法。网址、语言名和原始 HTML 均不进入元素属性。
-function renderTokens(tokens: Token[], depth = 0): ReactNode {
+/** 调用方根据文档来源验证并解析地址。未授权的链接和图片只显示文字。 */
+export interface MarkdownResources {
+  link: (href: string) => string | undefined
+  image: (href: string) => string | undefined
+}
+
+function MarkdownImage({ src, label }: { src: string; label: string }) {
+  const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState(false)
+  return <MediaPreview inline label={label} src={src} open={open} onOpenChange={setOpen}
+    error={failed ? '图片加载失败。' : undefined}
+    onError={() => setFailed(true)} onRetry={() => setFailed(false)} />
+}
+
+function renderTokens(tokens: Token[], resources?: MarkdownResources, depth = 0, link?: { hasImage: boolean }): ReactNode {
   if (depth > 32) throw new PreviewLimit('内容嵌套过深，无法预览。')
-  const nested = (items: Token[]) => renderTokens(items, depth + 1)
+  const nested = (items: Token[]) => renderTokens(items, resources, depth + 1, link)
   return (tokens as MarkedToken[]).map((token, key) => {
     switch (token.type) {
       case 'space':
       case 'def': return null
       case 'text': return token.tokens ? nested(token.tokens) : token.text
-      case 'escape':
-      case 'image': return token.text
-      case 'link': return nested(token.tokens)
+      case 'escape': return token.text
+      case 'image': {
+        const src = resources?.image(token.href)
+        if (!src) return token.text
+        if (link) link.hasImage = true
+        return <MarkdownImage key={key + ':' + src} src={src} label={token.text || '图片'} />
+      }
+      case 'link': {
+        const href = !link && resources?.link(token.href)
+        if (!href) return nested(token.tokens)
+        // 图片本身是放大按钮。即使嵌在强调标记中，也把外链移至其后，避免嵌套交互元素。
+        const label = { hasImage: false }
+        const content = renderTokens(token.tokens, resources, depth + 1, label)
+        return label.hasImage
+          ? <span key={key}>{content} <a data-image-link href={href} target="_blank" rel="noopener noreferrer">打开链接</a></span>
+          : <a key={key} href={href} target="_blank" rel="noopener noreferrer">{token.tokens.length ? content : href}</a>
+      }
       case 'html': return token.block ? <p key={key} data-literal>{token.raw}</p> : token.raw
       case 'paragraph': return <p key={key}>{nested(token.tokens)}</p>
       case 'heading': {
@@ -63,13 +91,12 @@ function renderTokens(tokens: Token[], depth = 0): ReactNode {
   })
 }
 
-/** 仅排版可信范围内的文档结构，链接和图片都不加载外部资源。 */
-export function Markdown({ children }: { children: string }) {
+export function Markdown({ children, resources }: { children: string; resources?: MarkdownResources }) {
   return useMemo(() => {
     try {
-      return <div className="ui-markdown">{renderTokens(new PreviewLexer().lex(children))}</div>
+      return <div className="ui-markdown">{renderTokens(new PreviewLexer().lex(children), resources)}</div>
     } catch (error) {
       return <Text role="alert">{error instanceof PreviewLimit ? error.message : '无法解析 Markdown 内容。'}</Text>
     }
-  }, [children])
+  }, [children, resources])
 }

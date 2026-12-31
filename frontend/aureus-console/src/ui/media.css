@@ -51,6 +51,17 @@
   height: auto;
   object-fit: contain;
 }
+.ui-media-thumbnail[data-inline] {
+  display: inline-grid;
+  vertical-align: middle;
+  background: transparent;
+}
+.ui-media-thumbnail[data-inline],
+.ui-media-thumbnail[data-inline] .ui-btn:has(img),
+.ui-media-thumbnail[data-inline] img {
+  min-width: 0;
+  min-height: 0;
+}
 .ui-media > .ui-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .ui-media-caption {
   justify-self: stretch;

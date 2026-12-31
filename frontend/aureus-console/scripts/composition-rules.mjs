@@ -8,9 +8,10 @@ const motion = new Set(['src/ui/motion/controller.ts', 'src/ui/motion/presets.ts
   'src/ui/motion/updates.ts', 'src/ui/motion/overlay.ts', 'src/ui/motion/tilt.ts',
   'src/ui/motion/startup.ts', 'src/ui/motion/scrollbar.ts', 'src/ui/motion/layout.ts'])
 const portalOwners = new Map([
-  ['src/ui/Templates.tsx', 'WorkbenchFeedback'],
-  ['src/ui/NoticeCard.tsx', 'DeckPortal'],
-  ['src/ui/FieldHelp.tsx', 'TooltipHost'],
+  ['src/ui/Templates.tsx', ['WorkbenchFeedback', 'children', 'target']],
+  ['src/ui/NoticeCard.tsx', ['DeckPortal', 'children', 'target']],
+  ['src/ui/FieldHelp.tsx', ['TooltipHost', 'children', 'target']],
+  ['src/ui/Media.tsx', ['MediaPreview', 'preview', 'document.body']],
 ])
 const themePack = 'src/lib/theme-pack.ts'
 const frames = new Set(['src/ui/AppShell.tsx', 'src/ui/gallery/DesignGallery.tsx'])
@@ -260,14 +261,14 @@ export function inspectComposition({ program, sources, root, report, views = [] 
     function checkAccess(node, key) {
       if (factory.test(key) && !(key === 'createRoot' && owner === 'src/main.tsx')) {
         if (key === 'createPortal' && portalOwners.has(owner)) {
-          const portalOwner = portalOwners.get(owner)
+          const [portalOwner, content, target] = portalOwners.get(owner)
           const binding = ts.isImportSpecifier(node) ? node : ts.isCallExpression(node)
             && checker.getSymbolAtLocation(node.expression)?.declarations?.find(ts.isImportSpecifier)
           if (binding && binding.parent.parent.parent.moduleSpecifier.text === 'react-dom'
             && !binding.propertyName && (binding === node || (
               ts.findAncestor(node, ts.isFunctionLike)?.name?.text === portalOwner
-              && node.arguments.length === 2 && node.arguments[0].getText() === 'children'
-              && node.arguments[1].getText() === 'target'))) return
+              && node.arguments.length === 2 && node.arguments[0].getText() === content
+              && node.arguments[1].getText() === target))) return
         }
         if (key === 'cloneElement' && ['src/ui/Field.tsx', 'src/ui/FormRow.tsx'].includes(owner)) return
         if (owner === 'src/ui/download.ts' && key === 'createElement' && ts.isPropertyAccessExpression(node)

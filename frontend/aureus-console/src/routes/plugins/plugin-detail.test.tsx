@@ -1,11 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { createConsoleQueryClient } from '../../lib/query'
 import type { LocalPluginPackage } from '../../plugins/plugin-manifest'
 import { PackageActions } from './marketplace'
 import { PluginDetail } from './plugin-detail'
+import { readmeResources } from './readme-resources'
 import { useSnowLuma } from './snowluma'
 
 const sample: LocalPluginPackage = {
@@ -58,18 +59,61 @@ test('README 保留 Markdown 的语义结构，代码中的标签仍是文本', 
   }
 })
 
-test('README 的链接和图片只显示可读文字，原始 HTML 不产生可执行节点', () => {
+test('README 支持网页、自动链接与延迟加载网络图片，原始 HTML 不产生可执行节点', () => {
   const readme = [
     '[另一个仓库](https://github.com/example/second)', '![封面说明](https://readme.invalid/image.png)',
-    '<script>示例</script>', '<a href="/plugins">原始链接</a>',
+    '<script>示例</script>', '<a href="/plugins">原始链接</a>', 'http://example.org/guide',
   ].join('\n\n')
   const markup = render({ ...sample, readme })
   for (const text of ['另一个仓库', '封面说明', '&lt;script&gt;示例&lt;/script&gt;', '&lt;a href=']) {
     expect(markup).toContain(text)
   }
-  expect(markup).not.toMatch(/<img|<script|<link\b|<iframe/)
-  expect(markup.match(/<a\b/g)).toHaveLength(1)
+  expect(markup).not.toMatch(/<script|<link\b|<iframe/)
+  expect(markup.match(/<a\b/g)).toHaveLength(3)
   expect(markup).toContain('href="https://github.com/example/demo"')
+  expect(markup).toContain('href="https://github.com/example/second" target="_blank" rel="noopener noreferrer"')
+  expect(markup).toContain('href="http://example.org/guide" target="_blank" rel="noopener noreferrer"')
+  expect(markup).toContain('src="https://readme.invalid/image.png"')
+  expect(markup).toContain('loading="lazy"')
+  expect(markup).toMatch(/referrerPolicy="no-referrer"/i)
+})
+
+test('相对图片仅绑定本包的来源、摘要和文件名，文档按已校验的仓库解析', () => {
+  const readme = '[文档](./doc/guide.md#read) ![封面](./images/封面%201.png?v=2#show)'
+  const markup = render({ ...sample, readme })
+  expect(markup).toContain('href="https://github.com/example/demo/blob/HEAD/doc/guide.md#read"')
+  expect(markup).toContain('src="/api/plugins/demo-card/readme-image?source=user&amp;package_sha256='
+    + sample.packageSha256 + '&amp;path=images%2F%E5%B0%81%E9%9D%A2+1.png"')
+  const builtin = render({ ...sample, readme, manifest: { ...sample.manifest, repository: undefined },
+    source: 'builtin', packageSha256: 'a'.repeat(64) })
+  expect(builtin).not.toContain('href=')
+  expect(builtin).toContain('source=builtin&amp;package_sha256=' + 'a'.repeat(64))
+})
+
+test('危险协议、凭据、绝对路径与目录逃逸不能成为文档链接或图片', () => {
+  const resources = readmeResources(sample)
+  for (const raw of ['data:text/html,test', 'file:///a', 'javascript:alert(1)', 'https://user@example.org/x',
+    '//example.org', '/etc/x', '../a', 'a/%2e%2e/b', '%252e%252e/b', 'C:/x', 'a\\b', 'foo%2fbar',
+    'x%00y', 'x%C2%80y', 'malformed%zz', 'a//b', 'a/./b', 'http://']) {
+    expect(resources.image(raw), raw).toBeUndefined()
+    expect(resources.link(raw), raw).toBeUndefined()
+  }
+})
+
+test('自动加载的图片排除控制台、内网和回环地址，用户仍能主动打开网页', () => {
+  vi.stubGlobal('location', new URL('https://console.example.org/'))
+  try {
+    const resources = readmeResources(sample)
+    for (const host of ['console.example.org', 'console.example.org.:81', 'localhost.', 'test.localhost',
+      'router', 'printer.local', '0.0.0.0', '127.1', '2130706433', '0x7f000001', '169.254.1.2', '192.168.1.1',
+      '10.0.0.1', '172.17.5.1', '100.64.1.2', '[::1]', '[fd00::1]', '[fe80::1]', '[::ffff:127.0.0.1]']) {
+      expect(resources.image('https://' + host + '/image.png'), host).toBeUndefined()
+    }
+    expect(resources.link('http://127.0.0.1/guide')).toBe('http://127.0.0.1/guide')
+    expect(resources.image('https://images.example.org/a')).toBe('https://images.example.org/a')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('详情不显示无效链接和不可读取的说明，内置插件无操作时不占空行', () => {

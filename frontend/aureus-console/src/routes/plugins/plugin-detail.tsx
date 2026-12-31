@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 import { canOpen, isGitHubRepository, type LocalPluginPackage } from '../../plugins/plugin-manifest'
 import { usePluginContributions } from '../../plugins/PluginRuntime'
@@ -8,6 +8,7 @@ import { Icon } from '../../ui/icons/Icon'
 import { Markdown } from '../../ui/Markdown'
 import { installedAction, PackagePermissions } from './marketplace'
 import { MemeCatalogSettings } from './meme-catalog'
+import { readmeResources } from './readme-resources'
 import { SnowLumaSettings, snowLumaSummary, type SnowLumaControl } from './snowluma'
 
 interface PluginDetailProps {
@@ -78,6 +79,7 @@ const adapterRepository = 'https://github.com/cookies524288/AureusBot-digital-li
 const adapterGuide = '请先单独安装 SnowLuma。开启适配器后，打开本机控制台登录 QQ，再按提示重启 Aureus。关闭时保留安装文件、账号和连接配置。'
 
 function PackageDetails({ plugin, active, actions }: PackageProps & { plugin: LocalPluginPackage | null }) {
+  const resources = useMemo(() => plugin ? readmeResources(plugin) : undefined, [plugin])
   const manifest = plugin?.manifest
   const repository = manifest ? manifest.repository : adapterRepository
   const summary = manifest ? manifest.summary : snowLumaSummary
@@ -106,7 +108,8 @@ function PackageDetails({ plugin, active, actions }: PackageProps & { plugin: Lo
     <Card><Stack gap="sm">
       <CardHeading title="README" />
       {plugin?.readmeError ? <Text role="alert">{plugin.readmeError}</Text>
-        : plugin?.readme ? <Markdown>{plugin.readme}</Markdown>
+        : plugin?.readme ? <Markdown key={[plugin.source, plugin.manifest.id, plugin.packageSha256].join(':')}
+          resources={resources}>{plugin.readme}</Markdown>
           : <Text preserve>{plugin ? '插件未提供 README。' : adapterGuide}</Text>}
     </Stack></Card>
   </Grid>

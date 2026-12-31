@@ -119,11 +119,14 @@ test('only component titles can supply hints to the shared tooltip', () => {
   })).toEqual(['src/ui/Button.tsx:1:no-native-tooltip', 'src/ui/Tile.tsx:1:no-native-view'])
 })
 
-test('only WorkbenchFeedback, DeckPortal and TooltipHost can portal children to their own slots', () => {
+test('仅登记的组件可以将指定内容挂载到对应的浮层容器', () => {
   const portal = `import {createPortal} from 'react-dom'
     function WorkbenchFeedback({children}) { return createPortal(children, target) }`
   const types = { 'react-dom.d.ts': 'declare module "react-dom" {export function createPortal(a: any, b: any): any}' }
   expect(inspect({ ...types, 'ui/Templates.tsx': portal })).toEqual([])
+  const media = portal.replace('WorkbenchFeedback', 'MediaPreview')
+  expect(inspect({ ...types, 'ui/Media.tsx': media.replace('children, target', 'preview, document.body') })).toEqual([])
+  expect(inspect({ ...types, 'ui/Media.tsx': media })).toContain('src/ui/Media.tsx:2:no-element-factory')
   const hint = portal.replace('WorkbenchFeedback', 'TooltipHost')
   expect(inspect({ ...types, 'ui/FieldHelp.tsx': hint })).toEqual([])
   expect(inspect({ ...types, 'ui/FieldHelp.tsx': hint.replace('target', 'document.body') }))

@@ -1,4 +1,5 @@
 import { useState, type ReactNode, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, IconButton } from './Button'
 import { Dialog } from './Dialog'
 import { LoadingDots } from './Feedback'
@@ -25,9 +26,11 @@ export function MediaCanvas({ src, label, onError }: { src: string; label: strin
 
 export interface MediaPreviewProps {
   ref?: Ref<HTMLElement>
+  inline?: boolean
   label: string
   src?: string
   error?: string
+  onError?: () => void
   onRetry: () => void
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -35,22 +38,32 @@ export interface MediaPreviewProps {
   actions?: ReactNode
 }
 
-/** The caller manages the authorized resource lifetime, including the full-size view. */
-export function MediaPreview({ ref, label, src, error, onRetry, open, onOpenChange, caption, actions }: MediaPreviewProps) {
+/** 调用方管理授权资源的生命周期。行内图片在点击后才挂载预览，弹窗放在段落之外。 */
+export function MediaPreview({
+  ref, inline, label, src, error, onError, onRetry, open, onOpenChange, caption, actions,
+}: MediaPreviewProps) {
+  const thumbnail = src && !error
+    ? <Button variant="ghost" data-motion-press={inline ? 'flat' : undefined}
+        onClick={() => onOpenChange(true)} aria-label={'查看' + label}>
+      <img src={src} alt={label} decoding="async" loading={inline ? 'lazy' : undefined}
+        referrerPolicy="no-referrer" onError={onError} />
+    </Button>
+    : error ? <>
+      {inline ? <span role="status">{label} · {error}</span> : <p role="status">{error}</p>}
+      <IconButton icon="refresh" label="重试图片" onClick={onRetry} />
+    </> : <LoadingDots inline={inline} label={'正在加载' + label} />
+  const preview = <Dialog size="wide" open={open} onOpenChange={onOpenChange} title={label}
+    headerAction={<IconButton icon="close" onClick={() => onOpenChange(false)} label="关闭图片预览" />}>
+    {inline && error ? thumbnail : src && <MediaCanvas src={src} label={label} onError={onError} />}
+  </Dialog>
+  if (inline) return <span ref={ref} className="ui-media-thumbnail" data-inline>
+    {thumbnail}
+    {open && typeof document !== 'undefined' && createPortal(preview, document.body)}
+  </span>
   return <figure className="ui-media" ref={ref} aria-label={label}>
-    <div className="ui-media-thumbnail">
-      {src && !error
-        ? <Button variant="ghost" onClick={() => onOpenChange(true)} aria-label={'查看' + label}>
-          <img src={src} alt={label} decoding="async" referrerPolicy="no-referrer" />
-        </Button>
-        : error ? <p role="status">{error}</p> : <LoadingDots label={'正在加载' + label} />}
-      {error && <IconButton icon="refresh" label="重试图片" onClick={onRetry} />}
-    </div>
+    <div className="ui-media-thumbnail">{thumbnail}</div>
     {actions}
     {caption && <p className="ui-media-caption ui-anim-reveal" role={typeof caption === 'string' ? 'status' : undefined}>{caption}</p>}
-    {(src || open) && <Dialog size="wide" open={open} onOpenChange={onOpenChange} title={label}
-      headerAction={<IconButton icon="close" onClick={() => onOpenChange(false)} label="关闭图片预览" />}>
-      {src && <MediaCanvas src={src} label={label} />}
-    </Dialog>}
+    {(src || open) && preview}
   </figure>
 }
