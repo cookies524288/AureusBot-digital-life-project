@@ -25,7 +25,7 @@
 | 在隔离环境重现时间或预算问题 | [时钟与装配](backend.md#启动与进程边界) · [时间参数](config.md#time) | `ManualClock`、`BudgetCalendar`、`fake_organs` |
 | 查找负责写入数据表的模块，添加迁移 | [存储与事务](backend.md#数据归属与事务) | `SqliteStoreBase`、`DatabaseWriteQueue`、`prepare_database` |
 | 查看后台任务、索引、前台思考与快照的运行状态 | [调度与停机](backend.md#后台任务与停止) | `start_background`、`JobQueue`、`IndexSupervisor`、`thought_slot` |
-| 保存设置后进程仍使用旧值 | [配置服务](backend.md#配置与模型路由) · [控制台设置](frontend.md#设置与授权) | `pending_runtime`、`restart_required`、`qq_reconnect_required` |
+| 哪些设置即时生效，哪些还需要重启 | [运行配置](backend.md#运行设置何时生效) · [参数表](config.md) · [控制台设置](frontend.md#设置与授权) | `effect`、`pending_runtime`、`restart_required`、`qq_reconnect_required` |
 | 确认某个模型是否可用、哪个绑定已生效 | [模型路由](backend.md#配置与模型路由) · [模型诊断](frontend.md#模型诊断) · [模型管理](../15-model-management.md) | `ModelsConfig.routes_for`、`eligible_models`、`applied_organs` |
 | 排查操作被拒、预算消耗与调用失败 | [权限与模型调用](backend.md#配置与模型路由) · [安全设计](../06-safety.md) | `SafetyGateway`、`OrganBus`、`Ledger` |
 | 添加路由和状态快照，跟踪实时请求 | [Web 接口](backend.md#web-接口与数据迁移) · [实时通知](frontend.md#实时通知) | `create_app`、`WebCoreDeps`、`WebServiceDeps`、`CoreBridge`、`LiveEventHub.publish` |

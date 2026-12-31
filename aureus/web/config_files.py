@@ -6,6 +6,7 @@ import logging
 import tomllib
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, get_args
 
@@ -62,6 +63,7 @@ from .config_reset import (
     remove_overrides,
     reset_snapshot,
 )
+from .core_bridge import Bridge
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +158,11 @@ HIDDEN_CONFIG = frozenset(
 )
 NO_DEFAULT_CONFIG = frozenset({"exploration.search_endpoint"})
 _WRITABLE_FIELDS = _RUNTIME_FIELDS.keys() - HIDDEN_CONFIG - set(READONLY_CONFIG)
+_LIVE_FIELDS = {
+    key
+    for key in _WRITABLE_FIELDS
+    if key != MEMO_LIMIT and _metadata(_RUNTIME_FIELDS[key])["effect"] == "live"
+}
 _VALIDATED_FIELDS: dict[str, TypeAdapter[Any]] = {
     key: TypeAdapter(_RUNTIME_FIELDS[key].rebuild_annotation())
     for key in (
@@ -385,6 +392,14 @@ def models_require_password(current: ModelsConfig, submitted: ModelsConfig) -> b
     return False
 
 
+@dataclass(frozen=True)
+class RuntimeUpdate:
+    """同一次提交的文件值和可发布到当前进程的分区快照。"""
+
+    saved: RuntimeConfig
+    sections: dict[str, BaseModel]
+
+
 class ConfigService:
     """配置文件与密钥快照；文件方法放进线程，不接触 SQLite 或心跳。"""
 
@@ -506,6 +521,39 @@ class ConfigService:
             models, settings.thought_deadline_seconds, settings.planner_subagent_organ
         )
         return runtime
+
+    def _runtime_update(self, runtime: RuntimeConfig, changed: Iterable[str]) -> RuntimeUpdate:
+        # 文件中可能还有未生效的修改。单独校验本次即时项与运行值的组合。
+        live = _LIVE_FIELDS.intersection(changed)
+        if not live:
+            return RuntimeUpdate(runtime, {})
+        # 必须保留隐式默认值，否则旧配置迁移会连带修改独立开关。
+        sections = {key.partition(".")[0] for key in live}
+        updates = {name: dict(getattr(self._runtime, name)) for name in sections}
+        for key in live:
+            section, field = key.split(".")
+            updates[section][field] = getattr(getattr(runtime, section), field)
+        if "heartbeat" in updates:
+            # 旧版共用冷却时间，单独改动任一项时固定斗图实际值（D232）。
+            source = runtime if f"heartbeat.{DUEL_COOLDOWN}" in live else self._runtime
+            updates["heartbeat"][DUEL_COOLDOWN] = (
+                source.heartbeat.effective_qq_emoji_duel_cooldown_seconds
+            )
+        candidate = validate_runtime_config(dict(self._runtime) | updates, "与运行值合并后的配置")
+        return RuntimeUpdate(runtime, {name: getattr(candidate, name) for name in sections})
+
+    async def apply_runtime(self, bridge: Bridge, update: RuntimeUpdate) -> None:
+        """在核心循环连续发布已校验的分区快照，保留各组件持有的对象引用。"""
+        if not update.sections:
+            return
+
+        def publish() -> None:
+            for section, candidate in update.sections.items():
+                active: BaseModel = getattr(self._runtime, section)
+                active.__setstate__(candidate.__getstate__())
+
+        await bridge.run(publish, name="config.apply_runtime")
+        self._compare_runtime(update.saved)
 
     def _validate_models_pair(self, raw: dict[str, Any]) -> None:
         models = validate_models_config(raw, "提交的模型配置")
@@ -717,8 +765,8 @@ class ConfigService:
         *,
         check_current: Callable[[RuntimeConfig], None] | None = None,
         expected: dict[str, Any] | None = None,
-    ) -> None:
-        """写入提交的覆盖并保留其它设置的有效值；成功后记录字段名并提示重启。"""
+    ) -> RuntimeUpdate:
+        """保留其他设置的有效值，落盘成功后返回可交给核心循环的分区快照。"""
         check_biochemical_write(changes)
         keys = set(runtime_field_names(changes))
         if not keys <= _WRITABLE_FIELDS:
@@ -756,28 +804,44 @@ class ConfigService:
                 else:
                     document[name] = value
 
-        config = apply_toml_edit(
+        update = apply_toml_edit(
             self.paths.runtime_config_file,
             edit,
-            lambda raw: self._validate_runtime_pair(raw, "提交的配置"),
+            lambda raw: self._runtime_update(self._validate_runtime_pair(raw, "提交的配置"), keys),
         )
-        self._compare_runtime(config)
+        self._compare_runtime(update.saved)
         logger.info("网页修改运行配置：%s", "、".join(runtime_field_names(changes)))
+        return update
 
-    def restore_runtime(self, key: str, expected: dict[str, Any] | None = None) -> tuple[Any, bool]:
+    def restore_runtime(
+        self, key: str, expected: dict[str, Any] | None = None
+    ) -> tuple[Any, bool, RuntimeUpdate]:
         """Restore one override after checking its displayed value."""
         check_biochemical_write([key])
         if key not in _runtime_restore_fields():
             raise ConfigError("这项设置没有可恢复的默认值。")
         if protected_reset(key) and expected is None:
             raise RuntimeConflictError("请核对受保护设置的当前值后再恢复。")
-        config, changed = self._restore_runtime_fields({key}, expected=expected)
-        return field_value(config, key), bool(changed)
+        config, changed, updates = self._restore_runtime_fields({key}, expected=expected)
+        return field_value(config, key), bool(changed), updates
 
     @staticmethod
     def _reset_keys(fields: list[str] | None, protected: bool) -> set[str]:
         eligible = {key for key in _runtime_restore_fields() if protected_reset(key) == protected}
         return eligible if fields is None else eligible.intersection(fields)
+
+    def _validate_reset(
+        self, raw: dict[str, Any], keys: set[str], before: dict[str, Any], removed: list[str]
+    ) -> tuple[RuntimeUpdate, list[str]]:
+        saved = self._validate_runtime_pair(raw, "恢复默认后的配置")
+        after = _visible_runtime_values(saved)
+        # 旧版共享开关或冷却时间时，删除一条覆盖可能恢复多个已选字段。
+        changed = [
+            key
+            for key in sorted(keys)
+            if key in removed or field_value(before, key) != field_value(after, key)
+        ]
+        return self._runtime_update(saved, changed), changed
 
     def preview_runtime_reset(self, fields: list[str] | None, protected: bool) -> dict[str, Any]:
         """Dry-run the same TOML edit as confirmation, including legacy overrides."""
@@ -790,9 +854,8 @@ class ConfigService:
         snapshot = reset_snapshot(document, keys, running)
         before = _visible_runtime_values(validate_runtime_config(document.unwrap(), "aureus.toml"))
         removed = remove_overrides(document, keys)
-        after = _visible_runtime_values(
-            self._validate_runtime_pair(document.unwrap(), "恢复默认后的配置")
-        )
+        update, affected = self._validate_reset(document.unwrap(), keys, before, removed)
+        after = _visible_runtime_values(update.saved)
         changes = [
             {
                 "key": key,
@@ -800,37 +863,37 @@ class ConfigService:
                 "after": field_value(after, key),
                 "running": field_value(running, key),
             }
-            for key in sorted(keys)
-            if key in removed or field_value(before, key) != field_value(after, key)
+            for key in affected
         ]
         return {"snapshot": snapshot, "changes": changes}
 
     def restore_all_runtime(
         self, fields: list[str] | None, protected: bool, snapshot: str
-    ) -> tuple[dict[str, Any], list[str]]:
+    ) -> tuple[dict[str, Any], list[str], RuntimeUpdate]:
         """Apply only a reviewed set of ordinary or protected overrides."""
         return self._restore_runtime_fields(self._reset_keys(fields, protected), snapshot=snapshot)
 
     def _restore_runtime_fields(
         self, keys: set[str], *, snapshot: str | None = None, expected: dict[str, Any] | None = None
-    ) -> tuple[dict[str, Any], list[str]]:
-        changed: list[str] = []
+    ) -> tuple[dict[str, Any], list[str], RuntimeUpdate]:
+        before: dict[str, Any] = {}
+        removed: list[str] = []
 
         def edit(document: TOMLDocument) -> None:
             if snapshot is not None and snapshot != reset_snapshot(
                 document, keys, _visible_runtime_values(self.runtime)
             ):
                 raise RuntimeConflictError("预览已失效，请重新查看变更范围。")
-            if expected is not None:
-                current = validate_runtime_config(document.unwrap(), "aureus.toml")
-                check_expected(_visible_runtime_values(current), keys, expected)
-            changed.extend(remove_overrides(document, keys))
+            current = validate_runtime_config(document.unwrap(), "aureus.toml")
+            before.update(_visible_runtime_values(current))
+            check_expected(before, keys, expected)
+            removed.extend(remove_overrides(document, keys))
 
-        config = apply_toml_edit(
+        update, changed = apply_toml_edit(
             self.paths.runtime_config_file,
             edit,
-            lambda raw: self._validate_runtime_pair(raw, "恢复默认后的配置"),
+            lambda raw: self._validate_reset(raw, keys, before, removed),
         )
         if changed:
             logger.info("网页恢复运行配置：%s", "、".join(changed))
-        return self._compare_runtime(config), changed
+        return self._compare_runtime(update.saved), changed, update

@@ -25,6 +25,7 @@ from aureus.heartbeat.conversation_identity import _is_proactive_entry, _person_
 from aureus.heartbeat.delivery_options import MessageDeliveryOptions, ReplyDeliveryOptions
 from aureus.heartbeat.emoji_followups import (
     FollowupContext,
+    FollowupPolicy,
     Selection,
     StickerRound,
 )
@@ -95,19 +96,27 @@ def _register_sticker_followup(
     route_permitted: Callable[[], bool],
     check_original: Callable[[], bool],
 ) -> PartReceipt:
-    policy = replace(
-        self._followup_policy,
-        cooldown_seconds=outcome.expression.emoji_cooldown(self._followup_policy.cooldown_seconds),
+    config = self._config
+    policy = FollowupPolicy(
+        config.qq_emoji_followup_enabled,
+        config.qq_emoji_followup_quiet_seconds,
+        outcome.expression.emoji_cooldown(config.qq_emoji_followup_cooldown_seconds),
+        config.qq_emoji_followup_round_window_seconds,
+        config.qq_emoji_had_emoji_window_seconds,
     )
     optional_followup = outcome.emoji_task is None
-    window = self._config.qq_emoji_followup_seconds
+    window = config.qq_emoji_followup_seconds
     if optional_followup:
         window = min(window, policy.round_window_seconds)
     quiet = timedelta(seconds=policy.quiet_seconds)
     recent = timedelta(seconds=policy.had_emoji_window_seconds)
 
     def permitted() -> bool:
-        return route_permitted() and self._social_receipts.get(key).latest_incoming <= through
+        return (
+            (not optional_followup or config.qq_emoji_followup_enabled)
+            and route_permitted()
+            and self._social_receipts.get(key).latest_incoming <= through
+        )
 
     def original_current() -> bool:
         return check_original() and not store.has_newer_incoming(key, through)

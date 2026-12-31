@@ -146,12 +146,7 @@ class ConversationPlanning:
         self._prompts = core.prompts
         self._timeline = core.timeline
         self._subagent_manager = subagent_manager
-        self._subagent = SubagentRunner[_Recall](
-            SubagentConfig.from_planner(core.config, core.context_allowances),
-            core.clock,
-            core.call,
-            core.subagent_web,
-        )
+        self._subagent_web = core.subagent_web
         self._memory_config = memory_config
         self._people = social.people
         self._session_settings = social.session_settings
@@ -167,6 +162,16 @@ class ConversationPlanning:
         self._capabilities = capabilities
         self._last_tool_summary = ""
         self._tool_activity_closed = False
+
+    @property
+    def _subagent(self) -> SubagentRunner[_Recall]:
+        """委派时读取当前规划上下文目标，保留本次执行的预算。"""
+        return SubagentRunner(
+            SubagentConfig.from_planner(self._config, self._context_allowances),
+            self._clock,
+            self._call,
+            self._subagent_web,
+        )
 
     def close_tool_activity(self) -> None:
         """Prevent an abandoned planner from starting writes after the shutdown wait."""

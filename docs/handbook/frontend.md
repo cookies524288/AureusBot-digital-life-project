@@ -151,6 +151,8 @@
 
 [RuntimeSettings](../../frontend/aureus-console/src/routes/config/settings.tsx) 负责草稿、生效提示、保存和恢复。`configFields` 从[字段元数据](../../frontend/aureus-console/src/routes/config/config-data.ts)构造控件，[场景导航](../../frontend/aureus-console/src/routes/config/destinations.ts)与[字段控件](../../frontend/aureus-console/src/routes/config/settings-controls.tsx)共享定位键。结构化列表通过[编辑器](../../frontend/aureus-console/src/routes/config/structured-editor.tsx)和[编码规则](../../frontend/aureus-console/src/routes/config/structured-values.ts)处理。字段本身的默认值、范围和依赖见[运行参数](config.md)。
 
+每行保留“恢复默认”，需要放弃未保存的草稿或撤销上次修改时使用顶部的整批操作。字体、密度和材质直接选择生效，要改回原样可重新选择。参数帮助和恢复预览按字段的 `effect` 显示[生效时机](backend.md#运行设置何时生效)。保存后按回执提示本次结果，按 `pending_runtime` 显示仍需重启的项和实际运行值。一批修改可以同时包含两种生效方式。
+
 | 操作 | 核对事项 |
 |---|---|
 | 平台设置 | 参考 [QQSettings](../../frontend/aureus-console/src/routes/inbox/qq-settings/index.tsx) 和 [qqGroups](../../frontend/aureus-console/src/routes/config/qq-fields.ts)。页面沿用全局布局、搜索和反馈，各平台分别保存草稿。在横屏和手机上检查能否直接定位设置、滚动到最后一项。 |

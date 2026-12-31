@@ -74,7 +74,7 @@ test('Vision controls explain the shared six-image and three-detail defaults', (
     chat_meme_glossary_count: 0 } as ConfigData
   function Settings() {
     const controls = renderControls({ data, fields: [total, detail], draft: emptyDraft(),
-      memoStatus: useMemoCapacityStatus(false), updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(),
+      memoStatus: useMemoCapacityStatus(false), updateField: vi.fn(), updateFields: vi.fn(),
       setRestoreTarget: vi.fn(), previewCleanup: vi.fn() })
     return <>{controls(total)}{controls(detail)}</>
   }
@@ -107,7 +107,7 @@ test.each<VisionControlScenario>([
 ])('Actual detail control retains its value and shows the effective cap for $enabled/$total/$detail', scenario => {
   const totalField = { ...setting('vision.max_images_per_request', 6), tab: 'vision', title: '单次附图上限',
     schema: { type: 'integer', minimum: 0, maximum: 10 }, defaultValue: 6 } as ConfigField
-  const detailField = { ...setting('vision.high_detail_images_per_request', scenario.detail), tab: 'vision',
+  const detailField = { ...setting('vision.high_detail_images_per_request', scenario.detail), tab: 'vision', effect: 'live',
     title: '其中高画质张数', schema: { type: 'integer', minimum: 0, maximum: 10 }, defaultValue: 3 } as ConfigField
   const enabledField = { ...setting('vision.enabled', scenario.enabled), schema: { type: 'boolean' } } as ConfigField
   const data = { config: { vision: { enabled: scenario.enabled, max_images_per_request: scenario.total,
@@ -122,7 +122,7 @@ test.each<VisionControlScenario>([
     : editDraft(emptyDraft(), entries)
   function Settings() {
     const controls = renderControls({ data, fields: [enabledField, totalField, detailField], draft,
-      memoStatus: useMemoCapacityStatus(false), updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(),
+      memoStatus: useMemoCapacityStatus(false), updateField: vi.fn(), updateFields: vi.fn(),
       setRestoreTarget: vi.fn(), previewCleanup: vi.fn() })
     return <>{controls(totalField)}{controls(detailField)}</>
   }
@@ -136,9 +136,10 @@ test.each<VisionControlScenario>([
   expect(control).toContain('value="' + (scenario.invalidDraft ?? scenario.draftDetail ?? scenario.detail) + '"')
   expect(control.includes('disabled=""')).toBe(scenario.disabled)
   expect(markup).toContain(scenario.message)
+  expect(markup).not.toContain('放弃本项修改')
   const tip = markup.split('id="config-setting-vision.high_detail_images_per_request-help"')[1].split('</details>')[0]
-  expect(tip).toContain('重启后生效')
-  expect(tip.match(/重启/g)).toHaveLength(1)
+  expect(tip).toContain('立即生效')
+  expect(tip).not.toContain('重启')
   expect(tip).not.toContain('<button')
   expect(tip).toMatch(/<details.*取值范围 0–10 张/)
 })
@@ -201,11 +202,11 @@ test('A disabled invalid draft is recoverable and cannot block the parent write'
   expect(child.original).toBe(7)
 })
 
-test('纯文本等待可在无视觉模型或关闭直接看图时编辑，校验小数范围并展示重启差异', () => {
+test('纯文本等待可在无视觉模型或关闭直接看图时编辑，校验小数范围并展示外部改动的差异', () => {
   const key = 'vision.text_image_wait_seconds'
   const title = '纯文本识图等待上限（秒）'
   const field: ConfigField = { ...setting(key, 0.25), tab: 'vision', title,
-    effect: 'restart', schema: { type: 'number', minimum: 0, maximum: 5 }, defaultValue: 2 }
+    effect: 'live', schema: { type: 'number', minimum: 0, maximum: 5 }, defaultValue: 2 }
   const data = { config: { vision: { enabled: false, background_descriptions: false, [field.field]: 0.25 } },
     pending_runtime: { [key]: 2 }, schema: {}, exists: true, readonly: [], no_default: [],
     password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
@@ -219,7 +220,7 @@ test('纯文本等待可在无视觉模型或关闭直接看图时编辑，校�
   expect(removeFields(draft, [key]).values).toEqual({})
   function SavedControl() {
     return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
-      updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
+      updateField: vi.fn(), updateFields: vi.fn(), setRestoreTarget: vi.fn(),
       previewCleanup: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
   }
   const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
@@ -253,22 +254,24 @@ test.each(imageSwitches)('%s 可独立保存和撤销，直传为零和后台说
   expect(removeFields(draft, [key]).values).toEqual({})
 })
 
-test.each(imageSwitches)('%s 缺少模型时显示待重启的差异，保留开关和恢复默认值操作', (key, title, reason, hint) => {
-  const field: ConfigField = { ...setting(key, false), tab: 'vision', title,
-    effect: 'restart', schema: { type: 'boolean' }, defaultValue: true }
+test.each(imageSwitches)('%s 缺少模型时显示即时生效，保留开关和恢复默认值操作', (key, title, reason, hint) => {
+  const field: ConfigField = { ...setting(key, true), tab: 'vision', title,
+    effect: 'live', schema: { type: 'boolean' }, defaultValue: true }
   function SavedControl() {
-    const data = { config: { vision: { [field.field]: false } }, pending_runtime: { [key]: true },
+    const data = { config: { vision: { [field.field]: true } }, pending_runtime: {},
       schema: {}, exists: true, readonly: [], no_default: [], password_sections: [], biochemical_sources: {}, chat_meme_glossary_count: 0 }
     return renderControls({ data, fields: [field], draft: emptyDraft(), memoStatus: useMemoCapacityStatus(false),
-      updateField: vi.fn(), updateFields: vi.fn(), discardField: vi.fn(), setRestoreTarget: vi.fn(),
+      updateField: vi.fn(), updateFields: vi.fn(), setRestoreTarget: vi.fn(),
       previewCleanup: vi.fn(), models: { applied_organs: [] } as unknown as ModelsView })(field)
   }
   const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><SavedControl /></QueryClientProvider>)
   expect(html).toContain(`恢复${title}默认值`)
   expect(html).toContain(reason)
   expect(html).toContain(hint)
-  expect(html).toMatch(/待重启，查看差异.*当前运行值为 开启.*已保存值为 关闭/)
-  expect(html).not.toMatch(/disabled=|checked=/)
+  expect(html).toContain('立即生效')
+  expect(html).not.toContain('待重启')
+  expect(html).toContain('checked=')
+  expect(html).not.toContain('disabled=')
 })
 
 test('Correction delay renders a text range input with example placeholder', () => {

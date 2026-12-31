@@ -684,13 +684,15 @@ def test_tuning_compares_and_applies_only_current_authorized_summary_facts(
             assert applied.status_code == expected_status, applied.text
             saved = service.read_runtime()[1]
             if change in {"none", "no_improvement"}:
-                assert applied.json() == {"ok": True, "saved": 2, "restart_required": True}
+                assert applied.json() == {"ok": True, "saved": 2, "restart_required": False}
                 assert saved.memory == MemoryConfig(query_default_limit=2)
             elif change in {"config", "final_config"}:
                 assert saved.memory == MemoryConfig(heuristic_max_results=7)
             else:
                 assert not paths.runtime_config_file.exists()
-            assert service.runtime.memory.query_default_limit == 1
+            assert service.runtime.memory.query_default_limit == (
+                2 if expected_status == 200 else 1
+            )
     finally:
         sessions.close()
         timeline.close()

@@ -223,6 +223,9 @@ const feedback = document.querySelector('.config-feedback [role=status]');
 const row = tabs.querySelector('button').offsetHeight;
 const font = details.querySelector('select[aria-label=界面字体]');
 const reset = details.querySelector('button[aria-label=恢复界面字体默认值]');
+// 短屏或搜索结果展开时，先在详情区滚到字体所在行。
+font.scrollIntoView({block: 'center', behavior: 'instant'});
+await frame();
 const style = getComputedStyle(font);
 const arrow = getComputedStyle(font.parentElement, '::after');
 const context = document.createElement('canvas').getContext('2d');

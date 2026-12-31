@@ -58,11 +58,12 @@ const field = document.activeElement;
 const hint = document.getElementById(field.getAttribute('aria-describedby'));
 const help = field.closest('.ui-setting-row').querySelector('.ui-field-help');
 const tip = help.popoverTargetElement;
+if (!help.closest('.ui-setting-label').contains(hint) || !hint.getClientRects().length
+    || !hint.innerText.includes('最久未更新') || !hint.innerText.includes('永久删除'))
+  throw Error('备忘录上限的行内提示缺少替换或删除规则');
 help.click();
 await wait(() => tip.matches(':popover-open'), '备忘录上限提示');
-if (!tip.contains(hint) || !hint.innerText.includes('最久未更新')
-    || !hint.innerText.includes('永久删除'))
-  throw Error('备忘录上限的简短提示缺少替换或删除规则');
+if (!tip.innerText.includes('立即生效')) throw Error('备忘录上限缺少生效时间');
 tip.querySelector('summary').click();
 await wait(() => tip.querySelector('details').open, '备忘录上限参数详情');
 if (!tip.matches(':popover-open') || tip.innerText.split('所有会话共用此上限').length !== 2)

@@ -19,13 +19,13 @@ import { applyFont, currentFont } from '../../lib/font'
 import { ThemeToggle } from '../../Shell'
 import { accessDenied, challengeKey, changeConfigValue, configError, configReceipt, configFields, configGroups, configKey, configOptions, configSection, fontField } from './config-data'
 import type { ConfigData, ConfigField } from './config-data'
-import { lowersActiveLimit, memoLimitKey, retentionReduction } from './config-data'
+import { changeEffect, lowersActiveLimit, memoLimitKey, retentionReduction, runningValue } from './config-data'
 import { CapacityReview, type MemoCapacity, useMemoCapacityStatus } from './memo-capacity'
 import { destinations, editors, isPlatformField, scenarioFor, searchDestinations, settingKey, type Editor } from './destinations'
 import { AppearancePanel } from './AppearancePanel'
 import { ResetPreview, resetValue, type ResetReview } from './reset-preview'
 import { draftRoot, editDraft, emptyDraft, globalDraft, invalidateRelated, qqDraft, removeFields, requiresReview,
-  refreshCapacity, runtimeEditor, type Draft, type Entry } from './runtime-draft'
+  refreshCapacity, runtimeEditor, savedConfig, type Draft, type Entry } from './runtime-draft'
 import { modelsOptions } from '../models/models-data'
 import { fieldId, renderControls } from './settings-controls'
 
@@ -64,7 +64,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const [located, setLocated] = useState<string>()
   const appliedFocus = useRef<string>(undefined)
   const [font, setFont] = useState(currentFont)
-  const [previousFont, setPreviousFont] = useState<ReturnType<typeof currentFont>>()
   const status = useQuery({ ...platformStatusRefresh, queryKey: queryKeys.qqStatus, enabled: !full && !!data,
     queryFn: ({ signal }) => apiData<{ available?: boolean; enabled: boolean; connected: boolean; last_error: string | null }>('/api/qq/status', { signal: platformStatusSignal(signal) }) })
   const session = useQuery({ queryKey: ['config', 'qq-session'], enabled: !full && !!data,
@@ -188,7 +187,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
   const qqConfig = data && configSection(data.config, 'qq')
 
   function updateFont(next: 'mixed' | 'pixel' | 'system', restore = false) {
-    if (font !== next) setPreviousFont(font)
     setFont(next)
     applyFont(next, restore)
   }
@@ -205,10 +203,6 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     editor.schedule(next, Boolean(immediate), keys)
   }
   function updateField(field: ConfigField, raw: string | boolean) { updateFields([[field, raw]]) }
-  function discardField(field: ConfigField) {
-    if (saving) { setError('正在保存，请稍后再放弃。'); return }
-    editor.schedule({ ...removeFields(draft, [field.key]), failed: undefined }, false)
-  }
   function undo() {
     const undo = draft.undo
     if (!undo || controlsBlocked) return
@@ -317,13 +311,12 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       { field: field.key, expected: { [field.key]: field.original }, password: confirmation,
         memo_capacity_snapshot: restore?.capacity?.snapshot })
     if (getAuth() !== currentSession) return
-    client.setQueryData<ConfigData>(configKey, current => current && { ...current,
-      config: changeConfigValue(current.config, field, result.value) })
+    client.setQueryData<ConfigData>(configKey, current => current && savedConfig(current,
+      changeConfigValue(current.config, field, result.value), [field], { ...result, changed: result.changed ? [field.key] : [] }))
     const next = removeFields(editor.read() ?? draft, [field.key])
     editor.write({ ...next, receipt: undefined, failed: undefined, undo: result.changed
       ? { previous: { [field.key]: field.original }, saved: { [field.key]: result.value } } : next.undo })
-    invalidateRelated(client)
-    if (field.key === memoLimitKey) void client.invalidateQueries({ queryKey: queryKeys.monitor })
+    invalidateRelated(client, [field.key])
     setMessage(configReceipt('已恢复默认', result.changed, result.restart_required, result.memos_removed))
     await query.refetch({ throwOnError: true })
   }
@@ -347,9 +340,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
     if (getAuth() !== currentSession) return
     await client.cancelQueries({ queryKey: configKey, exact: true })
     if (getAuth() !== currentSession) return
-    client.setQueryData(configKey, { ...data, config: result.config })
-    invalidateRelated(client)
-    if (result.memos_removed != null) void client.invalidateQueries({ queryKey: queryKeys.monitor })
+    client.setQueryData(configKey, savedConfig(data, result.config, inventory, result))
+    invalidateRelated(client, result.changed)
     setMessage(configReceipt('已恢复核对过的设置', result.changed.length > 0, result.restart_required, result.memos_removed))
     setReview(undefined)
     editor.write({ ...draft, receipt: undefined, undo: undefined })
@@ -402,7 +394,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
 
   const models = useQuery({ ...modelsOptions, enabled: Boolean(data) && full, staleTime: 30_000 })
   const renderField = renderControls({
-    data, fields, draft, updateField, updateFields, discardField, setRestoreTarget, previewCleanup, memoStatus,
+    data, fields, draft, updateField, updateFields, setRestoreTarget, previewCleanup, memoStatus,
     models: models.isError ? undefined : models.data,
   })
 
@@ -521,8 +513,7 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
               </FieldHelp>
               <Text id="config-font-hint">{fontField.hint}</Text>
             </>}
-            reset={<IconButton size="sm" icon="reset" label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)} />}
-            feedback={previousFont && <IconButton icon="undo" label="撤销字体修改" size="sm" type="button" onClick={() => updateFont(previousFont)} />}>
+            reset={<IconButton size="sm" icon="reset" label="恢复界面字体默认值" onClick={() => updateFont('pixel', true)} />}>
             <Select id={fieldId(fontField.key)} aria-label={fontField.title} aria-describedby="config-font-hint" value={font}
               onChange={event => updateFont(event.target.value as 'mixed' | 'pixel' | 'system')}
               options={[{ value: 'pixel', label: '全部像素（默认）' }, { value: 'mixed', label: '混合' }, { value: 'system', label: '全部系统' }]} />
@@ -569,13 +560,15 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       onCancel={() => setCleanup(undefined)} onConfirm={() => perform(confirmCleanup)} />}
     {reviewEdits && canReview && <ConfirmDialog open title={reductions.length ? '缩短数据保留范围' : '核对设置变更'} danger
       message={<>
-        <Text>仅保存下列修改。{changedFields.some(field => field.key === memoLimitKey) && '备忘录上限立即生效。'}
-          {changedFields.some(field => field.key !== memoLimitKey) && '其他设置重启后生效。启用权限可能扩大可用资料或公开操作的范围。'}</Text>
+        <Text>仅保存下列修改。
+          {changedFields.some(field => field.key !== memoLimitKey) && '启用权限可能扩大可用资料或公开操作的范围。'}</Text>
         {changedFields.map(field => {
           const before = field.key === memoLimitKey && reviewEdits.capacity ? reviewEdits.capacity.saved_limit : field.original
+          const running = field.key === memoLimitKey && reviewEdits.capacity ? reviewEdits.capacity.active_limit : runningValue(field, data?.pending_runtime)
           return <Stack key={field.key} gap="xs">
             <CardHeading title={field.title} />
             <Text>{resetValue(field, before)} → {resetValue(field, draft.values[field.key])}</Text>
+            <Text>{changeEffect(field, draft.values[field.key], running, '保存')}</Text>
             {data?.retention_warnings?.[field.key] && <Text>{data.retention_warnings[field.key]}</Text>}
           </Stack>
         })}
@@ -588,7 +581,8 @@ export default function RuntimeSettings({ onBack, focusField, openEditor, openPl
       message={restoreTarget && canReview && <>
         <CardHeading title={restoreTarget.title} />
         <Text>{resetValue(restoreTarget, restoreTarget.original)} → {resetValue(restoreTarget, restoreTarget.defaultValue)}</Text>
-        <Text>{restoreTarget.key === memoLimitKey ? '保存后立即生效。' : '重启后使用恢复值。'}未保存的该项草稿会被丢弃。</Text>
+        <Text>{changeEffect(restoreTarget, restoreTarget.defaultValue,
+          restore?.capacity?.active_limit ?? runningValue(restoreTarget, data?.pending_runtime), '恢复')}。未保存的该项草稿会被丢弃。</Text>
         {data?.retention_warnings?.[restoreTarget.key] && <Text>{data.retention_warnings[restoreTarget.key]}</Text>}
         {restore?.capacity && <CapacityReview preview={restore.capacity} />}
         {protectedReset && <Field label="当前网页密码"><Input ref={resetPassword} required type="password" autoComplete="current-password" disabled={busy} /></Field>}

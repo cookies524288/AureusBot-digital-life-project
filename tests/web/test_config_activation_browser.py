@@ -166,7 +166,7 @@ name.click();
             activate(browser, "确认恢复")
             _evaluate(
                 browser,
-                "await wait(() => text('已恢复默认，与当前运行值一致。') && "
+                "await wait(() => text('已恢复默认，已生效。') && "
                 "!document.querySelector('input[type=password]'), 'reset applied');",
             )
         assert len(fixture.config_writes) == 3
@@ -195,7 +195,7 @@ name.click();
             "expected": {"time.timezone": "UTC"},
             "confirm_retention": False,
         }
-        # Return to the running host clock before isolating the next setting's restart flag.
+        # 恢复宿主时区，后续应只留下草稿，不残留重启提示。
         activate(browser, "恢复时区默认值")
         activate(browser, "确认恢复")
         _evaluate(
@@ -208,6 +208,7 @@ name.click();
             "expected": {"time.timezone": "UTC+8:00"},
         }
         settings_value(browser, "样本保留期（天）", "0")
+        assert not browser.evaluate("!!document.querySelector('button[aria-label=放弃本项修改]')")
         activate(browser, "聊天与回复")
         activate(browser, "恢复每次进入会话处理的最新未读条数默认值")
         assert not browser.evaluate("!!document.querySelector('dialog[open] input')")
@@ -239,9 +240,12 @@ if (r.top - fbr.top < 3 || fbr.bottom - r.bottom < 4 || fb.scrollHeight > fb.cli
         activate(browser, "撤销上次修改")
         _evaluate(
             browser,
-            "await wait(() => text('未保存 1 项') && text('1 项设置将在重启后生效。'), 'undo');",
+            "await wait(() => text('未保存 1 项') && !text('项设置将在重启后生效。') && "
+            "document.querySelector('[aria-label=每次进入会话处理的最新未读条数]').value === '40', "
+            "'撤销后保存');",
         )
         assert fixture.service.read_runtime()[1].heartbeat.inbox_read_limit == 40
+        assert fixture.service.runtime.heartbeat.inbox_read_limit == 40
         _evaluate(browser, "document.querySelector('.cfg-tabs button').click();")
         assert (
             browser.evaluate("document.querySelector('[aria-label=\"样本保留期（天）\"]').value")
@@ -264,7 +268,8 @@ const rows = () => [...document.querySelectorAll('.ui-setting-row')].flatMap(row
   const tip = document.getElementById(id + '-help');
   const hint = document.getElementById(id + '-hint');
   const sentence = hint?.textContent.trim();
-  if (!tip?.contains(hint) || tip.querySelector('details')?.contains(hint) ||
+  if (!row.querySelector('.ui-setting-label')?.contains(hint) || tip?.contains(hint) ||
+      !['只读', '立即生效', '重启后生效'].includes(tip?.querySelector('p')?.textContent) ||
       !sentence || sentence.length > 32 ||
       /[。！？!?].|[；;]|不代表|不说明|不等于|不意味着/s.test(sentence))
     throw Error('Expected one short setting hint for ' + path);

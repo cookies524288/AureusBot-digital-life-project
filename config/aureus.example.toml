@@ -440,7 +440,7 @@ config_version = 1
 # 群管理操作还需要单独的群授权和实际管理员权限，各群默认关闭。
 # 禁止重新入群还需明确授权移除成员。
 # chat_actions_enabled = true
-# 仅处理收到的请求。更改模式后重启生效。
+# 仅处理收到的请求。在控制台修改模式后，按新设置处理后续请求。
 # off 忽略，manual 记录后由使用者在 QQ 处理，auto 交给模型判断。
 # 仅好友请求支持 accept_all。测试群模式下两种请求均停用。
 # friend_request_mode = "off"
@@ -652,7 +652,7 @@ config_version = 1
 # min_interval_hours = 1.0
 # max_interval_hours = 48.0
 # 以首次确认送达为起点，按小时计算回应窗口。仅到期前的有效消息计入回应。
-# 重启后的新设置只影响后续发起的联系。
+# 在控制台保存后，新设置只影响后续发起的联系。
 # answer_window_hours = 6.0  # 私聊的回应窗口，包括好友。
 # group_answer_window_hours = 6.0  # 群聊的回应窗口，独立于 group_cooldown_hours。
 # 同一私聊连续几次没回应后停止，直到对方先开口。

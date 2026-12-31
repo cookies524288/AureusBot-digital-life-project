@@ -77,18 +77,14 @@ def build_attention(
     )
     if inbox is None:
         return observer, attention, None
-    platform = InboxAttention(
+    platform = InboxAttention.from_config(
         inbox,
         core.timeline,
         people,
         ((account.platform, account.id) for account in core.identity.user.accounts),
         enabled=enabled,
-        read_limit=config.inbox_read_limit,
-        stale_message_seconds=config.inbox_stale_message_seconds,
+        config=config,
         clock=core.clock,
-        residence_seconds=config.inbox_residence_seconds,
-        mention_pull_enabled=config.mention_pull_enabled,
-        idle_before_reading_seconds=config.inbox_idle_before_reading_seconds,
         people_attention=attention,
     )
     return observer, attention, platform

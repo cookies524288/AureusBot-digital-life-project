@@ -50,19 +50,19 @@ def test_roleplay_status_reports_only_the_active_read_only_flag(tmp_path: Path) 
         rig.close()
 
 
-def test_qq_request_modes_apply_independently_after_restart(rig: ConfigRig) -> None:
+def test_qq_request_modes_apply_independently_live(rig: ConfigRig) -> None:
     view = rig.client.get("/api/config").json()
     fields = view["schema"]["$defs"]["QQConfig"]["properties"]
     for field in ("friend_request_mode", "group_invitation_mode"):
         assert view["config"]["qq"][field] == "off"
         meta = fields[field]["x-aureus-meta"]
-        assert (meta["tab"], meta["group"], meta["effect"]) == ("qq", "requests", "restart")
+        assert (meta["tab"], meta["group"], meta["effect"]) == ("qq", "requests", "live")
         assert set(meta["choice_labels"]) == set(fields[field]["enum"])
 
     for key, value in (("friend_request_mode", "accept_all"), ("group_invitation_mode", "auto")):
         result = rig.client.put("/api/config", json={"changes": {"qq": {key: value}}})
-        assert result.status_code == 200 and result.json()["restart_required"]
-        assert getattr(rig.service.runtime.qq, key) == "off"
+        assert result.status_code == 200 and not result.json()["restart_required"]
+        assert getattr(rig.service.runtime.qq, key) == value
         assert getattr(load_runtime_config(rig.paths).qq, key) == value
     for key, value in (("friend_request_mode", True), ("group_invitation_mode", "accept_all")):
         result = rig.client.put("/api/config", json={"changes": {"qq": {key: value}}})
@@ -76,7 +76,7 @@ def test_qq_request_modes_apply_independently_after_restart(rig: ConfigRig) -> N
     assert cold.friend_request_mode == cold.group_invitation_mode == "manual"
 
 
-def test_initiative_windows_apply_independently_after_restart(rig: ConfigRig) -> None:
+def test_initiative_windows_apply_independently_live(rig: ConfigRig) -> None:
     path = rig.paths.runtime_config_file
     path.write_text("[initiative]\nanswer_window_hours = 1.0\n", encoding="utf-8")
     view = rig.client.get("/api/config").json()
@@ -87,13 +87,48 @@ def test_initiative_windows_apply_independently_after_restart(rig: ConfigRig) ->
     assert path.read_bytes() == before
     changes = {"initiative": {"group_answer_window_hours": 2.5}}
     result = rig.client.put("/api/config", json={"changes": changes})
-    assert result.json()["restart_required"]
-    assert rig.service.runtime.initiative.group_answer_window_hours == 6.0
+    assert not result.json()["restart_required"]
+    assert rig.service.runtime.initiative.group_answer_window_hours == 2.5
+    assert (
+        rig.service.runtime.initiative.answer_window_hours
+        == RuntimeConfig().initiative.answer_window_hours
+    )
     saved = rig.client.get("/api/config").json()["config"]["initiative"]
     cold = load_runtime_config(rig.paths).initiative
     assert cold.answer_window_hours == saved["answer_window_hours"] == 1.0
     assert cold.group_answer_window_hours == saved["group_answer_window_hours"] == 2.5
     assert cold.group_cooldown_hours == 6.0
+
+
+def test_live_edit_checks_running_pair_before_replacing_file(rig: ConfigRig) -> None:
+    path = rig.paths.runtime_config_file
+    path.write_text("[heartbeat]\ntyping_jitter_max_seconds = 6.0\n", encoding="utf-8")
+    original = path.read_bytes()
+    running = rig.service.runtime.heartbeat
+    before = running.typing_jitter_min_seconds
+    changes = {"heartbeat": {"typing_jitter_min_seconds": 5.0}}
+    rejected = rig.client.put("/api/config", json={"changes": changes})
+    assert rejected.status_code == 422 and "运行值" in rejected.json()["detail"]
+    assert path.read_bytes() == original and running.typing_jitter_min_seconds == before
+    changes["heartbeat"]["typing_jitter_max_seconds"] = 7.0
+    result = rig.client.put("/api/config", json={"changes": changes})
+    assert result.is_success and not result.json()["restart_required"]
+    assert (running.typing_jitter_min_seconds, running.typing_jitter_max_seconds) == (5, 7)
+
+
+def test_live_style_edit_keeps_independent_gate_and_resets_legacy_pair(rig: ConfigRig) -> None:
+    running = rig.service.runtime.style_guard
+    result = rig.client.put("/api/config", json={"changes": {"style_guard": {"enabled": False}}})
+    assert result.is_success and not result.json()["restart_required"]
+    assert not running.enabled and running.intercept_model_errors
+    rig.paths.runtime_config_file.write_text("[style_guard]\nenabled = false\n", encoding="utf-8")
+    rig.service._runtime = load_runtime_config(rig.paths)
+    running = rig.service.runtime.style_guard
+    assert not running.enabled and not running.intercept_model_errors
+    reset = rig.client.post("/api/config/restore-defaults", json=rig.reviewed_reset(protected=True))
+    assert reset.is_success and not reset.json()["restart_required"]
+    assert reset.json()["changed"] == ["style_guard.enabled", "style_guard.intercept_model_errors"]
+    assert running.enabled and running.intercept_model_errors
 
 
 def save_original(rig: ConfigRig) -> None:
@@ -234,7 +269,7 @@ def test_priority_handoff_settings_restore_legacy_value(rig: ConfigRig, save_fir
     data = rig.client.get("/api/config").json()
     fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
     assert data["config"]["heartbeat"][field] is False
-    assert legacy not in fields and fields[field]["x-aureus-meta"]["effect"] == "restart"
+    assert legacy not in fields and fields[field]["x-aureus-meta"]["effect"] == "live"
     if save_first:
         saved = rig.client.put("/api/config", json={"changes": {"heartbeat": {field: True}}})
         assert saved.status_code == 200 and not saved.json()["restart_required"]
@@ -341,13 +376,14 @@ def test_followup_threshold_survives_unrelated_save_and_resets_alone(
     assert (schema["default"], schema["minimum"], schema["maximum"]) == (0.42, 0, 1)
     meta = schema["x-aureus-meta"]
     assert meta["tab"] == "emoji" and meta["title"] == "补图匹配阈值"
-    assert meta["effect"] == "restart" and "0.35" in meta["hint"]
+    assert meta["effect"] == "live" and "0.35" in meta["hint"]
     assert key not in before["readonly"] and key not in before["no_default"]
     saved = rig.client.put(endpoint, json={"changes": {"heartbeat": {field: value}}})
-    assert saved.status_code == 200 and saved.json()["restart_required"]
+    assert saved.status_code == 200 and not saved.json()["restart_required"]
     assert saved.json()["changed"] == [key]
     view = rig.client.get(endpoint).json()
-    assert view["pending_runtime"] == {key: 0.42}
+    assert not view["pending_runtime"]
+    assert rig.service.runtime.heartbeat.qq_emoji_followup_threshold == value
     assert view["config"]["heartbeat"][field] == value
     changed = {"heartbeat": {"qq_emoji_semantic_threshold": 0.55}}
     assert rig.client.put(endpoint, json={"changes": changed}).status_code == 200
@@ -375,7 +411,8 @@ def test_d232_legacy_cooldown_is_preserved_when_followup_setting_changes(rig: Co
         "/api/config",
         json={"changes": {"heartbeat": {"qq_emoji_followup_threshold": 0.73}}},
     )
-    assert response.status_code == 200 and response.json()["restart_required"]
+    assert response.status_code == 200 and not response.json()["restart_required"]
+    assert rig.service.runtime.heartbeat.effective_qq_emoji_duel_cooldown_seconds == 180.0
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     assert raw["heartbeat"]["qq_emoji_followup_threshold"] == 0.73
     assert raw["heartbeat"]["qq_emoji_followup_cooldown_seconds"] == 75.0
@@ -388,6 +425,8 @@ def test_d232_legacy_cooldown_is_preserved_when_followup_setting_changes(rig: Co
     )
     assert response.status_code == 200
     assert response.json()["changed"] == ["heartbeat.qq_emoji_followup_cooldown_seconds"]
+    assert rig.service.runtime.heartbeat.qq_emoji_followup_cooldown_seconds == 30.0
+    assert rig.service.runtime.heartbeat.effective_qq_emoji_duel_cooldown_seconds == 180.0
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     assert raw["heartbeat"]["qq_emoji_followup_cooldown_seconds"] == 30.0
     assert raw["heartbeat"]["qq_emoji_duel_cooldown_seconds"] == 75.0
@@ -486,6 +525,9 @@ def test_d232_restore_all_discards_old_shared_cooldown(rig: ConfigRig) -> None:
         "[heartbeat]\nqq_emoji_followup_cooldown_seconds = 75.0\n",
         encoding="utf-8",
     )
+    rig.service._runtime = load_runtime_config(rig.paths)
+    running = rig.service.runtime.heartbeat
+    assert running.effective_qq_emoji_duel_cooldown_seconds == 75.0
     assert (
         rig.client.get("/api/config").json()["config"]["heartbeat"][
             "qq_emoji_duel_cooldown_seconds"
@@ -497,7 +539,13 @@ def test_d232_restore_all_discards_old_shared_cooldown(rig: ConfigRig) -> None:
     values = restored.json()["config"]["heartbeat"]
     assert values["qq_emoji_followup_cooldown_seconds"] == 60.0
     assert values["qq_emoji_duel_cooldown_seconds"] == 180.0
-    assert restored.json()["changed"] == ["heartbeat.qq_emoji_followup_cooldown_seconds"]
+    assert restored.json()["changed"] == [
+        "heartbeat.qq_emoji_duel_cooldown_seconds",
+        "heartbeat.qq_emoji_followup_cooldown_seconds",
+    ]
+    assert not restored.json()["restart_required"]
+    assert running.effective_qq_emoji_duel_cooldown_seconds == 180.0
+    assert running.qq_emoji_followup_cooldown_seconds == 60.0
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     assert "qq_emoji_followup_cooldown_seconds" not in raw.get("heartbeat", {})
     assert "qq_emoji_duel_cooldown_seconds" not in raw.get("heartbeat", {})
@@ -567,15 +615,15 @@ def test_image_switch_saved_running_and_reviewed_reset(
     assert schema["default"] is True and schema["type"] == "boolean"
     meta = schema["x-aureus-meta"]
     assert meta["tab"] == "vision" and meta["title"] == title
-    assert meta["effect"] == "restart" and not meta.get("depends_on")
+    assert meta["effect"] == "live" and not meta.get("depends_on")
     assert key not in before["readonly"] and key not in before["no_default"]
     result = rig.client.put(endpoint, json={"changes": {"vision": {field: False}}})
-    assert result.status_code == 200 and result.json()["restart_required"]
+    assert result.status_code == 200 and not result.json()["restart_required"]
     assert result.json()["changed"] == [key]
     view = rig.client.get(endpoint).json()
     assert view["config"]["vision"] == {**before["config"]["vision"], field: False}
-    assert view["pending_runtime"] == {key: True}
-    assert rig.service.runtime.vision.model_dump()[field] is True
+    assert not view["pending_runtime"]
+    assert rig.service.runtime.vision.model_dump()[field] is False
     cold = ConfigService(rig.paths, load_runtime_config(rig.paths))
     assert cold.runtime.vision.model_dump()[field] is False
     assert not cold.view_runtime()["pending_runtime"]
@@ -592,7 +640,7 @@ def test_image_switch_saved_running_and_reviewed_reset(
     assert load_runtime_config(rig.paths).vision.model_dump()[field] is True
 
 
-def test_image_wait_retains_saved_value_until_restart_and_supports_reset(rig: ConfigRig) -> None:
+def test_image_wait_updates_live_and_supports_reset(rig: ConfigRig) -> None:
     endpoint = "/api/config"
     field = "text_image_wait_seconds"
     key = f"vision.{field}"
@@ -602,16 +650,16 @@ def test_image_wait_retains_saved_value_until_restart_and_supports_reset(rig: Co
     assert (schema["minimum"], schema["maximum"]) == (0, 5)
     meta = schema["x-aureus-meta"]
     assert meta["tab"] == "vision" and meta["title"] == "纯文本识图等待上限（秒）"
-    assert meta["effect"] == "restart" and not meta.get("depends_on")
+    assert meta["effect"] == "live" and not meta.get("depends_on")
     assert key not in before["readonly"] and key not in before["no_default"]
     for value in (0, 5, 0.25):
         result = rig.client.put(endpoint, json={"changes": {"vision": {field: value}}})
-        assert result.status_code == 200 and result.json()["restart_required"]
+        assert result.status_code == 200 and not result.json()["restart_required"]
         assert result.json()["changed"] == [key]
         view = rig.client.get(endpoint).json()
         assert view["config"]["vision"] == {**before["config"]["vision"], field: value}
-        assert view["pending_runtime"] == {key: 2.0}
-        assert rig.service.runtime.vision.text_image_wait_seconds == 2.0
+        assert not view["pending_runtime"]
+        assert rig.service.runtime.vision.text_image_wait_seconds == value
         cold = ConfigService(rig.paths, load_runtime_config(rig.paths))
         assert cold.runtime.vision.text_image_wait_seconds == value
         assert not cold.view_runtime()["pending_runtime"]
@@ -973,8 +1021,9 @@ def test_save_keeps_comments_and_other_sections_and_reports_changed_fields(rig: 
     assert response.json() == {
         "ok": True,
         "changed": ["diary.write_after_hour"],
-        "restart_required": True,
+        "restart_required": False,
     }
+    assert rig.service.runtime.diary.write_after_hour == 21
     text = rig.paths.runtime_config_file.read_text(encoding="utf-8")
     assert ORIGINAL.split("[diary]")[0] in text
     assert ORIGINAL.split("[heartbeat]")[1] in text
@@ -982,7 +1031,7 @@ def test_save_keeps_comments_and_other_sections_and_reports_changed_fields(rig: 
     assert "max_chars = 1500  # 别的字段保持原样" in text
     assert text.index("max_chars") < text.index("write_after_hour = 21") < text.index("[heartbeat]")
     assert rig.client.get("/api/config").json()["config"]["diary"]["write_after_hour"] == 21
-    assert rig.client.get("/api/overview").json()["restart_required"] is True
+    assert rig.client.get("/api/overview").json()["restart_required"] is False
     before = rig.paths.runtime_config_file.stat().st_mtime_ns
     assert rig.client.put(
         "/api/config", json={"changes": {"diary": {"write_after_hour": 21}}}
@@ -1033,9 +1082,13 @@ def test_write_failure_preserves_bytes_and_restart_flag(
         raise OSError("disk failed")
 
     monkeypatch.setattr("aureus.common.toml_edit.os.replace", fail)
-    response = rig.client.put("/api/config", json={"changes": {"log_level": "DEBUG"}})
+    response = rig.client.put(
+        "/api/config",
+        json={"changes": {"log_level": "DEBUG", "heartbeat": {"typing_delay_enabled": False}}},
+    )
     assert response.status_code == 500
     assert response.json()["detail"] == "写不进配置文件。"
+    assert rig.service.runtime.heartbeat.typing_delay_enabled
     assert rig.paths.runtime_config_file.read_bytes() == ORIGINAL.encode("utf-8")
     assert rig.service.restart_required is False
     assert list(rig.paths.config_dir.glob("*.tmp")) == []
@@ -1056,7 +1109,7 @@ def test_reflection_controls_are_visible_validated_and_reloaded(rig: ConfigRig) 
         assert (field["minimum"], field["maximum"]) == (minimum, maximum)
         meta = field["x-aureus-meta"]
         assert meta["tab"] == "heartbeat" and not meta["hidden"] and "反思" in meta["title"]
-        assert meta["effect"] == "restart" and meta["depends_on"] == "heartbeat." + key
+        assert meta["effect"] == "live" and meta["depends_on"] == "heartbeat." + key
         for value in (0, maximum + 1):
             response = rig.client.put("/api/config", json={"changes": {"heartbeat": {name: value}}})
             assert response.status_code == 422
@@ -1077,7 +1130,7 @@ def test_sticker_weight_and_index_settings_reopen_together(rig: ConfigRig) -> No
     fields = data["schema"]["$defs"]["HeartbeatConfig"]["properties"]
     key = "qq_emoji_cooldown_seconds"
     meta = fields[key]["x-aureus-meta"]
-    assert meta["effect"] == "restart" and fields[key]["default"] == 180.0
+    assert meta["effect"] == "live" and fields[key]["default"] == 180.0
     assert "跨会话" in meta["hint"] and "仍可选中" in meta["hint"]
     assert "最短间隔" not in meta["hint"]
     values = {

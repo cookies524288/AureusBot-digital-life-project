@@ -49,14 +49,17 @@ return {x:rect.x+rect.width/2, y:rect.y+rect.height/2,
         checked = point.pop("checked")
         check_tip = """
 const tip = await wait(() => document.querySelector('.ui-field-tip:popover-open'), 'tip');
-if (tip.querySelector('details').open || tip.innerText.split('。').length !== 2 ||
+const hint = tip.closest('.ui-setting-row').querySelector('[id$="-hint"]');
+if (tip.querySelector('details').open || hint.innerText.split('。').length !== 2 ||
+    !tip.innerText.includes('重启后生效') ||
     tip.innerText.includes('heartbeat.planner_subagent_async_enabled') ||
     !tip.innerText.includes('启用条件与参数详情'))
   throw Error('Expected a single concise sentence before expanding the disabled explanation');
 tip.querySelector('summary').click();
 await wait(() => tip.querySelector('details').open, 'expanded settings help');
 const box = tip.getBoundingClientRect();
-if (!tip.innerText.includes('heartbeat.planner_subagent_async_enabled') || box.left < 0 ||
+if (!tip.innerText.includes('heartbeat.planner_subagent_async_enabled') ||
+    !tip.innerText.includes('需要先开启「允许委派查询和整理任务」') || box.left < 0 ||
     box.right > innerWidth || box.bottom > innerHeight || box.top < 0 || !box.width ||
     tip.scrollWidth > tip.clientWidth + 1) throw Error('Incomplete or clipped explanation');
 return tip.closest('.ui-setting-row').offsetHeight;
@@ -110,7 +113,7 @@ term.focus();
                     browser,
                     """
 await wait(() => !document.querySelector(':popover-open'), 'dismiss with Escape');
-if (!document.activeElement.matches('.ui-field-help') || button('放弃本项修改'))
+if (!document.activeElement.matches('.ui-field-help') || !text('未保存 0 项'))
   throw Error('Lost focus or created draft');
 return document.getElementById('config-setting-heartbeat.planner_subagent_async_enabled').checked;
 """,
@@ -145,10 +148,10 @@ await wait(() => document.activeElement.matches(
         _evaluate(
             browser,
             """
-await wait(() => document.activeElement.matches('.ui-field-tip button'), 'prerequisite link');
-document.activeElement.click();
-await wait(() => document.activeElement.id === 'config-setting-heartbeat.planner_subagent_enabled',
-  'prerequisite field');
+await wait(() => !document.querySelector('.ui-field-tip:popover-open') &&
+  document.activeElement.matches('#cf-details summary') &&
+  document.activeElement.innerText.includes('高级选项'), 'Tab 移至下一节高级选项');
+if (!text('未保存 0 项')) throw Error('键盘查看启用条件后出现草稿');
 """,
         )
         assert not fixture.config_writes
@@ -302,7 +305,9 @@ const name = select.closest('.ui-setting-row').querySelector('.ui-field-help');
 await wait(() => !name.closest('[inert]'), 'settings active');
 name.click();
 const tip = await wait(() => document.querySelector('.ui-field-tip:popover-open'), 'memory help');
-if (tip.innerText.includes('可另附') || !tip.innerText.includes('自动召回'))
+const hint = document.getElementById(select.id + '-hint');
+if (tip.innerText.includes('可另附') || !tip.innerText.includes('立即生效') ||
+    !hint.innerText.includes('自动召回'))
   throw Error('Expected brief recall help before expanding');
 tip.querySelector('summary').click();
 await wait(() => document.querySelector('.ui-field-tip:popover-open')?.innerText.includes('可另附'),
@@ -377,16 +382,23 @@ const key = 'vision.high_detail_images_per_request';
 const field = await wait(() => document.getElementById('config-setting-' + key), key);
 const before = field.value;
 const help = field.closest('.ui-setting-row').querySelector('.ui-field-help');
-await wait(() => !help.closest('[inert]'), 'settings active');
+await wait(() => document.activeElement === field, '跳转定位高画质设置');
 await document.fonts.ready;
-help.scrollIntoView({block: 'center', behavior: 'instant'});
-await new Promise(requestAnimationFrame);
+// 短屏定位会把主视口滚到底，随后主视口和辅助滚动条的事件都会关闭帮助。
+const route = help.closest('.console-route');
+await wait(() => route.scrollTop + route.clientHeight >= route.scrollHeight, '定位滚动完成');
+await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+const rect = help.getBoundingClientRect();
+if (!help.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)))
+  throw Error('高画质帮助按钮被遮挡');
 help.click();
 const tip = await wait(() => document.querySelector('.ui-field-tip:popover-open'), 'vision help');
 const details = tip.querySelector('details');
 const summary = details.querySelector('summary');
+const hint = document.getElementById(field.id + '-hint');
 if (summary.innerText !== '参数详情' || details.open ||
-    tip.innerText.split('。').length !== 2 || !tip.innerText.includes('高画质') ||
+    hint.innerText.split('。').length !== 2 || !hint.innerText.includes('高画质') ||
+    !tip.innerText.includes('立即生效') ||
     tip.innerText.includes(key)) throw Error('Expected brief vision help');
 summary.click();
 const content = details.querySelector('.ui-disclosure-content');
@@ -394,20 +406,17 @@ await wait(() => details.open && content.offsetHeight &&
   details.offsetHeight >= summary.offsetHeight + content.offsetHeight - 1, 'expanded vision help');
 const header = summary.getBoundingClientRect();
 if (header.top - tip.querySelector('p').getBoundingClientRect().bottom < 6 ||
-    content.querySelector('p').getBoundingClientRect().top - header.bottom < 6)
+    content.querySelector('code').getBoundingClientRect().top - header.bottom < 6)
   throw Error('Missing space around the disclosure');
-const buttons = [...content.querySelectorAll('button')];
-if (buttons.length !== 2 || buttons.some(node => !node.innerText.startsWith('查看')))
-  throw Error('Expected two prerequisites');
 const code = content.querySelector('code');
 if (code.innerText !== key) throw Error('Incorrect parameter name');
-const notes = [...content.querySelectorAll('p')].filter(node =>
-  buttons[1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-if (!notes.length) throw Error('Missing help after prerequisites');
-const boxes = [code, ...buttons, notes[0]].map(node => node.getBoundingClientRect());
+const notes = [...content.querySelectorAll('p')];
+if (!notes[0]?.innerText.includes('取值范围') || !notes.at(-1)?.innerText.includes('每次最多附图'))
+  throw Error('缺少高画质取值范围或实际附图上限');
+const boxes = [code, ...notes].map(node => node.getBoundingClientRect());
 const gaps = boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
 if (gaps.some(gap => gap < 8) || boxes.some(box => !box.height))
-  throw Error('Cramped parameter or wrapped prerequisites: ' + gaps);
+  throw Error('参数名与说明文字间距不足 ' + gaps);
 if (tip.scrollWidth > tip.clientWidth || document.documentElement.scrollWidth > innerWidth)
   throw Error('Horizontal overflow in vision help');
 tip.scrollTo({top: tip.scrollHeight, behavior: 'instant'});
@@ -415,7 +424,7 @@ await new Promise(requestAnimationFrame);
 if (!tip.matches(':popover-open') ||
     notes.at(-1).getBoundingClientRect().bottom > tip.getBoundingClientRect().bottom + 1)
   throw Error('Cannot reach final help text');
-if (field.value !== before || button('放弃本项修改')) throw Error('Help changed the draft');
+if (field.value !== before || !text('未保存 0 项')) throw Error('Help changed the draft');
 """,
         )
         assert not fixture.config_writes

@@ -65,6 +65,20 @@ test('备忘录设置已生效，仍提示其他设置等待重启，清理条�
   expect(editor.read()?.failed).toContain('已保存')
 })
 
+test('混合保存后即使重读失败也只保留真实的待重启差异', async () => {
+  const live = { ...sleep, effect: 'live' as const }
+  client.setQueryData(configKey, { ...data, pending_runtime: { 'time.timezone': null } })
+  const editor = runtimeEditor(client, globalDraft, [live, retention])
+  editor.write(editDraft(emptyDraft(), [[live, false], [retention, '31']]))
+  fake.write.mockResolvedValueOnce({ changed: [live.key, retention.key], restart_required: true })
+  fake.read.mockRejectedValueOnce(new Error('重新读取失败'))
+  await editor.save([live.key, retention.key])
+  expect(client.getQueryData<ConfigData>(configKey)?.pending_runtime).toEqual({
+    'time.timezone': null, [retention.key]: 30,
+  })
+  expect(editor.read()?.receipt).toContain('仍有差异的设置重启后生效')
+})
+
 test('文件提交后清理失败时只提示清理未完成，不自动重新保存或清理', async () => {
   vi.useFakeTimers()
   client.setQueryData(configKey, memoData)

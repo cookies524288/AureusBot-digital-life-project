@@ -68,6 +68,7 @@ from .config_files import (
     BiochemicalWriteError,
     ConfigService,
     ModelRename,
+    RuntimeUpdate,
     check_biochemical_write,
     check_runtime_value,
     models_for_editing,
@@ -581,7 +582,7 @@ def register_config_routes(
             if auth.password_is_default:
                 raise HTTPException(403, "请先修改默认密码。")
 
-        return MemoCapacity(service, require_access, notify)
+        return MemoCapacity(service, require_access, notify, bridge)
 
     @app.post(
         "/api/config/memos/preview",
@@ -624,10 +625,11 @@ def register_config_routes(
                 names = runtime_field_names(changed)
                 await _confirm_runtime_edit(names, auth, body, request)
 
-                def save() -> dict[str, Any]:
-                    if changed:
-                        service.write_runtime(changed, expected=body.expected)
-                    return {"ok": True, "changed": names}
+                def save() -> tuple[dict[str, Any], RuntimeUpdate | None]:
+                    update = (
+                        service.write_runtime(changed, expected=body.expected) if changed else None
+                    )
+                    return {"ok": True, "changed": names}, update
 
                 result = await capacity.commit(body, save)
                 return {**result, "restart_required": service.runtime_restart_required(names)}
@@ -650,9 +652,9 @@ def register_config_routes(
             async with service.write_lock:
                 await _confirm_runtime_edit([field], auth, body, request)
 
-                def restore() -> dict[str, Any]:
-                    value, changed = service.restore_runtime(field, body.expected)
-                    return {"value": value, "changed": changed}
+                def restore() -> tuple[dict[str, Any], RuntimeUpdate]:
+                    value, changed, update = service.restore_runtime(field, body.expected)
+                    return {"value": value, "changed": changed}, update
 
                 result = await memo_capacity(request, token).commit(body, restore)
                 restart = result["changed"] and service.runtime_restart_required([field])
@@ -687,11 +689,11 @@ def register_config_routes(
                 await _confirm(auth, raw, request)
                 body = _runtime_request(RuntimeResetRequest, raw)
 
-                def restore() -> dict[str, Any]:
-                    config, changed = service.restore_all_runtime(
+                def restore() -> tuple[dict[str, Any], RuntimeUpdate]:
+                    config, changed, update = service.restore_all_runtime(
                         body.fields, body.protected, body.snapshot
                     )
-                    return {"config": config, "changed": changed}
+                    return {"config": config, "changed": changed}, update
 
                 result = await memo_capacity(request, token).commit(body, restore)
                 restart = service.runtime_restart_required(result["changed"])

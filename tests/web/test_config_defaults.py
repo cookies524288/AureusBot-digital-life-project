@@ -120,7 +120,7 @@ def test_runtime_restore_removes_only_that_override_and_restart_reads_new_defaul
         shutdown_logging()
 
 
-def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None:
+def test_inbox_read_limit_saves_and_restores_live(rig: ConfigRig) -> None:
     client = rig.client
     path = rig.paths.runtime_config_file
     assert client.get("/api/config").json()["config"]["heartbeat"]["inbox_read_limit"] == 15
@@ -130,7 +130,8 @@ def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None
         json={"changes": {"heartbeat": {"inbox_read_limit": 72, "recent_message_limit": 27}}},
     )
     assert saved.status_code == 200
-    assert saved.json()["restart_required"] is True
+    assert saved.json()["restart_required"] is False
+    assert rig.service.runtime.heartbeat.inbox_read_limit == 72
     assert client.get("/api/config").json()["config"]["heartbeat"]["inbox_read_limit"] == 72
     assert load_runtime_config(rig.paths).heartbeat.inbox_read_limit == 72
 
@@ -145,6 +146,7 @@ def test_inbox_read_limit_saves_and_restores_for_restart(rig: ConfigRig) -> None
     restored = client.post(RUNTIME_RESTORE, json={"field": "heartbeat.inbox_read_limit"})
     assert restored.status_code == 200
     assert restored.json() == {"value": 15, "changed": True, "restart_required": False}
+    assert rig.service.runtime.heartbeat.inbox_read_limit == 15
     assert tomllib.loads(path.read_text(encoding="utf-8"))["heartbeat"] == {
         "recent_message_limit": 27,
     }

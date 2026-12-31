@@ -675,7 +675,7 @@ await wait(() => document.activeElement.id === 'config-setting-qq.poke_cooldown_
             activate(browser, "确认恢复")
             _evaluate(
                 browser,
-                "await wait(() => text('已恢复默认，与当前运行值一致。'), 'field restore');",
+                "await wait(() => text('已恢复默认，已生效。'), 'field restore');",
             )
             assert fixture.service.view_runtime()["config"]["web"]["qq_avatars_enabled"] is True
             activate(browser, "打开配置文件夹")
@@ -971,6 +971,7 @@ if (!reset.width || reset.left <= control.right ||
             )
             config = fixture.service.view_runtime()["config"]
             assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.7
+            assert fixture.service.runtime.heartbeat.qq_emoji_followup_threshold == 0.7
             assert fixture.config_writes[-1][1]["changes"] == {
                 "heartbeat": {"qq_emoji_followup_threshold": 0.7}
             }
@@ -982,11 +983,10 @@ if (!reset.width || reset.left <= control.right ||
 const input = await wait(() => document.querySelector('[aria-label="补图匹配阈值"]'),
   'threshold read after full navigation');
 await wait(() => {
-  const pending = input.closest('.ui-setting-control')
-    ?.querySelector('.ui-disclosure')?.textContent;
-  return input.value === '0.7' && pending?.includes('待重启，查看差异') &&
-    pending.includes('当前运行值为 0.42') && pending.includes('已保存值为 0.7');
-}, 'threshold saved and running values');
+  const row = input.closest('.ui-setting-row');
+  return input.value === '0.7' && row.textContent.includes('立即生效') &&
+    !row.textContent.includes('待重启，查看差异');
+}, '补图阈值保存后立即生效');
 """,
             )
             assert browser.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -1039,7 +1039,7 @@ confirm.click();
             activate(browser, "确认恢复")
             _evaluate(
                 browser,
-                "await wait(() => text('已恢复默认，与当前运行值一致。') && "
+                "await wait(() => text('已恢复默认，已生效。') && "
                 "document.querySelector('[aria-label=\"补图匹配阈值\"]').value === '0.42',"
                 "'single threshold reset');",
             )
@@ -1053,6 +1053,12 @@ confirm.click();
             activate(browser, "基础设置")
             settings_value(browser, "界面字体", "system")
             assert browser.evaluate("document.documentElement.dataset.font") == "system"
+            settings_value(browser, "排版密度", "spacious")
+            assert browser.evaluate("document.documentElement.dataset.density") == "spacious"
+            assert not browser.evaluate(
+                "!!document.querySelector('[aria-label=撤销字体修改],[aria-label=撤销密度修改]')"
+            )
+            assert browser.evaluate("!!document.querySelector('[aria-label=恢复界面字体默认值]')")
             activate(browser, "高级设置")
             activate(browser, "恢复全站普通偏好")
             _evaluate(
@@ -1070,6 +1076,7 @@ confirm.click();
             )
             config = fixture.service.view_runtime()["config"]
             assert config["heartbeat"]["qq_emoji_followup_threshold"] == 0.42
+            assert fixture.service.runtime.heartbeat.qq_emoji_followup_threshold == 0.42
             assert config["log_level"] == "INFO"
             assert config["qq"]["account_id"] == "9000"
             assert browser.evaluate("localStorage.getItem('aureus-font')") == "system"
@@ -1182,7 +1189,7 @@ await wait(() => names.every((name, index) => {{
                 activate(browser, "确认恢复")
                 _evaluate(
                     browser,
-                    "await wait(() => text('已恢复默认，与当前运行值一致。'), 'restored');",
+                    "await wait(() => text('已恢复默认，已生效。'), 'restored');",
                 )
                 endpoint, change = fixture.config_writes[-1]
                 assert (

@@ -25,6 +25,7 @@ class IndexingConfig(BaseModel):
             "自动构建索引",
             "配置嵌入模型后在后台补建索引；关闭后保留按需索引和人工维护。",
             "indexing",
+            effect="live",
             order=64,
         ),
     ] = True
@@ -35,6 +36,7 @@ class IndexingConfig(BaseModel):
             "后台向量索引批量条数",
             "每批处理 1–200 个向量目标。表情标签和图片分批处理，知识索引还受自身上限约束。",
             "indexing",
+            effect="live",
             order=65,
         ),
     ] = Field(default=32, ge=1, le=200)
@@ -45,6 +47,7 @@ class IndexingConfig(BaseModel):
             "索引批次间隔（秒）",
             "批次间等待 0–3600 秒，切换索引类型也要等待。0 表示让出执行机会后继续。",
             "indexing",
+            effect="live",
             order=66,
         ),
     ] = Field(default=5.0, ge=0, le=3600, allow_inf_nan=False)
@@ -62,8 +65,17 @@ class _LegacyRecallLimits(BaseModel):
     heuristic_fact_max_results: int = Field(ge=0, le=_MAX_NATURAL_RESULTS)
 
 
-def _image(title: str, hint: str, order: int, parent: str = "image_recall_enabled") -> FieldInfo:
-    return meta_field(title, hint, "memory", order=order, depends_on=f"memory.{parent}")
+def _image(
+    title: str,
+    hint: str,
+    order: int,
+    parent: str = "image_recall_enabled",
+    *,
+    effect: Literal["live", "restart"] = "restart",
+) -> FieldInfo:
+    return meta_field(
+        title, hint, "memory", order=order, effect=effect, depends_on=f"memory.{parent}"
+    )
 
 
 class MemoryConfig(BaseModel):
@@ -148,15 +160,16 @@ class MemoryConfig(BaseModel):
             "控制自动联想和工具查询，不影响记录和管理。",
             244,
             "recall_enabled",
+            effect="live",
         ),
     ] = True
     image_auto_recall_enabled: Annotated[
         StrictBool,
-        _image("自动联想图片记忆", "需开启规划前自动召回，工具查询单独控制。", 245),
+        _image("自动联想图片记忆", "需开启规划前自动召回，工具查询单独控制。", 245, effect="live"),
     ] = True
     image_exact_recall_enabled: Annotated[
         StrictBool,
-        _image("查找相同原图", "关闭后相同原图也不算相似图，不影响当前识图。", 246),
+        _image("查找相同原图", "关闭后相同原图也不算相似图，不影响当前识图。", 246, effect="live"),
     ] = True
     image_similar_recall_enabled: Annotated[
         StrictBool,
@@ -164,15 +177,20 @@ class MemoryConfig(BaseModel):
             "联想相似图片",
             "仅用已有向量查找相似图片。画面相似时，图中的对象仍可能不同。当前识图单独控制。",
             247,
+            effect="live",
         ),
     ] = True
     image_text_recall_enabled: Annotated[
         StrictBool,
-        _image("按文字和记忆查图", "从文字、事实或事件查图，工具查询也受此限制。", 248),
+        _image(
+            "按文字和记忆查图", "从文字、事实或事件查图，工具查询也受此限制。", 248, effect="live"
+        ),
     ] = True
     image_query_tool_enabled: Annotated[
         StrictBool,
-        _image("允许规划器主动查图", "按消息、文字或记忆查图，不上传历史图片。", 249),
+        _image(
+            "允许规划器主动查图", "按消息、文字或记忆查图，不上传历史图片。", 249, effect="live"
+        ),
     ] = True
     image_sticker_auto_enabled: Annotated[
         StrictBool,
@@ -181,6 +199,7 @@ class MemoryConfig(BaseModel):
             "关闭后仍可按明确指示、已核实的事件关联或工具查询查找表情包。",
             250,
             "image_auto_recall_enabled",
+            effect="live",
         ),
     ] = False
     image_replyer_enabled: Annotated[
@@ -190,15 +209,18 @@ class MemoryConfig(BaseModel):
             "仅向回复器提供规划器本轮已经看到的相关自动联想。工具查询独立。",
             251,
             "image_auto_recall_enabled",
+            effect="live",
         ),
     ] = True
     image_query_count: Annotated[
         int,
-        _image("每轮查图上限", "每轮最多查询多少张图，范围 1–8。", 252),
+        _image("每轮查图上限", "每轮最多查询多少张图，范围 1–8。", 252, effect="live"),
     ] = Field(default=3, ge=1, le=8)
     image_candidate_limit: Annotated[
         int,
-        _image("每次查图候选上限", "每次查图最多保留多少张不同原图，范围 1–100。", 253),
+        _image(
+            "每次查图候选上限", "每次查图最多保留多少张不同原图，范围 1–100。", 253, effect="live"
+        ),
     ] = Field(default=8, ge=1, le=100)
     image_result_limit: Annotated[
         int,
@@ -207,6 +229,7 @@ class MemoryConfig(BaseModel):
             "每轮最多保留多少条图片记忆，范围 1–20，与其他自然召回共用总上限。",
             254,
             "image_auto_recall_enabled",
+            effect="live",
         ),
     ] = Field(default=3, ge=1, le=20)
     image_planner_chars: Annotated[
@@ -216,6 +239,7 @@ class MemoryConfig(BaseModel):
             "最多 4000 字。与其他记忆共用预算，填零关闭。",
             255,
             "image_auto_recall_enabled",
+            effect="live",
         ),
     ] = Field(default=800, ge=0, le=4000)
     image_replyer_chars: Annotated[
@@ -225,6 +249,7 @@ class MemoryConfig(BaseModel):
             "自动联想最多使用 0–2000 字，不超出本轮规划器已见范围。填零不提供。",
             256,
             "image_replyer_enabled",
+            effect="live",
         ),
     ] = Field(default=400, ge=0, le=2000)
     image_similarity_explicit: Annotated[
@@ -234,6 +259,7 @@ class MemoryConfig(BaseModel):
             "仅在明确要求相似图时使用，须低于需佐证的最低分。",
             257,
             "image_similar_recall_enabled",
+            effect="live",
         ),
     ] = Field(default=0.72, ge=0, le=1, allow_inf_nan=False)
     image_similarity_context: Annotated[
@@ -243,6 +269,7 @@ class MemoryConfig(BaseModel):
             "还需话题、说话人或有效关联佐证。须在明确查找和高度相似的最低分之间。",
             258,
             "image_similar_recall_enabled",
+            effect="live",
         ),
     ] = Field(default=0.80, ge=0, le=1, allow_inf_nan=False)
     image_similarity_high: Annotated[
@@ -252,12 +279,17 @@ class MemoryConfig(BaseModel):
             "达到此分可独立联想，仍标为相似图。须高于需佐证的最低分。",
             259,
             "image_similar_recall_enabled",
+            effect="live",
         ),
     ] = Field(default=0.90, ge=0, le=1, allow_inf_nan=False)
     recall_enabled: Annotated[
         bool,
         meta_field(
-            "回复记忆检索", "回复时是否允许查找长期记忆，包括规划工具查询。", "memory", order=219
+            "回复记忆检索",
+            "回复时是否允许查找长期记忆，包括规划工具查询。",
+            "memory",
+            effect="live",
+            order=219,
         ),
     ] = True
     heuristic_recall_enabled: Annotated[
@@ -266,6 +298,7 @@ class MemoryConfig(BaseModel):
             "规划前自动召回",
             "开启自然联想和发送者简略画像。关闭后仍可响应明确的回忆提示或工具请求。",
             "memory",
+            effect="live",
             order=220,
         ),
     ] = True
@@ -275,6 +308,7 @@ class MemoryConfig(BaseModel):
             "日常话题联想",
             "从普通来信提取话题，在本机查找有关记忆。关闭后仍可用明确的回忆提示和查询工具。",
             "memory",
+            effect="live",
             order=223,
             depends_on="memory.heuristic_recall_enabled",
         ),
@@ -286,6 +320,7 @@ class MemoryConfig(BaseModel):
             "允许回复器使用本轮已发给规划器、与回复对象和话题相关的完整事实。"
             "关闭后仍可使用主动查询的结果。",
             "memory",
+            effect="live",
             order=224,
             depends_on="memory.recall_enabled",
         ),
@@ -296,6 +331,7 @@ class MemoryConfig(BaseModel):
             "聊天印象消息数",
             "生成搜索用的聊天印象时，最多参考同一会话最近多少条消息，范围 3–64。",
             "memory",
+            effect="live",
             order=226,
             depends_on="memory.heuristic_recall_enabled",
         ),
@@ -306,6 +342,7 @@ class MemoryConfig(BaseModel):
             "聊天印象最短间隔（秒）",
             "同一会话两次调用快速模型至少间隔多少秒，范围 1–3600。失败和超时也计入间隔。",
             "memory",
+            effect="live",
             order=226,
             depends_on="memory.heuristic_recall_enabled",
         ),
@@ -313,7 +350,11 @@ class MemoryConfig(BaseModel):
     graph_recall_enabled: Annotated[
         bool,
         meta_field(
-            "关系图谱检索", "允许检索关系图中的人物和关联证据作为回复参考。", "memory", order=221
+            "关系图谱检索",
+            "允许检索关系图中的人物和关联证据作为回复参考。",
+            "memory",
+            effect="live",
+            order=221,
         ),
     ] = True
     recall_feedback_enabled: Annotated[
@@ -331,6 +372,7 @@ class MemoryConfig(BaseModel):
             "自然召回条数",
             "每轮规划前自动召回的记忆和事实合计最多多少条，范围 1–20。简略画像单独计数。",
             "memory",
+            effect="live",
             order=224,
         ),
     ] = Field(default=5, ge=1, le=_MAX_NATURAL_RESULTS)
@@ -340,13 +382,18 @@ class MemoryConfig(BaseModel):
             "简略画像条数",
             "每轮规划前最多提供几位已认识发送者的画像，范围 0–5，0 关闭。",
             "memory",
+            effect="live",
             order=225,
         ),
     ] = Field(default=2, ge=0, le=5)
     heuristic_profile_chars: Annotated[
         int,
         meta_field(
-            "简略画像字数", "每位发送者的简略画像字数上限，范围 40–300。", "memory", order=227
+            "简略画像字数",
+            "每位发送者的简略画像字数上限，范围 40–300。",
+            "memory",
+            effect="live",
+            order=227,
         ),
     ] = Field(default=120, ge=40, le=300)
     # 规划器的 query_memory 不传 limit 时的条数（D118）。
@@ -356,6 +403,7 @@ class MemoryConfig(BaseModel):
             "查询工具默认条数",
             "规划器查询记忆时没有指定条数，就使用这个默认条数，范围 1–20。",
             "memory",
+            effect="live",
             order=228,
         ),
     ] = Field(default=8, ge=1, le=20)
@@ -368,12 +416,19 @@ class MemoryConfig(BaseModel):
             "自动召回单独计数，上限取此值与 900 中的较小值。"
             "两种召回都只保留能完整放下的条目。",
             "memory",
+            effect="live",
             order=229,
         ),
     ] = Field(default=4000, ge=100, le=20000)
     index_batch: Annotated[
         int,
-        meta_field("长期记忆索引批量条数", "每次最多增量写入多少条长期记忆。", "memory", order=231),
+        meta_field(
+            "长期记忆索引批量条数",
+            "每次最多增量写入多少条长期记忆。",
+            "memory",
+            effect="live",
+            order=231,
+        ),
     ] = Field(default=200, ge=1, le=5000)
     consolidation_enabled: Annotated[
         bool,
@@ -391,6 +446,7 @@ class MemoryConfig(BaseModel):
             "记忆整理批量条数",
             "后台整理每批最多读取的记录数，也是会话批量条数的上限。非会话记忆需满一批。",
             "memory",
+            effect="live",
             order=233,
         ),
     ] = Field(default=64, ge=1, le=500)
@@ -401,6 +457,7 @@ class MemoryConfig(BaseModel):
             "同一会话积累到此条数即可整理，最多取记忆整理批量条数。"
             "不足时，连续 1 小时没有新消息后也可整理。",
             "memory",
+            effect="live",
             order=233,
             depends_on="memory.consolidation_extract_enabled",
         ),
@@ -412,6 +469,7 @@ class MemoryConfig(BaseModel):
             "白天或关闭睡眠节律时，从上一次成功整理开始计时。"
             "重启后继续计时，设为 3600 可恢复每小时一批。",
             "memory",
+            effect="live",
             order=233,
             depends_on="memory.consolidation_enabled",
         ),
@@ -422,6 +480,7 @@ class MemoryConfig(BaseModel):
             "会话整理自动尝试上限",
             "同一批原件每个阶段的自动尝试总次数，包含首次。失败后至少等待 1 分钟，达到上限后暂停。",
             "memory",
+            effect="live",
             order=233,
             depends_on="memory.consolidation_extract_enabled",
         ),
@@ -432,6 +491,7 @@ class MemoryConfig(BaseModel):
             "记忆基础半衰期（天）",
             "一条尚未想起过的记忆，每过这么多天，时间权重减半。权重低的记忆在召回时排得更靠后。",
             "memory",
+            effect="live",
             order=234,
         ),
     ] = Field(default=30.0, gt=0, allow_inf_nan=False)
@@ -462,6 +522,7 @@ class MemoryConfig(BaseModel):
             "空闲时可使用总结模型和已配置的向量模型比较相近说法，可能产生费用。"
             "关闭后仍会核对来源、完全相同的事实和明确更正。",
             "memory",
+            effect="live",
             order=235,
             depends_on="memory.consolidation_extract_enabled",
         ),
@@ -473,6 +534,7 @@ class MemoryConfig(BaseModel):
             "空闲时用总结模型将有关联的事实和摘要整理成带时间的会话事件，可能产生费用。"
             "关闭后保留已有事件，不影响亲历事件的记录。",
             "memory",
+            effect="live",
             order=235,
             depends_on="memory.consolidation_extract_enabled",
         ),
@@ -499,6 +561,7 @@ class MemoryConfig(BaseModel):
             "长期记忆衰减与强化",
             "长期记忆进入规划器（Planner）的实际输入就算想起，即使本轮没有回复。想起后重新计时，衰减也会变慢。",
             "memory",
+            effect="live",
             order=236,
         ),
     ] = True
@@ -508,6 +571,7 @@ class MemoryConfig(BaseModel):
             "强化后最长半衰期（天）",
             "每想起一次，半衰期增加基础时长的一半，最多延长到这里设定的天数。",
             "memory",
+            effect="live",
             order=237,
             depends_on="memory.reinforcement_enabled",
         ),
@@ -563,6 +627,7 @@ class LanguageConfig(BaseModel):
             "将相同使用情景的不同说法归为一簇。普通和向量召回时，每个相关簇随机取一条可用表达。"
             "关闭后按单条召回。控制台始终展示全部可用表达方式簇。",
             "language",
+            effect="live",
             order=236,
         ),
     ] = True
@@ -588,6 +653,7 @@ class LanguageConfig(BaseModel):
                 "report": "仅生成建议",
                 "apply": "执行扩展整理",
             },
+            effect="live",
             order=70,
         ),
     ] = "exact"
@@ -629,6 +695,7 @@ class LanguageConfig(BaseModel):
             "默认开启。判断器官每批最多额外检查 10 个表达，按可选模型预算计费。"
             "不合适、检查失败或预算拒绝的条目不入库；质检通过的条目无需人工批准。",
             "language",
+            effect="live",
             order=237,
         ),
     ] = True
@@ -642,6 +709,7 @@ class LanguageConfig(BaseModel):
             "未启用或回退重排序时，表达向量召回最多取多少条候选，范围 1–50，默认 20；"
             "启用重排序时改用重排序粗召回上限（默认 50）。",
             "language",
+            effect="live",
             order=238,
         ),
     ] = Field(default=20, ge=1, le=50)
@@ -655,6 +723,7 @@ class LanguageConfig(BaseModel):
             "启用重排序后，是否再调用快速模型从精排候选中挑选 0–5 条表达；"
             "默认关闭以省去额外模型耗时。未配置重排序时自动回退快速模型。",
             "language",
+            effect="live",
             order=239,
         ),
     ] = False
@@ -664,6 +733,7 @@ class LanguageConfig(BaseModel):
             "重排序最低相关度分数",
             "纯重排序直接选表达时，低于该分数的候选会被过滤，全不达标则本轮不注入表达；按所用重排序模型分值区间调整。",
             "language",
+            effect="live",
             order=240,
         ),
     ] = Field(default=0.25, ge=-10.0, le=10.0, allow_inf_nan=False)
@@ -713,14 +783,19 @@ class DiaryConfig(BaseModel):
             "每日回顾最早时间（当地小时）",
             "日记和人设成长共用此时间。关闭日记后，成长仍需等到此时。开启日记时须先尝试写日记。",
             "diary",
+            effect="live",
             order=240,
         ),
     ] = Field(default=22, ge=0, le=23)
     max_input_chars: Annotated[
-        int, meta_field("经历字数上限", "写日记时最多参考多少字符的经历。", "diary", order=241)
+        int,
+        meta_field(
+            "经历字数上限", "写日记时最多参考多少字符的经历。", "diary", effect="live", order=241
+        ),
     ] = Field(default=6000, ge=1000, le=50000)
     max_chars: Annotated[
-        int, meta_field("日记字数上限", "单篇日记最多保留多少字符。", "diary", order=242)
+        int,
+        meta_field("日记字数上限", "单篇日记最多保留多少字符。", "diary", effect="live", order=242),
     ] = Field(default=1500, ge=100, le=10000)
 
     @model_validator(mode="before")
@@ -744,13 +819,21 @@ class PersonaGrowthConfig(BaseModel):
     max_input_chars: Annotated[
         int,
         meta_field(
-            "材料字数上限", "提出建议前最多参考多少字符的材料。", "persona_growth", order=244
+            "材料字数上限",
+            "提出建议前最多参考多少字符的材料。",
+            "persona_growth",
+            effect="live",
+            order=244,
         ),
     ] = Field(default=6000, ge=1000, le=50000)
     layer_cooldown_days: Annotated[
         int,
         meta_field(
-            "同层调整间隔（天）", "同一层人设两次调整至少相隔多少天。", "persona_growth", order=245
+            "同层调整间隔（天）",
+            "同一层人设两次调整至少相隔多少天。",
+            "persona_growth",
+            effect="live",
+            order=245,
         ),
     ] = Field(default=7, ge=1, le=365)
     min_similarity: Annotated[
@@ -759,6 +842,7 @@ class PersonaGrowthConfig(BaseModel):
             "新旧相似度下限",
             "新内容和原内容至少要有多相似才允许采用。",
             "persona_growth",
+            effect="live",
             order=246,
         ),
     ] = Field(default=0.7, ge=0.3, le=0.99)
@@ -768,12 +852,19 @@ class PersonaGrowthConfig(BaseModel):
             "空层首写字数上限",
             "首次填写空白人设层时最多可以写多少字符。",
             "persona_growth",
+            effect="live",
             order=247,
         ),
     ] = Field(default=200, ge=20, le=1000)
     max_layer_chars: Annotated[
         int,
-        meta_field("单层字数上限", "一层人设最多可以保留多少字符。", "persona_growth", order=248),
+        meta_field(
+            "单层字数上限",
+            "一层人设最多可以保留多少字符。",
+            "persona_growth",
+            effect="live",
+            order=248,
+        ),
     ] = Field(default=1000, ge=100, le=5000)
 
     check_immutable_conflict: Annotated[bool, FILE_ONLY_FIELD] = True
@@ -784,6 +875,7 @@ class PersonaGrowthConfig(BaseModel):
             "人设回顾参考反思",
             "只将有效的自主反思作为背景。改变仍需独立的原始经历和审查。",
             "persona_growth",
+            effect="live",
             order=249,
         ),
     ] = True

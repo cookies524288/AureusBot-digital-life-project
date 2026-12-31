@@ -674,6 +674,7 @@ def create_app_from_context(context: WebAppContext) -> FastAPI:
         config_files,
         can_show_summary,
         publish_console,
+        bridge=bridge,
         preview_access=PreviewAccess(resource_people, memory_graph_display, memory_graph_grants),
     )
     register_profile_lifecycle_routes(

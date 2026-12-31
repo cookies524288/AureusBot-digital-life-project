@@ -18,6 +18,7 @@ class VisionConfig(BaseModel):
             "视觉模型直接看图",
             "只给支持看图的规划或回复模型附图，不影响后台生成说明。",
             "vision",
+            effect="live",
             order=50,
         ),
     ] = True
@@ -27,6 +28,7 @@ class VisionConfig(BaseModel):
             "单次附图上限",
             "每次规划或回复请求中普通图片和缺少画面说明的表情包共用上限。默认 6，填 0 不附图。",
             "vision",
+            effect="live",
             order=51,
         ),
     ] = Field(default=6, ge=0, le=10)
@@ -37,6 +39,7 @@ class VisionConfig(BaseModel):
             "每次请求最多有多少张图片使用高画质，默认 3，包含在单次附图上限内。"
             "填 0 时全部使用 128 像素缩略图。",
             "vision",
+            effect="live",
             order=52,
         ),
     ] = Field(default=3, ge=0, le=10)
@@ -72,7 +75,11 @@ class VisionConfig(BaseModel):
     background_descriptions: Annotated[
         bool,
         meta_field(
-            "后台图片说明", "在后台生成缺少的普通图片说明，独立于模型直接看图。", "vision", order=56
+            "后台图片说明",
+            "在后台生成缺少的普通图片说明，独立于模型直接看图。",
+            "vision",
+            effect="live",
+            order=56,
         ),
     ] = True
     background_description_limit: Annotated[
@@ -88,6 +95,7 @@ class VisionConfig(BaseModel):
             "相似图片的细节可能不同，说明只作未确认的提示。关闭后仍可识别原图、"
             "复用相同图片的说明和匹配表情包。",
             "vision",
+            effect="live",
             order=58,
         ),
     ] = True
@@ -98,6 +106,7 @@ class VisionConfig(BaseModel):
             "切换会话后，允许已接收的识图任务继续完成。关闭后会取消原会话的任务。"
             "仍需通过权限检查，串行调用时优先处理前台请求。",
             "vision",
+            effect="live",
             order=59,
         ),
     ] = True
@@ -108,6 +117,7 @@ class VisionConfig(BaseModel):
             "纯文本规划和回复每轮共用一次等待，只等已在识别的本轮图片。"
             "填零或串行调用时不等待，发送前仍会读取已有说明。",
             "vision",
+            effect="live",
             order=60,
         ),
     ] = Field(default=2.0, ge=0, le=5, allow_inf_nan=False)

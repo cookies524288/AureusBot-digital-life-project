@@ -182,10 +182,10 @@ test('空字符串与移除可选覆盖分别提交，必填值不能清空', ()
   expect(configDisplayValue(fields[0], null)).toBe('未指定')
 })
 
-test('当前操作的反馈区分无改动、与运行值一致及等待重启', () => {
+test('当前操作的反馈区分无改动、已生效及等待重启', () => {
   expect(configReceipt('已保存', false, false)).toBe('设置没有变化。')
-  expect(configReceipt('已保存', true, false)).toBe('已保存，与当前运行值一致。')
-  expect(configReceipt('已恢复默认', true, true)).toBe('已恢复默认，重启后生效。')
+  expect(configReceipt('已保存', true, false)).toBe('已保存，已生效。')
+  expect(configReceipt('已恢复默认', true, true)).toBe('已恢复默认。仍有差异的设置重启后生效。')
 })
 
 test('纠错延迟校验支持数字和范围，拒绝非法格式、倒挂和越界', () => {

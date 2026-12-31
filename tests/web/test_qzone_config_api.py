@@ -76,12 +76,15 @@ def test_qzone_configuration_is_authenticated_validated_and_persisted(tmp_path: 
             rejected = rig.client.put("/api/config", json={"changes": {"qzone": forbidden}})
             assert rejected.status_code == 422
         assert load_runtime_config(rig.paths).qzone.model_dump(mode="json") == stored
-        assert rig.client.get("/api/qzone/status").json()["enabled"] is True
+        assert rig.client.get("/api/qzone/status").json()["enabled"] is False
+        assert rig.client.get("/api/config").json()["pending_runtime"] == {
+            "qzone.bot_work_directory": ""
+        }
         cleared = rig.client.put(
             "/api/config", json={"changes": {"qzone": {"bot_work_directory": ""}}}
         )
         assert cleared.status_code == 200 and not cleared.json()["restart_required"]
-        assert rig.service.restart_required  # Other Qzone fields still differ.
+        assert not rig.service.restart_required
         assert load_runtime_config(rig.paths).qzone.bot_work_directory == ""
     finally:
         rig.close()

@@ -7,9 +7,10 @@ from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Self
 
 from aureus.attention import PeopleAttention
-from aureus.common import Clock
+from aureus.common import Clock, HeartbeatConfig
 from aureus.common.async_cleanup import wait_for_cleanup
 from aureus.heartbeat.inbox_store import (
     ConversationKey,
@@ -26,7 +27,7 @@ from aureus.safety import CallRejectedError
 from aureus.timeline import TimelineDatabase, TimelineRecord
 
 SELECTION_TASK = "aureus-inbox-selection"
-_DEFAULT_IDLE_BEFORE_READING_SECONDS = 300.0
+_DEFAULTS = HeartbeatConfig()
 _PRIORITY_LIMIT = 20
 _CANDIDATE_LIMIT = 100
 MENTION_PULL_LIMIT = 3
@@ -141,11 +142,11 @@ class InboxAttention:
         user_accounts: Iterable[tuple[str, str]],
         *,
         enabled: bool,
-        read_limit: int,
         clock: Clock,
-        residence_seconds: float,
-        mention_pull_enabled: bool,
-        idle_before_reading_seconds: float = _DEFAULT_IDLE_BEFORE_READING_SECONDS,
+        read_limit: int = _DEFAULTS.inbox_read_limit,
+        residence_seconds: float = _DEFAULTS.inbox_residence_seconds,
+        mention_pull_enabled: bool = _DEFAULTS.mention_pull_enabled,
+        idle_before_reading_seconds: float = _DEFAULTS.inbox_idle_before_reading_seconds,
         people_attention: PeopleAttention | None = None,
         stale_message_seconds: float = 0,
     ) -> None:
@@ -155,13 +156,18 @@ class InboxAttention:
         self._people = people
         self._user_accounts = frozenset(user_accounts)
         self._enabled = enabled
-        self.read_limit = read_limit
-        self._stale_after = timedelta(seconds=stale_message_seconds)
+        # 独立使用时保留原有参数和默认过期规则。
+        self._config = _DEFAULTS.model_copy(
+            update={
+                "inbox_read_limit": read_limit,
+                "inbox_stale_message_seconds": stale_message_seconds,
+                "inbox_residence_seconds": residence_seconds,
+                "mention_pull_enabled": mention_pull_enabled,
+                "inbox_idle_before_reading_seconds": idle_before_reading_seconds,
+            }
+        )
         self._last_priority_route: ConversationKey | None = None
-        self._residence_window = timedelta(seconds=residence_seconds) if residence_seconds else None
-        self._mention_pull_enabled = mention_pull_enabled
         self._suspended: list[SuspendedResidence] = []
-        self._idle_before_reading = timedelta(seconds=idle_before_reading_seconds)
         self._people_attention = people_attention or (
             PeopleAttention(people, timeline, special_enabled=enabled)
             if people is not None
@@ -174,6 +180,41 @@ class InboxAttention:
         self._residence_started_at: datetime | None = None
         self._staying = False
         self.allows: Callable[[ConversationKey], bool] = lambda _conversation: True
+
+    @classmethod
+    def from_config(
+        cls,
+        store: InboxStore,
+        timeline: TimelineDatabase,
+        people: PeopleDirectory | None,
+        user_accounts: Iterable[tuple[str, str]],
+        *,
+        enabled: bool,
+        clock: Clock,
+        config: HeartbeatConfig,
+        people_attention: PeopleAttention | None = None,
+    ) -> Self:
+        """随心跳装配时共享运行配置，保留既有的驻留、未读和计时状态。"""
+        inbox = cls(
+            store,
+            timeline,
+            people,
+            user_accounts,
+            enabled=enabled,
+            clock=clock,
+            people_attention=people_attention,
+        )
+        inbox._config = config
+        return inbox
+
+    @property
+    def read_limit(self) -> int:
+        """下一次读取的新消息条数上限。"""
+        return self._config.inbox_read_limit
+
+    @property
+    def _idle_before_reading(self) -> timedelta:
+        return timedelta(seconds=self._config.inbox_idle_before_reading_seconds)
 
     @property
     def active_conversation(self) -> ConversationKey | None:
@@ -197,8 +238,9 @@ class InboxAttention:
 
     def renew(self, now: datetime) -> None:
         """从最近一次活动重新计时，不改变驻留身份（D148）。"""
-        if self.active_conversation is not None and self._residence_window is not None:
-            self._residence_deadline = now + self._residence_window
+        if self.active_conversation is not None:
+            seconds = self._config.inbox_residence_seconds
+            self._residence_deadline = now + timedelta(seconds=seconds) if seconds else None
 
     def expire_if_due(self, now: datetime) -> bool:
         """在调用方确认没有在途工作后结束到期驻留，保留原身份供投递。"""
@@ -217,7 +259,7 @@ class InboxAttention:
         pending_ids: Iterable[int] = (),
     ) -> tuple[MentionPull, ...]:
         """只列获准的会话。授权过滤在截断之前，避免泄露范围外的会话数量。"""
-        if not self._mention_pull_enabled:
+        if not self._config.mention_pull_enabled:
             return ()
         candidates = await asyncio.to_thread(
             self.store.attention_queries.list_mention_conversations,
@@ -482,7 +524,8 @@ class InboxAttention:
         special = {
             account for platform, account in self._special_accounts() if platform == key.platform
         }
-        cutoff = self._clock.now() - self._stale_after if self._stale_after else None
+        seconds = self._config.inbox_stale_message_seconds
+        cutoff = self._clock.now() - timedelta(seconds=seconds) if seconds else None
         priority = await asyncio.to_thread(
             self.store.attention_queries.list_attention_unread,
             key,

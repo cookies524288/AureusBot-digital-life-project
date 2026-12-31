@@ -40,6 +40,14 @@ LIMITS = {
     "image_similarity_high": (0.90, 0, 1, "memory.image_similar_recall_enabled"),
 }
 ENDPOINT = "/api/config"
+ACQUISITION_CONTROLS = {
+    "image_write_enabled",
+    "image_self_enabled",
+    "image_stickers_enabled",
+    "image_forwards_enabled",
+    "image_local_compensation_enabled",
+    "image_paid_compensation_enabled",
+}
 
 
 def test_strict_controls_and_documented_defaults() -> None:
@@ -106,6 +114,7 @@ def test_controls_and_activation(tmp_path: Path) -> None:
         "[memory]\nenabled = false\nrecall_enabled = false\n", encoding="utf-8"
     )
     active = load_runtime_config(home)
+    initial = active.memory.model_copy()
     with closing(ConfigRig(tmp_path, runtime=active)) as rig:
         rig.log_in()
         before = rig.client.get(ENDPOINT).json()
@@ -118,7 +127,8 @@ def test_controls_and_activation(tmp_path: Path) -> None:
             assert node["type"] == "boolean"
             meta = node["x-aureus-meta"]
             assert meta["tab"] == "memory" and meta["depends_on"] == parent
-            assert meta["effect"] == "restart" and not meta["hidden"]
+            assert meta["effect"] == ("restart" if name in ACQUISITION_CONTROLS else "live")
+            assert not meta["hidden"]
             assert f"memory.{name}" not in before["readonly"] + before["no_default"]
 
         changes: dict[str, bool | int | float] = {
@@ -130,32 +140,35 @@ def test_controls_and_activation(tmp_path: Path) -> None:
             assert (node["minimum"], node["maximum"]) == (low, high)
             assert node["type"] == ("integer" if isinstance(default, int) else "number")
             meta = node["x-aureus-meta"]
-            assert meta["depends_on"] == parent_key and meta["effect"] == "restart"
+            assert meta["depends_on"] == parent_key and meta["effect"] == "live"
             assert f"memory.{name}" not in before["readonly"] + before["no_default"]
             changes[name] = low if isinstance(default, int) else round(default - 0.1, 2)
         response = rig.client.put(ENDPOINT, json={"changes": {"memory": changes}})
-        pending = {f"memory.{name}": original[name] for name in changes}
+        pending = {f"memory.{name}": original[name] for name in ACQUISITION_CONTROLS}
+        keys = {f"memory.{name}" for name in changes}
         assert response.status_code == 200 and response.json()["restart_required"]
-        assert set(response.json()["changed"]) == set(pending)
+        assert set(response.json()["changed"]) == keys
         saved = rig.client.get(ENDPOINT).json()
         assert saved["config"]["memory"] == {**original, **changes}
         assert saved["pending_runtime"] == pending
-        assert rig.service.runtime.memory == active.memory
+        live = {name: value for name, value in changes.items() if name not in ACQUISITION_CONTROLS}
+        assert rig.service.runtime.memory == initial.model_copy(update=live)
         cold = ConfigService(home, load_runtime_config(home))
-        assert cold.runtime.memory == active.memory.model_copy(update=changes)
+        assert cold.runtime.memory == initial.model_copy(update=changes)
         assert not cold.view_runtime()["pending_runtime"]
 
-        reviewed = rig.reviewed_reset(fields=list(pending))
+        reviewed = rig.reviewed_reset(fields=sorted(keys))
         parent = "memory.image_write_enabled"
         reset = rig.client.post(f"{ENDPOINT}/restore-default", json=rig.reviewed_field(parent))
         assert reset.status_code == 200 and reset.json()["value"] is True
         assert rig.client.post(f"{ENDPOINT}/restore-defaults", json=reviewed).status_code == 409
         assert load_runtime_config(home).memory.image_paid_compensation_enabled
         del pending[parent]
+        keys.remove(parent)
         assert rig.client.get(ENDPOINT).json()["pending_runtime"] == pending
         reset = rig.client.post(
-            f"{ENDPOINT}/restore-defaults", json=rig.reviewed_reset(fields=list(pending))
+            f"{ENDPOINT}/restore-defaults", json=rig.reviewed_reset(fields=sorted(keys))
         )
-        assert reset.status_code == 200 and set(reset.json()["changed"]) == set(pending)
+        assert reset.status_code == 200 and set(reset.json()["changed"]) == keys
         assert not rig.client.get(ENDPOINT).json()["pending_runtime"]
-        assert load_runtime_config(home).memory == active.memory
+        assert load_runtime_config(home).memory == rig.service.runtime.memory == initial

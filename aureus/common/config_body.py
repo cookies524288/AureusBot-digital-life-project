@@ -27,6 +27,7 @@ class BodyConfig(BaseModel):
             "精力调节",
             "有月额度时按每日份额限制可选调用。关闭不会取消月度上限。",
             "body",
+            effect="live",
             order=114,
         ),
     ] = True
@@ -38,42 +39,67 @@ class BodyConfig(BaseModel):
             "用户预留比例",
             "按每日额度限制可选调用，留出这部分给用户回复。月度不限时没有固定预留量。",
             "body",
+            effect="live",
             order=115,
         ),
     ] = Field(default=0.15, ge=0, lt=1)
     # 是否把身体状态摘要放进给大模型的系统上下文（04 号文档第 6 节，D58）。
     # 关掉后它不知道自己的身体状态，被问起时没有事实可说；行为影响不受这个开关管。
     state_in_prompt_enabled: Annotated[
-        bool, meta_field("身体状态提示", "回复前是否把当下的身体状态告诉模型。", "body", order=116)
+        bool,
+        meta_field(
+            "身体状态提示", "回复前是否把当下的身体状态告诉模型。", "body", effect="live", order=116
+        ),
     ] = True
     # 档位分界，按「精力 = 今日剩余额度 ÷ 今日额度」算；低于第一个数进节省档，
     # 低于第二个进低电量，低于第三个进透支保护（04 号文档第 4 节）。
     saving_below: Annotated[
-        float, meta_field("节省档门槛", "剩余精力低于这个比例时进入节省档。", "body", order=117)
+        float,
+        meta_field(
+            "节省档门槛", "剩余精力低于这个比例时进入节省档。", "body", effect="live", order=117
+        ),
     ] = Field(default=0.5, gt=0, le=1)
     low_below: Annotated[
-        float, meta_field("低电量门槛", "剩余精力低于这个比例时进入低电量档。", "body", order=118)
+        float,
+        meta_field(
+            "低电量门槛", "剩余精力低于这个比例时进入低电量档。", "body", effect="live", order=118
+        ),
     ] = Field(default=0.2, gt=0, le=1)
     overdraft_below: Annotated[
-        float, meta_field("透支保护门槛", "剩余精力低于这个比例时启动透支保护。", "body", order=119)
+        float,
+        meta_field(
+            "透支保护门槛", "剩余精力低于这个比例时启动透支保护。", "body", effect="live", order=119
+        ),
     ] = Field(default=0.05, ge=0, le=1)
 
     fatigue_enabled: Annotated[
         bool,
         meta_field(
-            "疲劳调节", "按近期成功送达的聊天回复计算疲劳，每轮计 3 点。", "body", order=120
+            "疲劳调节",
+            "按近期成功送达的聊天回复计算疲劳，每轮计 3 点。",
+            "body",
+            effect="live",
+            order=120,
         ),
     ] = True
     fatigue_window_minutes: Annotated[
         int,
         meta_field(
-            "疲劳统计时段（分钟）", "计算疲劳时回看最近多少分钟的聊天回复。", "body", order=121
+            "疲劳统计时段（分钟）",
+            "计算疲劳时回看最近多少分钟的聊天回复。",
+            "body",
+            effect="live",
+            order=121,
         ),
     ] = Field(default=30, ge=1)
     fatigue_full_calls: Annotated[
         int,
         meta_field(
-            "满疲劳点数", "扣除免计点数后，剩余负荷达到这么多点时疲劳为 100%。", "body", order=122
+            "满疲劳点数",
+            "扣除免计点数后，剩余负荷达到这么多点时疲劳为 100%。",
+            "body",
+            effect="live",
+            order=122,
         ),
     ] = Field(default=12, ge=1)
     fatigue_free_calls: Annotated[
@@ -82,6 +108,7 @@ class BodyConfig(BaseModel):
             "疲劳免计点数",
             "从衰减后的负荷中扣除这么多点。范围 0–1000，默认 4。",
             "body",
+            effect="live",
             order=123,
         ),
     ] = Field(default=4, ge=0, le=1000)
@@ -91,40 +118,53 @@ class BodyConfig(BaseModel):
             "疲劳恢复半衰期（分钟）",
             "每轮聊天产生的负荷每过这么久减半。范围大于 0 到 1440 分钟，默认 8。",
             "body",
+            effect="live",
             order=124,
         ),
     ] = Field(default=8.0, gt=0, le=1440)
     # 疲劳达到这个比例算「偏高」。
     fatigue_high_at: Annotated[
-        float, meta_field("高疲劳门槛", "疲劳值达到多少算偏高。", "body", order=125)
+        float, meta_field("高疲劳门槛", "疲劳值达到多少算偏高。", "body", effect="live", order=125)
     ] = Field(default=0.65, gt=0, le=1)
     # 偏高时，收到消息后先等这么多秒再开始回，攒几条一起回。
     fatigue_batch_user_override: Annotated[
-        bool, meta_field("用户来信跳过疲劳合并", "绑定用户来信可立即开始回复。", "body", order=317)
+        bool,
+        meta_field(
+            "用户来信跳过疲劳合并", "绑定用户来信可立即开始回复。", "body", effect="live", order=317
+        ),
     ] = True
     fatigue_batch_seconds: Annotated[
         float,
         meta_field(
-            "疲劳合并等待（秒）", "疲劳时等多少秒，把收到的消息合在一起回。", "body", order=126
+            "疲劳合并等待（秒）",
+            "疲劳时等多少秒，把收到的消息合在一起回。",
+            "body",
+            effect="live",
+            order=126,
         ),
     ] = Field(default=20.0, ge=0)
 
     # 压力（D57、D153）：来自最近的调用失败率。
     stress_enabled: Annotated[
-        bool, meta_field("压力调节", "是否根据调用失败情况计算压力。", "body", order=127)
+        bool,
+        meta_field("压力调节", "是否根据调用失败情况计算压力。", "body", effect="live", order=127),
     ] = True
     # 看最近多少次调用；失败次数不足这么多次时按这个数当分母，免得第一次失败就是 100%。
     stress_window_calls: Annotated[
-        int, meta_field("压力统计次数", "计算压力时参考最近多少次调用。", "body", order=128)
+        int,
+        meta_field(
+            "压力统计次数", "计算压力时参考最近多少次调用。", "body", effect="live", order=128
+        ),
     ] = Field(default=20, ge=1)
     # 压力达到这个比例算「偏高」，会发一次自检通知。
     stress_high_at: Annotated[
-        float, meta_field("高压力门槛", "压力值达到多少算偏高。", "body", order=129)
+        float, meta_field("高压力门槛", "压力值达到多少算偏高。", "body", effect="live", order=129)
     ] = Field(default=0.6, gt=0, le=1)
     # 压力偏高时回复做法比精力档位低一档（D70）；回落到偏高线一半以下才恢复。
     # 关掉后压力只自检、不降档。
     stress_lowers_tier: Annotated[
-        bool, meta_field("高压力降档", "压力偏高时是否降低回复档位。", "body", order=130)
+        bool,
+        meta_field("高压力降档", "压力偏高时是否降低回复档位。", "body", effect="live", order=130),
     ] = True
 
     boredom_enabled: Annotated[
@@ -132,39 +172,75 @@ class BodyConfig(BaseModel):
     ] = True
     boredom_time_constant_hours: Annotated[
         float,
-        meta_field("无聊上涨时间常数", "小时数越小，闲下来时无聊值涨得越快。", "body", order=191),
+        meta_field(
+            "无聊上涨时间常数",
+            "小时数越小，闲下来时无聊值涨得越快。",
+            "body",
+            effect="live",
+            order=191,
+        ),
     ] = Field(default=0.35, ge=0.1, le=24.0)
     boredom_high_at: Annotated[
-        float, meta_field("无聊行动阈值", "达到此比例时评估可以做的事。", "body", order=192)
+        float,
+        meta_field(
+            "无聊行动阈值", "达到此比例时评估可以做的事。", "body", effect="live", order=192
+        ),
     ] = Field(default=0.50, ge=0.2, le=0.95)
     boredom_action_cooldown_minutes: Annotated[
-        float, meta_field("解闷行动冷却", "同类成功行动之间至少等待的分钟数。", "body", order=193)
+        float,
+        meta_field(
+            "解闷行动冷却", "同类成功行动之间至少等待的分钟数。", "body", effect="live", order=193
+        ),
     ] = Field(default=15.0, ge=5.0, le=720.0)
     boredom_retry_cooldown_minutes: Annotated[
         float,
         meta_field(
-            "解闷行动复评间隔", "行动未完成后重新评估该动作需等待的分钟数。", "body", order=194
+            "解闷行动复评间隔",
+            "行动未完成后重新评估该动作需等待的分钟数。",
+            "body",
+            effect="live",
+            order=194,
         ),
     ] = Field(default=3.0, ge=1.0, le=180.0)
     boredom_allow_at_night: Annotated[
         bool,
-        meta_field("夜间允许解闷行动", "在夜间低谷也允许无聊驱动发起行动。", "body", order=195),
+        meta_field(
+            "夜间允许解闷行动",
+            "在夜间低谷也允许无聊驱动发起行动。",
+            "body",
+            effect="live",
+            order=195,
+        ),
     ] = False
 
     flow_enabled: Annotated[
-        bool, meta_field("会话心流", "从近期连续互动计算该会话的兴致。", "body", order=196)
+        bool,
+        meta_field(
+            "会话心流", "从近期连续互动计算该会话的兴致。", "body", effect="live", order=196
+        ),
     ] = True
     flow_half_life_minutes: Annotated[
         float,
-        meta_field("心流半衰期（分钟）", "停止互动后，兴致降到一半所需的时间。", "body", order=197),
+        meta_field(
+            "心流半衰期（分钟）",
+            "停止互动后，兴致降到一半所需的时间。",
+            "body",
+            effect="live",
+            order=197,
+        ),
     ] = Field(default=12.0, gt=0, le=1440)
     flow_high_at: Annotated[
-        float, meta_field("高心流门槛", "兴致达到该比例时视为偏高。", "body", order=198)
+        float,
+        meta_field("高心流门槛", "兴致达到该比例时视为偏高。", "body", effect="live", order=198),
     ] = Field(default=0.6, gt=0, le=1)
     emotion_expression_coupling_enabled: Annotated[
         bool,
         meta_field(
-            "情绪影响表达", "用心情、激素与会话心流调节回复快慢、表情和分段。", "body", order=199
+            "情绪影响表达",
+            "用心情、激素与会话心流调节回复快慢、表情和分段。",
+            "body",
+            effect="live",
+            order=199,
         ),
     ] = True
 
@@ -175,14 +251,15 @@ class BodyConfig(BaseModel):
             "睡眠节律",
             "夜间放慢检查节奏，不影响预算换日。跨午夜时将开始时间设在结束时间之后。",
             "body",
+            effect="live",
             order=134,
         ),
     ] = True
     night_start_hour: Annotated[
-        int, meta_field("夜间开始时间", "每天几点开始夜间作息。", "body", order=135)
+        int, meta_field("夜间开始时间", "每天几点开始夜间作息。", "body", effect="live", order=135)
     ] = Field(default=1, ge=0, le=23)
     night_end_hour: Annotated[
-        int, meta_field("夜间结束时间", "每天几点结束夜间作息。", "body", order=136)
+        int, meta_field("夜间结束时间", "每天几点结束夜间作息。", "body", effect="live", order=136)
     ] = Field(default=7, ge=0, le=23)
     # 夜里定时拍的间隔；只会比白天慢，不会更快。有新消息时照样马上醒来。
     night_tick_interval_seconds: Annotated[
@@ -191,6 +268,7 @@ class BodyConfig(BaseModel):
             "夜间心跳间隔（秒）",
             "夜间采用此值和普通心跳间隔中较长的一个。新消息仍可唤醒。",
             "body",
+            effect="live",
             order=137,
         ),
     ] = Field(default=300.0, ge=1)
@@ -199,11 +277,14 @@ class BodyConfig(BaseModel):
     # 观察台是独立进程、只读数据库，看不到心跳内存，所以读数要先进数据库。
     # 总开关关掉后不写样本，观察台显示「没有样本」。
     sample_enabled: Annotated[
-        bool, meta_field("身体采样", "是否定期记录身体状态。", "body", order=138)
+        bool, meta_field("身体采样", "是否定期记录身体状态。", "body", effect="live", order=138)
     ] = True
     # 两次记样本之间隔多少秒。
     sample_interval_seconds: Annotated[
-        float, meta_field("采样间隔（秒）", "两次身体状态采样之间相隔多少秒。", "body", order=139)
+        float,
+        meta_field(
+            "采样间隔（秒）", "两次身体状态采样之间相隔多少秒。", "body", effect="live", order=139
+        ),
     ] = Field(default=60.0, ge=1)
     # 样本留多少天，启动时清掉更早的行。样本只是读数、不是经历，
     # 所以不受时间线只追加的规则约束（D64 第 2 条）。
@@ -266,16 +347,20 @@ class HormonesConfig(BaseModel):
     ] = True
     # 四种激素各自的开关（D5）；关掉的那种不触发、不进摘要、不影响行为。
     anger_enabled: Annotated[
-        bool, meta_field("怒气反应", "是否允许事件引起怒气变化。", "hormones", order=142)
+        bool,
+        meta_field("怒气反应", "是否允许事件引起怒气变化。", "hormones", effect="live", order=142),
     ] = True
     joy_enabled: Annotated[
-        bool, meta_field("愉悦反应", "是否允许事件引起愉悦变化。", "hormones", order=143)
+        bool,
+        meta_field("愉悦反应", "是否允许事件引起愉悦变化。", "hormones", effect="live", order=143),
     ] = True
     hurt_enabled: Annotated[
-        bool, meta_field("低落反应", "是否允许事件引起低落变化。", "hormones", order=144)
+        bool,
+        meta_field("低落反应", "是否允许事件引起低落变化。", "hormones", effect="live", order=144),
     ] = True
     surprise_enabled: Annotated[
-        bool, meta_field("惊讶反应", "是否允许事件引起惊讶变化。", "hormones", order=145)
+        bool,
+        meta_field("惊讶反应", "是否允许事件引起惊讶变化。", "hormones", effect="live", order=145),
     ] = True
     # 半衰期（秒）：浓度降到一半要多久（03 号文档）。
     anger_half_life_seconds: Annotated[
@@ -546,12 +631,21 @@ class EmpathyConfig(BaseModel):
     ] = True
     # 基础量：共情上涨量 = 基础量 × 强度 × 把握 × 好感系数。比直接被冒犯的基础量小。
     base_amount: Annotated[
-        float, meta_field("共情基础量", "计算一次共情反应时采用的起始强度。", "empathy", order=185)
+        float,
+        meta_field(
+            "共情基础量", "计算一次共情反应时采用的起始强度。", "empathy", effect="live", order=185
+        ),
     ] = Field(default=0.3, gt=0, le=1)
     # 好感系数 = 下限 + (1 − 下限) × 好感 ÷ 100；下限大于 0，对讨厌的人共情变弱但不会反过来。
     affinity_floor: Annotated[
         float,
-        meta_field("好感系数下限", "好感很低时，计算共情至少使用这个系数。", "empathy", order=186),
+        meta_field(
+            "好感系数下限",
+            "好感很低时，计算共情至少使用这个系数。",
+            "empathy",
+            effect="live",
+            order=186,
+        ),
     ] = Field(default=0.2, ge=0, le=1)
 
 
@@ -581,31 +675,43 @@ class MoodConfig(BaseModel):
     ] = Field(default=21600.0, gt=0)
     # 激素触发换成心情：贡献 = 权重 × 上涨量；愉悦记正，怒气和低落记负，惊讶不计。
     hormone_weight: Annotated[
-        float, meta_field("激素影响权重", "激素变化对心情有多大影响。", "mood", order=164)
+        float,
+        meta_field("激素影响权重", "激素变化对心情有多大影响。", "mood", effect="live", order=164),
     ] = Field(default=0.5, ge=0)
     # 反馈结果：成功加、失败减；失败分量更重。
     success_amount: Annotated[
-        float, meta_field("成功增量", "一次成功让心情提高多少。", "mood", order=165)
+        float, meta_field("成功增量", "一次成功让心情提高多少。", "mood", effect="live", order=165)
     ] = Field(default=0.05, ge=0)
     failure_amount: Annotated[
-        float, meta_field("失败减量", "一次失败让心情降低多少。", "mood", order=166)
+        float, meta_field("失败减量", "一次失败让心情降低多少。", "mood", effect="live", order=166)
     ] = Field(default=0.1, ge=0)
     # 每件事单次贡献的上限（绝对值）。
     max_single_change: Annotated[
-        float, meta_field("单次变化上限", "一件事最多能让心情改变多少。", "mood", order=167)
+        float,
+        meta_field(
+            "单次变化上限", "一件事最多能让心情改变多少。", "mood", effect="live", order=167
+        ),
     ] = Field(default=0.2, gt=0, le=1)
     # 此刻的压力往下拉多少：−权重 × 压力，不累积。
     stress_weight: Annotated[
-        float, meta_field("压力影响权重", "压力对心情的下拉作用有多强。", "mood", order=168)
+        float,
+        meta_field(
+            "压力影响权重", "压力对心情的下拉作用有多强。", "mood", effect="live", order=168
+        ),
     ] = Field(default=0.3, ge=0, le=1)
     # 低于 cautious_below 进入谨慎，回到 recover_above 以上才恢复（D73 第 5 条）。
     cautious_below: Annotated[
-        float, meta_field("谨慎门槛", "心情低于多少时进入谨慎状态。", "mood", order=169)
+        float,
+        meta_field("谨慎门槛", "心情低于多少时进入谨慎状态。", "mood", effect="live", order=169),
     ] = Field(default=-0.3, ge=-1, le=1)
     recover_above: Annotated[
         float,
         meta_field(
-            "恢复门槛", "心情必须高于此值才退出谨慎，恰好相等时维持原状态。", "mood", order=170
+            "恢复门槛",
+            "心情必须高于此值才退出谨慎，恰好相等时维持原状态。",
+            "mood",
+            effect="live",
+            order=170,
         ),
     ] = Field(default=-0.15, ge=-1, le=1)
 

@@ -20,7 +20,7 @@ const modelKeys = [queryKeys.models, queryKeys.organs, coverageKeys.emoji, query
 
 const consoleSectionKeys = new Map<string, readonly QueryKey[]>([
   ['power', [queryKeys.overview, queryKeys.monitor]],
-  ['config', [queryKeys.config, queryKeys.qzoneStatus, queryKeys.overview]],
+  ['config', [queryKeys.config, queryKeys.qzoneStatus, queryKeys.overview, queryKeys.models]],
   ['theme-packs', [THEME_PACK_QUERY_KEY]],
   ['models', modelKeys],
   ['organs', modelKeys],

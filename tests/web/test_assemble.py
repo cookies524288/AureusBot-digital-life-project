@@ -117,6 +117,59 @@ def test_an_enabled_web_channel_is_attached_to_the_heartbeat(paths: AureusPaths)
     paths.database_file.unlink()
 
 
+def test_settings_reach_existing_outbox_and_keep_startup_options(paths: AureusPaths) -> None:
+    password = "correct horse"
+    PasswordStore(paths.web_password_file, FAST_HASHER).set_password(password)
+    clock = ManualClock(START)
+    with (
+        open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
+        open_web(core, clock) as server,
+    ):
+        assert server is not None and isinstance(server.app, FastAPI)
+        outbox = core.heartbeat._reply_outbox
+        assert outbox._typing_delay("合成", 1) > 0
+        with TestClient(server.app, client=("127.0.0.1", 50000)) as client:
+            bind_bridge(server, client)
+            assert client.post("/api/login", json={"password": password}).is_success
+            changed = {
+                "heartbeat": {"typing_delay_enabled": False, "thought_deadline_seconds": 0},
+                "vision": {"text_image_wait_seconds": 0},
+            }
+            saved = client.put("/api/config", json={"changes": changed})
+            assert saved.is_success and saved.json()["restart_required"]
+            assert outbox._typing_delay("合成", 1) == 0
+            assert core.heartbeat._conversation.vision.text_image_wait_seconds == 0
+            assert core.heartbeat._config.thought_deadline_seconds == 180
+            assert client.get("/api/config").json()["pending_runtime"] == {
+                "heartbeat.thought_deadline_seconds": 180
+            }
+            restored = client.post(
+                "/api/config/restore-default", json={"field": "heartbeat.typing_delay_enabled"}
+            )
+            assert restored.is_success and not restored.json()["restart_required"]
+            assert outbox._typing_delay("合成", 1) > 0
+
+
+def test_settings_report_saved_but_unapplied_when_core_is_offline(paths: AureusPaths) -> None:
+    password = "correct horse"
+    PasswordStore(paths.web_password_file, FAST_HASHER).set_password(password)
+    clock = ManualClock(START)
+    with (
+        open_core(paths, fake_organs=True, clock=clock, to_console=False) as core,
+        open_web(core, clock) as server,
+    ):
+        assert server is not None and isinstance(server.app, FastAPI)
+        with TestClient(server.app, client=("127.0.0.1", 50000)) as client:
+            assert client.post("/api/login", json={"password": password}).is_success
+            changes = {"heartbeat": {"typing_delay_enabled": False}}
+            result = client.put("/api/config", json={"changes": changes})
+            assert result.status_code == 503 and "已保存" in result.json()["detail"]
+            assert core.heartbeat._config.typing_delay_enabled
+            view = client.get("/api/config").json()
+            assert not view["config"]["heartbeat"]["typing_delay_enabled"]
+            assert view["pending_runtime"] == {"heartbeat.typing_delay_enabled": True}
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_open_web_passes_overview_snapshot_config(
     paths: AureusPaths, monkeypatch: pytest.MonkeyPatch, enabled: bool

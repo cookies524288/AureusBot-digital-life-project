@@ -96,6 +96,7 @@ def _make_qq_env(
     *,
     typing_delay_enabled: bool = False,
     fatigue_enabled: bool = False,
+    idle_before_reading_seconds: float = 7200,
     chat_rechecks_enabled: bool = True,
     planner_max_rounds: int = 1,
     with_diary: bool = False,
@@ -143,7 +144,7 @@ def _make_qq_env(
         read_limit=10,
         clock=clock,
         residence_seconds=60,
-        idle_before_reading_seconds=7200,
+        idle_before_reading_seconds=idle_before_reading_seconds,
         mention_pull_enabled=False,
     )
     heart._platform_inbox = inbox

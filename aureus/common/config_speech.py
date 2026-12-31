@@ -65,15 +65,25 @@ class StyleGuardConfig(BaseModel):
             "整理发送前的语气",
             "控制替换规则、闲聊格式和客服尾句清理，不影响模型报错拦截。",
             "style_guard",
+            effect="live",
             order=38,
         ),
     ] = True
     strip_markdown_in_casual_chat: Annotated[
         bool,
-        meta_field("简化闲聊格式", "移除闲聊中的标题、粗体和列表符号。", "style_guard", order=39),
+        meta_field(
+            "简化闲聊格式",
+            "移除闲聊中的标题、粗体和列表符号。",
+            "style_guard",
+            effect="live",
+            order=39,
+        ),
     ] = True
     clean_ai_tropes: Annotated[
-        bool, meta_field("移除客服尾句", "清理日常闲聊中多余的客服话术。", "style_guard", order=40)
+        bool,
+        meta_field(
+            "移除客服尾句", "清理日常闲聊中多余的客服话术。", "style_guard", effect="live", order=40
+        ),
     ] = True
     intercept_model_errors: Annotated[
         bool,
@@ -81,13 +91,18 @@ class StyleGuardConfig(BaseModel):
             "拦截模型风控报错",
             "独立检查聊天、主动回复和 QQ 空间正文，命中的上游报错按调用失败处理，发送前再次检查。",
             "style_guard",
+            effect="live",
             order=41,
         ),
     ] = True
     max_replace_per_rule: Annotated[
         int,
         meta_field(
-            "单条规则的替换次数", "限制一条回复内每条规则可以替换多少处。", "style_guard", order=42
+            "单条规则的替换次数",
+            "限制一条回复内每条规则可以替换多少处。",
+            "style_guard",
+            effect="live",
+            order=42,
         ),
     ] = Field(default=3, ge=1, le=20)
     rules: Annotated[
@@ -96,6 +111,7 @@ class StyleGuardConfig(BaseModel):
             "语气替换规则",
             "按顺序使用启用的正则规则替换正文，保留代码和网址。",
             "style_guard",
+            effect="live",
             order=43,
         ),
     ] = ()
@@ -105,6 +121,7 @@ class StyleGuardConfig(BaseModel):
             "风控报错识别规则",
             "每条匹配式独立判断。清空后不会匹配任何报错。",
             "style_guard",
+            effect="live",
             order=44,
         ),
     ] = (
@@ -153,11 +170,15 @@ class SpeechRulesConfig(BaseModel):
             "发言规则组",
             "启用的要求会交给回复器。闲聊组还允许清理格式与客服尾句。改名或删除前请先检查下方绑定。",
             "speech_rules",
+            effect="live",
             order=15,
         ),
     ] = ()
     active: Annotated[
-        str, meta_field("全局规则组", "填写默认组名，空白表示未选择。", "speech_rules", order=16)
+        str,
+        meta_field(
+            "全局规则组", "填写默认组名，空白表示未选择。", "speech_rules", effect="live", order=16
+        ),
     ] = ""
     bindings: Annotated[
         dict[str, str],
@@ -165,6 +186,7 @@ class SpeechRulesConfig(BaseModel):
             "会话绑定",
             "指定会话优先使用绑定，未绑定时使用全局组。QQ 空间可以单独绑定。",
             "speech_rules",
+            effect="live",
             order=17,
         ),
     ] = Field(default_factory=dict)
@@ -201,6 +223,7 @@ class TypoConfig(BaseModel):
             "未触发或未命中整词替换时，每个汉字尝试替换为同音易混字的概率（实际替换还受字频权重筛选）。"
             "仅在触发单字替换后，才会按「错声调概率」额外混入其他声调候选。",
             "chinese_typo",
+            effect="live",
             order=23,
         ),
     ] = Field(default=0.01, ge=0.0, le=0.5)
@@ -214,10 +237,16 @@ class TypoConfig(BaseModel):
         ),
     ] = Field(default=9, ge=0, le=1000)
     tone_error_rate: Annotated[
-        float, meta_field("错声调概率", "替换时选取错声调候选的概率。", "chinese_typo", order=25)
+        float,
+        meta_field(
+            "错声调概率", "替换时选取错声调候选的概率。", "chinese_typo", effect="live", order=25
+        ),
     ] = Field(default=0.1, ge=0.0, le=1.0)
     word_replace_rate: Annotated[
-        float, meta_field("整词替换概率", "将整词替换为易混词的概率。", "chinese_typo", order=26)
+        float,
+        meta_field(
+            "整词替换概率", "将整词替换为易混词的概率。", "chinese_typo", effect="live", order=26
+        ),
     ] = Field(default=0.006, ge=0.0, le=0.5)
     correction_max_cjk: Annotated[
         int,
@@ -225,6 +254,7 @@ class TypoConfig(BaseModel):
             "纠错汉字上限",
             "限制后续纠错片段的汉字数；原句总字数由「纠错原句字数上限」单独限制。",
             "chinese_typo",
+            effect="live",
             order=27,
         ),
     ] = Field(default=20, ge=1, le=200)
@@ -234,6 +264,7 @@ class TypoConfig(BaseModel):
             "纠错原句字数上限",
             "单条回复超过该字数时，仍可能产生错字，但不再补发、引用或撤回纠错；设为 0 表示不限制。",
             "chinese_typo",
+            effect="live",
             order=27,
         ),
     ] = Field(default=25, ge=0, le=500)
@@ -249,26 +280,47 @@ class TypoConfig(BaseModel):
     weight_direct: Annotated[
         float,
         meta_field(
-            "直接纠错权重", "决定是否采用直接补发纠错的相对概率。", "chinese_typo", order=29
+            "直接纠错权重",
+            "决定是否采用直接补发纠错的相对概率。",
+            "chinese_typo",
+            effect="live",
+            order=29,
         ),
     ] = Field(default=0.35, ge=0.0)
     weight_quote: Annotated[
         float,
         meta_field(
-            "引用纠错权重", "决定是否采用引用原消息纠错的相对概率。", "chinese_typo", order=30
+            "引用纠错权重",
+            "决定是否采用引用原消息纠错的相对概率。",
+            "chinese_typo",
+            effect="live",
+            order=30,
         ),
     ] = Field(default=0.25, ge=0.0)
     weight_recall: Annotated[
         float,
-        meta_field("撤回重发权重", "决定是否采用撤回并重发的相对概率。", "chinese_typo", order=31),
+        meta_field(
+            "撤回重发权重",
+            "决定是否采用撤回并重发的相对概率。",
+            "chinese_typo",
+            effect="live",
+            order=31,
+        ),
     ] = Field(default=0.20, ge=0.0)
     weight_none: Annotated[
-        float, meta_field("保留错字权重", "决定是否保留错字的相对概率。", "chinese_typo", order=32)
+        float,
+        meta_field(
+            "保留错字权重", "决定是否保留错字的相对概率。", "chinese_typo", effect="live", order=32
+        ),
     ] = Field(default=0.20, ge=0.0)
     last_correction_enabled: Annotated[
         bool,
         meta_field(
-            "允许推迟至末段纠错", "分段发送时允许把纠错延后到最后一段。", "chinese_typo", order=33
+            "允许推迟至末段纠错",
+            "分段发送时允许把纠错延后到最后一段。",
+            "chinese_typo",
+            effect="live",
+            order=33,
         ),
     ] = True
     last_correction_probability: Annotated[
@@ -277,6 +329,7 @@ class TypoConfig(BaseModel):
             "推迟纠错概率",
             "允许延迟纠错时，决定将纠错延至最后一段的概率。",
             "chinese_typo",
+            effect="live",
             order=34,
         ),
     ] = Field(default=0.5, ge=0.0, le=1.0)
@@ -287,6 +340,7 @@ class TypoConfig(BaseModel):
             "所有错别字纠错方式（直接补发、引用、撤回）共用的等待秒数。"
             "支持填写范围（如 1.5-3，表示区间内随机等待）或固定秒数（如 2），范围 0–30 秒。",
             "chinese_typo",
+            effect="live",
             order=35,
         ),
     ] = Field(default="1.5-3")
@@ -296,6 +350,7 @@ class TypoConfig(BaseModel):
             "撤回重发延迟倍率",
             "撤回成功后再等待“纠错延迟 × 倍率”后重发，默认 1.5 倍；设为 0 则撤回后立即重发。",
             "chinese_typo",
+            effect="live",
             order=35,
         ),
     ] = Field(default=1.5, ge=0.0, le=10.0)
@@ -305,6 +360,7 @@ class TypoConfig(BaseModel):
             "私聊禁用撤回纠错",
             "开启后私聊不会撤回重发。关闭后也需通道支持撤回，其他纠错方式仍可用。",
             "chinese_typo",
+            effect="live",
             order=36,
         ),
     ] = True
@@ -338,6 +394,7 @@ class AttentionDriftConfig(BaseModel):
             "启用注意力漂移",
             "仅在最近消息有触发点时，提示回复器可以短暂联想。",
             "attention_drift",
+            effect="live",
             order=46,
         ),
     ] = True
@@ -353,6 +410,7 @@ class AttentionDriftConfig(BaseModel):
                 "scattered": "明显发散",
                 "wild": "强烈跳跃",
             },
+            effect="live",
             order=47,
         ),
     ] = "scattered"
@@ -363,6 +421,7 @@ class AttentionDriftConfig(BaseModel):
             "控制联想后回到当前话题或回复对象的程度。",
             "attention_drift",
             choice_labels={"strict": "严格回钩", "balanced": "自然回钩", "loose": "宽松关联"},
+            effect="live",
             order=48,
         ),
     ] = "balanced"
@@ -377,6 +436,7 @@ class AttentionDriftConfig(BaseModel):
                 "natural": "自然短反应",
                 "lively": "活泼短反应",
             },
+            effect="live",
             order=49,
         ),
     ] = "lively"

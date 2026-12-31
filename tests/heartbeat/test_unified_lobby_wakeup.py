@@ -237,7 +237,7 @@ async def test_reminder_callback_and_routine_lobby(
     """R70/R71/R77. A due reminder keeps the foreground with routine work waiting."""
     organs = _WaitOrgans(wait=False)
     heart, store, chat, _, clock, sent, closables = _make_qq_env(
-        tmp_path, organs, fatigue_enabled=True
+        tmp_path, organs, fatigue_enabled=True, idle_before_reading_seconds=60
     )
     try:
         original = _add_dm(store, "original")
@@ -250,7 +250,6 @@ async def test_reminder_callback_and_routine_lobby(
         )
         assert "已登记" in result
         assert heart._platform_inbox
-        heart._platform_inbox._idle_before_reading = timedelta(seconds=60)
         await heart.beat()
         other = _add_dm(store, "ordinary", sender_id=OTHER, is_owner=False)
         manager = heart._subagent_manager

@@ -85,12 +85,12 @@ export function memoryStatus(key: string, read: Read, models?: ModelsView) {
     case 'heartbeat.working_memory_retain':
       return '保留近期经历组数须小于短期记忆容量。保留组会优先进入上下文。'
     case 'heartbeat.remember_action_outcomes':
-      return (read(key) ? '记录新的行动结果，可能增加摘要调用次数。' : '停止记入新的行动结果，保留已有记录。') + '重启后生效。'
+      return read(key) ? '记录新的行动结果，可能增加摘要调用次数。' : '停止记入新的行动结果，保留已有记录。'
     case 'heartbeat.working_memory_summary_max_chars':
       return '硬清除会在软清除的基础上同时清空滚动摘要。两种清除都保留历史记录和长期记忆。'
     case 'memory.record_lived_episodes':
       return (!read('memory.enabled') ? '记忆索引已关闭。' : read(key) ? '记录新的亲历事件。' : '保留已有亲历事件，停止新增。') +
-        '重启后生效。是否在回复时查找由长期记忆召回模式单独控制。'
+        '是否在回复时查找由长期记忆召回模式单独控制。'
     case 'memory.image_write_enabled':
     case 'memory.image_self_enabled':
     case 'memory.image_stickers_enabled':

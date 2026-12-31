@@ -155,6 +155,15 @@ export function configFieldEffect(field: ConfigField) {
   return field.readonly ? '只读' : field.effect === 'live' ? '立即生效' : '重启后生效'
 }
 
+export function runningValue(field: ConfigField, pending?: ConfigData['pending_runtime']) {
+  return pending && Object.hasOwn(pending, field.key) ? pending[field.key] : field.original
+}
+
+export function changeEffect(field: ConfigField | undefined, value: unknown, running: unknown, action: '保存' | '恢复') {
+  if (JSON.stringify(value) === JSON.stringify(running)) return action + '后与当前运行值一致'
+  return field?.effect === 'live' ? action + '后立即生效' : '重启后生效'
+}
+
 export function visibleConfigTabs(fields: readonly ConfigField[]) {
   const known = new Set<string>(configSections.map(([key]) => key))
   const additional = [...new Set(fields.map(field => field.tab))].filter(key => !known.has(key))
@@ -275,5 +284,5 @@ export function configReceipt(action: string, changed: boolean, restart: boolean
     return receipt + `已删除 ${removed} 条备忘录。` + (restart ? '其余有差异的设置重启后生效。' : '')
   }
   if (!changed) return '设置没有变化。'
-  return action + (restart ? '，重启后生效。' : '，与当前运行值一致。')
+  return action + (restart ? '。仍有差异的设置重启后生效。' : '，已生效。')
 }

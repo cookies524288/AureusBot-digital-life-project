@@ -248,23 +248,36 @@ async def _choose_reaction(
     key, route = source.conversation, source.perception.route
     assert route is not None
     config = self._config
+    ids = config.qq_reaction_allowed_ids
+    keyword = has_reaction_keyword(text)
 
     def permitted() -> bool:
+        probability = (
+            config.qq_reaction_keyword_probability if keyword else config.qq_reaction_probability
+        )
         return (
             self._conversation.qq_actions_enabled
+            and config.qq_reaction_enabled
+            and probability > 0
+            and len(text) >= config.qq_reaction_min_text_length
+            and bool(ids)
+            and ids == config.qq_reaction_allowed_ids
             and _social_route_current(self, source)
             and self._social_receipts.get(key).reaction_ready(
                 self._clock.now(), config.qq_reaction_cooldown_seconds
             )
         )
 
-    if not permitted() or not await asyncio.to_thread(_social_original_current, source, store):
+    if (
+        not permitted()
+        or not await asyncio.to_thread(_social_original_current, source, store)
+        or not permitted()
+    ):
         return
     organ = next(
         (name for name in ("emoji", "fast_model") if name in self._available_organs),
         config.reply_organ,
     )
-    ids = config.qq_reaction_allowed_ids
     try:
         choice = await self._call_organ(
             OrganRequest(
@@ -300,7 +313,9 @@ async def _choose_duel(self: Heartbeat, source: InboxMessage, store: InboxStore)
 
     def permitted() -> bool:
         return (
-            _social_route_current(self, source)
+            config.qq_emoji_duel_enabled
+            and config.qq_emoji_duel_probability > 0
+            and _social_route_current(self, source)
             and self._social_receipts.get(key).latest_incoming <= source.id
             and self._social_receipts.get(key).image_ready(
                 self._clock.now(), config.effective_qq_emoji_duel_cooldown_seconds

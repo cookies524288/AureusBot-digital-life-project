@@ -36,7 +36,13 @@ class QQSocialReceipts:
 
     def __init__(self, config: HeartbeatConfig) -> None:
         self._items: dict[ConversationKey, SocialReceipts] = {}
-        self._max_age = timedelta(
+        self._config = config
+
+    @property
+    def _max_age(self) -> timedelta:
+        """补图、斗图和贴表情各自的窗口都可能随保存而改变。"""
+        config = self._config
+        return timedelta(
             seconds=max(
                 config.qq_emoji_followup_round_window_seconds,
                 config.qq_emoji_followup_seconds,

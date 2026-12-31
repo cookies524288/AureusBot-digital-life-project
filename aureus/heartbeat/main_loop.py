@@ -71,7 +71,7 @@ from aureus.heartbeat.debounce import MessageDebouncer
 from aureus.heartbeat.deps import HeartbeatDeps, LegacyHeartbeatOptions, group_legacy_options
 from aureus.heartbeat.dialogue_feedback import DialogueFeedback
 from aureus.heartbeat.downtime import Downtime
-from aureus.heartbeat.emoji_followups import FollowupPolicy, StickerFollowups
+from aureus.heartbeat.emoji_followups import StickerFollowups
 from aureus.heartbeat.emoji_maintenance import EmojiMaintenance
 from aureus.heartbeat.emoji_selection import EmojiSelector
 from aureus.heartbeat.empathy import EmpathyFocus
@@ -416,13 +416,6 @@ class Heartbeat:
         self._random_images_in_flight: set[ConversationKey] = set()
         self._pending_social: dict[tuple[ConversationKey, str], asyncio.Task[None]] = {}
         self._random_reactions_in_flight: set[ConversationKey] = set()
-        self._followup_policy = FollowupPolicy(
-            config.qq_emoji_followup_enabled,
-            config.qq_emoji_followup_quiet_seconds,
-            config.qq_emoji_followup_cooldown_seconds,
-            config.qq_emoji_followup_round_window_seconds,
-            config.qq_emoji_had_emoji_window_seconds,
-        )
         self._reply_outbox = ReplyOutbox(
             clock,
             config,

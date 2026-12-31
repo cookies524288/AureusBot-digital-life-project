@@ -631,7 +631,7 @@ class LanguageCuration:
 
     async def run(self) -> tuple[int, int]:
         """汇报完整表达检查，应用仅处理未人工维护的本地学习条目。"""
-        policy, mode = self.config, self._review_mode
+        policy, mode = self.config.model_copy(), self._review_mode
         if not await maintenance_thread(self._available) or self.config != policy:
             return 0, 0
         exact = 0

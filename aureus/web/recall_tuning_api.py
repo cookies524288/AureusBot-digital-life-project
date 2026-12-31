@@ -19,7 +19,9 @@ from aureus.memory.summary_store import SummaryVisibilityChangedError
 from aureus.web import recall_contracts as contracts
 from aureus.web.recall_preview import PreviewAccess, PreviewQuery, preview_recall
 
+from .config_capacity import apply_saved_runtime
 from .config_files import ConfigService
+from .core_bridge import Bridge
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _CHANGED = "本次比较已失效，请重新比较。"
@@ -121,6 +123,7 @@ def register_recall_tuning_routes(
     can_show_summary: Callable[[SummaryScope], bool],
     on_change: Callable[[str], None] | None = None,
     *,
+    bridge: Bridge,
     preview_access: PreviewAccess,
 ) -> None:
     """复用检修登录及派生事实授权；确认只通过现有配置写入服务。
@@ -289,6 +292,18 @@ def register_recall_tuning_routes(
             if not index.confirm_summary_recall(versions, can_show_summary):
                 raise HTTPException(404, _MISSING, headers=_NO_STORE)
 
+        async def save() -> None:
+            update = await asyncio.to_thread(
+                config.write_runtime,
+                {"memory": {"query_default_limit": body.candidate}},
+                check_current=check_current,
+            )
+            try:
+                await apply_saved_runtime(config, bridge, update)
+            finally:
+                if on_change is not None:
+                    on_change("recall_tuning")
+
         async with config.write_lock:
             try:
                 current = await asyncio.to_thread(
@@ -296,22 +311,13 @@ def register_recall_tuning_routes(
                 )
                 if not current:
                     raise HTTPException(404, _MISSING, headers=_NO_STORE)
-                write = asyncio.create_task(
-                    asyncio.to_thread(
-                        config.write_runtime,
-                        {"memory": {"query_default_limit": body.candidate}},
-                        check_current=check_current,
-                    )
-                )
-                await wait_for_cleanup(write)
+                await wait_for_cleanup(asyncio.create_task(save()))
             except HTTPException:
                 raise
             except ConfigError:
                 raise HTTPException(422, "已保存的运行设置无效。", headers=_NO_STORE) from None
             except (sqlite3.Error, OSError):
                 raise HTTPException(503, "暂时无法保存检索参数。", headers=_NO_STORE) from None
-        if on_change is not None:
-            on_change("recall_tuning")
         response.headers.update(_NO_STORE)
         return {
             "ok": True,

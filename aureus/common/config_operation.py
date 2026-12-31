@@ -36,6 +36,7 @@ class SafetyConfig(BaseModel):
             "失控保护",
             "关闭后不限制调用频率和连续失败。月度额度和并发限制仍有效。",
             "safety",
+            effect="live",
             order=74,
         ),
     ] = True
@@ -46,6 +47,7 @@ class SafetyConfig(BaseModel):
             "每个器官每分钟调用上限",
             "每个器官单独统计最近一分钟的调用次数。一个器官达到上限，其他器官仍可使用。留空不限。",
             "safety",
+            effect="live",
             order=75,
         ),
     ] = Field(default=None, ge=1)
@@ -56,6 +58,7 @@ class SafetyConfig(BaseModel):
             "模型测试每分钟上限",
             "模型测试共用独立的频率限制，不占用各器官的次数。留空不限，仍计入全站用量。",
             "safety",
+            effect="live",
             order=76,
         ),
     ] = Field(default=None, ge=1)
@@ -65,6 +68,7 @@ class SafetyConfig(BaseModel):
             "连续失败上限",
             "同一器官连续失败多少次后暂停该器官，成功一次清零。模型测试不因连续失败暂停。",
             "safety",
+            effect="live",
             order=77,
         ),
     ] = Field(default=5, ge=1)
@@ -74,6 +78,7 @@ class SafetyConfig(BaseModel):
             "失败暂停时长（秒）",
             "连续失败触发暂停后，该器官等待多少秒才允许再试。",
             "safety",
+            effect="live",
             order=78,
         ),
     ] = Field(default=300, ge=1)

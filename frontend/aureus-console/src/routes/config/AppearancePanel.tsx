@@ -18,8 +18,6 @@ const PluginExamples = lazy(() => import('../../plugins/gallery/PluginExamples')
 
 export function AppearancePanel() {
   const densityId = useId()
-  const [previousDensity, setPreviousDensity] = useState<Density>()
-  const [previousPack, setPreviousPack] = useState<string>()
   const density = useSyncExternalStore(subscribeDensity, currentDensity, currentDensity)
   const state = useThemePackState()
   const catalog = useQuery({
@@ -43,7 +41,6 @@ export function AppearancePanel() {
   async function selectPack(id: string) {
     const active = await selectThemePack(id)
     await applyActiveThemePack(active)
-    if (activeId !== id) setPreviousPack(activeId)
     await catalog.refetch({ throwOnError: true })
   }
 
@@ -83,11 +80,9 @@ export function AppearancePanel() {
       字体、明暗和密度仅在当前浏览器生效，材质包由各设备共享。
       {selected?.description && <Disclosure summary="材质包说明"><Text>{selected.description}</Text></Disclosure>}
     </FieldHelp>} />
-    <SettingRow label={<FieldHeading htmlFor={densityId} label="排版密度" />}
-      reset={previousDensity && <IconButton icon="undo" label="撤销密度修改" size="sm"
-        onClick={() => { applyDensity(previousDensity); setPreviousDensity(undefined) }} />}>
+    <SettingRow label={<FieldHeading htmlFor={densityId} label="排版密度" />}>
       <Inline gap="xs" wrap={false}>
-        <Select id={densityId} value={density} onChange={event => { setPreviousDensity(density); applyDensity(event.currentTarget.value as Density) }}
+        <Select id={densityId} value={density} onChange={event => applyDensity(event.currentTarget.value as Density)}
           options={Object.entries(densityLabels).map(([value, label]) => ({ value, label }))} />
       </Inline>
     </SettingRow>
@@ -104,8 +99,6 @@ export function AppearancePanel() {
       <Inline role="group" aria-label="管理当前材质包" justify="end" gap="sm">
         <IconButton icon="reset" label="恢复默认材质" disabled={busy || !catalog.data || activeId === BUILTIN_THEME_PACK}
           onClick={() => void perform(() => selectPack(BUILTIN_THEME_PACK))} />
-        {previousPack && catalog.data?.packs.some(pack => pack.id === previousPack) && <IconButton icon="undo" label="撤销材质修改" disabled={busy}
-          onClick={() => void perform(() => selectPack(previousPack))} />}
       </Inline>
     </>}
     {catalog.data && <>

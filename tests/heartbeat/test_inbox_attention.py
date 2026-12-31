@@ -221,18 +221,14 @@ async def test_idle_before_reading_is_configurable(tmp_path: Path) -> None:
     )
     assert await attention.browse(can_browse=True) == []
 
-    immediate = InboxAttention(
-        store,
-        timeline,
-        None,
-        [],
-        enabled=True,
-        read_limit=10,
-        clock=clock,
-        residence_seconds=300,
-        mention_pull_enabled=True,
-        idle_before_reading_seconds=0,
+    config = HeartbeatConfig(inbox_read_limit=10)
+    immediate = InboxAttention.from_config(
+        store, timeline, None, [], enabled=True, clock=clock, config=config
     )
+    assert await immediate.browse(can_browse=True) == []
+    updated = HeartbeatConfig(inbox_read_limit=2, inbox_idle_before_reading_seconds=0)
+    config.__setstate__(updated.__getstate__())
+    assert immediate.read_limit == 2
     candidates = await immediate.browse(can_browse=True)
     assert len(candidates) == 1
     assert candidates[0].key.recipient_id == "group"

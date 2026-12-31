@@ -142,6 +142,8 @@ async def test_heartbeat_assembly_shares_refreshed_allowances_and_owners(
             assert compact.await_args.kwargs["input_limit"] == utils
             compact.reset_mock()
         assert len(env.sent) == 2
+        config.__setstate__(HeartbeatConfig(planner_context_max_tokens=3000).__getstate__())
+        assert heart._conversation.planning._subagent.config.context_limits() == (3000, 16000)
     finally:
         await heart.shut_down()
         feedback.close()

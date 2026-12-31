@@ -25,7 +25,7 @@ function ComparisonResults({ comparison, drafts, candidate, choose }: {
   return <fieldset>
     <legend>本次比较结果</legend>
     <p>{report.coverage}</p>
-    <p>当前运行值：{report.running} 条。下次启动的已保存值：{report.saved} 条。</p>
+    <p>当前运行值为 {report.running} 条，已保存值为 {report.saved} 条。</p>
     <p>共比较 {sample.cases.length} 个查询。多返回的条数只是可能增加的阅读代价，不代表整体质量提升。</p>
     <ul>{report.results.map(result => <li key={result.limit}>
       <strong>{result.is_running ? '当前运行值' : '候选值'}：{result.limit} 条</strong>
@@ -216,7 +216,8 @@ export function RecallTuning({ back }: { back: () => void }) {
     <div role="status">
       {outcome.phase === 'comparing' && <p>正在比较，本次比较不会保存设置…</p>}
       {outcome.phase === 'applying' && <p>正在复核并保存…</p>}
-      {outcome.phase === 'done' && <p>已保存下次启动值：{outcome.saved} 条。当前运行值仍为 {outcome.running} 条。{outcome.restart ? '请重启 Aureus 使设置生效。' : '没有需要重启的更改。'}</p>}
+      {outcome.phase === 'done' && <p>已保存 {outcome.saved} 条。{outcome.restart
+        ? `当前运行值仍为 ${outcome.running} 条，重启 Aureus 后生效。` : '新查询已使用该默认值。'}</p>}
     </div>
     {outcome.phase === 'failed' && <p role="alert">{outcome.message}</p>}
     {outcome.phase === 'compared' && <>

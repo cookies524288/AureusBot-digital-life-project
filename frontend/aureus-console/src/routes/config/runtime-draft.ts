@@ -3,9 +3,10 @@ import { ApiError } from '../../lib/api'
 import { getAuth } from '../../lib/auth'
 import { queryKeys } from '../../lib/query'
 import { typedPut } from '../../lib/typed-api'
+import { modelsKey } from '../models/models-data'
 import type { MemoCapacity } from './memo-capacity'
 import {
-  changeConfigValue, configDependencyReason, configError, configKey, configOptions, configReceipt,
+  changeConfigValue, configDependencyReason, configError, configKey, configOptions, configReceipt, configSection,
   memoLimitKey, nestedChanges, parseConfigValue, retentionReduction, type ConfigData, type ConfigField,
 } from './config-data'
 
@@ -91,10 +92,26 @@ export function acknowledge(draft: Draft, sent: Values, expected: Values, receip
   return next
 }
 
-export function invalidateRelated(client: QueryClient) {
+/** 写入已确认但还未重新读取时，保留本次未触及的差异。 */
+export function savedConfig(data: ConfigData, config: ConfigData['config'], fields: ConfigField[],
+  result: { changed: string[]; restart_required: boolean; memos_removed?: number }) {
+  const pending = { ...data.pending_runtime }
+  for (const { key, effect, section, field } of fields) {
+    if (!result.changed.includes(key)) continue
+    const running = Object.hasOwn(pending, key) ? pending[key] : configSection(data.config, section)[field]
+    const applied = key === memoLimitKey ? result.memos_removed != null : effect === 'live'
+    if (!result.restart_required || applied || same(configSection(config, section)[field], running)) delete pending[key]
+    else pending[key] = running
+  }
+  return { ...data, config, pending_runtime: pending }
+}
+
+export function invalidateRelated(client: QueryClient, keys: string[]) {
   for (const queryKey of [queryKeys.overview, queryKeys.inbox, queryKeys.qqStatus, queryKeys.people, queryKeys.persona]) {
     void client.invalidateQueries({ queryKey })
   }
+  if (keys.includes('heartbeat.planner_context_max_tokens')) void client.invalidateQueries({ queryKey: modelsKey })
+  if (keys.includes(memoLimitKey)) void client.invalidateQueries({ queryKey: queryKeys.monitor })
 }
 
 export function refreshCapacity(client: QueryClient) {
@@ -158,22 +175,16 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
       client.setQueryData<ConfigData>(configKey, data => {
         if (!data) return data
         let config = data.config
-        const pending = { ...data.pending_runtime }
         for (const field of fields.filter(field => field.key in sent)) {
-          const key = field.key
-          const running = Object.hasOwn(pending, key) ? pending[key] : expected[key]
-          if (same(sent[key], running) || (key === memoLimitKey && result.memos_removed != null)) delete pending[key]
-          else pending[key] = running
-          config = changeConfigValue(config, field, sent[key])
+          config = changeConfigValue(config, field, sent[field.key])
         }
-        return { ...data, config, pending_runtime: pending }
+        return savedConfig(data, config, fields, result)
       })
       const receipt = configReceipt('配置已保存（改了 ' + result.changed.length + ' 项）',
         !!result.changed.length, result.restart_required, result.memos_removed)
       const acknowledged = acknowledge(read()!, sent, expected, receipt)
       write({ ...acknowledged, pending: [] })
-      invalidateRelated(client)
-      if (memoLimitKey in sent) void client.invalidateQueries({ queryKey: queryKeys.monitor })
+      invalidateRelated(client, keys)
       await client.fetchQuery(options)
       const latest = read()
       if (current() && latest) {
@@ -187,7 +198,7 @@ export function runtimeEditor(client: QueryClient, draftKey: DraftKey, fields: C
       if (failure instanceof ApiError && failure.detail?.code === 'memo_cleanup_incomplete') {
         const saved = acknowledge(latest, sent, expected, '')
         write({ ...saved, failed: failure.message })
-        invalidateRelated(client)
+        invalidateRelated(client, keys)
         refreshCapacity(client)
         return
       }

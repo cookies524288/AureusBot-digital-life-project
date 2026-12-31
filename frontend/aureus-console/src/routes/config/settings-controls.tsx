@@ -93,14 +93,13 @@ interface RenderContext {
   draft: { pending?: string[]; raw: Record<string, string | boolean>; errors: Record<string, string>; values: Record<string, unknown> }
   updateField: (field: ConfigField, raw: string | boolean) => void
   updateFields: (entries: [ConfigField, string | boolean][]) => void
-  discardField: (field: ConfigField) => void
   setRestoreTarget: (field: ConfigField) => void
   previewCleanup: (field: ConfigField) => void
   memoStatus: ReturnType<typeof useMemoCapacityStatus>
   models?: ModelsView
 }
 
-export function renderControls({ data, fields, draft, updateField, updateFields, discardField, setRestoreTarget,
+export function renderControls({ data, fields, draft, updateField, updateFields, setRestoreTarget,
   previewCleanup, memoStatus, models }: RenderContext) {
   return function renderField(field: ConfigField) {
     const id = fieldId(field.key)
@@ -173,8 +172,6 @@ export function renderControls({ data, fields, draft, updateField, updateFields,
           <Text>已保存值为 {configDisplayValue(field, field.original)}</Text>
         </Disclosure>}
         {error && <Text id={`${id}-error`} role="alert">{error}</Text>}
-        {Object.hasOwn(draft.raw, field.key) && <IconButton icon="close" label="放弃本项修改" type="button" size="sm"
-          onClick={() => discardField(field)} />}
       </>}>
         {field.key === 'heartbeat.chat_meme_glossary'
           ? <Text id={id} tabIndex={-1}>自定义 {data?.chat_meme_glossary_count ?? '条数未知'} 条</Text>

@@ -17,6 +17,8 @@ from aureus.common import sqlite as database
 from aureus.heartbeat.live import TOPIC_CONSOLE, LiveEventHub
 from aureus.web.api_contracts import RuntimeEditRequest
 from aureus.web.config_capacity import MemoCapacity
+from aureus.web.config_files import RuntimeUpdate
+from aureus.web.core_bridge import SameLoopBridge
 from tests.web.config_rig import ConfigRig
 from tests.web.test_timeline_api import GOOD, NOW
 
@@ -243,8 +245,9 @@ def test_reduction_with_no_removals_rechecks_count_and_entire_submission(tmp_pat
         assert rig.paths.runtime_config_file.read_bytes() == before and not events
         body["changes"]["diary"]["write_after_hour"] = 5
         result = client.put(CONFIG, json=body).json()
-        assert result["memos_removed"] == 0 and result["restart_required"]
-        assert list(client.get(CONFIG).json()["pending_runtime"]) == ["diary.write_after_hour"]
+        assert result["memos_removed"] == 0 and not result["restart_required"]
+        assert not client.get(CONFIG).json()["pending_runtime"]
+        assert rig.service.runtime.diary.write_after_hour == 5
         assert events == ["config", "memos"] and store.max_items == 2
 
 
@@ -409,14 +412,14 @@ async def test_cancellation_holds_the_settings_lock_through_notification(tmp_pat
         submission = RuntimeEditRequest.model_validate(change(3, 2, review))
         entered, release = Event(), Event()
         service = rig.service
-        capacity = MemoCapacity(service, lambda: None, events.append)
+        capacity = MemoCapacity(service, lambda: None, events.append, SameLoopBridge())
 
-        def save() -> dict[str, Any]:
+        def save() -> tuple[dict[str, Any], RuntimeUpdate]:
             database.ensure_not_in_write_transaction(rig.paths.database_file, "settings")
             entered.set()
             assert release.wait(5)
-            service.write_runtime(submission.changes, expected=submission.expected)
-            return {"changed": [LIMIT]}
+            update = service.write_runtime(submission.changes, expected=submission.expected)
+            return {"changed": [LIMIT]}, update
 
         async def submit() -> None:
             async with service.write_lock:

@@ -17,6 +17,7 @@ from aureus.heartbeat.events import (
     EVENT_NIGHTLY_REFLECTION,
     EVENT_PROACTIVE_SHARED,
 )
+from aureus.heartbeat.heartbeat_idle_tasks import authorize_contact
 from aureus.heartbeat.inbox_store import ConversationKey
 from aureus.heartbeat.initiative_history import read_initiative_histories
 from aureus.heartbeat.proactive_candidates import group_target
@@ -148,6 +149,22 @@ async def test_contact_limits(
             await env.heartbeat.flush_channel_records()
             assert tracker.state.contacts_today == 1
             assert tracker.can_consider
+    finally:
+        await env.heartbeat.shut_down()
+        env.close_sync()
+
+
+async def test_group_contact_rechecks_live_permission_before_delivery(tmp_path: Path) -> None:
+    config = InitiativeConfig(enabled=True, allow_groups=True)
+    env = _make_env(tmp_path, initiative=config)
+    try:
+        _seed(env, GROUP_KEY, 5400)
+        last = env.inbox.last_incoming(GROUP_KEY)
+        assert last is not None
+        permit = await authorize_contact(env.heartbeat, last.perception, None)
+        assert permit is not None and permit.current()
+        config.__setstate__(config.model_copy(update={"allow_groups": False}).__getstate__())
+        assert not permit.current()
     finally:
         await env.heartbeat.shut_down()
         env.close_sync()

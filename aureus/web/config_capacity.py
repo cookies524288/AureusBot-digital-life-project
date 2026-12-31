@@ -24,12 +24,26 @@ from .api_contracts import (
     RuntimeResetScope,
     RuntimeRestoreRequest,
 )
-from .config_files import ConfigService, runtime_field_names
+from .config_files import ConfigService, RuntimeUpdate, runtime_field_names
 from .config_reset import MEMO_LIMIT, RETENTION_WARNINGS, RuntimeConflictError
+from .core_bridge import Bridge, BridgeError, CoreTimeout
 
 logger = logging.getLogger(__name__)
 type Submission = RuntimeEditRequest | RuntimeRestoreRequest | RuntimeResetRequest
-type SaveSettings = Callable[[], dict[str, Any]]
+type SaveSettings = Callable[[], tuple[dict[str, Any], RuntimeUpdate | None]]
+
+
+async def apply_saved_runtime(
+    service: ConfigService, bridge: Bridge, update: RuntimeUpdate
+) -> None:
+    """文件已经写入，不能把过桥异常描述为写入失败或提示重试。"""
+    try:
+        await service.apply_runtime(bridge, update)
+    except BridgeError as error:
+        status = 504 if isinstance(error, CoreTimeout) else 503
+        raise HTTPException(
+            status, "设置已保存，无法确认即时生效结果，请刷新查看运行值。"
+        ) from error
 
 
 def _review_required(message: str = "请重新预览备忘录清单，核对后再确认。") -> HTTPException:
@@ -67,6 +81,7 @@ def _reset_target(preview: dict[str, Any]) -> int | None:
 @dataclass
 class _Receipt:
     response: dict[str, Any]
+    update: RuntimeUpdate | None
     capacity_changed: bool = False
     cleanup_error: MemoCleanupError | None = None
 
@@ -78,6 +93,7 @@ class MemoCapacity:
     service: ConfigService
     require_access: Callable[[], None]
     notify: Callable[[str], None]
+    bridge: Bridge
 
     def _available_store(self) -> MemoStore | None:
         settings = self.service.runtime.heartbeat
@@ -149,7 +165,7 @@ class MemoCapacity:
         if target is None:
             if snapshot is not None:
                 raise _review_required()
-            return _Receipt(save())
+            return _Receipt(*save())
 
         active = self.service.runtime.heartbeat.memos_max_items
         reduction = target < active
@@ -164,14 +180,14 @@ class MemoCapacity:
             if not snapshot or not (reduction or cleanup):
                 raise _review_required()
         if not cleanup and target == active:
-            return _Receipt(save())
+            return _Receipt(*save())
         store = self._available_store()
         if store is None:
             if reduction or cleanup:
                 raise _review_required("当前无法核对备忘录，请启用备忘录并重新预览。")
-            return _Receipt(save())
+            return _Receipt(*save())
 
-        receipt = _Receipt({}, capacity_changed=target != active)
+        receipt = _Receipt({}, None, capacity_changed=target != active)
 
         def save_reviewed(preview: MemoCapacityPreview) -> None:
             if active != preview.active_limit or self._available_store() is not store:
@@ -181,7 +197,7 @@ class MemoCapacity:
                 if (cleanup and saved != active) or snapshot != _snapshot(saved, preview):
                     raise _review_required()
                 self.require_access()
-            receipt.response.update(save())
+            receipt.response, receipt.update = save()
 
         try:
             with _review_access():
@@ -203,17 +219,11 @@ class MemoCapacity:
 
         async def finish() -> dict[str, Any]:
             receipt = await asyncio.to_thread(self._apply, body, save)
-            for section, changed in (
-                ("config", receipt.response["changed"]),
-                ("memos", receipt.capacity_changed),
-            ):
-                if changed:
-                    try:
-                        self.notify(section)
-                    except Exception as error:
-                        logger.error(
-                            "已提交设置，发送 %s 通知失败（%s）", section, type(error).__name__
-                        )
+            try:
+                if receipt.update is not None:
+                    await apply_saved_runtime(self.service, self.bridge, receipt.update)
+            finally:
+                self._notify_saved(receipt)
             if receipt.cleanup_error is not None:
                 limit = self.service.runtime.heartbeat.memos_max_items
                 raise HTTPException(
@@ -229,3 +239,16 @@ class MemoCapacity:
             return receipt.response
 
         return await wait_for_cleanup(asyncio.create_task(finish()))
+
+    def _notify_saved(self, receipt: _Receipt) -> None:
+        for section, changed in (
+            ("config", receipt.response["changed"]),
+            ("memos", receipt.capacity_changed),
+        ):
+            if changed:
+                try:
+                    self.notify(section)
+                except Exception as error:
+                    logger.error(
+                        "已提交设置，发送 %s 通知失败（%s）", section, type(error).__name__
+                    )

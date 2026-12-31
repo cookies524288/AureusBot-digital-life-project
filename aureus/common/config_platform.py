@@ -150,16 +150,27 @@ class QzoneConfig(BaseModel):
     enabled: Annotated[
         bool,
         meta_field(
-            "启用 QQ 空间", "开启后按下方权限和预算处理 QQ 空间动态。", "qq", group="qzone", order=1
+            "启用 QQ 空间",
+            "开启后按下方权限和预算处理 QQ 空间动态。",
+            "qq",
+            group="qzone",
+            effect="live",
+            order=1,
         ),
     ] = True
     browse_enabled: Annotated[
-        bool, meta_field("允许浏览", "允许查看空间动态。", "qq", group="qzone", order=2)
+        bool,
+        meta_field("允许浏览", "允许查看空间动态。", "qq", group="qzone", effect="live", order=2),
     ] = True
     like_enabled: Annotated[
         bool,
         meta_field(
-            "允许动态点赞", "允许给空间动态点赞，受每日额度限制。", "qq", group="qzone", order=3
+            "允许动态点赞",
+            "允许给空间动态点赞，受每日额度限制。",
+            "qq",
+            group="qzone",
+            effect="live",
+            order=3,
         ),
     ] = True
     comment_enabled: Annotated[
@@ -169,6 +180,7 @@ class QzoneConfig(BaseModel):
             "有话想说时可直接评论或回复，两者共用评论额度和冷却时间。",
             "qq",
             group="qzone",
+            effect="live",
             order=4,
         ),
     ] = True
@@ -180,6 +192,7 @@ class QzoneConfig(BaseModel):
             "删帖尝试间隔 60 秒，不占用或返还发帖额度。关闭后也不能删帖。",
             "qq",
             group="qzone",
+            effect="live",
             order=5,
         ),
     ] = True
@@ -201,19 +214,30 @@ class QzoneConfig(BaseModel):
             "两次访问的最短间隔。0 表示无需等待，翻页不受影响。",
             "qq",
             group="qzone",
+            effect="live",
             order=7,
         ),
     ] = Field(default=0, ge=0, le=86400)
     post_cooldown_seconds: Annotated[
         int,
         meta_field(
-            "发帖冷却（秒）", "两次发帖之间至少要等待多少秒。", "qq", group="qzone", order=8
+            "发帖冷却（秒）",
+            "两次发帖之间至少要等待多少秒。",
+            "qq",
+            group="qzone",
+            effect="live",
+            order=8,
         ),
     ] = Field(default=21600, ge=600, le=604800)
     comment_cooldown_seconds: Annotated[
         int,
         meta_field(
-            "评论冷却（秒）", "两次评论之间至少要等待多少秒。", "qq", group="qzone", order=9
+            "评论冷却（秒）",
+            "两次评论之间至少要等待多少秒。",
+            "qq",
+            group="qzone",
+            effect="live",
+            order=9,
         ),
     ] = Field(default=1800, ge=60, le=86400)
     max_browses_per_day: Annotated[
@@ -223,6 +247,7 @@ class QzoneConfig(BaseModel):
             "按访问次数计算，翻页不另计。-1 表示不限，0 表示禁止浏览。",
             "qq",
             group="qzone",
+            effect="live",
             order=10,
         ),
     ] = Field(default=-1, ge=-1, le=48)
@@ -233,12 +258,20 @@ class QzoneConfig(BaseModel):
             "只统计平台确认的发帖，0 禁止发帖，仍可删除自己的说说。",
             "qq",
             group="qzone",
+            effect="live",
             order=11,
         ),
     ] = Field(default=1, ge=0, le=10)
     max_comments_per_day: Annotated[
         int,
-        meta_field("每日评论上限", "评论和回复共用，0 表示禁止。", "qq", group="qzone", order=12),
+        meta_field(
+            "每日评论上限",
+            "评论和回复共用，0 表示禁止。",
+            "qq",
+            group="qzone",
+            effect="live",
+            order=12,
+        ),
     ] = Field(default=5, ge=0, le=50)
     max_likes_per_day: Annotated[
         int,
@@ -247,6 +280,7 @@ class QzoneConfig(BaseModel):
             "点赞和取消点赞合计次数，0 表示禁止。",
             "qq",
             group="qzone",
+            effect="live",
             order=13,
         ),
     ] = Field(default=15, ge=0, le=100)
@@ -257,6 +291,7 @@ class QzoneConfig(BaseModel):
             "空名单允许所有符合条件的好友。只影响浏览、点赞、评论和回复，不限制发帖读者。",
             "qq",
             group="qzone",
+            effect="live",
             order=14,
         ),
     ] = ()
@@ -392,6 +427,7 @@ class QQConfig(BaseModel):
             "收到平台通知有人戳了自己时，允许判断是否回应。",
             "qq",
             group="actions",
+            effect="live",
             order=270,
         ),
     ] = True
@@ -402,6 +438,7 @@ class QQConfig(BaseModel):
             "同一会话面对同一个人时，限制发戳与回应被戳的频率，避免反复打扰。",
             "qq",
             group="actions",
+            effect="live",
             order=271,
         ),
     ] = Field(default=60.0, gt=0, le=3600)
@@ -412,6 +449,7 @@ class QQConfig(BaseModel):
             "默认关闭。只有平台通知原消息已撤回，才尝试撤掉自己直接关联且已送达的回复。",
             "qq",
             group="actions",
+            effect="live",
             order=272,
         ),
     ] = False
@@ -429,6 +467,7 @@ class QQConfig(BaseModel):
                 "auto": "自主判断",
                 "accept_all": "全部通过",
             },
+            effect="live",
             order=321,
         ),
     ] = "off"
@@ -441,6 +480,7 @@ class QQConfig(BaseModel):
             "qq",
             group="requests",
             choice_labels={"off": "关闭", "manual": "手动处理", "auto": "自主判断"},
+            effect="live",
             order=322,
         ),
     ] = "off"

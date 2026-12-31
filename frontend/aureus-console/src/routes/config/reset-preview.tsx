@@ -4,7 +4,7 @@ import type { FormEvent } from 'react'
 import type { EndpointResponse } from '../../lib/typed-api'
 import { DecisionButton, CardHeading, Dialog, Facts, Field, Input, Stack, Text } from '../../ui'
 import { EditForm, ParameterName } from '../../ui/Editing'
-import { configDisplayValue, configFields, configSection, memoLimitKey, type ConfigData, type ConfigField } from './config-data'
+import { changeEffect, configDisplayValue, configFields, configSection, memoLimitKey, type ConfigData, type ConfigField } from './config-data'
 import { CapacityReview } from './memo-capacity'
 
 export type ResetScope = { fields?: string[]; protected: boolean }
@@ -65,8 +65,7 @@ export function ResetPreview({ data, review, drafts, pending, error, onCancel, o
           {field && <ParameterName name={key} />}
           <Text>{display(before, 'before')} → {display(after, 'after')}{JSON.stringify(before) === JSON.stringify(after) && '（仅移除显式设置）'}</Text>
           <Text>当前运行值为 {display(running, 'running')}</Text>
-          <Text>{key === memoLimitKey ? '恢复后立即生效'
-            : JSON.stringify(after) === JSON.stringify(running) ? '恢复后与当前运行值一致' : '重启后生效'}</Text>
+          <Text>{changeEffect(field, after, running, '恢复')}</Text>
           {data.retention_warnings?.[key] && <Text>{data.retention_warnings[key]}</Text>}
           {key === memoLimitKey && review.memo_capacity && <CapacityReview preview={review.memo_capacity} />}
         </Stack>

@@ -91,14 +91,14 @@ await wait(() => input()?.value === '0' && !input().closest('[inert]') &&
     row().textContent.includes('126000 Token') && row().innerText.includes('自动') && !pending(),
     'applied target');
 change(input(), '22000');
-await wait(() => input().value === '22000' && pending()?.textContent.includes('当前运行值为 0') &&
-    pending().textContent.includes('已保存值为 22000') &&
-    row().querySelector('button[aria-label^=恢复]:enabled'), 'target saved');
-check(row().textContent.includes('126000 Token'), 'applied target unchanged before restart');
+await wait(() => input().value === '22000' && !pending() &&
+    row().textContent.includes('当前生效的规划目标为 22000 Token') &&
+    row().querySelector('button[aria-label^=恢复]:enabled'), '保存后规划目标立即生效');
+check(row().textContent.includes('输入上限为 126000 Token'), '模型输入上限保留');
 row().querySelector('button[aria-label^=恢复]').click();
 await press('确认恢复');
 await wait(() => input().value === '0' && row().innerText.includes('自动') &&
-    row().textContent.includes('126000 Token') && !pending(), 'target reset');
+    row().textContent.includes('当前生效的规划目标为 126000 Token') && !pending(), 'target reset');
 """,
         )
         assert rig.service.read_runtime()[1].heartbeat.planner_context_max_tokens == 0

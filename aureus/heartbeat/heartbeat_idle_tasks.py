@@ -176,7 +176,7 @@ async def authorize_contact(
     """Check live policy after planning, leaving browsing and genuine replies alone."""
     tracker = self._initiative
     key = social_scope(target)
-    config = tracker.config
+    config = tracker.config.model_copy()
     generation = self._initiative_handoff_generation
     uncleared = self._reply_outbox.until_clear(target)
     now = self._clock.now()
@@ -484,7 +484,7 @@ async def _maybe_visit_qzone(
     working_revision: int | None = None
     navigation = self._navigation
     window = navigation.window_check()
-    account, config = platform.qq.account_id, platform.config
+    account, config = platform.qq.account_id, platform.config.model_copy()
     generation = platform._visit_generation
     can_read = platform._can_read()
     reflection: tuple[int | None, str] = (None, "")

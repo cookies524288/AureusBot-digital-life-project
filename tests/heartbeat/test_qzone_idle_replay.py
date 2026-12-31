@@ -866,7 +866,7 @@ async def test_lobby_pages_and_reopened_reply_reach_planner_and_replier(space_ri
 @pytest.mark.asyncio
 @legacy_memory
 @pytest.mark.parametrize(
-    "outcome", ["revise", "silent", "halt", "withdraw", "clear", "revoke", "reenter"]
+    "outcome", ["revise", "silent", "halt", "withdraw", "clear", "revoke", "reenter", "hot_edit"]
 )
 async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, outcome):
     rig, planner, transport, _ = space_rig
@@ -912,6 +912,10 @@ async def test_qzone_review_and_stop_during_drafting(space_rig, monkeypatch, out
                 return OrganResponse("replyer", "不得发送")
             if outcome == "revoke":
                 platform.config = platform.config.model_copy(update={"post_enabled": False})
+                return OrganResponse("replyer", "不得发送")
+            if outcome == "hot_edit":
+                updated = platform.config.model_copy(update={"comment_enabled": False})
+                platform.config.__setstate__(updated.__getstate__())
                 return OrganResponse("replyer", "不得发送")
             if outcome == "reenter":
                 platform.authorize_visit()

@@ -498,7 +498,7 @@ async def test_stale_persona_cannot_apply(rig: tuple[Core, ManualClock], change:
         elif change == "report_to_apply":
             curator.config = LanguageConfig(curation_mode="apply")
         elif change == "apply_to_report":
-            curator.config = LanguageConfig(curation_mode="report")
+            curator.config.__setstate__(LanguageConfig(curation_mode="report").__getstate__())
         elif change == "restore":
             assert store.update_entry(LanguageKind.EXPRESSION, key, None, False)
             assert store.update_entry(LanguageKind.EXPRESSION, key, None, True)
