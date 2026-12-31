@@ -1,8 +1,10 @@
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
-import { Button, IconButton } from './Button'
+import { Button } from './Button'
 import { Card } from './Card'
 import { Text } from './Composites'
+import { Icon } from './icons/Icon'
+import { PickerPanel } from './Picker'
 import { ScrollEdge } from './ScrollEdge'
 import { SearchField } from './SearchField'
 import { revealPanel } from './motion/updates'
@@ -41,7 +43,7 @@ export function SettingsLayout<Result extends SettingsMatch>({ embedded, idPrefi
   const id = idPrefix ?? generated
   const section = tabs.find(tab => tab.key === selected)
   const searchInput = useRef<HTMLInputElement>(null)
-  const results = useRef<HTMLDivElement>(null)
+  const [searchFocused, setSearchFocused] = useState(false)
   const indicator = useTabIndicator<HTMLElement>(selected,
     tabs.map(tab => `${tab.title}:${draftCounts.get(tab.key) ?? 0}`).join('|'), ':scope > [aria-current="true"]')
   const tabList = indicator.ref
@@ -67,18 +69,24 @@ export function SettingsLayout<Result extends SettingsMatch>({ embedded, idPrefi
   }, [selected])
   const searchState = search.trim()
     ? matches.length ? `找到 ${matches.length} 项设置。` : '没有匹配的设置，可清空搜索返回。' : ''
+  const open = searchFocused && !!searchState && !busy
 
   function clearSearch() {
     setSearch('')
     searchInput.current?.focus()
   }
 
-  const searchKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  function choose(match: Result) {
+    locate(match)
+    setSearch('')
+  }
+
+  const searchKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
     if (busy || event.nativeEvent.isComposing) return
-    const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button[data-result]') ?? [])
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-result]'))
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
     if (event.key === 'Escape' && search) clearSearch()
-    else if (event.key === 'Enter' && event.target === searchInput.current && matches[0]) locate(matches[0])
+    else if (event.key === 'Enter' && event.target === searchInput.current && matches[0]) choose(matches[0])
     else if (event.key === 'ArrowDown' && buttons[index + 1]) buttons[index + 1].focus()
     else if (event.key === 'ArrowUp' && index >= 0) (buttons[index - 1] ?? searchInput.current)?.focus()
     else return
@@ -86,27 +94,37 @@ export function SettingsLayout<Result extends SettingsMatch>({ embedded, idPrefi
   }
 
   const layout = <div className="full-config-workarea cfg-layout">
-    <aside id={`${id}-sidebar`} className="config-sidebar" onKeyDown={searchKeyDown}>
-      <form className="cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}>
+    <aside id={`${id}-sidebar`} className="config-sidebar">
+      <form className="cfg-search" role="search" autoComplete="off" onSubmit={event => event.preventDefault()}
+        onKeyDown={searchKeyDown} onFocus={() => setSearchFocused(true)}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchFocused(false) }}>
         <label className="ui-sr-only" htmlFor={`${id}-search`}>{searchLabel}</label>
         <SearchField id={`${id}-search`} ref={searchInput} name="settings-search" autoComplete="off" disabled={busy} value={search}
-          aria-label={searchLabel} aria-controls={`${id}-search-results`} placeholder={searchLabel}
+          role="combobox" aria-autocomplete="list" aria-expanded={open} aria-label={searchLabel}
+          aria-controls={`${id}-search-results`} placeholder={searchLabel}
           onChange={event => setSearch(event.target.value)} />
-        <IconButton size="sm" icon="close" hidden={!search} disabled={busy} onClick={clearSearch} label="清空设置搜索" />
+        {search && <span role="button" aria-label="清空设置搜索" tabIndex={busy ? -1 : 0} aria-disabled={busy}
+          onClick={busy ? undefined : clearSearch} onKeyDown={event => {
+            if (busy || !['Enter', ' '].includes(event.key)) return
+            event.preventDefault()
+            clearSearch()
+          }}>
+          <Icon name="close" />
+        </span>}
+        <div className="cfg-search-results ui-picker" hidden={!open}>
+          <PickerPanel id={`${id}-search-results`} label="设置搜索结果"
+            header={<div id={`${id}-search-state`} className="cfg-search-state" role="status">{searchState}</div>}>
+            {matches.map(match => <Button variant="ghost" data-motion-press="none" key={match.key} data-result
+              role="option" tabIndex={-1} className="nav-item" disabled={busy} onClick={() => choose(match)}>
+              <span>{match.title}</span>
+              <span className="cfg-path">
+                {match.path.map((segment, index) => <span key={index}>{segment}</span>)}
+                <code>{match.key}</code>
+              </span>
+            </Button>)}
+          </PickerPanel>
+        </div>
       </form>
-      <div id={`${id}-search-state`} className="cfg-search-state" role="status">{searchState}</div>
-      <div id={`${id}-search-results`} ref={results} className="cfg-search-results" hidden={!matches.length}
-        role="region" aria-label="设置搜索结果">
-        {matches.map(match => {
-          return <Button variant="ghost" data-motion-press="none" type="button" data-result key={match.key} className="nav-item" disabled={busy} onClick={() => locate(match)}>
-            <span>{match.title}</span>
-            <span className="cfg-path">
-              {match.path.map((segment, index) => <span key={index}>{segment}</span>)}
-              <code>{match.key}</code>
-            </span>
-          </Button>
-        })}
-      </div>
       <ScrollEdge className="cfg-tab-column"><nav {...indicator} className="cfg-tabs config-sections" aria-label="设置分区">
         <span className="ui-tab-indicator" aria-hidden="true" />
         {tabs.map(({ key, title }) => {

@@ -14,12 +14,18 @@ html:has(#root > .desktop-titlebar) { --titlebar-height:36px; }
 #root > .desktop-titlebar .desktop-drag { -webkit-app-region:drag; app-region:drag; }
 .desktop-back .ui-icon { transform:scaleX(-1); }
 .desktop-titlebar .ui-btn {
+  --ui-btn-bg-hover:rgb(128 128 128 / 12%);
   --ui-motion-press-hover:none; --ui-motion-press-active:none; --ui-btn-shadow:none;
-  position:relative; min-height:0; min-width:0; width:46px; height:100%; border:0; border-radius:0;
+  position:relative; flex-shrink:1; min-height:0; min-width:0; width:46px; height:100%;
+  padding:var(--space-2xs); border:0; border-radius:var(--radius-pill);
   font-family:var(--font-pixel); outline-offset:-2px; -webkit-app-region:no-drag; app-region:no-drag;
 }
+.desktop-titlebar .ui-btn > [data-button-face] { border:0; }
+.desktop-titlebar .desktop-drag ~ .ui-btn {
+  padding:0; border-radius:0;
+}
 .desktop-titlebar .ui-btn:last-child {
-  --ui-btn-bg-hover:var(--mat-btn-danger-bg-hover); --ui-btn-text-hover:var(--mat-btn-danger-text-hover);
+  --ui-btn-bg-hover:#c42b1c; --ui-btn-text-hover:white;
 }
 .console-layout { position:relative; display:grid; grid-template-columns:var(--shell-rail) minmax(0,1fr); height:calc(100dvh - env(safe-area-inset-top) - var(--titlebar-height,0px)); min-height:0; background:var(--console-frame); }
 .console-layout { grid-template-rows:minmax(0,1fr); }
@@ -168,4 +174,3 @@ html:has(#root > .desktop-titlebar) { --titlebar-height:36px; }
 .console-layout[data-embedded] { height: min(42dvh, 22rem); isolation: isolate; overflow: hidden; }
 .console-layout[data-embedded] .shell-backdrop { position: absolute; }
 .desktop-titlebar { min-height: 36px; }
-.desktop-titlebar .ui-btn { flex-shrink: 1; padding-inline: var(--space-2xs); }

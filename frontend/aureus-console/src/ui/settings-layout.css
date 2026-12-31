@@ -47,19 +47,23 @@
   display:flex;flex-direction:column;gap:var(--space-xs-plus);min-width:0;min-height:0;padding:var(--layout-card-pad);
   background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-panel);box-shadow:var(--shadow-card);
 }
-.cfg-layout .cfg-search {display:flex;gap:var(--space-xs);flex:none;min-width:0}
+.cfg-layout .cfg-search {position:relative;display:flex;flex:none;min-width:0}
 .cfg-layout .cfg-search .ui-search-field {min-width:0;flex:1}
 .cfg-layout .cfg-search input[type=search]::-webkit-search-cancel-button {display:none}
-.cfg-layout .cfg-search-state:empty {display:none}
-.cfg-layout .cfg-search button[hidden] {display:none}
-.cfg-layout .cfg-search-state {color:var(--cfg-text-2);font-size:var(--text-meta);font-weight:400;overflow-wrap:anywhere}
-.cfg-layout .cfg-search-results {
-  scrollbar-gutter:stable;
-  max-height:48%;padding:var(--space-2xs);background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius-control);
-  min-width:0;min-height:0;overflow:hidden auto;overscroll-behavior:contain;
+.cfg-layout .cfg-search input:not(:placeholder-shown) {padding-inline-end:calc(var(--pill-content-inset) + 1rem + 5px)}
+.cfg-layout .cfg-search > [role=button] {
+  position:absolute;inset-inline-end:0;inset-block:0;display:grid;place-items:center;
+  width:calc(2 * var(--pill-content-inset) + 1rem);color:var(--gold);cursor:pointer;
 }
-.cfg-layout .cfg-search-results[hidden] {display:none!important}
-.cfg-layout .cfg-search-results .nav-item {display:grid;gap:2px;overflow-wrap:anywhere}
+.cfg-layout .cfg-search > [role=button] > * {width:12px;height:12px}
+.cfg-layout .cfg-search > [aria-disabled=true] {color:var(--text-2);cursor:not-allowed}
+.cfg-layout .cfg-search-state {padding:var(--space-xs) var(--pill-content-inset);color:var(--cfg-text-2);font-size:var(--text-meta)}
+.cfg-layout .cfg-search-results {
+  position:absolute;inset-inline-start:0;top:100%;z-index:var(--layer-dropdown);
+  width:calc(100% + 8rem);max-width:none;
+}
+.cfg-layout .cfg-search-results [role=listbox] {max-height:min(18rem,35dvh);overscroll-behavior:contain}
+.cfg-layout .cfg-search-results .nav-item {display:grid;grid-template-columns:minmax(0,1fr);gap:2px;overflow-wrap:anywhere}
 .cfg-layout .cfg-tabs {
   position:relative;
   display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;min-width:0;min-height:0;
@@ -76,8 +80,8 @@
 .cfg-layout .nav-item:focus-visible {outline-offset:-2px}
 .cfg-layout .nav-item[aria-current='true'] {background:var(--cfg-accent-soft);color:var(--cfg-nav-active);font-weight:600}
 .cfg-layout .cfg-tabs[data-tab-indicator-ready] .nav-item[aria-current='true'] {background:transparent;color:var(--cfg-nav-active)}
-.cfg-layout .cfg-search-results .cfg-path {display:flex;flex-wrap:wrap;gap:var(--space-xs);color:var(--cfg-nav-text)}
-.cfg-layout .cfg-search-results code {flex-basis:100%;min-width:0;font-size:inherit}
+.cfg-layout .cfg-search-results .cfg-path {display:flex;flex-wrap:wrap;gap:0 var(--space-xs)}
+.cfg-layout .cfg-search-results code {min-width:0;font-size:inherit}
 .cfg-layout .nav-item:disabled {opacity:.5;cursor:not-allowed}
 
 /* 底卡和阴影留在页面层，只有正文在圆角内滚动。 */
@@ -251,7 +255,7 @@
   .cfg-layout .cfg-tabs {flex-direction:row;overflow:auto hidden;scrollbar-gutter:auto}
   .cfg-layout .cfg-tabs .nav-item {width:auto;padding-right:var(--layout-header-gap)}
   .cfg-layout .cfg-tabs .count {position:static}
-  .cfg-layout .cfg-search-results {max-height:20vh}
+  .cfg-layout .cfg-search-results {width:calc(100% - 1rem)}
 }
 @media(560px < width <= 820px) and (max-height:640px) {
   .cfg-layout .cfg-tab-column {flex:1;min-height:var(--ui-action-height)}

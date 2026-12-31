@@ -45,6 +45,20 @@ export function pickerGroups(options: readonly PickerOption[], search: string, p
   return groups
 }
 
+export function PickerPanel({ id, label, header, children, empty }: {
+  id: string
+  label: string
+  header: ReactNode
+  children: ReactNode
+  empty?: ReactNode
+}) {
+  return <div className="ui-picker-panel">
+    {header}
+    <div id={id} role="listbox" aria-label={label}>{children}</div>
+    {typeof empty === 'string' ? <Text role="status">{empty}</Text> : empty}
+  </div>
+}
+
 export function Picker({ label, variant, icon, searchLabel, listLabel, empty, options, value,
   onOpen, onChoose, disabled, preferExact }: PickerProps) {
   const select = variant === 'select'
@@ -125,26 +139,23 @@ export function Picker({ label, variant, icon, searchLabel, listLabel, empty, op
       }}
       aria-controls={open ? id : undefined} disabled={disabled}
       onClick={open ? close : show}>{icon && <Icon name={icon} />}{selected}</Button>
-    {open && <div className="ui-picker-panel">
-      <Input ref={search} type="search" role="combobox" aria-label={searchLabel} aria-autocomplete="list"
-        placeholder={select ? searchLabel : undefined}
-        aria-expanded="true" aria-controls={id} aria-activedescendant={current} value={query}
-        onChange={event => { setQuery(event.target.value); setHighlight(undefined) }} onKeyDown={handleKey} />
-      <div id={id} role="listbox" aria-label={listLabel}>
-        {[...groups].map(([group, items]) => <div key={group} role={group ? 'group' : 'presentation'} aria-label={group || undefined}>
-          {group && <strong>{group}</strong>}
-          {items.map(item => {
-            const position = item.disabled ? undefined : index++
-            return <Button variant="ghost" data-motion-press="none" key={item.value} role="option" tabIndex={-1}
-              disabled={item.disabled} id={position == null ? undefined : optionId(position)} aria-selected={item.value === value}
-              data-active={position === active || undefined} onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
-              {select && item.value === value && <Icon name="check" />}
-              {item.label}{item.description && <small>{item.description}</small>}
-            </Button>
-          })}
-        </div>)}
-      </div>
-      {!groups.size && (typeof empty === 'string' ? <Text role="status">{empty}</Text> : empty)}
-    </div>}
+    {open && <PickerPanel id={id} label={listLabel} empty={!groups.size && empty}
+      header={<Input ref={search} type="search" role="combobox" aria-label={searchLabel} aria-autocomplete="list"
+        placeholder={select ? searchLabel : undefined} aria-expanded="true" aria-controls={id}
+        aria-activedescendant={current} value={query} onKeyDown={handleKey}
+        onChange={event => { setQuery(event.target.value); setHighlight(undefined) }} />}>
+      {[...groups].map(([group, items]) => <div key={group} role={group ? 'group' : 'presentation'} aria-label={group || undefined}>
+        {group && <strong>{group}</strong>}
+        {items.map(item => {
+          const position = item.disabled ? undefined : index++
+          return <Button variant="ghost" data-motion-press="none" key={item.value} role="option" tabIndex={-1}
+            disabled={item.disabled} id={position == null ? undefined : optionId(position)} aria-selected={item.value === value}
+            data-active={position === active || undefined} onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
+            {select && item.value === value && <Icon name="check" />}
+            {item.label}{item.description && <small>{item.description}</small>}
+          </Button>
+        })}
+      </div>)}
+    </PickerPanel>}
   </div>
 }
