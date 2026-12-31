@@ -415,7 +415,7 @@ return sample;
         for key in ("version", "restore", "cancel", "confirm"):
             _assert_depth(persona[key], key)
 
-        # Inspect a shipped declarative entry using only host controls.
+        # 内置插件只有详情图标使用立体按钮，进入设置的卡片主体保持扁平。
         _navigate(browser, "/plugins")
         plugins = cast(
             dict[str, str],
@@ -430,12 +430,12 @@ if (card.querySelector('iframe') || document.querySelector('[aria-label=观察�
   throw Error('内置贡献不应在明确打开前渲染');
 const depth = label => faceStyle([...card.querySelectorAll('button')]
   .find(node => node.ariaLabel === label)).boxShadow;
-return { detail: depth('详情'), open: depth('打开扩展') };
+return { detail: depth('详情'), settings: depth('官方只读示例 设置') };
 """,
             ),
         )
         _assert_depth(plugins["detail"], "插件详情")
-        _assert_depth(plugins["open"], "打开扩展")
+        _assert_flat(plugins["settings"], "插件设置入口")
 
         # 学习：工作台加载失败的重试有立体感。
         browser.command(

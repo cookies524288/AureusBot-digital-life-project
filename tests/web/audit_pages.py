@@ -182,18 +182,18 @@ window.dispatchEvent(new PopStateEvent('popstate', {state:history.state}));
             )
             visit("/plugins", "插件", "button('已安装')?.ariaSelected === 'true' && text('梗百科')")
             visit(
-                "/extensions/audit/home",
-                "audit 扩展页",
+                "/plugins?tab=audit",
+                "插件",
                 "text('audit 扩展内容')",
                 action=_CHECK_INSTALLED
                 + """
 button('已安装').click();
-await click('audit', '确认并启用');
-await click('audit', '打开扩展');
-await follow('/extensions/audit/home');
+await confirmPlugin('audit');
+await openSettings('audit');
+await selectSection('audit 扩展页');
 """,
             )
-            visit("/extensions/welcome-panel/home", "扩展未打开")
+            visit("/extensions/welcome-panel/home", "找不到这个页面")
             with _chat_service(folder("chat")) as chat:
                 _login(browser, chat.origin)
                 visit("/chat", "私聊", "text('合成历史 64')")
